@@ -14,6 +14,7 @@ pub const TIMER_HZ: u64 = 100;
 const TIMER: u8 = PIC1;
 const _: () = assert!(TIMER == PIC1);
 const KEYBOARD: u8 = PIC1 + 1;
+const MOUSE: u8 = PIC2 + 4;
 
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
@@ -45,6 +46,7 @@ static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
         idt.double_fault.set_handler_fn(double_fault).set_stack_index(gdt::DOUBLE_FAULT_IST);
     }
     idt[KEYBOARD].set_handler_fn(keyboard);
+    idt[MOUSE].set_handler_fn(mouse);
     unsafe {
         use x86_64::{PrivilegeLevel, VirtAddr};
         idt[TIMER].set_handler_addr(VirtAddr::new(crate::process::timer_stub as *const () as u64));
@@ -60,8 +62,8 @@ pub fn init() {
     unsafe {
         let mut pics = PICS.lock();
         pics.initialize();
-        // Abilita solo timer (IRQ0), tastiera (IRQ1) e la cascata (IRQ2).
-        pics.write_masks(0b1111_1000, 0b1111_1111);
+        // Abilita timer (IRQ0), tastiera (IRQ1), la cascata (IRQ2) e il mouse (IRQ12).
+        pics.write_masks(0b1111_1000, 0b1110_1111); // + IRQ12 (mouse)
     }
     // PIT canale 0, modo 3, 100 Hz.
     let divisor: u16 = (1_193_182 / TIMER_HZ) as u16;
@@ -126,4 +128,10 @@ extern "x86-interrupt" fn keyboard(_f: InterruptStackFrame) {
 
 pub fn uptime_ms() -> u64 {
     TICKS.load(Ordering::Relaxed) * (1000 / TIMER_HZ)
+}
+
+extern "x86-interrupt" fn mouse(_f: InterruptStackFrame) {
+    let b: u8 = unsafe { Port::new(0x60).read() };
+    crate::mouse::push(b);
+    unsafe { PICS.lock().notify_end_of_interrupt(MOUSE) };
 }

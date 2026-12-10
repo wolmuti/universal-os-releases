@@ -52,6 +52,13 @@ impl Console {
         c
     }
 
+    /// Console che disegna in un buffer in memoria (pixel 0x00RRGGBB), per esempio una finestra.
+    pub fn with_buffer(base: *mut u8, width: usize, height: usize, pitch: usize) -> Self {
+        let mut c = Console { base, width, height, pitch, bpp: 4, shifts: (16, 8, 0), col: 0, row: 0, fg: FG };
+        c.clear();
+        c
+    }
+
     pub fn resolution(&self) -> (usize, usize) {
         (self.width, self.height)
     }

@@ -11,6 +11,9 @@ extern crate alloc;
 
 mod console;
 mod elf;
+mod gfx;
+mod gui;
+mod mouse;
 mod paging;
 mod process;
 mod programs;
@@ -96,7 +99,7 @@ extern "C" fn kmain() -> ! {
     let heap_ok = memory::init(entries, hhdm);
     {
         let s = memory::STATS.lock();
-        status(heap_ok, format_args!("Memoria: {} MiB liberi, heap del kernel da {} KiB", s.total_usable / 1024 / 1024, memory::HEAP_SIZE / 1024));
+        status(heap_ok, format_args!("Memoria: {} MiB liberi, heap del kernel da {} MiB", s.total_usable / 1024 / 1024, s.heap_size / 1024 / 1024));
     }
     if !heap_ok {
         panic!("RAM insufficiente: servono almeno 16 MiB");
@@ -105,6 +108,9 @@ extern "C" fn kmain() -> ! {
     paging::init(hhdm);
     process::init();
     status(true, format_args!("Processi: scheduler round-robin, {} slot, syscall native via int 0x80", process::MAX_PROCS));
+
+    let mouse_ok = mouse::init();
+    status(mouse_ok, format_args!("Mouse PS/2"));
 
     x86_64::instructions::interrupts::enable();
     status(true, format_args!("Interrupt attivi: timer a {} Hz, tastiera PS/2", interrupts::TIMER_HZ));
@@ -121,6 +127,23 @@ extern "C" fn kmain() -> ! {
     };
     status(true, format_args!("Avviato da {} {} su firmware {}", bl_name, bl_ver, firmware));
 
+    // Avvio del desktop grafico, dopo un attimo per leggere i messaggi di boot.
+    let gui_on = match FRAMEBUFFER.response().and_then(|r| r.framebuffers().first().copied()) {
+        Some(fb) => {
+            let t0 = interrupts::uptime_ms();
+            while interrupts::uptime_ms() < t0 + 1500 {
+                x86_64::instructions::hlt();
+            }
+            gui::start(fb, mouse_ok)
+        }
+        None => false,
+    };
+    if gui_on {
+        banner();
+        let _ = writeln!(serial::SERIAL.lock(), "[serial] desktop grafico avviato");
+    } else {
+        status(false, format_args!("Desktop grafico non disponibile: resto in modalita' testo"));
+    }
     kprintln!();
     kprintln!("Benvenuto! Scrivi 'aiuto' e premi Invio per vedere i comandi.");
     kprintln!();
@@ -143,7 +166,7 @@ fn banner() {
     kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
     kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
     set_color(FG);
-    kprintln!("Versione {} - Fase 1: processi, syscall e scheduler", env!("CARGO_PKG_VERSION"));
+    kprintln!("Versione {} - Fase 1: processi, scheduler e desktop", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 

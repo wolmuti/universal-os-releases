@@ -5,7 +5,8 @@ use linked_list_allocator::LockedHeap;
 use spin::Mutex;
 
 pub const PAGE: u64 = 4096;
-pub const HEAP_SIZE: usize = 4 * 1024 * 1024;
+const HEAP_MAX: u64 = 64 * 1024 * 1024;
+const HEAP_MIN: u64 = 4 * 1024 * 1024;
 
 #[global_allocator]
 static HEAP: LockedHeap = LockedHeap::empty();
@@ -13,10 +14,11 @@ static HEAP: LockedHeap = LockedHeap::empty();
 pub struct Stats {
     pub total_usable: u64,
     pub heap_phys: u64,
+    pub heap_size: u64,
     pub regions: usize,
 }
 
-pub static STATS: Mutex<Stats> = Mutex::new(Stats { total_usable: 0, heap_phys: 0, regions: 0 });
+pub static STATS: Mutex<Stats> = Mutex::new(Stats { total_usable: 0, heap_phys: 0, heap_size: 0, regions: 0 });
 
 /// Allocatore di frame a "bump" su una lista di regioni libere (Fase 0: niente free).
 pub struct FrameAllocator {
@@ -68,6 +70,14 @@ pub fn init(entries: &[&Entry], hhdm: u64) -> bool {
     let mut stats = STATS.lock();
     let mut frames = FRAMES.lock();
     let mut heap_done = false;
+    // L'heap prende meta' della regione libera piu' grande sopra 1 MiB (da 4 a 64 MiB).
+    let biggest = entries
+        .iter()
+        .filter(|e| e.type_ == memmap::MEMMAP_USABLE && e.base >= 0x10_0000)
+        .map(|e| e.length)
+        .max()
+        .unwrap_or(0);
+    let heap_size = ((biggest / 2).min(HEAP_MAX) & !(PAGE - 1)).max(HEAP_MIN);
 
     for e in entries.iter().filter(|e| e.type_ == memmap::MEMMAP_USABLE) {
         stats.total_usable += e.length;
@@ -75,10 +85,11 @@ pub fn init(entries: &[&Entry], hhdm: u64) -> bool {
         let mut base = (e.base + PAGE - 1) & !(PAGE - 1);
         let end = (e.base + e.length) & !(PAGE - 1);
         // Il primo blocco abbastanza grande (sopra 1 MiB) diventa l'heap del kernel.
-        if !heap_done && base >= 0x10_0000 && end - base >= HEAP_SIZE as u64 {
-            unsafe { HEAP.lock().init((hhdm + base) as *mut u8, HEAP_SIZE) };
+        if !heap_done && base >= 0x10_0000 && end - base >= heap_size {
+            unsafe { HEAP.lock().init((hhdm + base) as *mut u8, heap_size as usize) };
             stats.heap_phys = base;
-            base += HEAP_SIZE as u64;
+            stats.heap_size = heap_size;
+            base += heap_size;
             heap_done = true;
         }
         if end > base && frames.count < frames.regions.len() {

@@ -68,6 +68,7 @@ pub fn run(info: BootInfo) -> ! {
             blink = t;
             cursor(t % 2 == 0);
         }
+        crate::gui::poll();
         hlt();
     }
 }
@@ -78,6 +79,7 @@ fn cursor(on: bool) {
             c.draw_cursor(on);
         }
     });
+    crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
 }
 
 fn execute(cmd: &str, info: &BootInfo) {
@@ -218,7 +220,7 @@ fn mem() {
     let f = memory::FRAMES.lock();
     let heap = alloc_free();
     kprintln!("RAM utilizzabile: {} MiB in {} regioni", s.total_usable / 1024 / 1024, s.regions);
-    kprintln!("Heap kernel:      {} KiB a {:#x} (fisico), {} KiB liberi", memory::HEAP_SIZE / 1024, s.heap_phys, heap / 1024);
+    kprintln!("Heap kernel:      {} KiB a {:#x} (fisico), {} KiB liberi", s.heap_size / 1024, s.heap_phys, heap / 1024);
     kprintln!("Frame allocati:   {} ({} KiB)", f.allocated, f.allocated * 4);
 }
 
