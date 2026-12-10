@@ -4,3 +4,4 @@
 /iso_root
 *.iso
 /user/target
+/disk.qcow2

@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Crea l'immagine di avvio che l'installatore copia sul disco.
+
+Contiene la tabella MBR con la sola partizione di avvio (FAT16, 32 MiB): Limine per BIOS
+e UEFI, due slot del kernel (kernel-a, kernel-b) di dimensione fissa, limine.conf e
+slots.txt anch'essi di dimensione fissa, cosi' gli aggiornamenti possono riscriverli
+senza modificare la struttura del file system.
+
+Uso: mkdisk.py <kernel> <versione> <cartella limine> <uscita>
+"""
+import os, subprocess, sys, tempfile
+
+kernel, version, limine, out = sys.argv[1:5]
+MIB = 1024 * 1024
+BOOT_SECTORS = 65536          # 32 MiB
+SLOT = 8 * MIB
+
+def pad(text, size):
+    if len(text) + 2 <= size:
+        text += "#" + " " * (size - len(text) - 2) + "\n"
+    return text.encode()
+
+conf = (
+    "timeout: 3\ndefault_entry: 1\ninterface_branding: OS Universale\n\n"
+    f"/OS Universale {version} (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
+    f"/OS Universale {version} (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
+)
+slots = f"attivo=a\na={version}\nb={version}\n"
+
+with tempfile.TemporaryDirectory() as t:
+    kdata = open(kernel, "rb").read()
+    assert len(kdata) <= SLOT, "kernel piu' grande dello slot"
+    files = {
+        "kernel-a": kdata + bytes(SLOT - len(kdata)),
+        "kernel-b": kdata + bytes(SLOT - len(kdata)),
+        "limine.conf": pad(conf, 2048),
+        "slots.txt": pad(slots, 512),
+    }
+    for name, data in files.items():
+        open(os.path.join(t, name), "wb").write(data)
+    boot = os.path.join(t, "boot.img")
+    subprocess.check_call(["mkfs.fat", "-F", "16", "-n", "OSU-AVVIO", "-C", boot, str(BOOT_SECTORS // 2)], stdout=subprocess.DEVNULL)
+    env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+    m = lambda *a: subprocess.check_call(list(a), env=env)
+    for name in files:
+        m("mcopy", "-i", boot, os.path.join(t, name), "::/" + name)
+    m("mcopy", "-i", boot, os.path.join(limine, "limine-bios.sys"), "::/limine-bios.sys")
+    m("mmd", "-i", boot, "::/EFI", "::/EFI/BOOT")
+    m("mcopy", "-i", boot, os.path.join(limine, "BOOTX64.EFI"), "::/EFI/BOOT/BOOTX64.EFI")
+
+    img = bytearray(MIB) + bytearray(open(boot, "rb").read())
+    e = 446
+    img[e] = 0x80                       # avviabile
+    img[e + 1:e + 4] = b"\xfe\xff\xff"
+    img[e + 4] = 0xEF                   # partizione di sistema EFI
+    img[e + 5:e + 8] = b"\xfe\xff\xff"
+    img[e + 8:e + 12] = (2048).to_bytes(4, "little")
+    img[e + 12:e + 16] = BOOT_SECTORS.to_bytes(4, "little")
+    img[510:512] = b"\x55\xaa"
+    open(out, "wb").write(img)
+
+subprocess.check_call([os.path.join(limine, "limine"), "bios-install", out], stdout=subprocess.DEVNULL)
+print(f"Creata {out} ({len(img) // MIB} MiB)")

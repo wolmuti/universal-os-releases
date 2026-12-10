@@ -6,11 +6,22 @@
 #![no_std]
 #![no_main]
 #![feature(abi_x86_interrupt)]
+#![allow(dead_code)]
 
 extern crate alloc;
 
 mod console;
+mod block;
 mod elf;
+mod exfat;
+mod fat;
+mod ide;
+mod install;
+mod iso9660;
+mod rtc;
+mod settings;
+mod ufs;
+mod vfs;
 mod gfx;
 mod gui;
 mod mouse;
@@ -29,7 +40,7 @@ use core::fmt::Write;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{
-    BootloaderInfoRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest,
+    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest,
 };
 use print::{set_color, status};
 
@@ -52,6 +63,10 @@ static HHDM: HhdmRequest = HhdmRequest::new();
 #[used]
 #[unsafe(link_section = ".limine_requests")]
 static BOOTLOADER: BootloaderInfoRequest = BootloaderInfoRequest::new();
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static CMDLINE: ExecutableCmdlineRequest = ExecutableCmdlineRequest::new();
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -108,6 +123,23 @@ extern "C" fn kmain() -> ! {
     paging::init(hhdm);
     process::init();
     status(true, format_args!("Processi: scheduler round-robin, {} slot, syscall native via int 0x80", process::MAX_PROCS));
+
+    let ndrives = ide::init();
+    for d in ide::DRIVES.lock().iter() {
+        let what = if d.kind == ide::Kind::Ata { alloc::format!("disco {} MiB", d.sectors / 2048) } else { alloc::string::String::from("lettore CD") };
+        status(true, format_args!("IDE: {} ({})", d.model, what));
+    }
+    if ndrives == 0 {
+        status(false, format_args!("Nessun dispositivo IDE trovato"));
+    }
+    let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
+    let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
+    *install::BOOT_SLOT.lock() = slot;
+    for line in vfs::mount_all(slot.is_some()) {
+        status(true, format_args!("{}", line));
+    }
+    let installed = vfs::with(|v| v.installed);
+    status(true, format_args!("Avvio {}", if installed { alloc::format!("dal disco, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from("dal CD (modalita' prova)") }));
 
     let mouse_ok = mouse::init();
     status(mouse_ok, format_args!("Mouse PS/2"));
@@ -166,8 +198,24 @@ fn banner() {
     kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
     kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
     set_color(FG);
-    kprintln!("Versione {} - Fase 1: processi, scheduler e desktop", env!("CARGO_PKG_VERSION"));
+    kprintln!("Versione {} - Fase 1: desktop, file system, installazione", env!("CARGO_PKG_VERSION"));
     kprintln!();
+}
+
+pub fn reboot() -> ! {
+    unsafe {
+        let mut status = x86_64::instructions::port::Port::<u8>::new(0x64);
+        for _ in 0..100_000 {
+            if status.read() & 0x02 == 0 {
+                break;
+            }
+        }
+        status.write(0xFE);
+        let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
+        x86_64::instructions::tables::lidt(&empty);
+        core::arch::asm!("int3");
+    }
+    halt();
 }
 
 pub fn memory_free() -> usize {

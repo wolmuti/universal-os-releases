@@ -26,6 +26,8 @@ iso: limine/limine kernel
 	rm -rf iso_root
 	mkdir -p iso_root/boot/limine iso_root/EFI/BOOT
 	cp $(KERNEL) iso_root/boot/kernel
+	grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2 > iso_root/boot/versione.txt
+	python3 tools/mkdisk.py $(KERNEL) $$(cat iso_root/boot/versione.txt) limine iso_root/boot/disco.img
 	cp limine.conf iso_root/boot/limine/
 	cp limine/limine-bios.sys limine/limine-bios-cd.bin limine/limine-uefi-cd.bin iso_root/boot/limine/
 	cp limine/BOOTX64.EFI limine/BOOTIA32.EFI iso_root/EFI/BOOT/
@@ -37,11 +39,15 @@ iso: limine/limine kernel
 	./limine/limine bios-install $(ISO)
 	@echo "Creata $(ISO)"
 
-run: iso
-	qemu-system-x86_64 -M q35 -m 256M -cdrom $(ISO) -serial stdio
+disk.qcow2:
+	qemu-img create -f qcow2 disk.qcow2 4G
 
-run-uefi: iso ovmf/OVMF.fd
-	qemu-system-x86_64 -M q35 -m 256M -bios ovmf/OVMF.fd -cdrom $(ISO) -serial stdio
+# QEMU con chipset "pc": controller IDE come VirtualBox. Avvia dal CD se il disco e' vuoto.
+run: iso disk.qcow2
+	qemu-system-x86_64 -M pc -m 512M -hda disk.qcow2 -cdrom $(ISO) -boot order=dc -serial stdio
+
+run-uefi: iso disk.qcow2 ovmf/OVMF.fd
+	qemu-system-x86_64 -M pc -m 512M -bios ovmf/OVMF.fd -hda disk.qcow2 -cdrom $(ISO) -serial stdio
 
 clean:
 	cd kernel && cargo clean

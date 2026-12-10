@@ -1,0 +1,266 @@
+//! Driver IDE/ATA in modalita' PIO (porte classiche): dischi ATA e lettori CD ATAPI.
+//! E' il controller predefinito di VirtualBox e quello che VMware offre per dischi e CD.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use spin::Mutex;
+use x86_64::instructions::port::Port;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Ata,
+    Atapi,
+}
+
+#[derive(Clone, Debug)]
+pub struct Drive {
+    pub id: usize,
+    pub base: u16,
+    pub ctrl: u16,
+    pub slave: bool,
+    pub kind: Kind,
+    pub model: String,
+    pub sectors: u64, // settori da 512 byte (ATA)
+}
+
+pub static DRIVES: Mutex<Vec<Drive>> = Mutex::new(Vec::new());
+
+const DATA: u16 = 0;
+const ERROR: u16 = 1;
+const COUNT: u16 = 2;
+const LBA0: u16 = 3;
+const LBA1: u16 = 4;
+const LBA2: u16 = 5;
+const DEVSEL: u16 = 6;
+const STATUS: u16 = 7;
+const BSY: u8 = 0x80;
+const DRQ: u8 = 0x08;
+const ERR: u8 = 0x01;
+const DF: u8 = 0x20;
+
+fn inb(p: u16) -> u8 {
+    unsafe { Port::<u8>::new(p).read() }
+}
+fn outb(p: u16, v: u8) {
+    unsafe { Port::<u8>::new(p).write(v) }
+}
+fn inw(p: u16) -> u16 {
+    unsafe { Port::<u16>::new(p).read() }
+}
+fn outw(p: u16, v: u16) {
+    unsafe { Port::<u16>::new(p).write(v) }
+}
+
+fn delay400(ctrl: u16) {
+    for _ in 0..4 {
+        inb(ctrl);
+    }
+}
+
+fn wait_not_busy(base: u16) -> Result<u8, &'static str> {
+    for _ in 0..5_000_000 {
+        let s = inb(base + STATUS);
+        if s & BSY == 0 {
+            return Ok(s);
+        }
+    }
+    Err("disco non risponde (timeout)")
+}
+
+fn wait_drq(base: u16) -> Result<(), &'static str> {
+    for _ in 0..5_000_000 {
+        let s = inb(base + STATUS);
+        if s & BSY != 0 {
+            continue;
+        }
+        if s & (ERR | DF) != 0 {
+            return Err("errore del disco");
+        }
+        if s & DRQ != 0 {
+            return Ok(());
+        }
+    }
+    Err("disco non risponde (timeout)")
+}
+
+fn ident_string(words: &[u16]) -> String {
+    let mut s = String::new();
+    for w in words {
+        for b in [(w >> 8) as u8, *w as u8] {
+            if b.is_ascii_graphic() || b == b' ' {
+                s.push(b as char);
+            }
+        }
+    }
+    String::from(s.trim())
+}
+
+fn probe(base: u16, ctrl: u16, slave: bool) -> Option<(Kind, String, u64)> {
+    outb(ctrl, 0x02); // niente interrupt: lavoriamo a polling
+    outb(base + DEVSEL, if slave { 0xB0 } else { 0xA0 });
+    delay400(ctrl);
+    if inb(base + STATUS) == 0xFF {
+        return None; // canale vuoto
+    }
+    outb(base + COUNT, 0);
+    outb(base + LBA0, 0);
+    outb(base + LBA1, 0);
+    outb(base + LBA2, 0);
+    outb(base + STATUS, 0xEC); // IDENTIFY
+    delay400(ctrl);
+    if inb(base + STATUS) == 0 {
+        return None;
+    }
+    let _ = wait_not_busy(base).ok()?;
+    let (m, h) = (inb(base + LBA1), inb(base + LBA2));
+    let kind = if m == 0x14 && h == 0xEB || m == 0x69 && h == 0x96 {
+        outb(base + STATUS, 0xA1); // IDENTIFY PACKET DEVICE
+        delay400(ctrl);
+        Kind::Atapi
+    } else if m == 0 && h == 0 {
+        Kind::Ata
+    } else {
+        return None;
+    };
+    wait_drq(base).ok()?;
+    let mut id = [0u16; 256];
+    for w in id.iter_mut() {
+        *w = inw(base + DATA);
+    }
+    let model = ident_string(&id[27..47]);
+    let sectors = match kind {
+        Kind::Ata => {
+            let lba48 = (id[83] & (1 << 10)) != 0;
+            let n48 = id[100] as u64 | (id[101] as u64) << 16 | (id[102] as u64) << 32 | (id[103] as u64) << 48;
+            let n28 = id[60] as u64 | (id[61] as u64) << 16;
+            if lba48 && n48 > 0 { n48 } else { n28 }
+        }
+        Kind::Atapi => 0,
+    };
+    Some((kind, model, sectors))
+}
+
+pub fn init() -> usize {
+    let mut list = Vec::new();
+    for (base, ctrl) in [(0x1F0u16, 0x3F6u16), (0x170, 0x376)] {
+        for slave in [false, true] {
+            if let Some((kind, model, sectors)) = probe(base, ctrl, slave) {
+                list.push(Drive { id: list.len(), base, ctrl, slave, kind, model, sectors });
+            }
+        }
+    }
+    let n = list.len();
+    *DRIVES.lock() = list;
+    n
+}
+
+pub fn drive(id: usize) -> Option<Drive> {
+    DRIVES.lock().get(id).cloned()
+}
+
+pub fn first(kind: Kind) -> Option<Drive> {
+    DRIVES.lock().iter().find(|d| d.kind == kind).cloned()
+}
+
+fn select_lba(d: &Drive, lba: u64, count: u16) {
+    let base = d.base;
+    outb(base + DEVSEL, if d.slave { 0x50 } else { 0x40 }); // LBA
+    delay400(d.ctrl);
+    // LBA48: prima i byte alti, poi quelli bassi.
+    outb(base + COUNT, (count >> 8) as u8);
+    outb(base + LBA0, (lba >> 24) as u8);
+    outb(base + LBA1, (lba >> 32) as u8);
+    outb(base + LBA2, (lba >> 40) as u8);
+    outb(base + COUNT, count as u8);
+    outb(base + LBA0, lba as u8);
+    outb(base + LBA1, (lba >> 8) as u8);
+    outb(base + LBA2, (lba >> 16) as u8);
+}
+
+/// Legge `buf.len() / 512` settori (a blocchi di 64).
+pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+    if d.kind != Kind::Ata {
+        return Err("non e' un disco");
+    }
+    for chunk in buf.chunks_mut(64 * 512) {
+        let n = (chunk.len() / 512) as u16;
+        x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
+            wait_not_busy(d.base)?;
+            select_lba(d, lba, n);
+            outb(d.base + STATUS, 0x24); // READ SECTORS EXT
+            for s in 0..n as usize {
+                wait_drq(d.base)?;
+                for i in 0..256 {
+                    let w = inw(d.base + DATA);
+                    chunk[s * 512 + i * 2] = w as u8;
+                    chunk[s * 512 + i * 2 + 1] = (w >> 8) as u8;
+                }
+            }
+            Ok(())
+        })?;
+        lba += n as u64;
+    }
+    Ok(())
+}
+
+pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+    if d.kind != Kind::Ata {
+        return Err("non e' un disco");
+    }
+    for chunk in buf.chunks(64 * 512) {
+        let n = (chunk.len() / 512) as u16;
+        x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
+            wait_not_busy(d.base)?;
+            select_lba(d, lba, n);
+            outb(d.base + STATUS, 0x34); // WRITE SECTORS EXT
+            for s in 0..n as usize {
+                wait_drq(d.base)?;
+                for i in 0..256 {
+                    let w = chunk[s * 512 + i * 2] as u16 | (chunk[s * 512 + i * 2 + 1] as u16) << 8;
+                    outw(d.base + DATA, w);
+                }
+            }
+            outb(d.base + STATUS, 0xEA); // FLUSH CACHE EXT
+            wait_not_busy(d.base)?;
+            Ok(())
+        })?;
+        lba += n as u64;
+    }
+    Ok(())
+}
+
+/// Legge settori da 2048 byte da un lettore CD ATAPI.
+pub fn read_cd(d: &Drive, lba: u32, buf: &mut [u8]) -> Result<(), &'static str> {
+    if d.kind != Kind::Atapi {
+        return Err("non e' un lettore CD");
+    }
+    for (i, chunk) in buf.chunks_mut(2048).enumerate() {
+        let l = lba + i as u32;
+        x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
+            let base = d.base;
+            wait_not_busy(base)?;
+            outb(base + DEVSEL, if d.slave { 0xB0 } else { 0xA0 });
+            delay400(d.ctrl);
+            outb(base + ERROR, 0); // PIO
+            outb(base + LBA1, 0x00);
+            outb(base + LBA2, 0x08); // 2048 byte per trasferimento
+            outb(base + STATUS, 0xA0); // PACKET
+            wait_drq(base)?;
+            let pkt: [u8; 12] = [0xA8, 0, (l >> 24) as u8, (l >> 16) as u8, (l >> 8) as u8, l as u8, 0, 0, 0, 1, 0, 0];
+            for j in 0..6 {
+                outw(base + DATA, pkt[j * 2] as u16 | (pkt[j * 2 + 1] as u16) << 8);
+            }
+            wait_drq(base)?;
+            let bytes = (inb(base + LBA1) as usize) | (inb(base + LBA2) as usize) << 8;
+            let words = bytes.min(2048) / 2;
+            for j in 0..words {
+                let w = inw(base + DATA);
+                chunk[j * 2] = w as u8;
+                chunk[j * 2 + 1] = (w >> 8) as u8;
+            }
+            wait_not_busy(base)?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}

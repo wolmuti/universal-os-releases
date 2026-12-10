@@ -1,0 +1,287 @@
+//! File system virtuale: un unico albero di cartelle sopra dischi e formati diversi.
+//!
+//!   /cd       CD del sistema (ISO 9660, sola lettura)
+//!   /avvio    partizione di avvio (FAT, sola lettura: la gestisce l'aggiornamento)
+//!   /sistema  partizione di sistema (UFS: journaling e permessi)
+//!   /dati     partizione dati condivisa (exFAT: leggibile da Windows, macOS, Linux, Android)
+
+use crate::block::{BlockDev, RamDisk};
+use crate::exfat::ExFat;
+use crate::fat::Fat;
+use crate::iso9660::Iso;
+use crate::ufs::{self, Cred, Ufs};
+use alloc::format;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use spin::Mutex;
+
+pub struct VEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub perm: Option<String>,
+    pub owner: Option<u16>,
+    pub modified: u32,
+}
+
+pub struct Vfs {
+    pub cd: Option<Iso>,
+    pub boot: Option<Fat>,
+    pub system: Option<Ufs>,
+    pub data: Option<ExFat>,
+    pub installed: bool,
+    pub cred: Cred,
+}
+
+pub static VFS: Mutex<Vfs> = Mutex::new(Vfs { cd: None, boot: None, system: None, data: None, installed: false, cred: USER });
+
+pub const USER: Cred = Cred { uid: 1000, gid: 1000 };
+
+pub fn user_name(uid: u16) -> String {
+    match uid {
+        0 => String::from("sistema"),
+        1000 => String::from("utente"),
+        n => format!("{n}"),
+    }
+}
+
+/// Crea le cartelle di base della partizione di sistema con i loro permessi.
+pub fn populate_system(fs: &mut Ufs) -> Result<(), &'static str> {
+    let root = ufs::ROOT_CRED;
+    for (p, perm) in [("/config", 0o755), ("/programmi", 0o755), ("/registro", 0o750), ("/utenti", 0o755)] {
+        let _ = fs.mkdir(p, root, perm);
+    }
+    let _ = fs.mkdir("/utenti/utente", root, 0o700);
+    fs.chown("/utenti/utente", USER.uid, USER.gid, root)?;
+    fs.write("/config/sistema.txt", root, b"nome=OS Universale\nproprietario=sistema\n")?;
+    fs.write("/utenti/utente/benvenuto.txt", USER, "Questa e' la tua cartella personale.\nSolo tu (e l'amministratore) puoi leggerla.\n".as_bytes())?;
+    Ok(())
+}
+
+pub fn populate_data(fs: &mut ExFat) -> Result<(), &'static str> {
+    for d in ["/Documenti", "/Immagini", "/Musica", "/Scaricati"] {
+        let _ = fs.mkdir(d);
+    }
+    fs.write(
+        "/Documenti/Leggimi.txt",
+        "Questa partizione usa exFAT: puoi leggerla e scriverla anche da Windows, macOS, Linux e Android.\n".as_bytes(),
+    )
+}
+
+/// Monta tutto cio' che trova. In modalita' "live" (dal CD) sistema e dati stanno in RAM.
+pub fn mount_all(installed_slot: bool) -> Vec<String> {
+    let mut log = Vec::new();
+    let mut v = VFS.lock();
+    if let Some(d) = crate::ide::first(crate::ide::Kind::Atapi) {
+        if let Some(iso) = Iso::open(d) {
+            log.push(format!("CD '{}' montato su /cd", iso.label));
+            v.cd = Some(iso);
+        }
+    }
+    if installed_slot {
+        if let Some(disk) = crate::ide::first(crate::ide::Kind::Ata) {
+            if let Some(parts) = crate::block::read_mbr(&disk) {
+                let dev = |i: usize| -> Arc<dyn BlockDev> {
+                    Arc::new(crate::block::Partition { drive: disk.clone(), start: parts[i].start, count: parts[i].count })
+                };
+                if parts[0].count > 0 {
+                    v.boot = Fat::open(dev(0));
+                }
+                if parts[1].count > 0 {
+                    match Ufs::open(dev(1)) {
+                        Ok(fs) => {
+                            if fs.replayed > 0 {
+                                log.push(format!("Giornale: recuperati {} blocchi di una scrittura interrotta", fs.replayed));
+                            }
+                            v.system = Some(fs);
+                        }
+                        Err(e) => log.push(format!("Partizione di sistema non montata: {e}")),
+                    }
+                }
+                if parts[2].count > 0 {
+                    match ExFat::open(dev(2)) {
+                        Ok(fs) => v.data = Some(fs),
+                        Err(e) => log.push(format!("Partizione dati non montata: {e}")),
+                    }
+                }
+                v.installed = v.boot.is_some() && v.system.is_some();
+            }
+        }
+    }
+    if v.system.is_none() {
+        let ram: Arc<dyn BlockDev> = RamDisk::new(16 * 1024 * 1024);
+        if Ufs::format(ram.clone(), ufs::ROOT_CRED).is_ok() {
+            if let Ok(mut fs) = Ufs::open(ram) {
+                let _ = populate_system(&mut fs);
+                v.system = Some(fs);
+                log.push(String::from("Sistema in RAM (16 MiB): le modifiche si perdono allo spegnimento"));
+            }
+        }
+    }
+    if v.data.is_none() {
+        let ram: Arc<dyn BlockDev> = RamDisk::new(16 * 1024 * 1024);
+        if crate::exfat::format(&*ram, "DATI").is_ok() {
+            if let Ok(mut fs) = ExFat::open(ram) {
+                let _ = populate_data(&mut fs);
+                v.data = Some(fs);
+            }
+        }
+    }
+    log
+}
+
+fn split_mount(path: &str) -> (&str, String) {
+    let p = path.trim_start_matches('/');
+    match p.find('/') {
+        Some(i) => (&p[..i], format!("/{}", &p[i + 1..])),
+        None => (p, String::from("/")),
+    }
+}
+
+pub fn join(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
+}
+
+pub fn parent(path: &str) -> String {
+    let p = path.trim_end_matches('/');
+    match p.rfind('/') {
+        Some(0) | None => String::from("/"),
+        Some(i) => String::from(&p[..i]),
+    }
+}
+
+impl Vfs {
+    pub fn list(&self, path: &str) -> Result<Vec<VEntry>, &'static str> {
+        let (m, rest) = split_mount(path);
+        let mut out = Vec::new();
+        match m {
+            "" => {
+                let mounts = [("cd", self.cd.is_some()), ("avvio", self.boot.is_some()), ("sistema", self.system.is_some()), ("dati", self.data.is_some())];
+                for (n, ok) in mounts {
+                    if ok {
+                        out.push(VEntry { name: String::from(n), is_dir: true, size: 0, perm: None, owner: None, modified: 0 });
+                    }
+                }
+            }
+            "cd" => {
+                let iso = self.cd.as_ref().ok_or("nessun CD")?;
+                let dir = iso.find(&rest).ok_or("cartella non trovata")?;
+                for e in iso.list_dir(&dir)? {
+                    out.push(VEntry { name: e.name, is_dir: e.is_dir, size: e.size as u64, perm: None, owner: None, modified: 0 });
+                }
+            }
+            "avvio" => {
+                let f = self.boot.as_ref().ok_or("partizione di avvio assente")?;
+                let dir = f.find(&rest).ok_or("cartella non trovata")?;
+                for e in f.list(dir.cluster)? {
+                    out.push(VEntry { name: e.name, is_dir: e.is_dir, size: e.size as u64, perm: None, owner: None, modified: 0 });
+                }
+            }
+            "sistema" => {
+                let fs = self.system.as_ref().ok_or("sistema non montato")?;
+                for (e, n) in fs.list(&rest, self.cred)? {
+                    out.push(VEntry { name: e.name, is_dir: n.is_dir(), size: n.size, perm: Some(n.perm_string()), owner: Some(n.uid), modified: n.mtime });
+                }
+            }
+            "dati" => {
+                let fs = self.data.as_ref().ok_or("dati non montati")?;
+                for e in fs.list(&rest)? {
+                    out.push(VEntry { name: e.name, is_dir: e.is_dir, size: e.size, perm: None, owner: None, modified: e.modified });
+                }
+            }
+            _ => return Err("percorso inesistente"),
+        }
+        out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        Ok(out)
+    }
+
+    pub fn read(&self, path: &str) -> Result<Vec<u8>, &'static str> {
+        let (m, rest) = split_mount(path);
+        match m {
+            "cd" => {
+                let iso = self.cd.as_ref().ok_or("nessun CD")?;
+                let e = iso.find(&rest).ok_or("file non trovato")?;
+                if e.is_dir {
+                    return Err("e' una cartella");
+                }
+                iso.read_file(&e)
+            }
+            "avvio" => {
+                let f = self.boot.as_ref().ok_or("partizione di avvio assente")?;
+                let e = f.find(&rest).ok_or("file non trovato")?;
+                f.read_file(&e)
+            }
+            "sistema" => self.system.as_ref().ok_or("sistema non montato")?.read(&rest, self.cred),
+            "dati" => self.data.as_ref().ok_or("dati non montati")?.read(&rest),
+            _ => Err("percorso inesistente"),
+        }
+    }
+
+    pub fn write(&mut self, path: &str, data: &[u8]) -> Result<(), &'static str> {
+        let (m, rest) = split_mount(path);
+        let cred = self.cred;
+        match m {
+            "sistema" => self.system.as_mut().ok_or("sistema non montato")?.write(&rest, cred, data),
+            "dati" => self.data.as_mut().ok_or("dati non montati")?.write(&rest, data),
+            "cd" | "avvio" => Err("sola lettura"),
+            _ => Err("percorso inesistente"),
+        }
+    }
+
+    pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
+        let (m, rest) = split_mount(path);
+        let cred = self.cred;
+        match m {
+            "sistema" => self.system.as_mut().ok_or("sistema non montato")?.mkdir(&rest, cred, 0o755),
+            "dati" => self.data.as_mut().ok_or("dati non montati")?.mkdir(&rest),
+            "cd" | "avvio" => Err("sola lettura"),
+            _ => Err("percorso inesistente"),
+        }
+    }
+
+    pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
+        let (m, rest) = split_mount(path);
+        if rest == "/" {
+            return Err("non si puo' eliminare un disco");
+        }
+        let cred = self.cred;
+        match m {
+            "sistema" => self.system.as_mut().ok_or("sistema non montato")?.remove(&rest, cred),
+            "dati" => self.data.as_mut().ok_or("dati non montati")?.remove(&rest),
+            "cd" | "avvio" => Err("sola lettura"),
+            _ => Err("percorso inesistente"),
+        }
+    }
+
+    pub fn rename(&mut self, path: &str, new_name: &str) -> Result<(), &'static str> {
+        let (m, rest) = split_mount(path);
+        let cred = self.cred;
+        match m {
+            "sistema" => self.system.as_mut().ok_or("sistema non montato")?.rename(&rest, new_name, cred),
+            "dati" => self.data.as_mut().ok_or("dati non montati")?.rename(&rest, new_name),
+            _ => Err("sola lettura"),
+        }
+    }
+
+    pub fn chmod(&mut self, path: &str, perm: u16) -> Result<(), &'static str> {
+        let (m, rest) = split_mount(path);
+        let cred = self.cred;
+        match m {
+            "sistema" => self.system.as_mut().ok_or("sistema non montato")?.chmod(&rest, perm, cred),
+            "dati" => Err("exFAT non ha permessi: sono disponibili solo in /sistema"),
+            _ => Err("sola lettura"),
+        }
+    }
+
+    pub fn exists(&self, path: &str) -> bool {
+        let p = parent(path);
+        let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        self.list(&p).map(|l| l.iter().any(|e| e.name == name)).unwrap_or(false)
+    }
+}
+
+/// Esegue f con il VFS bloccato e gli interrupt spenti (le operazioni su disco sono brevi).
+pub fn with<T>(f: impl FnOnce(&mut Vfs) -> T) -> T {
+    x86_64::instructions::interrupts::without_interrupts(|| f(&mut VFS.lock()))
+}

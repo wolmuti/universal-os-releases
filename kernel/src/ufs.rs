@@ -1,0 +1,741 @@
+//! UFS ("Universale File System"): il file system della partizione di sistema.
+//!
+//! - Journaling: ogni operazione e' una transazione. I blocchi modificati vengono scritti
+//!   prima nel giornale, poi viene scritto un record di commit e solo dopo i blocchi vanno
+//!   al loro posto. Se la corrente salta a meta', al montaggio successivo il giornale viene
+//!   rigiocato (o scartato se il commit non c'e'): il file system resta sempre coerente.
+//! - Permessi in stile Unix: proprietario, gruppo e bit rwx per proprietario/gruppo/altri.
+//!
+//! Layout (blocchi da 4 KiB): 0 superblocco | giornale | bitmap | tabella inode | dati.
+
+use crate::block::BlockDev;
+use crate::rtc;
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+
+pub const BS: usize = 4096;
+const SPB: u64 = (BS / 512) as u64;
+const MAGIC: &[u8; 8] = b"UFS-OSU1";
+const J_DESC: u32 = 0x4A44_4553; // "JDES"
+const J_COMMIT: u32 = 0x4A43_4F4D; // "JCOM"
+const INODE_SIZE: usize = 256;
+const IPB: u32 = (BS / INODE_SIZE) as u32;
+const DIRECT: usize = 12;
+const PTRS: usize = BS / 8;
+const DENT: usize = 256;
+const ROOT: u32 = 1;
+
+pub const S_DIR: u16 = 0o040000;
+pub const S_FILE: u16 = 0o100000;
+
+#[derive(Clone, Copy, Default)]
+pub struct Inode {
+    pub mode: u16,
+    pub uid: u16,
+    pub gid: u16,
+    pub links: u16,
+    pub size: u64,
+    pub ctime: u32,
+    pub mtime: u32,
+    direct: [u64; DIRECT],
+    indirect: u64,
+    dindirect: u64,
+}
+
+impl Inode {
+    fn load(b: &[u8]) -> Inode {
+        let u16a = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let u32a = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let u64a = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+        let mut direct = [0u64; DIRECT];
+        for (i, d) in direct.iter_mut().enumerate() {
+            *d = u64a(32 + i * 8);
+        }
+        Inode {
+            mode: u16a(0),
+            uid: u16a(2),
+            gid: u16a(4),
+            links: u16a(6),
+            size: u64a(8),
+            ctime: u32a(16),
+            mtime: u32a(20),
+            direct,
+            indirect: u64a(32 + DIRECT * 8),
+            dindirect: u64a(40 + DIRECT * 8),
+        }
+    }
+
+    fn store(&self, b: &mut [u8]) {
+        b.fill(0);
+        b[0..2].copy_from_slice(&self.mode.to_le_bytes());
+        b[2..4].copy_from_slice(&self.uid.to_le_bytes());
+        b[4..6].copy_from_slice(&self.gid.to_le_bytes());
+        b[6..8].copy_from_slice(&self.links.to_le_bytes());
+        b[8..16].copy_from_slice(&self.size.to_le_bytes());
+        b[16..20].copy_from_slice(&self.ctime.to_le_bytes());
+        b[20..24].copy_from_slice(&self.mtime.to_le_bytes());
+        for (i, d) in self.direct.iter().enumerate() {
+            b[32 + i * 8..40 + i * 8].copy_from_slice(&d.to_le_bytes());
+        }
+        b[32 + DIRECT * 8..40 + DIRECT * 8].copy_from_slice(&self.indirect.to_le_bytes());
+        b[40 + DIRECT * 8..48 + DIRECT * 8].copy_from_slice(&self.dindirect.to_le_bytes());
+    }
+
+    pub fn is_dir(&self) -> bool {
+        self.mode & 0o170000 == S_DIR
+    }
+
+    pub fn perm_string(&self) -> String {
+        let mut s = String::from(if self.is_dir() { "d" } else { "-" });
+        for shift in [6, 3, 0] {
+            let p = (self.mode >> shift) & 7;
+            s.push(if p & 4 != 0 { 'r' } else { '-' });
+            s.push(if p & 2 != 0 { 'w' } else { '-' });
+            s.push(if p & 1 != 0 { 'x' } else { '-' });
+        }
+        s
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DirEntry {
+    pub name: String,
+    pub ino: u32,
+}
+
+/// Chi sta facendo l'operazione: serve al controllo dei permessi.
+#[derive(Clone, Copy)]
+pub struct Cred {
+    pub uid: u16,
+    pub gid: u16,
+}
+
+pub const ROOT_CRED: Cred = Cred { uid: 0, gid: 0 };
+
+struct Super {
+    blocks: u64,
+    journal_start: u64,
+    journal_len: u64,
+    bitmap_start: u64,
+    bitmap_len: u64,
+    itable_start: u64,
+    inodes: u32,
+    data_start: u64,
+    seq: u64,
+}
+
+pub struct Ufs {
+    dev: Arc<dyn BlockDev>,
+    sb: Super,
+    /// Blocchi modificati nella transazione in corso.
+    txn: BTreeMap<u64, Vec<u8>>,
+    pub replayed: usize,
+}
+
+const R: u16 = 4;
+const W: u16 = 2;
+const X: u16 = 1;
+
+impl Ufs {
+    fn raw_read(dev: &dyn BlockDev, b: u64) -> Result<Vec<u8>, &'static str> {
+        let mut buf = vec![0u8; BS];
+        dev.read(b * SPB, &mut buf)?;
+        Ok(buf)
+    }
+
+    fn raw_write(dev: &dyn BlockDev, b: u64, data: &[u8]) -> Result<(), &'static str> {
+        dev.write(b * SPB, data)
+    }
+
+    pub fn format(dev: Arc<dyn BlockDev>, owner: Cred) -> Result<(), &'static str> {
+        let blocks = dev.sectors() / SPB;
+        if blocks < 512 {
+            return Err("partizione troppo piccola");
+        }
+        let journal_len = (blocks / 32).clamp(64, 2048);
+        let inodes = ((blocks / 4) as u32).clamp(256, 262_144) / IPB * IPB;
+        let bitmap_len = blocks.div_ceil(BS as u64 * 8);
+        let journal_start = 1;
+        let bitmap_start = journal_start + journal_len;
+        let itable_start = bitmap_start + bitmap_len;
+        let data_start = itable_start + (inodes / IPB) as u64;
+        let zero = vec![0u8; BS];
+        // Azzera giornale, bitmap e tabella degli inode.
+        for b in journal_start..data_start {
+            Self::raw_write(&*dev, b, &zero)?;
+        }
+        let mut sbb = vec![0u8; BS];
+        sbb[0..8].copy_from_slice(MAGIC);
+        for (i, v) in [blocks, journal_start, journal_len, bitmap_start, bitmap_len, itable_start, inodes as u64, data_start, 1].iter().enumerate() {
+            sbb[8 + i * 8..16 + i * 8].copy_from_slice(&v.to_le_bytes());
+        }
+        Self::raw_write(&*dev, 0, &sbb)?;
+        let mut fs = Ufs::open(dev)?;
+        // Blocchi di metadati segnati come usati; inode 0 riservato.
+        for b in 0..data_start {
+            fs.set_bit(b, true)?;
+        }
+        let now = rtc::now().to_fat();
+        let mut root = Inode { mode: S_DIR | 0o755, uid: owner.uid, gid: owner.gid, links: 2, ctime: now, mtime: now, ..Default::default() };
+        fs.put_inode(0, &Inode { mode: 0xFFFF, ..Default::default() })?;
+        fs.write_dir_entries(&mut root, &[])?;
+        fs.put_inode(ROOT, &root)?;
+        fs.commit()
+    }
+
+    pub fn open(dev: Arc<dyn BlockDev>) -> Result<Ufs, &'static str> {
+        let b = Self::raw_read(&*dev, 0)?;
+        if &b[0..8] != MAGIC {
+            return Err("non e' un volume UFS");
+        }
+        let v = |i: usize| u64::from_le_bytes(b[8 + i * 8..16 + i * 8].try_into().unwrap());
+        let sb = Super {
+            blocks: v(0),
+            journal_start: v(1),
+            journal_len: v(2),
+            bitmap_start: v(3),
+            bitmap_len: v(4),
+            itable_start: v(5),
+            inodes: v(6) as u32,
+            data_start: v(7),
+            seq: v(8),
+        };
+        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0 };
+        fs.replay()?;
+        Ok(fs)
+    }
+
+    // ---- giornale ----
+
+    /// Al montaggio: se nel giornale c'e' una transazione completa (con commit), la riapplica.
+    fn replay(&mut self) -> Result<(), &'static str> {
+        let js = self.sb.journal_start;
+        let desc = Self::raw_read(&*self.dev, js)?;
+        if u32::from_le_bytes(desc[0..4].try_into().unwrap()) != J_DESC {
+            return Ok(());
+        }
+        let seq = u64::from_le_bytes(desc[4..12].try_into().unwrap());
+        let n = u32::from_le_bytes(desc[12..16].try_into().unwrap()) as u64;
+        if n == 0 || n + 2 > self.sb.journal_len {
+            return Ok(());
+        }
+        let commit = Self::raw_read(&*self.dev, js + 1 + n)?;
+        let ok = u32::from_le_bytes(commit[0..4].try_into().unwrap()) == J_COMMIT && u64::from_le_bytes(commit[4..12].try_into().unwrap()) == seq;
+        if ok {
+            for i in 0..n {
+                let target = u64::from_le_bytes(desc[16 + i as usize * 8..24 + i as usize * 8].try_into().unwrap());
+                let data = Self::raw_read(&*self.dev, js + 1 + i)?;
+                Self::raw_write(&*self.dev, target, &data)?;
+            }
+            self.replayed = n as usize;
+        }
+        // Transazione completata o incompleta: in entrambi i casi il giornale si svuota.
+        Self::raw_write(&*self.dev, js, &vec![0u8; BS])?;
+        Ok(())
+    }
+
+    /// Scrive la transazione: giornale, commit, blocchi al loro posto, giornale vuoto.
+    pub fn commit(&mut self) -> Result<(), &'static str> {
+        if self.txn.is_empty() {
+            return Ok(());
+        }
+        let blocks: Vec<(u64, Vec<u8>)> = core::mem::take(&mut self.txn).into_iter().collect();
+        let max = ((self.sb.journal_len - 2) as usize).min((BS - 16) / 8);
+        for chunk in blocks.chunks(max) {
+            self.sb.seq += 1;
+            let js = self.sb.journal_start;
+            let mut desc = vec![0u8; BS];
+            desc[0..4].copy_from_slice(&J_DESC.to_le_bytes());
+            desc[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
+            desc[12..16].copy_from_slice(&(chunk.len() as u32).to_le_bytes());
+            for (i, (b, data)) in chunk.iter().enumerate() {
+                desc[16 + i * 8..24 + i * 8].copy_from_slice(&b.to_le_bytes());
+                Self::raw_write(&*self.dev, js + 1 + i as u64, data)?;
+            }
+            Self::raw_write(&*self.dev, js, &desc)?;
+            let mut commit = vec![0u8; BS];
+            commit[0..4].copy_from_slice(&J_COMMIT.to_le_bytes());
+            commit[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
+            Self::raw_write(&*self.dev, js + 1 + chunk.len() as u64, &commit)?;
+            for (b, data) in chunk {
+                Self::raw_write(&*self.dev, *b, data)?;
+            }
+            Self::raw_write(&*self.dev, js, &vec![0u8; BS])?;
+        }
+        Ok(())
+    }
+
+    fn abort(&mut self) {
+        self.txn.clear();
+    }
+
+    fn rb(&self, b: u64) -> Result<Vec<u8>, &'static str> {
+        if let Some(d) = self.txn.get(&b) {
+            return Ok(d.clone());
+        }
+        Self::raw_read(&*self.dev, b)
+    }
+
+    fn wb(&mut self, b: u64, data: Vec<u8>) {
+        self.txn.insert(b, data);
+    }
+
+    // ---- bitmap e inode ----
+
+    fn set_bit(&mut self, b: u64, used: bool) -> Result<(), &'static str> {
+        let blk = self.sb.bitmap_start + b / (BS as u64 * 8);
+        let mut d = self.rb(blk)?;
+        let i = (b % (BS as u64 * 8)) as usize;
+        if used {
+            d[i / 8] |= 1 << (i % 8);
+        } else {
+            d[i / 8] &= !(1 << (i % 8));
+        }
+        self.wb(blk, d);
+        Ok(())
+    }
+
+    fn alloc_block(&mut self) -> Result<u64, &'static str> {
+        for k in 0..self.sb.bitmap_len {
+            let blk = self.sb.bitmap_start + k;
+            let d = self.rb(blk)?;
+            for (byte_i, &byte) in d.iter().enumerate() {
+                if byte != 0xFF {
+                    for bit in 0..8 {
+                        if byte & (1 << bit) == 0 {
+                            let b = k * BS as u64 * 8 + byte_i as u64 * 8 + bit as u64;
+                            if b >= self.sb.blocks {
+                                return Err("spazio esaurito");
+                            }
+                            self.set_bit(b, true)?;
+                            self.wb(b, vec![0u8; BS]);
+                            return Ok(b);
+                        }
+                    }
+                }
+            }
+        }
+        Err("spazio esaurito")
+    }
+
+    pub fn get_inode(&self, ino: u32) -> Result<Inode, &'static str> {
+        if ino >= self.sb.inodes {
+            return Err("inode non valido");
+        }
+        let blk = self.sb.itable_start + (ino / IPB) as u64;
+        let d = self.rb(blk)?;
+        let o = (ino % IPB) as usize * INODE_SIZE;
+        Ok(Inode::load(&d[o..o + INODE_SIZE]))
+    }
+
+    fn put_inode(&mut self, ino: u32, n: &Inode) -> Result<(), &'static str> {
+        let blk = self.sb.itable_start + (ino / IPB) as u64;
+        let mut d = self.rb(blk)?;
+        let o = (ino % IPB) as usize * INODE_SIZE;
+        n.store(&mut d[o..o + INODE_SIZE]);
+        self.wb(blk, d);
+        Ok(())
+    }
+
+    fn alloc_inode(&mut self) -> Result<u32, &'static str> {
+        for ino in 2..self.sb.inodes {
+            if self.get_inode(ino)?.mode == 0 {
+                return Ok(ino);
+            }
+        }
+        Err("troppi file")
+    }
+
+    // ---- blocchi di un file ----
+
+    fn file_blocks(&self, n: &Inode) -> Result<Vec<u64>, &'static str> {
+        let count = (n.size as usize).div_ceil(BS);
+        let mut v = Vec::with_capacity(count);
+        for i in 0..count.min(DIRECT) {
+            v.push(n.direct[i]);
+        }
+        let ptrs = |d: &[u8], i: usize| u64::from_le_bytes(d[i * 8..i * 8 + 8].try_into().unwrap());
+        if count > DIRECT && n.indirect != 0 {
+            let d = self.rb(n.indirect)?;
+            for i in 0..(count - DIRECT).min(PTRS) {
+                v.push(ptrs(&d, i));
+            }
+        }
+        if count > DIRECT + PTRS && n.dindirect != 0 {
+            let dd = self.rb(n.dindirect)?;
+            let rest = count - DIRECT - PTRS;
+            for j in 0..rest.div_ceil(PTRS) {
+                let d = self.rb(ptrs(&dd, j))?;
+                for i in 0..(rest - j * PTRS).min(PTRS) {
+                    v.push(ptrs(&d, i));
+                }
+            }
+        }
+        Ok(v)
+    }
+
+    fn free_blocks(&mut self, n: &mut Inode) -> Result<(), &'static str> {
+        for b in self.file_blocks(n)? {
+            self.set_bit(b, false)?;
+        }
+        if n.indirect != 0 {
+            self.set_bit(n.indirect, false)?;
+        }
+        if n.dindirect != 0 {
+            let dd = self.rb(n.dindirect)?;
+            let count = (n.size as usize).div_ceil(BS);
+            if count > DIRECT + PTRS {
+                for j in 0..(count - DIRECT - PTRS).div_ceil(PTRS) {
+                    self.set_bit(u64::from_le_bytes(dd[j * 8..j * 8 + 8].try_into().unwrap()), false)?;
+                }
+            }
+            self.set_bit(n.dindirect, false)?;
+        }
+        n.direct = [0; DIRECT];
+        n.indirect = 0;
+        n.dindirect = 0;
+        n.size = 0;
+        Ok(())
+    }
+
+    fn set_content(&mut self, n: &mut Inode, data: &[u8]) -> Result<(), &'static str> {
+        self.free_blocks(n)?;
+        let count = data.len().div_ceil(BS);
+        if count > DIRECT + PTRS + PTRS * PTRS {
+            return Err("file troppo grande");
+        }
+        let mut blocks = Vec::with_capacity(count);
+        for i in 0..count {
+            let b = self.alloc_block()?;
+            let mut buf = vec![0u8; BS];
+            let s = i * BS;
+            let e = (s + BS).min(data.len());
+            buf[..e - s].copy_from_slice(&data[s..e]);
+            self.wb(b, buf);
+            blocks.push(b);
+        }
+        for i in 0..count.min(DIRECT) {
+            n.direct[i] = blocks[i];
+        }
+        let put = |d: &mut [u8], i: usize, v: u64| d[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+        if count > DIRECT {
+            n.indirect = self.alloc_block()?;
+            let mut d = vec![0u8; BS];
+            for i in 0..(count - DIRECT).min(PTRS) {
+                put(&mut d, i, blocks[DIRECT + i]);
+            }
+            self.wb(n.indirect, d);
+        }
+        if count > DIRECT + PTRS {
+            n.dindirect = self.alloc_block()?;
+            let mut dd = vec![0u8; BS];
+            let rest = &blocks[DIRECT + PTRS..];
+            for (j, group) in rest.chunks(PTRS).enumerate() {
+                let ib = self.alloc_block()?;
+                let mut d = vec![0u8; BS];
+                for (i, &b) in group.iter().enumerate() {
+                    put(&mut d, i, b);
+                }
+                self.wb(ib, d);
+                put(&mut dd, j, ib);
+            }
+            self.wb(n.dindirect, dd);
+        }
+        n.size = data.len() as u64;
+        n.mtime = rtc::now().to_fat();
+        Ok(())
+    }
+
+    fn content(&self, n: &Inode) -> Result<Vec<u8>, &'static str> {
+        let mut out = Vec::with_capacity(n.size as usize);
+        for b in self.file_blocks(n)? {
+            out.extend_from_slice(&self.rb(b)?);
+        }
+        out.truncate(n.size as usize);
+        Ok(out)
+    }
+
+    // ---- cartelle ----
+
+    fn dir_entries(&self, n: &Inode) -> Result<Vec<DirEntry>, &'static str> {
+        let data = self.content(n)?;
+        let mut v = Vec::new();
+        for e in data.chunks(DENT) {
+            let ino = u32::from_le_bytes(e[0..4].try_into().unwrap());
+            let len = e[4] as usize;
+            if ino != 0 && len > 0 && 5 + len <= DENT {
+                v.push(DirEntry { name: String::from_utf8_lossy(&e[5..5 + len]).into_owned(), ino });
+            }
+        }
+        Ok(v)
+    }
+
+    fn write_dir_entries(&mut self, n: &mut Inode, list: &[DirEntry]) -> Result<(), &'static str> {
+        let mut data = vec![0u8; list.len() * DENT];
+        for (i, e) in list.iter().enumerate() {
+            let o = i * DENT;
+            data[o..o + 4].copy_from_slice(&e.ino.to_le_bytes());
+            let nb = e.name.as_bytes();
+            data[o + 4] = nb.len() as u8;
+            data[o + 5..o + 5 + nb.len()].copy_from_slice(nb);
+        }
+        self.set_content(n, &data)
+    }
+
+    fn allowed(n: &Inode, who: Cred, want: u16) -> bool {
+        if who.uid == 0 {
+            return true;
+        }
+        let bits = if who.uid == n.uid {
+            n.mode >> 6
+        } else if who.gid == n.gid {
+            n.mode >> 3
+        } else {
+            n.mode
+        } & 7;
+        bits & want == want
+    }
+
+    fn lookup(&self, path: &str, who: Cred) -> Result<(u32, Inode), &'static str> {
+        let mut ino = ROOT;
+        let mut n = self.get_inode(ROOT)?;
+        for part in path.split('/').filter(|p| !p.is_empty()) {
+            if !n.is_dir() {
+                return Err("non e' una cartella");
+            }
+            if !Self::allowed(&n, who, X) {
+                return Err("permesso negato");
+            }
+            let e = self.dir_entries(&n)?.into_iter().find(|e| e.name == part).ok_or("file non trovato")?;
+            ino = e.ino;
+            n = self.get_inode(ino)?;
+        }
+        Ok((ino, n))
+    }
+
+    fn split(path: &str) -> (String, String) {
+        let p = path.trim_end_matches('/');
+        match p.rfind('/') {
+            Some(i) => (String::from(if i == 0 { "/" } else { &p[..i] }), String::from(&p[i + 1..])),
+            None => (String::from("/"), String::from(p)),
+        }
+    }
+
+    fn check_name(name: &str) -> Result<(), &'static str> {
+        if name.is_empty() || name.len() > DENT - 5 || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+            return Err("nome non valido");
+        }
+        Ok(())
+    }
+
+    // ---- operazioni pubbliche ----
+
+    pub fn list(&self, path: &str, who: Cred) -> Result<Vec<(DirEntry, Inode)>, &'static str> {
+        let (_, n) = self.lookup(path, who)?;
+        if !n.is_dir() {
+            return Err("non e' una cartella");
+        }
+        if !Self::allowed(&n, who, R) {
+            return Err("permesso negato");
+        }
+        let mut out = Vec::new();
+        for e in self.dir_entries(&n)? {
+            let i = self.get_inode(e.ino)?;
+            out.push((e, i));
+        }
+        Ok(out)
+    }
+
+    pub fn stat(&self, path: &str, who: Cred) -> Result<Inode, &'static str> {
+        Ok(self.lookup(path, who)?.1)
+    }
+
+    pub fn read(&self, path: &str, who: Cred) -> Result<Vec<u8>, &'static str> {
+        let (_, n) = self.lookup(path, who)?;
+        if n.is_dir() {
+            return Err("e' una cartella");
+        }
+        if !Self::allowed(&n, who, R) {
+            return Err("permesso negato");
+        }
+        self.content(&n)
+    }
+
+    fn create(&mut self, path: &str, who: Cred, mode: u16, data: Option<&[u8]>) -> Result<(), &'static str> {
+        let (parent, name) = Self::split(path);
+        Self::check_name(&name)?;
+        let (pino, mut pn) = self.lookup(&parent, who)?;
+        if !pn.is_dir() {
+            return Err("non e' una cartella");
+        }
+        if !Self::allowed(&pn, who, W | X) {
+            return Err("permesso negato");
+        }
+        let mut list = self.dir_entries(&pn)?;
+        if list.iter().any(|e| e.name == name) {
+            return Err("esiste gia'");
+        }
+        let ino = self.alloc_inode()?;
+        let now = rtc::now().to_fat();
+        let mut n = Inode { mode, uid: who.uid, gid: who.gid, links: 1, ctime: now, mtime: now, ..Default::default() };
+        if mode & 0o170000 == S_DIR {
+            n.links = 2;
+            self.write_dir_entries(&mut n, &[])?;
+        } else if let Some(d) = data {
+            self.set_content(&mut n, d)?;
+        }
+        self.put_inode(ino, &n)?;
+        list.push(DirEntry { name, ino });
+        self.write_dir_entries(&mut pn, &list)?;
+        pn.mtime = now;
+        self.put_inode(pino, &pn)
+    }
+
+    fn txn<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, &'static str>) -> Result<T, &'static str> {
+        match f(self) {
+            Ok(v) => {
+                self.commit()?;
+                Ok(v)
+            }
+            Err(e) => {
+                self.abort();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn mkdir(&mut self, path: &str, who: Cred, perm: u16) -> Result<(), &'static str> {
+        self.txn(|fs| fs.create(path, who, S_DIR | (perm & 0o777), None))
+    }
+
+    pub fn write(&mut self, path: &str, who: Cred, data: &[u8]) -> Result<(), &'static str> {
+        self.txn(|fs| match fs.lookup(path, who) {
+            Ok((ino, mut n)) => {
+                if n.is_dir() {
+                    return Err("e' una cartella");
+                }
+                if !Self::allowed(&n, who, W) {
+                    return Err("permesso negato");
+                }
+                fs.set_content(&mut n, data)?;
+                fs.put_inode(ino, &n)
+            }
+            Err("file non trovato") => fs.create(path, who, S_FILE | 0o644, Some(data)),
+            Err(e) => Err(e),
+        })
+    }
+
+    pub fn remove(&mut self, path: &str, who: Cred) -> Result<(), &'static str> {
+        self.txn(|fs| fs.remove_inner(path, who))
+    }
+
+    fn remove_inner(&mut self, path: &str, who: Cred) -> Result<(), &'static str> {
+        let (parent, name) = Self::split(path);
+        let (pino, mut pn) = self.lookup(&parent, who)?;
+        if !Self::allowed(&pn, who, W | X) {
+            return Err("permesso negato");
+        }
+        let (ino, mut n) = self.lookup(path, who)?;
+        if ino == ROOT {
+            return Err("non si puo' eliminare la radice");
+        }
+        if n.is_dir() {
+            for e in self.dir_entries(&n)? {
+                let child = if path.ends_with('/') { alloc::format!("{path}{}", e.name) } else { alloc::format!("{path}/{}", e.name) };
+                self.remove_inner(&child, who)?;
+            }
+            n = self.get_inode(ino)?;
+        }
+        self.free_blocks(&mut n)?;
+        self.put_inode(ino, &Inode::default())?;
+        let list: Vec<DirEntry> = self.dir_entries(&pn)?.into_iter().filter(|e| e.name != name).collect();
+        self.write_dir_entries(&mut pn, &list)?;
+        self.put_inode(pino, &pn)
+    }
+
+    pub fn rename(&mut self, path: &str, new_name: &str, who: Cred) -> Result<(), &'static str> {
+        Self::check_name(new_name)?;
+        self.txn(|fs| {
+            let (parent, name) = Self::split(path);
+            let (pino, mut pn) = fs.lookup(&parent, who)?;
+            if !Self::allowed(&pn, who, W | X) {
+                return Err("permesso negato");
+            }
+            let mut list = fs.dir_entries(&pn)?;
+            if list.iter().any(|e| e.name == new_name) {
+                return Err("esiste gia'");
+            }
+            let e = list.iter_mut().find(|e| e.name == name).ok_or("file non trovato")?;
+            e.name = String::from(new_name);
+            fs.write_dir_entries(&mut pn, &list)?;
+            fs.put_inode(pino, &pn)
+        })
+    }
+
+    /// Cambia i permessi: solo il proprietario o l'amministratore.
+    pub fn chmod(&mut self, path: &str, perm: u16, who: Cred) -> Result<(), &'static str> {
+        self.txn(|fs| {
+            let (ino, mut n) = fs.lookup(path, who)?;
+            if who.uid != 0 && who.uid != n.uid {
+                return Err("solo il proprietario puo' cambiare i permessi");
+            }
+            n.mode = (n.mode & 0o170000) | (perm & 0o777);
+            fs.put_inode(ino, &n)
+        })
+    }
+
+    pub fn chown(&mut self, path: &str, uid: u16, gid: u16, who: Cred) -> Result<(), &'static str> {
+        self.txn(|fs| {
+            if who.uid != 0 {
+                return Err("solo l'amministratore puo' cambiare il proprietario");
+            }
+            let (ino, mut n) = fs.lookup(path, who)?;
+            n.uid = uid;
+            n.gid = gid;
+            fs.put_inode(ino, &n)
+        })
+    }
+
+    pub fn usage(&self) -> Result<(u64, u64), &'static str> {
+        let mut used = 0u64;
+        for k in 0..self.sb.bitmap_len {
+            for &byte in self.rb(self.sb.bitmap_start + k)?.iter() {
+                used += byte.count_ones() as u64;
+            }
+        }
+        Ok((self.sb.blocks * BS as u64, used.min(self.sb.blocks) * BS as u64))
+    }
+
+    /// Test del giornale: scrive solo la meta' "giornale + commit" di una transazione
+    /// e si ferma come se mancasse la corrente. Al prossimo montaggio va rigiocata.
+    pub fn simulate_crash(&mut self, path: &str, who: Cred, data: &[u8]) -> Result<usize, &'static str> {
+        let r = match self.lookup(path, who) {
+            Ok((ino, mut n)) => self.set_content(&mut n, data).and_then(|_| self.put_inode(ino, &n)),
+            Err(_) => self.create(path, who, S_FILE | 0o644, Some(data)),
+        };
+        r?;
+        let blocks: Vec<(u64, Vec<u8>)> = core::mem::take(&mut self.txn).into_iter().collect();
+        if blocks.len() + 2 > self.sb.journal_len as usize {
+            return Err("transazione troppo grande per il test");
+        }
+        self.sb.seq += 1;
+        let js = self.sb.journal_start;
+        let mut desc = vec![0u8; BS];
+        desc[0..4].copy_from_slice(&J_DESC.to_le_bytes());
+        desc[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
+        desc[12..16].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
+        for (i, (b, d)) in blocks.iter().enumerate() {
+            desc[16 + i * 8..24 + i * 8].copy_from_slice(&b.to_le_bytes());
+            Self::raw_write(&*self.dev, js + 1 + i as u64, d)?;
+        }
+        Self::raw_write(&*self.dev, js, &desc)?;
+        let mut commit = vec![0u8; BS];
+        commit[0..4].copy_from_slice(&J_COMMIT.to_le_bytes());
+        commit[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
+        Self::raw_write(&*self.dev, js + 1 + blocks.len() as u64, &commit)?;
+        Ok(blocks.len())
+    }
+}

@@ -35,6 +35,7 @@ pub fn run(info: BootInfo) -> ! {
             got = true;
             if let Ok(Some(ev)) = kb.add_byte(sc) {
                 if let Some(key) = kb.process_keyevent(ev) {
+                    crate::gui::on_key();
                     cursor(false);
                     match key {
                         DecodedKey::Unicode('\n') | DecodedKey::RawKey(KeyCode::Return) => {
@@ -108,7 +109,7 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }
         "colori" => colors(),
-        "programmi" | "ls" => {
+        "programmi" => {
             for (n, d, img) in crate::programs::PROGRAMS {
                 set_color(ACCENT);
                 kprint!("  {:<12}", n);
@@ -141,7 +142,101 @@ fn execute(cmd: &str, info: &BootInfo) {
                 c.clear();
             }
         }),
-        "riavvia" | "reboot" => reboot(),
+        "riavvia" | "reboot" => {
+            kprintln!("Riavvio...");
+            crate::reboot()
+        }
+        "ls" | "dir" => fs_ls(if arg.is_empty() { "/" } else { arg }),
+        "cat" | "leggi" => match crate::vfs::with(|v| v.read(arg)) {
+            Ok(d) => kprintln!("{}", String::from_utf8_lossy(&d[..d.len().min(4096)])),
+            Err(e) => err(e),
+        },
+        "rinomina" => match arg.split_once(' ') {
+            Some((p, n)) => report(crate::vfs::with(|v| v.rename(p, n))),
+            None => err("uso: rinomina <percorso> <nuovo nome>"),
+        },
+        "mkdir" => report(crate::vfs::with(|v| v.mkdir(arg))),
+        "rm" => report(crate::vfs::with(|v| v.remove(arg))),
+        "scrivi" => match arg.split_once(' ') {
+            Some((p, t)) => report(crate::vfs::with(|v| v.write(p, alloc::format!("{t}\n").as_bytes()))),
+            None => err("uso: scrivi <percorso> <testo>"),
+        },
+        "permessi" | "chmod" => match arg.split_once(' ') {
+            Some((m, p)) => match u16::from_str_radix(m, 8) {
+                Ok(perm) => report(crate::vfs::with(|v| v.chmod(p, perm))),
+                Err(_) => err("uso: permessi <ottale, es. 640> <percorso>"),
+            },
+            None => err("uso: permessi <ottale, es. 640> <percorso>"),
+        },
+        "chi" | "whoami" => {
+            let c = crate::vfs::with(|v| v.cred);
+            kprintln!("{} (uid {}, gid {})", crate::vfs::user_name(c.uid), c.uid, c.gid);
+        }
+        "admin" => {
+            let now_admin = crate::vfs::with(|v| {
+                v.cred = if v.cred.uid == 0 { crate::vfs::USER } else { crate::ufs::ROOT_CRED };
+                v.cred.uid == 0
+            });
+            kprintln!("{}", if now_admin { "Ora sei amministratore: attenzione, puoi modificare i file di sistema." } else { "Sei tornato utente normale." });
+        }
+        "dischi" => {
+            for d in crate::ide::DRIVES.lock().iter() {
+                kprintln!("  {:?} {:<28} {} MiB", d.kind, d.model, d.sectors / 2048);
+            }
+        }
+        "installa" => match crate::install::can_install() {
+            Err(e) => err(&e),
+            Ok(d) if arg == "conferma" => {
+                kprintln!("Installo su {} ({} MiB)...", d.model, d.sectors / 2048);
+                crate::install::start();
+                let mut last = String::new();
+                while crate::install::tick() {
+                    if let Some((t, p)) = crate::install::progress_text() {
+                        let line = alloc::format!("  {} ({}%)", t, p);
+                        if line != last {
+                            kprintln!("{}", line);
+                            last = line;
+                        }
+                    }
+                }
+                if let Some((t, _)) = crate::install::progress_text() {
+                    kprintln!("{}", t);
+                }
+            }
+            Ok(d) => {
+                set_color(WARN);
+                kprintln!("Il disco {} ({} MiB) verra' cancellato del tutto.", d.model, d.sectors / 2048);
+                set_color(FG);
+                kprintln!("Scrivi 'installa conferma' per procedere, oppure usa la Plancia.");
+            }
+        },
+        "versioni" => match crate::install::read_slots() {
+            Some(sl) => {
+                let booted = crate::install::BOOT_SLOT.lock().unwrap_or('?');
+                kprintln!("Slot A: {}{}", sl.a, if booted == 'a' { "  (in uso)" } else { "" });
+                kprintln!("Slot B: {}{}", sl.b, if booted == 'b' { "  (in uso)" } else { "" });
+                kprintln!("Al prossimo avvio: slot {}", sl.active.to_ascii_uppercase());
+                if let Some(v) = crate::install::cd_version() {
+                    kprintln!("Nel CD: versione {}", v);
+                }
+            }
+            None => err("il sistema non e' installato su disco"),
+        },
+        "cambiaslot" => match crate::install::rollback() {
+            Ok(m) => kprintln!("{}", m),
+            Err(e) => err(e),
+        },
+        "aggiorna" => match crate::install::update_from_cd() {
+            Ok(m) => kprintln!("{}", m),
+            Err(e) => err(e),
+        },
+        "provagiornale" => {
+            let r = crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.simulate_crash("/registro/prova.txt", crate::ufs::ROOT_CRED, b"scritto durante un crash simulato\n"));
+            match r {
+                Ok(n) => kprintln!("Scritti giornale e commit ({} blocchi) senza aggiornare il file system. Riavvia: il giornale verra' rigiocato e /sistema/registro/prova.txt apparira'.", n),
+                Err(e) => err(e),
+            }
+        }
         "spegni" | "shutdown" => shutdown(),
         "panico" => panic!("panico richiesto dall'utente (test del gestore errori)"),
         "int3" => x86_64::instructions::interrupts::int3(),
@@ -154,7 +249,22 @@ fn execute(cmd: &str, info: &BootInfo) {
 }
 
 fn help() {
-    let cmds: [(&str, &str); 18] = [
+    let cmds: [(&str, &str); 33] = [
+        ("versioni", "mostra le versioni negli slot A e B"),
+        ("cambiaslot", "al prossimo avvio usa l'altro slot"),
+        ("installa", "installa il sistema sul disco (come la Plancia)"),
+        ("aggiorna", "aggiorna dal CD nello slot libero"),
+        ("rinomina <p> <nome>", "rinomina un file o una cartella"),
+        ("ls <percorso>", "elenca una cartella (/dati, /sistema, /avvio, /cd)"),
+        ("cat <file>", "mostra il contenuto di un file"),
+        ("scrivi <file> <testo>", "crea o sovrascrive un file"),
+        ("mkdir <percorso>", "crea una cartella"),
+        ("rm <percorso>", "elimina un file o una cartella"),
+        ("permessi <ottale> <p>", "cambia i permessi (solo in /sistema)"),
+        ("chi", "mostra l'utente attuale"),
+        ("admin", "passa da utente ad amministratore e viceversa"),
+        ("dischi", "elenca dischi e lettori"),
+        ("provagiornale", "simula un crash per provare il journaling"),
         ("aiuto", "mostra questo elenco"),
         ("programmi", "elenca i programmi utente disponibili"),
         ("esegui <nome>", "avvia un programma come processo in ring 3"),
@@ -206,8 +316,37 @@ fn ps() {
     kprintln!("  Cambi di contesto totali: {}", rows.1);
 }
 
+fn err(e: &str) {
+    set_color(WARN);
+    kprintln!("Errore: {}", e);
+    set_color(FG);
+}
+
+fn report(r: Result<(), &'static str>) {
+    match r {
+        Ok(()) => kprintln!("Fatto."),
+        Err(e) => err(e),
+    }
+}
+
+fn fs_ls(path: &str) {
+    match crate::vfs::with(|v| v.list(path)) {
+        Ok(list) => {
+            for e in list {
+                let perm = e.perm.unwrap_or_else(|| String::from(if e.is_dir { "d" } else { "-" }));
+                let owner = e.owner.map(crate::vfs::user_name).unwrap_or_default();
+                set_color(if e.is_dir { ACCENT } else { FG });
+                kprint!("  {:<24}", e.name);
+                set_color(FG);
+                kprintln!(" {:<10} {:<8} {:>10}", perm, owner, if e.is_dir { String::new() } else { alloc::format!("{}", e.size) });
+            }
+        }
+        Err(e) => err(e),
+    }
+}
+
 fn sysinfo(info: &BootInfo) {
-    kprintln!("Sistema:      OS Universale {} (Fase 1, microkernel in Rust)", env!("CARGO_PKG_VERSION"));
+    kprintln!("Sistema:      OS Universale {} (microkernel in Rust)", env!("CARGO_PKG_VERSION"));
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
     kprintln!("Schermo:      {} x {}", info.resolution.0, info.resolution.1);
@@ -295,26 +434,6 @@ fn colors() {
     }
     set_color(FG);
     kprintln!();
-}
-
-fn reboot() -> ! {
-    kprintln!("Riavvio...");
-    unsafe {
-        let mut status = Port::<u8>::new(0x64);
-        for _ in 0..100_000 {
-            if status.read() & 0x02 == 0 {
-                break;
-            }
-        }
-        status.write(0xFE);
-        // Se il controller non risponde: triple fault con una IDT vuota.
-        let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
-        x86_64::instructions::tables::lidt(&empty);
-        core::arch::asm!("int3");
-    }
-    loop {
-        hlt();
-    }
 }
 
 fn shutdown() {

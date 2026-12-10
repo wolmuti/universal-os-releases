@@ -2,7 +2,7 @@
 
 Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel.
 L'obiettivo a lungo termine è un microkernel con "personalità" che eseguono app Linux, Windows,
-Android e macOS. Stato attuale: **Fase 1 con il primo desktop**. Il kernel si avvia su macchine virtuali e PC
+Android e macOS. Stato attuale: **versione 0.4, desktop con file, installazione e aggiornamenti**. Il kernel si avvia su macchine virtuali e PC
 (BIOS e UEFI), apre un desktop grafico con finestre e mouse, esegue programmi utente separati
 in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preemptive.
 
@@ -16,7 +16,9 @@ in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preempt
 - Lettura della mappa della memoria, heap del kernel da 4 MiB, allocatore di frame fisici
 - Desktop grafico: barra superiore con orologio, dock, finestre trascinabili con il mouse
   (Terminale con la shell, Sistema, Processi aggiornata ogni secondo), doppio buffer
-- Driver del mouse PS/2
+- Driver del mouse PS/2, driver IDE per dischi e CD, orologio reale (RTC)
+- File system: exFAT (lettura e scrittura), UFS nativo con journaling e permessi, FAT e ISO 9660
+- Installazione su disco e aggiornamenti A/B senza reinstallare
 - Paginazione gestita dal kernel: ogni processo ha il proprio spazio di indirizzamento
 - Caricatore di eseguibili ELF64 (lo stesso formato di Linux)
 - Processi in ring 3, scheduler preemptive round-robin (quanto di 20 ms), sleep e yield
@@ -33,58 +35,62 @@ rispetto alla tastiera italiana; lettere, numeri, spazio e Invio funzionano norm
 
 1. Nuova macchina: nome `OS Universale`, immagine ISO `os-universale.iso`.
    Tipo **Other**, versione **Other/Unknown (64-bit)**. Spunta "Skip Unattended Installation" se compare.
-2. Hardware: memoria **256 MB** (minimo 128 MB per il desktop), **1 CPU**.
-   La casella "Enable EFI" può essere attiva o spenta: l'ISO funziona in entrambi i modi.
-3. Disco: scegli **Do Not Add a Virtual Hard Disk** (il sistema non lo usa ancora) e conferma.
-4. **Mouse (importante):** prima di avviare apri Impostazioni > Sistema > Scheda madre e imposta
-   "Dispositivo di puntamento" su **Mouse PS/2**. Con "Tavoletta USB" il cursore non si muove,
-   perché il driver USB non esiste ancora.
-5. Avvia la macchina. Dopo 3 secondi nel menu di Limine parte il kernel e dopo un attimo
-   compare il desktop.
-6. Clicca dentro la finestra della VM: VirtualBox cattura mouse e tastiera e il cursore del
-   sistema si muove. Scrivi `aiuto` e premi Invio. Per liberare il mouse premi il tasto Host
-   (di solito Ctrl destro). Se il cursore non si muove, disattiva l'integrazione del mouse
-   dal menu Input della finestra della VM (oppure Host+I).
-
-Se usi EFI e compare un errore di Secure Boot: Impostazioni > Sistema > Scheda madre,
-togli la spunta a **Enable Secure Boot**.
-
-Facoltativo, per vedere il log seriale: Impostazioni > Porte seriali > Porta 1 > Abilita,
-modalità "File grezzo", e indica un file di testo.
+2. Hardware: memoria **512 MB**, **1 CPU**. "Enable EFI" può essere attivo o spento.
+3. Disco: crea un disco virtuale nuovo da **almeno 2 GB** (serve per installare; per la sola
+   prova dal CD puoi anche non metterlo).
+4. Prima di avviare apri Impostazioni:
+   - Sistema > Scheda madre > Dispositivo di puntamento: **Mouse PS/2**.
+   - Archiviazione: disco e CD devono stare sotto un **controller IDE** (è il predefinito per
+     "Other"). Se stanno sotto SATA, aggiungi un controller IDE e spostali lì: il driver SATA
+     (AHCI) non esiste ancora.
+5. Avvia. Clicca dentro la finestra per catturare il mouse (Ctrl destro per liberarlo).
 
 ## Avvio in VMware Workstation (17.x) o VMware Player
 
-1. File > New Virtual Machine > Typical.
-2. "Installer disc image file (iso)": seleziona `os-universale.iso`.
-   VMware dirà che non riconosce il sistema operativo: va bene.
-3. Sistema guest: **Other**, versione **Other 64-bit**.
-4. Nome a piacere; disco virtuale: lascia il valore proposto (non viene usato).
-5. Customize Hardware: memoria **256 MB**, 1 processore. Chiudi e conferma con Finish.
-6. Avvia la macchina e clicca dentro: VMware cattura mouse e tastiera e il cursore del sistema
-   si muove (Ctrl+Alt per uscire). Il mouse PS/2 è già presente nelle VM VMware.
+1. File > New Virtual Machine > **Custom (advanced)**.
+2. Compatibilità predefinita; "Installer disc image file (iso)": `os-universale.iso`.
+3. Sistema guest: **Other**, versione **Other 64-bit**. Firmware: BIOS o UEFI (con UEFI togli
+   la spunta a Secure Boot).
+4. Memoria **512 MB**, 1 processore. Rete: nessuna (non serve ancora).
+5. Tipo di disco: **IDE**, nuovo disco da almeno 2 GB. Il CD di solito è già IDE: controlla in
+   Settings che "CD/DVD" sia su IDE e non su SATA.
+6. Avvia e clicca dentro per usare mouse e tastiera (Ctrl+Alt per uscire).
 
-Se in modalità UEFI l'avvio fallisce per Secure Boot: VM > Settings > Options > Advanced,
-togli la spunta a **Enable secure boot**, oppure scegli Firmware type **BIOS**.
+## Installare sul disco
 
-## Compilare da sorgente (Linux o WSL2)
+Dalla Plancia: sezione Disco > **Installa su questo disco** > conferma. In circa un minuto il
+sistema crea tre partizioni:
 
-Servono: Rust tramite rustup (il file `rust-toolchain.toml` sceglie la versione nightly),
-`git`, `make`, `gcc`, `xorriso` e, per provarlo, `qemu-system-x86_64` e `ovmf`.
+| Partizione | Formato | A cosa serve |
+| --- | --- | --- |
+| Avvio (32 MiB) | FAT16 | bootloader e due copie del sistema (slot A e B) |
+| Sistema (1/4 del disco, max 8 GB) | UFS, nativo | impostazioni e cartelle utente, con journaling e permessi |
+| Dati (il resto) | exFAT | documenti, leggibili e scrivibili da Windows, macOS, Linux e Android |
 
-```
-sudo apt install build-essential git xorriso qemu-system-x86 ovmf
-make            # crea os-universale.iso
-make run        # avvia in QEMU con BIOS
-make run-uefi   # avvia in QEMU con UEFI
-```
+Poi togli l'ISO dalla VM (o metti il disco prima del CD nell'ordine di avvio) e riavvia.
+Le impostazioni della Plancia e i file creati restano dopo lo spegnimento.
+
+## Aggiornare senza reinstallare
+
+1. Inserisci nella VM il CD di una versione più nuova, con il sistema installato già avviato.
+2. Plancia > Aggiornamenti > **Aggiorna ora** (oppure il comando `aggiorna`).
+3. Il nuovo kernel va nello slot libero (A o B) e diventa quello predefinito; partizione di
+   sistema e dati non vengono toccate. Riavvia.
+4. Se qualcosa non va: **Usa l'altro slot** (o `cambiaslot`), oppure scegli la versione
+   precedente nel menu di avvio.
 
 ## Usare il desktop
 
+- **Esplora**: a sinistra i dischi (Dati, Sistema, Avvio, CD). Doppio clic per aprire cartelle
+  e file di testo; pulsanti per nuova cartella, nuovo file, elimina; in Sistema anche "Privato"
+  per cambiare i permessi.
+- **Plancia**: il pannello di controllo. Ogni impostazione è una frase: tocca le parole
+  colorate per cambiarle (colore, sfondo, velocità del mouse, orologio, utente o
+  amministratore). Da qui si installa e si aggiorna.
 - Trascina una finestra tenendo premuto il tasto sinistro sulla sua barra del titolo.
 - Il pallino rosso in alto a destra chiude la finestra; i pulsanti del dock la riaprono
   (o la nascondono, se è già in primo piano).
-- La tastiera scrive sempre nel Terminale.
-- Con schermi più stretti di 1200 pixel si apre solo il Terminale: Sistema e Processi sono nel dock.
+- La tastiera scrive sempre nel Terminale, che si apre da solo quando premi un tasto.
 
 ## Prova rapida della Fase 1
 
@@ -114,7 +120,17 @@ kernel/src/programs.rs    programmi utente inclusi nell'immagine
 kernel/src/shell.rs       shell in italiano
 kernel/src/mouse.rs       driver del mouse PS/2
 kernel/src/gfx.rs         grafica 2D: rettangoli, trasparenze, testo
-kernel/src/gui.rs         desktop: compositore, finestre, dock, cursore
+kernel/src/gui.rs         desktop: compositore, finestre, dock, Esplora, Plancia
+kernel/src/ide.rs         driver IDE/ATA e ATAPI
+kernel/src/block.rs       dispositivi a blocchi, partizioni MBR, disco in RAM
+kernel/src/iso9660.rs     lettura del CD
+kernel/src/fat.rs         FAT16/32 della partizione di avvio
+kernel/src/exfat.rs       exFAT in lettura e scrittura
+kernel/src/ufs.rs         file system nativo con giornale e permessi
+kernel/src/vfs.rs         albero unico /cd /avvio /sistema /dati
+kernel/src/install.rs     installazione e aggiornamenti A/B
+kernel/src/settings.rs    impostazioni della Plancia
+tools/mkdisk.py           crea l'immagine di avvio copiata dall'installatore
 user/src/lib.rs           libreria di sistema per i programmi utente
 user/src/bin/*.rs         programmi utente (ciao, contatore, calcolo, intruso)
 kernel/linker.ld          il kernel vive a 0xffffffff80000000 (higher half)
@@ -123,9 +139,9 @@ limine.conf               menu di avvio
 
 ## Prossimi passi
 
-Per completare la Fase 1: IPC a messaggi e capability, recupero della memoria dei processi
-terminati, APIC al posto del PIC, avvio dei core secondari (SMP), primo driver in spazio utente
-(virtio-blk) e un file system minimo. Poi la Fase 2: la personalità Linux, che traduce le
+Driver SATA (AHCI), NVMe e USB (mouse e tastiera), rete; lettura e scrittura di NTFS ed ext4;
+cartella utente in un'immagine ext4 dentro la partizione di sistema; IPC a messaggi e
+capability, APIC e più core (SMP). Poi la Fase 2: la personalità Linux, che traduce le
 syscall Linux per eseguire programmi come busybox senza ricompilarli.
 
 ## Licenza
