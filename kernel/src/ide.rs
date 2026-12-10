@@ -21,6 +21,7 @@ pub struct Drive {
     pub kind: Kind,
     pub model: String,
     pub sectors: u64, // settori da 512 byte (ATA)
+    pub lba48: bool,
 }
 
 pub static DRIVES: Mutex<Vec<Drive>> = Mutex::new(Vec::new());
@@ -73,8 +74,20 @@ fn wait_drq(base: u16) -> Result<(), &'static str> {
         if s & BSY != 0 {
             continue;
         }
-        if s & (ERR | DF) != 0 {
-            return Err("errore del disco");
+        if s & DF != 0 {
+            return Err("guasto del dispositivo (DF)");
+        }
+        if s & ERR != 0 {
+            let e = inb(base + ERROR);
+            return Err(if e & 0x04 != 0 {
+                "comando rifiutato dal disco (ABRT)"
+            } else if e & 0x10 != 0 {
+                "settore non trovato (IDNF)"
+            } else if e & 0x40 != 0 {
+                "settore illeggibile (UNC)"
+            } else {
+                "errore del disco"
+            });
         }
         if s & DRQ != 0 {
             return Ok(());
@@ -95,7 +108,7 @@ fn ident_string(words: &[u16]) -> String {
     String::from(s.trim())
 }
 
-fn probe(base: u16, ctrl: u16, slave: bool) -> Option<(Kind, String, u64)> {
+fn probe(base: u16, ctrl: u16, slave: bool) -> Option<(Kind, String, u64, bool)> {
     outb(ctrl, 0x02); // niente interrupt: lavoriamo a polling
     outb(base + DEVSEL, if slave { 0xB0 } else { 0xA0 });
     delay400(ctrl);
@@ -128,24 +141,25 @@ fn probe(base: u16, ctrl: u16, slave: bool) -> Option<(Kind, String, u64)> {
         *w = inw(base + DATA);
     }
     let model = ident_string(&id[27..47]);
+    // LBA48 solo se il disco lo dichiara supportato (parola 83) e attivo (parola 86).
+    let lba48 = kind == Kind::Ata && (id[83] & (1 << 10)) != 0 && (id[86] & (1 << 10)) != 0;
     let sectors = match kind {
         Kind::Ata => {
-            let lba48 = (id[83] & (1 << 10)) != 0;
             let n48 = id[100] as u64 | (id[101] as u64) << 16 | (id[102] as u64) << 32 | (id[103] as u64) << 48;
             let n28 = id[60] as u64 | (id[61] as u64) << 16;
             if lba48 && n48 > 0 { n48 } else { n28 }
         }
         Kind::Atapi => 0,
     };
-    Some((kind, model, sectors))
+    Some((kind, model, sectors, lba48))
 }
 
 pub fn init() -> usize {
     let mut list = Vec::new();
     for (base, ctrl) in [(0x1F0u16, 0x3F6u16), (0x170, 0x376)] {
         for slave in [false, true] {
-            if let Some((kind, model, sectors)) = probe(base, ctrl, slave) {
-                list.push(Drive { id: list.len(), base, ctrl, slave, kind, model, sectors });
+            if let Some((kind, model, sectors, lba48)) = probe(base, ctrl, slave) {
+                list.push(Drive { id: list.len(), base, ctrl, slave, kind, model, sectors, lba48 });
             }
         }
     }
@@ -162,10 +176,34 @@ pub fn first(kind: Kind) -> Option<Drive> {
     DRIVES.lock().iter().find(|d| d.kind == kind).cloned()
 }
 
+/// LBA28 (comandi classici, supportati da tutti i dischi IDE, VMware compreso) quando
+/// l'indirizzo ci sta; LBA48 solo oltre i 128 GiB e solo se il disco lo supporta.
+fn use_lba48(d: &Drive, lba: u64, count: u16) -> Result<bool, &'static str> {
+    if lba + count as u64 <= 0x0FFF_FFFF && count <= 256 {
+        Ok(false)
+    } else if d.lba48 {
+        Ok(true)
+    } else {
+        Err("indirizzo oltre il limite LBA28 e il disco non supporta LBA48")
+    }
+}
+
+fn select_lba28(d: &Drive, lba: u64, count: u16) {
+    let base = d.base;
+    outb(base + DEVSEL, 0xE0 | if d.slave { 0x10 } else { 0 } | ((lba >> 24) & 0x0F) as u8);
+    delay400(d.ctrl);
+    outb(base + ERROR, 0);
+    outb(base + COUNT, count as u8); // 0 = 256 settori
+    outb(base + LBA0, lba as u8);
+    outb(base + LBA1, (lba >> 8) as u8);
+    outb(base + LBA2, (lba >> 16) as u8);
+}
+
 fn select_lba(d: &Drive, lba: u64, count: u16) {
     let base = d.base;
     outb(base + DEVSEL, if d.slave { 0x50 } else { 0x40 }); // LBA
     delay400(d.ctrl);
+    outb(base + ERROR, 0);
     // LBA48: prima i byte alti, poi quelli bassi.
     outb(base + COUNT, (count >> 8) as u8);
     outb(base + LBA0, (lba >> 24) as u8);
@@ -186,8 +224,13 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
             wait_not_busy(d.base)?;
-            select_lba(d, lba, n);
-            outb(d.base + STATUS, 0x24); // READ SECTORS EXT
+            if use_lba48(d, lba, n)? {
+                select_lba(d, lba, n);
+                outb(d.base + STATUS, 0x24); // READ SECTORS EXT
+            } else {
+                select_lba28(d, lba, n);
+                outb(d.base + STATUS, 0x20); // READ SECTORS
+            }
             for s in 0..n as usize {
                 wait_drq(d.base)?;
                 for i in 0..256 {
@@ -211,8 +254,14 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
             wait_not_busy(d.base)?;
-            select_lba(d, lba, n);
-            outb(d.base + STATUS, 0x34); // WRITE SECTORS EXT
+            let ext = use_lba48(d, lba, n)?;
+            if ext {
+                select_lba(d, lba, n);
+                outb(d.base + STATUS, 0x34); // WRITE SECTORS EXT
+            } else {
+                select_lba28(d, lba, n);
+                outb(d.base + STATUS, 0x30); // WRITE SECTORS
+            }
             for s in 0..n as usize {
                 wait_drq(d.base)?;
                 for i in 0..256 {
@@ -220,7 +269,12 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
                     outw(d.base + DATA, w);
                 }
             }
-            outb(d.base + STATUS, 0xEA); // FLUSH CACHE EXT
+            // Fine dell'ultimo settore, poi svuota la cache del disco.
+            let st = wait_not_busy(d.base)?;
+            if st & (ERR | DF) != 0 {
+                return Err("errore del disco in scrittura");
+            }
+            outb(d.base + STATUS, if ext { 0xEA } else { 0xE7 }); // FLUSH CACHE (EXT)
             wait_not_busy(d.base)?;
             Ok(())
         })?;
