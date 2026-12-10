@@ -12,6 +12,7 @@ pub const PIC2: u8 = PIC1 + 8;
 pub const TIMER_HZ: u64 = 100;
 
 const TIMER: u8 = PIC1;
+const _: () = assert!(TIMER == PIC1);
 const KEYBOARD: u8 = PIC1 + 1;
 
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
@@ -43,8 +44,14 @@ static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
     unsafe {
         idt.double_fault.set_handler_fn(double_fault).set_stack_index(gdt::DOUBLE_FAULT_IST);
     }
-    idt[TIMER].set_handler_fn(timer);
     idt[KEYBOARD].set_handler_fn(keyboard);
+    unsafe {
+        use x86_64::{PrivilegeLevel, VirtAddr};
+        idt[TIMER].set_handler_addr(VirtAddr::new(crate::process::timer_stub as *const () as u64));
+        idt[0x80]
+            .set_handler_addr(VirtAddr::new(crate::process::syscall_stub as *const () as u64))
+            .set_privilege_level(PrivilegeLevel::Ring3);
+    }
     idt
 });
 
@@ -70,29 +77,40 @@ extern "x86-interrupt" fn breakpoint(f: InterruptStackFrame) {
 }
 
 extern "x86-interrupt" fn divide_error(f: InterruptStackFrame) {
+    if from_user(&f) {
+        crate::process::fault_in_user("divisione per zero", f.instruction_pointer.as_u64());
+    }
     panic!("Eccezione: divisione per zero a {:?}", f.instruction_pointer);
 }
 
 extern "x86-interrupt" fn invalid_opcode(f: InterruptStackFrame) {
+    if from_user(&f) {
+        crate::process::fault_in_user("istruzione non valida", f.instruction_pointer.as_u64());
+    }
     panic!("Eccezione: istruzione non valida a {:?}", f.instruction_pointer);
 }
 
+fn from_user(f: &InterruptStackFrame) -> bool {
+    f.code_segment.0 & 3 == 3
+}
+
 extern "x86-interrupt" fn gpf(f: InterruptStackFrame, code: u64) {
+    if from_user(&f) {
+        crate::process::fault_in_user("general protection fault", f.instruction_pointer.as_u64());
+    }
     panic!("Eccezione: general protection fault (codice {code:#x}) a {:?}", f.instruction_pointer);
 }
 
 extern "x86-interrupt" fn page_fault(f: InterruptStackFrame, code: PageFaultErrorCode) {
     let addr = x86_64::registers::control::Cr2::read_raw();
+    if from_user(&f) {
+        crate::process::fault_in_user("accesso a memoria non permessa", addr);
+    }
     panic!("Eccezione: page fault all'indirizzo {addr:#x} ({code:?}) a {:?}", f.instruction_pointer);
 }
 
 extern "x86-interrupt" fn double_fault(f: InterruptStackFrame, _code: u64) -> ! {
     panic!("Eccezione: DOUBLE FAULT\n{:#?}", f);
-}
-
-extern "x86-interrupt" fn timer(_f: InterruptStackFrame) {
-    TICKS.fetch_add(1, Ordering::Relaxed);
-    unsafe { PICS.lock().notify_end_of_interrupt(TIMER) };
 }
 
 extern "x86-interrupt" fn keyboard(_f: InterruptStackFrame) {

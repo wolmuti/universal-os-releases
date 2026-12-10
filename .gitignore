@@ -3,3 +3,4 @@
 /ovmf
 /iso_root
 *.iso
+/user/target

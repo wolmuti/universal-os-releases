@@ -10,6 +10,10 @@
 extern crate alloc;
 
 mod console;
+mod elf;
+mod paging;
+mod process;
+mod programs;
 mod gdt;
 mod interrupts;
 mod memory;
@@ -98,6 +102,10 @@ extern "C" fn kmain() -> ! {
         panic!("RAM insufficiente: servono almeno 16 MiB");
     }
 
+    paging::init(hhdm);
+    process::init();
+    status(true, format_args!("Processi: scheduler round-robin, {} slot, syscall native via int 0x80", process::MAX_PROCS));
+
     x86_64::instructions::interrupts::enable();
     status(true, format_args!("Interrupt attivi: timer a {} Hz, tastiera PS/2", interrupts::TIMER_HZ));
 
@@ -135,7 +143,7 @@ fn banner() {
     kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
     kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
     set_color(FG);
-    kprintln!("Versione {} - Fase 0: microkernel in Rust", env!("CARGO_PKG_VERSION"));
+    kprintln!("Versione {} - Fase 1: processi, syscall e scheduler", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 

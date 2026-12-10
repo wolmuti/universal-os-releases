@@ -2,8 +2,9 @@
 
 Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel.
 L'obiettivo a lungo termine è un microkernel con "personalità" che eseguono app Linux, Windows,
-Android e macOS. Questa è la **Fase 0**: il kernel si avvia su PC reali e macchine virtuali
-(BIOS e UEFI), mostra una console grafica e offre una piccola shell in italiano.
+Android e macOS. Stato attuale: **Fase 1**. Il kernel si avvia su macchine virtuali e PC (BIOS e UEFI), esegue
+programmi utente separati in ring 3, ognuno con la propria memoria, li alterna con uno scheduler
+preemptive e offre una piccola shell in italiano.
 
 ## Cosa fa già
 
@@ -13,7 +14,13 @@ Android e macOS. Questa è la **Fase 0**: il kernel si avvia su PC reali e macch
 - GDT, TSS e IDT: le eccezioni della CPU vengono intercettate invece di bloccare la macchina
 - Timer di sistema a 100 Hz e tastiera PS/2 tramite interrupt
 - Lettura della mappa della memoria, heap del kernel da 4 MiB, allocatore di frame fisici
-- Shell con i comandi `aiuto`, `info`, `cpu`, `mem`, `mappa`, `tempo`, `eco`, `alloca`, `frame`,
+- Paginazione gestita dal kernel: ogni processo ha il proprio spazio di indirizzamento
+- Caricatore di eseguibili ELF64 (lo stesso formato di Linux)
+- Processi in ring 3, scheduler preemptive round-robin (quanto di 20 ms), sleep e yield
+- Chiamate di sistema native via `int 0x80`: write, exit, yield, sleep, getpid, uptime
+- Protezione: un programma che legge la memoria del kernel viene terminato, il sistema continua
+- Programmi di prova: `ciao`, `contatore`, `calcolo` (CPU al 100%), `intruso` (test di sicurezza)
+- Shell con i comandi `programmi`, `esegui <nome>`, `ps`, `uccidi <pid>`, `aiuto`, `info`, `cpu`, `mem`, `mappa`, `tempo`, `eco`, `alloca`, `frame`,
   `colori`, `pulisci`, `int3`, `riavvia`, `spegni`
 
 La tastiera usa per ora il layout americano (US): alcuni simboli sono in posizioni diverse
@@ -61,6 +68,18 @@ make run        # avvia in QEMU con BIOS
 make run-uefi   # avvia in QEMU con UEFI
 ```
 
+## Prova rapida della Fase 1
+
+```
+esegui contatore
+esegui calcolo
+ps
+esegui intruso
+```
+
+`contatore` e `calcolo` girano insieme mentre la shell resta utilizzabile; `ps` mostra i
+processi e i cambi di contesto; `intruso` viene fermato quando tenta di leggere il kernel.
+
 ## Struttura
 
 ```
@@ -70,16 +89,23 @@ kernel/src/serial.rs      porta seriale COM1
 kernel/src/gdt.rs         GDT e TSS
 kernel/src/interrupts.rs  IDT, eccezioni, PIC, timer, tastiera
 kernel/src/memory.rs      mappa della memoria, heap, frame fisici
+kernel/src/paging.rs      spazi di indirizzamento dei processi
+kernel/src/elf.rs         caricatore ELF64
+kernel/src/process.rs     processi, scheduler, chiamate di sistema
+kernel/src/programs.rs    programmi utente inclusi nell'immagine
 kernel/src/shell.rs       shell in italiano
+user/src/lib.rs           libreria di sistema per i programmi utente
+user/src/bin/*.rs         programmi utente (ciao, contatore, calcolo, intruso)
 kernel/linker.ld          il kernel vive a 0xffffffff80000000 (higher half)
 limine.conf               menu di avvio
 ```
 
-## Prossimi passi (Fase 1)
+## Prossimi passi
 
-Paginazione gestita dal kernel, processi in spazio utente (ring 3) con syscall native,
-scheduler preemptive, IPC a messaggi e capability, APIC al posto del PIC, avvio dei core
-secondari (SMP), primo driver in spazio utente (virtio-blk).
+Per completare la Fase 1: IPC a messaggi e capability, recupero della memoria dei processi
+terminati, APIC al posto del PIC, avvio dei core secondari (SMP), primo driver in spazio utente
+(virtio-blk) e un file system minimo. Poi la Fase 2: la personalità Linux, che traduce le
+syscall Linux per eseguire programmi come busybox senza ricompilarli.
 
 ## Licenza
 

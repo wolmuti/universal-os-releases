@@ -106,6 +106,34 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }
         "colori" => colors(),
+        "programmi" | "ls" => {
+            for (n, d, img) in crate::programs::PROGRAMS {
+                set_color(ACCENT);
+                kprint!("  {:<12}", n);
+                set_color(FG);
+                kprintln!("{} ({} byte, ELF64)", d, img.len());
+            }
+        }
+        "esegui" | "run" => match crate::programs::find(arg) {
+            Some(img) => match crate::process::spawn(arg, img) {
+                Ok(pid) => kprintln!("[avviato '{}' come processo {}]", arg, pid),
+                Err(e) => {
+                    set_color(WARN);
+                    kprintln!("Impossibile avviare '{}': {}", arg, e);
+                    set_color(FG);
+                }
+            },
+            None => {
+                set_color(WARN);
+                kprintln!("Programma '{}' non trovato. Scrivi 'programmi' per l'elenco.", arg);
+                set_color(FG);
+            }
+        },
+        "ps" => ps(),
+        "uccidi" | "kill" => match arg.parse::<u32>() {
+            Ok(pid) if pid > 0 && crate::process::kill(pid) => kprintln!("Processo {} terminato.", pid),
+            _ => kprintln!("Nessun processo utente con pid '{}'.", arg),
+        },
         "pulisci" | "clear" | "cls" => irq::without_interrupts(|| {
             if let Some(c) = console::CONSOLE.lock().as_mut() {
                 c.clear();
@@ -124,8 +152,12 @@ fn execute(cmd: &str, info: &BootInfo) {
 }
 
 fn help() {
-    let cmds: [(&str, &str); 14] = [
+    let cmds: [(&str, &str); 18] = [
         ("aiuto", "mostra questo elenco"),
+        ("programmi", "elenca i programmi utente disponibili"),
+        ("esegui <nome>", "avvia un programma come processo in ring 3"),
+        ("ps", "elenca i processi in esecuzione"),
+        ("uccidi <pid>", "termina un processo"),
         ("info", "informazioni sul sistema e sul boot"),
         ("cpu", "modello e caratteristiche del processore"),
         ("mem", "RAM disponibile, heap e frame usati"),
@@ -148,8 +180,32 @@ fn help() {
     }
 }
 
+fn ps() {
+    use crate::process::{SCHED, State};
+    let rows = irq::without_interrupts(|| {
+        let s = SCHED.lock();
+        let mut v: Vec<(u32, String, &'static str, u64, u64)> = Vec::new();
+        for (i, p) in s.procs.iter().enumerate() {
+            let st = match p.state {
+                State::Free => continue,
+                State::Ready if i == s.current => "in esecuzione",
+                State::Ready => "pronto",
+                State::Sleeping(_) => "dorme",
+                State::Dead => "terminato",
+            };
+            v.push((p.pid, String::from(p.name()), st, p.ticks, p.syscalls));
+        }
+        (v, s.switches)
+    });
+    kprintln!("  {:>4}  {:<12} {:<14} {:>8} {:>8}", "PID", "NOME", "STATO", "TICK", "SYSCALL");
+    for (pid, name, st, t, sc) in rows.0 {
+        kprintln!("  {:>4}  {:<12} {:<14} {:>8} {:>8}", pid, name, st, t, sc);
+    }
+    kprintln!("  Cambi di contesto totali: {}", rows.1);
+}
+
 fn sysinfo(info: &BootInfo) {
-    kprintln!("Sistema:      OS Universale {} (Fase 0, microkernel in Rust)", env!("CARGO_PKG_VERSION"));
+    kprintln!("Sistema:      OS Universale {} (Fase 1, microkernel in Rust)", env!("CARGO_PKG_VERSION"));
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
     kprintln!("Schermo:      {} x {}", info.resolution.0, info.resolution.1);

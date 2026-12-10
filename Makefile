@@ -4,7 +4,7 @@ LIMINE_BRANCH := v11.x-binary
 ISO := os-universale.iso
 KERNEL := kernel/target/x86_64-unknown-none/release/kernel
 
-.PHONY: all kernel iso run run-uefi clean distclean
+.PHONY: all user kernel iso run run-uefi clean distclean
 
 all: iso
 
@@ -12,7 +12,10 @@ limine/limine:
 	git clone --depth 1 -b $(LIMINE_BRANCH) https://github.com/limine-bootloader/limine.git limine
 	$(MAKE) -C limine
 
-kernel:
+user:
+	cd user && cargo build --release
+
+kernel: user
 	cd kernel && cargo build --release
 
 ovmf/OVMF.fd:
@@ -42,6 +45,7 @@ run-uefi: iso ovmf/OVMF.fd
 
 clean:
 	cd kernel && cargo clean
+	cd user && cargo clean
 	rm -rf iso_root $(ISO)
 
 distclean: clean
