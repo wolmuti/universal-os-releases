@@ -35,7 +35,9 @@ pub fn run(info: BootInfo) -> ! {
             got = true;
             if let Ok(Some(ev)) = kb.add_byte(sc) {
                 if let Some(key) = kb.process_keyevent(ev) {
-                    crate::gui::on_key();
+                    if crate::gui::on_key(&key) {
+                        continue;
+                    }
                     cursor(false);
                     match key {
                         DecodedKey::Unicode('\n') | DecodedKey::RawKey(KeyCode::Return) => {
@@ -69,7 +71,9 @@ pub fn run(info: BootInfo) -> ! {
             blink = t;
             cursor(t % 2 == 0);
         }
+        crate::net::poll();
         crate::gui::poll();
+        crate::gui::browser_tick();
         hlt();
     }
 }
@@ -116,9 +120,15 @@ fn execute(cmd: &str, info: &BootInfo) {
                 set_color(FG);
                 kprintln!("{} ({} byte, ELF64)", d, img.len());
             }
+            for p in crate::pkg::installed() {
+                set_color(ACCENT);
+                kprint!("  {:<12}", p.name);
+                set_color(FG);
+                kprintln!("{} (pacchetto {})", p.description, p.version);
+            }
         }
-        "esegui" | "run" => match crate::programs::find(arg) {
-            Some(img) => match crate::process::spawn(arg, img) {
+        "esegui" | "run" => match crate::programs::find(arg).map(alloc::borrow::Cow::Borrowed).or_else(|| crate::pkg::load(arg).map(alloc::borrow::Cow::Owned)) {
+            Some(img) => match crate::process::spawn(arg, &img) {
                 Ok(pid) => kprintln!("[avviato '{}' come processo {}]", arg, pid),
                 Err(e) => {
                     set_color(WARN);
@@ -133,6 +143,34 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         },
         "ps" => ps(),
+        "rete" | "net" => match arg.strip_prefix("dns") {
+            Some(list) if !list.trim().is_empty() => {
+                let ips: Vec<core::net::Ipv4Addr> = list.split_whitespace().filter_map(|a| a.parse().ok()).collect();
+                if ips.is_empty() {
+                    err("uso: rete dns <indirizzo> [altro indirizzo]");
+                } else {
+                    report(crate::net::set_dns(&ips));
+                }
+            }
+            _ => net_status(),
+        },
+        "ping" => ping(arg),
+        "risolvi" | "nslookup" => match crate::net::resolve(arg) {
+            Ok(ip) => kprintln!("{} -> {}", arg, ip),
+            Err(e) => err(e),
+        },
+        "scarica" | "wget" => download(arg),
+        "naviga" | "browser" => {
+            crate::gui::open_browser(if arg.is_empty() { None } else { Some(arg) });
+            kprintln!("Apro il Navigatore.");
+        }
+        "pacchetti" | "pkg" => packages(arg),
+        "pci" => {
+            for d in crate::pci::scan() {
+                let drv = if crate::e1000::supported(&d).is_some() { "  [driver: e1000]" } else { "" };
+                kprintln!("  {:02x}:{:02x}.{} {:04x}:{:04x} {}{}", d.bus, d.dev, d.func, d.vendor, d.device, crate::pci::class_name(d.class, d.subclass), drv);
+            }
+        }
         "uccidi" | "kill" => match arg.parse::<u32>() {
             Ok(pid) if pid > 0 && crate::process::kill(pid) => kprintln!("Processo {} terminato.", pid),
             _ => kprintln!("Nessun processo utente con pid '{}'.", arg),
@@ -249,7 +287,18 @@ fn execute(cmd: &str, info: &BootInfo) {
 }
 
 fn help() {
-    let cmds: [(&str, &str); 33] = [
+    let cmds: [(&str, &str); 44] = [
+        ("rete", "stato della rete (indirizzo, gateway, DNS)"),
+        ("rete dns <ip>", "usa un server DNS a scelta, es. rete dns 1.1.1.1"),
+        ("ping <host>", "verifica se un computer risponde"),
+        ("risolvi <nome>", "trova l'indirizzo IP di un nome (DNS)"),
+        ("scarica <url> <file>", "scarica un file da internet"),
+        ("naviga <indirizzo>", "apre una pagina nel Navigatore"),
+        ("pacchetti", "elenca i programmi installabili"),
+        ("pacchetti installa <n>", "installa un programma"),
+        ("pacchetti rimuovi <n>", "disinstalla un programma"),
+        ("pacchetti sorgente <url>", "aggiunge un deposito di pacchetti"),
+        ("pci", "elenca le periferiche PCI"),
         ("versioni", "mostra le versioni negli slot A e B"),
         ("cambiaslot", "al prossimo avvio usa l'altro slot"),
         ("installa", "installa il sistema sul disco (come la Plancia)"),
@@ -314,6 +363,139 @@ fn ps() {
         kprintln!("  {:>4}  {:<12} {:<14} {:>8} {:>8}", pid, name, st, t, sc);
     }
     kprintln!("  Cambi di contesto totali: {}", rows.1);
+}
+
+fn net_status() {
+    let Some(s) = crate::net::status() else {
+        err("nessuna scheda di rete supportata (in VirtualBox/VMware usa una scheda Intel PRO/1000 o e1000)");
+        return;
+    };
+    kprintln!("  Scheda:   {}", s.nic);
+    kprintln!("  MAC:      {}", s.mac);
+    kprintln!("  Cavo:     {}", if s.link { alloc::format!("collegato, {} Mbit/s", s.speed) } else { String::from("scollegato") });
+    match s.ip {
+        Some(ip) => kprintln!("  Indirizzo: {}", ip),
+        None => kprintln!("  Indirizzo: in attesa del DHCP..."),
+    }
+    if let Some(g) = s.gateway {
+        kprintln!("  Gateway:  {}", g);
+    }
+    if !s.dns.is_empty() {
+        let d: Vec<String> = s.dns.iter().map(|a| alloc::format!("{a}")).collect();
+        kprintln!("  DNS:      {}", d.join(", "));
+    }
+    kprintln!("  Pacchetti: {} ricevuti, {} inviati", s.rx, s.tx);
+}
+
+fn ping(host: &str) {
+    if host.is_empty() {
+        return err("uso: ping <nome o indirizzo>");
+    }
+    let ip = match crate::net::resolve(host) {
+        Ok(ip) => ip,
+        Err(e) => return err(e),
+    };
+    kprintln!("Ping {} ({}):", host, ip);
+    let mut ok = 0;
+    for seq in 1..=4u16 {
+        match crate::net::ping(ip, seq) {
+            Ok(Some(ms)) => {
+                ok += 1;
+                kprintln!("  risposta da {}: seq={} tempo={} ms", ip, seq, ms);
+            }
+            Ok(None) => kprintln!("  seq={}: nessuna risposta", seq),
+            Err(e) => return err(e),
+        }
+    }
+    kprintln!("{} risposte su 4", ok);
+}
+
+fn download(arg: &str) {
+    let Some((url, path)) = arg.split_once(' ') else {
+        return err("uso: scarica <url> <percorso>, es. scarica example.com /dati/pagina.html");
+    };
+    kprintln!("Scarico {}...", url);
+    let mut last = 0;
+    let r = crate::http::get(url, &mut |n| {
+        if n / 262_144 != last {
+            last = n / 262_144;
+            kprintln!("  {} KiB", n / 1024);
+        }
+    });
+    match r {
+        Ok(r) if r.status == 200 => {
+            kprintln!("Ricevuti {} byte ({}).", r.body.len(), r.header("content-type").unwrap_or("tipo sconosciuto"));
+            report(crate::vfs::with(|v| v.write(path.trim(), &r.body)));
+        }
+        Ok(r) => err(&alloc::format!("il server ha risposto {} {}", r.status, crate::http::status_text(r.status))),
+        Err(e) => err(&e),
+    }
+}
+
+fn packages(arg: &str) {
+    let (cmd, name) = match arg.split_once(' ') {
+        Some((a, b)) => (a, b.trim()),
+        None => (arg, ""),
+    };
+    match cmd {
+        "" | "elenco" | "cerca" => {
+            let (all, errors) = crate::pkg::available();
+            let inst = crate::pkg::installed();
+            for e in errors {
+                set_color(WARN);
+                kprintln!("  deposito non raggiungibile: {}", e);
+                set_color(FG);
+            }
+            if all.is_empty() {
+                kprintln!("Nessun pacchetto disponibile.");
+            }
+            for p in all.iter().filter(|p| name.is_empty() || p.name.contains(name) || p.description.contains(name)) {
+                set_color(ACCENT);
+                kprint!("  {:<14}", p.name);
+                set_color(FG);
+                let mark = if inst.iter().any(|q| q.name == p.name) { "  [installato]" } else { "" };
+                kprintln!("{} {} ({}){}", p.version, p.description, p.source, mark);
+            }
+            kprintln!("Per installare: pacchetti installa <nome>");
+        }
+        "installa" | "install" => {
+            if name.is_empty() {
+                return err("uso: pacchetti installa <nome>");
+            }
+            kprintln!("Installo {}...", name);
+            match crate::pkg::install(name, &mut |_| {}) {
+                Ok(p) => {
+                    set_color(OK);
+                    kprintln!("Installato {} {}. Avvialo con: esegui {}", p.name, p.version, p.name);
+                    set_color(FG);
+                }
+                Err(e) => err(&e),
+            }
+        }
+        "rimuovi" | "remove" => match crate::pkg::remove(name) {
+            Ok(()) => kprintln!("Rimosso {}.", name),
+            Err(e) => err(&e),
+        },
+        "installati" => {
+            let l = crate::pkg::installed();
+            if l.is_empty() {
+                kprintln!("Nessun pacchetto installato.");
+            }
+            for p in l {
+                kprintln!("  {:<14}{} {}", p.name, p.version, p.description);
+            }
+        }
+        "sorgente" | "deposito" => match crate::pkg::add_source(name) {
+            Ok(()) => kprintln!("Deposito aggiunto: {}", name),
+            Err(e) => err(&e),
+        },
+        "sorgenti" | "depositi" => {
+            for s in crate::pkg::sources() {
+                kprintln!("  {}", if s == "cd" { "cd (cartella /cd/pacchetti, copiata in /sistema/pacchetti all'installazione)" } else { &s });
+            }
+        }
+        _ => err("uso: pacchetti [elenco|installa|rimuovi|installati|sorgente|sorgenti]"),
+    }
 }
 
 fn err(e: &str) {

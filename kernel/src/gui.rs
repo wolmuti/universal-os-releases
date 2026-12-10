@@ -4,7 +4,8 @@
 use crate::console::{self, Console};
 use crate::gfx::{Canvas, FONT_H, blend, rgb, text_width};
 use crate::settings::{self, SETTINGS};
-use crate::{install, interrupts, mouse, process, rtc, vfs};
+use crate::{html, http, install, interrupts, mouse, net, process, rtc, vfs};
+use pc_keyboard::{DecodedKey, KeyCode};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -40,6 +41,7 @@ enum Kind {
     Files,
     Panel,
     Processes,
+    Browser,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,15 @@ enum Action {
     Private,
     Row(usize),
     ClosePreview,
+    BrBack,
+    BrReload,
+    BrHome,
+    BrAddress,
+    BrLink(usize),
+    BrField(usize),
+    BrSubmit(usize),
+    BrUp,
+    BrDown,
 }
 
 #[derive(Clone, Copy)]
@@ -125,6 +136,25 @@ struct PanelState {
     message: (String, u32),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    Address,
+    Field(usize),
+}
+
+struct BrowserState {
+    address: String,
+    focus: Option<Focus>,
+    page: Option<html::Page>,
+    scroll: usize,
+    status: (String, u32),
+    history: Vec<String>,
+    current: String,
+    pending: Option<(String, bool)>,
+    loading: bool,
+    secure: bool,
+}
+
 pub struct Gui {
     fb: Fb,
     back: Canvas,
@@ -142,6 +172,7 @@ pub struct Gui {
     mouse_ok: bool,
     files: FilesState,
     panel: PanelState,
+    browser: BrowserState,
 }
 
 fn wallpaper(w: usize, h: usize, style: usize) -> Canvas {
@@ -200,6 +231,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Terminal, "Terminale", 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
         mk(Kind::Files, "Esplora", 24, TOPBAR + 16, fw, avail_h.min(470), true),
         mk(Kind::Panel, "Plancia", wi - pw - 26, TOPBAR + 16, pw, avail_h.min(600), true),
+        mk(Kind::Browser, "Navigatore", 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
     ];
     let style = SETTINGS.lock().wallpaper;
     let mut g = Gui {
@@ -215,7 +247,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         wallpaper: wallpaper(w, h, style),
         wallpaper_style: style,
         windows,
-        order: alloc::vec![0, 1, 2, 3],
+        order: alloc::vec![4, 0, 1, 2, 3],
         mx: wi / 2,
         my: hi / 2,
         left: false,
@@ -226,6 +258,18 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mouse_ok,
         files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM) },
         panel: PanelState { confirm: false, message: (String::new(), C_DIM) },
+        browser: BrowserState {
+            address: String::new(),
+            focus: None,
+            page: None,
+            scroll: 0,
+            status: (String::new(), C_DIM),
+            history: Vec::new(),
+            current: String::new(),
+            pending: Some((String::from(HOME), false)),
+            loading: false,
+            secure: false,
+        },
     };
     g.files_refresh();
     g.windows[1].content.fill(0, 0, 10_000, 10_000, rgb(0x10, 0x14, 0x1C));
@@ -406,6 +450,16 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         _ => y = sentence(c, hits, x, y, maxw, &[("Gli aggiornamenti senza reinstallare funzionano dopo l'installazione: ogni versione nuova va nello slot libero e puoi sempre tornare indietro.", None)], C_DIM),
     }
     y += 6;
+    y = heading(c, x, y, "Rete");
+    match net::status() {
+        Some(n) if !n.link => y = sentence(c, hits, x, y, maxw, &[("La scheda", None), (&n.nic, None), ("non ha il cavo collegato: controlla la rete nelle impostazioni della VM.", None)], C_WARN),
+        Some(n) => match n.ip {
+            Some(ip) => y = sentence(c, hits, x, y, maxw, &[(&format!("Sono in rete con l'indirizzo {} tramite {}.", ip.address(), n.nic), None)], C_TEXT),
+            None => y = sentence(c, hits, x, y, maxw, &[("Chiedo un indirizzo alla rete (DHCP)...", None)], C_DIM),
+        },
+        None => y = sentence(c, hits, x, y, maxw, &[("Non ho trovato una scheda di rete compatibile: nella VM scegli Intel PRO/1000 (e1000).", None)], C_DIM),
+    }
+    y += 6;
     y = heading(c, x, y, "Sicurezza");
     let who = if cred.uid == 0 { "amministratore" } else { "utente" };
     y = sentence(c, hits, x, y, maxw, &[("Stai lavorando come", None), (who, Some(Action::Admin)), (if cred.uid == 0 { ": puoi modificare tutto, anche i file di sistema." } else { ": i file di sistema sono protetti." }, None)], if cred.uid == 0 { C_WARN } else { C_TEXT });
@@ -546,15 +600,16 @@ const CURSOR: [&str; 19] = [
 ];
 
 impl Gui {
-    fn dock_buttons(&self) -> [(i32, i32, Kind, &'static str); 4] {
-        let total = 4 * BTN_W + 3 * 8;
+    fn dock_buttons(&self) -> [(i32, i32, Kind, &'static str); 5] {
+        let total = 5 * BTN_W + 4 * 8;
         let x0 = (self.fb.w as i32 - total) / 2;
         let y = self.fb.h as i32 - DOCK_H + 8;
         [
             (x0, y, Kind::Files, "Esplora"),
             (x0 + BTN_W + 8, y, Kind::Panel, "Plancia"),
             (x0 + 2 * (BTN_W + 8), y, Kind::Terminal, "Terminale"),
-            (x0 + 3 * (BTN_W + 8), y, Kind::Processes, "Processi"),
+            (x0 + 3 * (BTN_W + 8), y, Kind::Browser, "Navigatore"),
+            (x0 + 4 * (BTN_W + 8), y, Kind::Processes, "Processi"),
         ]
     }
 
@@ -664,6 +719,34 @@ impl Gui {
                 self.files_refresh();
             }
             Action::ClosePreview => self.files.preview = None,
+            Action::BrBack => {
+                if let Some(u) = self.browser.history.pop() {
+                    self.browser.pending = Some((u, false));
+                }
+            }
+            Action::BrReload => {
+                let u = self.browser.current.clone();
+                self.browser.pending = Some((u, false));
+            }
+            Action::BrHome => self.browser.pending = Some((String::from(HOME), true)),
+            Action::BrAddress => {
+                self.browser.focus = Some(Focus::Address);
+                self.browser.address.clear();
+            }
+            Action::BrLink(i) => {
+                if let Some(u) = self.browser.page.as_ref().and_then(|p| p.links.get(i)).cloned() {
+                    self.browser.status = (format!("Apro {u}"), C_DIM);
+                    self.browser.pending = Some((u, true));
+                }
+            }
+            Action::BrField(f) => self.browser.focus = Some(Focus::Field(f)),
+            Action::BrSubmit(f) => {
+                if let Some(u) = self.browser.page.as_ref().and_then(|p| p.forms.get(f)).map(|f| f.submit_url()) {
+                    self.browser.pending = Some((u, true));
+                }
+            }
+            Action::BrUp => self.browser_scroll(-10),
+            Action::BrDown => self.browser_scroll(10),
             Action::NewFolder => {
                 let name = self.unique_name("Nuova cartella", "");
                 let path = vfs::join(&self.files.cwd, &name);
@@ -720,9 +803,15 @@ impl Gui {
                 if double {
                     if let Some(e) = self.files.entries.get(i) {
                         let path = vfs::join(&self.files.cwd, &e.name);
+                        let lower = e.name.to_ascii_lowercase();
                         if e.is_dir {
                             self.files.cwd = path;
                             self.files_refresh();
+                        } else if lower.ends_with(".html") || lower.ends_with(".htm") {
+                            self.browser.pending = Some((format!("file:{path}"), true));
+                            let bi = self.index_of(Kind::Browser);
+                            self.windows[bi].visible = true;
+                            self.raise(bi);
                         } else {
                             let name = e.name.clone();
                             match vfs::with(|v| v.read(&path)) {
@@ -743,6 +832,70 @@ impl Gui {
         }
         self.stale(Kind::Files);
         self.stale(Kind::Panel);
+        self.stale(Kind::Browser);
+    }
+
+    fn browser_scroll(&mut self, d: i32) {
+        let i = self.index_of(Kind::Browser);
+        let rows = browser_rows(&self.windows[i].content);
+        let total = self.browser.page.as_ref().map(|p| p.lines.len()).unwrap_or(0);
+        let max = total.saturating_sub(rows.saturating_sub(2));
+        self.browser.scroll = (self.browser.scroll as i32 + d).clamp(0, max as i32) as usize;
+        self.windows[i].stale = true;
+    }
+
+    fn browser_key(&mut self, key: &DecodedKey) {
+        let b = &mut self.browser;
+        match b.focus {
+            Some(focus) => {
+                let text: Option<&mut String> = match focus {
+                    Focus::Address => Some(&mut b.address),
+                    Focus::Field(f) => b.page.as_mut().and_then(|p| p.forms.get_mut(f)).map(|f| &mut f.value),
+                };
+                let Some(text) = text else {
+                    b.focus = None;
+                    return;
+                };
+                match key {
+                    DecodedKey::Unicode('\n') | DecodedKey::RawKey(KeyCode::Return) => {
+                        let url = match focus {
+                            Focus::Address => text.clone(),
+                            Focus::Field(f) => b.page.as_ref().map(|p| p.forms[f].submit_url()).unwrap_or_default(),
+                        };
+                        b.focus = None;
+                        if !url.trim().is_empty() {
+                            b.pending = Some((url, true));
+                        }
+                    }
+                    DecodedKey::Unicode('\u{8}') | DecodedKey::RawKey(KeyCode::Backspace) => {
+                        text.pop();
+                    }
+                    DecodedKey::Unicode('\u{1b}') | DecodedKey::RawKey(KeyCode::Escape) => {
+                        if focus == Focus::Address {
+                            b.address = b.current.clone();
+                        }
+                        b.focus = None;
+                    }
+                    DecodedKey::Unicode(c) if !c.is_control() && text.len() < 300 => text.push(*c),
+                    _ => {}
+                }
+            }
+            None => match key {
+                DecodedKey::RawKey(KeyCode::ArrowDown) => self.browser_scroll(3),
+                DecodedKey::RawKey(KeyCode::ArrowUp) => self.browser_scroll(-3),
+                DecodedKey::RawKey(KeyCode::PageDown) | DecodedKey::Unicode(' ') => self.browser_scroll(25),
+                DecodedKey::RawKey(KeyCode::PageUp) => self.browser_scroll(-25),
+                DecodedKey::RawKey(KeyCode::Home) => self.browser_scroll(-1_000_000),
+                DecodedKey::RawKey(KeyCode::End) => self.browser_scroll(1_000_000),
+                DecodedKey::Unicode('\u{8}') | DecodedKey::RawKey(KeyCode::Backspace) => self.act(Action::BrBack),
+                DecodedKey::Unicode(c) if !c.is_control() => {
+                    b.focus = Some(Focus::Address);
+                    b.address = String::from(*c);
+                }
+                _ => {}
+            },
+        }
+        self.stale(Kind::Browser);
     }
 
     fn handle_mouse(&mut self, ev: mouse::Event) {
@@ -754,6 +907,12 @@ impl Gui {
         let released = !ev.left && self.left;
         self.left = ev.left;
 
+        if ev.wheel != 0 {
+            let i = self.index_of(Kind::Browser);
+            if self.windows[i].visible && self.windows[i].contains(self.mx, self.my) {
+                self.browser_scroll(ev.wheel * 3);
+            }
+        }
         if let Some((i, ox, oy)) = self.drag {
             let win = &mut self.windows[i];
             win.x = (self.mx - ox).clamp(-win.w() + 60, w - 60);
@@ -813,6 +972,7 @@ impl Gui {
                 Kind::Panel => draw_panel(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
                 Kind::Processes => draw_processes(&mut self.windows[i].content),
+                Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
                 Kind::Terminal => {}
             }
             self.windows[i].hits = hits;
@@ -874,7 +1034,7 @@ impl Gui {
         self.back.text(w / 2 - text_width(&info) / 2, 6, &info, if admin { C_WARN } else { C_DIM });
         let buttons = self.dock_buttons();
         let dx = buttons[0].0 - 10;
-        let dw = 4 * BTN_W + 24 + 20;
+        let dw = 5 * BTN_W + 32 + 20;
         self.back.fill_alpha(dx, h - DOCK_H, dw, DOCK_H - 4, C_TOP, 200);
         for (bx, by, kind, label) in buttons {
             let i = self.index_of(kind);
@@ -926,10 +1086,17 @@ impl Gui {
     }
 }
 
-/// Un tasto premuto: porta in primo piano il Terminale, che riceve la tastiera.
-pub fn on_key() {
+/// Un tasto premuto. Se in primo piano c'e' il Navigatore lo riceve lui (true);
+/// altrimenti porta in primo piano il Terminale, che riceve la tastiera.
+pub fn on_key(key: &DecodedKey) -> bool {
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
+            let b = g.index_of(Kind::Browser);
+            if g.windows[b].visible && g.order.last() == Some(&b) {
+                g.browser_key(key);
+                DIRTY.store(true, Ordering::Release);
+                return true;
+            }
             let i = g.index_of(Kind::Terminal);
             if !g.windows[i].visible || g.order.last() != Some(&i) {
                 g.windows[i].visible = true;
@@ -937,7 +1104,8 @@ pub fn on_key() {
                 DIRTY.store(true, Ordering::Release);
             }
         }
-    });
+        false
+    })
 }
 
 pub fn poll() {
@@ -964,6 +1132,325 @@ pub fn poll() {
             DIRTY.store(false, Ordering::Release);
             g.last_render = now;
             g.render();
+        }
+    });
+}
+
+// ---------------- Navigatore ----------------
+
+const HOME: &str = "about:inizio";
+const TOOL_H: i32 = 42;
+const STATUS_H: i32 = 26;
+const LINE_H: i32 = 18;
+const C_LINK: u32 = rgb(0x7C, 0xB8, 0xFF);
+const C_PRE: u32 = rgb(0xB8, 0xE0, 0xA0);
+const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
+
+const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
+<h1>Navigatore di OS Universale</h1>
+<p>Scrivi un indirizzo nella barra in alto (per esempio <b>example.com</b>) oppure delle parole da cercare, poi premi Invio.</p>
+<form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Cerca sul web"></form>
+<h2>Siti leggeri da provare</h2>
+<ul>
+<li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">Il primo sito web della storia (CERN)</a></li>
+<li><a href="https://example.com">example.com</a></li>
+<li><a href="https://it.m.wikipedia.org/wiki/Sistema_operativo">Wikipedia: Sistema operativo</a></li>
+<li><a href="https://text.npr.org">NPR in solo testo (notizie in inglese)</a></li>
+<li><a href="https://lite.cnn.com">CNN Lite (notizie in inglese)</a></li>
+<li><a href="http://frogfind.com">FrogFind: motore di ricerca che semplifica le pagine</a></li>
+<li><a href="https://wiby.me">Wiby: motore di ricerca di siti semplici</a></li>
+</ul>
+<h2>Cosa sa fare</h2>
+<ul>
+<li>Pagine HTML: testo, titoli, elenchi, tabelle semplici, link e moduli di ricerca.</li>
+<li>Non esegue JavaScript e non mostra immagini: i siti moderni possono apparire incompleti.</li>
+<li>HTTPS con TLS 1.3: il collegamento e' cifrato, ma il certificato del sito non viene ancora verificato.</li>
+<li>Apre anche i file .html che fai doppio clic in Esplora.</li>
+</ul>
+<h2>Tasti</h2>
+<p>Frecce, PagSu/PagGiu, spazio e rotellina per scorrere. Backspace torna indietro. Inizia a scrivere per andare a un indirizzo. Il Terminale riprende la tastiera quando lo clicchi.</p>
+</body></html>"#;
+
+fn browser_rows(c: &Canvas) -> usize {
+    ((c.h as i32 - TOOL_H - STATUS_H - 8) / LINE_H).max(1) as usize
+}
+
+fn browser_cols(c: &Canvas) -> usize {
+    ((c.w as i32 - 28) / crate::gfx::FONT_W as i32).max(20) as usize
+}
+
+fn tail(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max { String::from(s) } else { s.chars().skip(n - max).collect() }
+}
+
+fn head(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { String::from(s) } else { s.chars().take(max.saturating_sub(3)).collect::<String>() + "..." }
+}
+
+fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
+    hits.clear();
+    let (w, h) = (c.w as i32, c.h as i32);
+    let fw = crate::gfx::FONT_W as i32;
+    let acc = settings::accent();
+    c.fill(0, 0, w, h, C_SIDE);
+    // Barra degli strumenti.
+    c.fill(0, 0, w, TOOL_H, C_TITLE_OFF);
+    let mut x = 8;
+    x += button(c, hits, x, 8, "<", Action::BrBack, false) + 6;
+    x += button(c, hits, x, 8, "Ricarica", Action::BrReload, false) + 6;
+    x += button(c, hits, x, 8, "Inizio", Action::BrHome, false) + 10;
+    let bw = w - x - 10;
+    let focused = st.focus == Some(Focus::Address);
+    c.round_rect(x, 8, bw, 26, 6, if focused { acc } else { C_BORDER });
+    c.round_rect(x + 1, 9, bw - 2, 24, 5, C_PANEL);
+    let mut tx = x + 8;
+    if !focused && st.secure {
+        tx += c.text(tx, 13, "cifrato", C_OK) + 8;
+    }
+    let room = ((x + bw - 10 - tx) / fw).max(4) as usize;
+    if focused {
+        let t = format!("{}_", st.address);
+        c.text(tx, 13, &tail(&t, room), C_TEXT);
+    } else {
+        let t = if st.current == HOME { String::from("Pagina iniziale") } else { st.current.clone() };
+        c.text(tx, 13, &head(&t, room), C_DIM);
+    }
+    hits.push(Hit { x, y: 8, w: bw, h: 26, a: Action::BrAddress });
+
+    // Pagina.
+    let y0 = TOOL_H + 6;
+    let rows = browser_rows(c);
+    if let Some(p) = &st.page {
+        for (r, line) in p.lines.iter().skip(st.scroll).take(rows).enumerate() {
+            let y = y0 + r as i32 * LINE_H;
+            for sp in line {
+                let sx = 14 + sp.col as i32 * fw;
+                let sw = sp.text.chars().count() as i32 * fw;
+                match sp.style {
+                    html::Style::Text => {
+                        c.text(sx, y, &sp.text, C_TEXT);
+                    }
+                    html::Style::Dim => {
+                        c.text(sx, y, &sp.text, C_DIM);
+                    }
+                    html::Style::Pre => {
+                        c.text(sx, y, &sp.text, C_PRE);
+                    }
+                    html::Style::Bold => {
+                        c.text(sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
+                        c.text(sx + 1, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
+                    }
+                    html::Style::Heading(n) => {
+                        c.text(sx, y, &sp.text, acc);
+                        if n <= 2 {
+                            c.text(sx + 1, y, &sp.text, acc);
+                        }
+                    }
+                    html::Style::Link(i) => {
+                        c.text(sx, y, &sp.text, C_LINK);
+                        if !sp.text.trim().is_empty() {
+                            c.fill(sx, y + 16, sw, 1, C_LINK);
+                        }
+                        hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrLink(i) });
+                    }
+                    html::Style::Input(f) => {
+                        let on = st.focus == Some(Focus::Field(f));
+                        c.round_rect(sx, y - 1, sw, LINE_H, 4, if on { acc } else { C_BORDER });
+                        c.fill(sx + 1, y, sw - 2, LINE_H - 2, C_PANEL);
+                        let v = p.forms.get(f).map(|f| f.value.clone()).unwrap_or_default();
+                        let v = if on { format!("{v}_") } else { v };
+                        c.text(sx + 4, y, &tail(&v, sp.text.chars().count().saturating_sub(1)), C_TEXT);
+                        hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrField(f) });
+                    }
+                    html::Style::Button(f) => {
+                        c.round_rect(sx, y - 1, sw, LINE_H, 4, blend(C_SIDE, acc, 90));
+                        c.text(sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
+                        hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrSubmit(f) });
+                    }
+                }
+            }
+        }
+    }
+
+    // Barra di stato.
+    let sy = h - STATUS_H;
+    c.fill(0, sy, w, STATUS_H, C_TITLE_OFF);
+    let total = st.page.as_ref().map(|p| p.lines.len()).unwrap_or(0);
+    let pos = if total > rows { format!("{}%", ((st.scroll + rows).min(total) * 100 / total.max(1))) } else { String::new() };
+    let mut rx = w - 8;
+    for (label, a) in [("giu", Action::BrDown), ("su", Action::BrUp)] {
+        let lw = text_width(label) + 12;
+        rx -= lw;
+        chip(c, hits, rx, sy + 5, label, a);
+        rx -= 6;
+    }
+    rx -= text_width(&pos) + 8;
+    c.text(rx, sy + 5, &pos, C_DIM);
+    let room = ((rx - 20) / fw).max(4) as usize;
+    let (msg, col) = if st.loading { (st.status.0.clone(), C_WARN) } else { st.status.clone() };
+    c.text(10, sy + 5, &head(&msg, room), col);
+}
+
+/// Apre il Navigatore (dal terminale), eventualmente su un indirizzo.
+pub fn open_browser(url: Option<&str>) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            let i = g.index_of(Kind::Browser);
+            g.windows[i].visible = true;
+            g.windows[i].stale = true;
+            g.raise(i);
+            if let Some(u) = url {
+                g.browser.pending = Some((String::from(u), true));
+            }
+            DIRTY.store(true, Ordering::Release);
+        }
+    });
+}
+
+fn set_browser_status(text: String, color: u32) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            g.browser.status = (text, color);
+            g.stale(Kind::Browser);
+            DIRTY.store(true, Ordering::Release);
+        }
+    });
+}
+
+fn decode_body(body: &[u8], ctype: &str) -> String {
+    let lower = ctype.to_ascii_lowercase();
+    let latin = lower.contains("iso-8859") || lower.contains("windows-125") || lower.contains("latin");
+    match core::str::from_utf8(body) {
+        Ok(s) if !latin => String::from(s),
+        _ if latin || core::str::from_utf8(body).is_err() => {
+            // Se non e' UTF-8 valido, prova Latin-1 (ogni byte un carattere).
+            if !latin && String::from_utf8_lossy(body).matches('\u{FFFD}').count() < 4 {
+                String::from_utf8_lossy(body).into_owned()
+            } else {
+                body.iter().map(|&b| b as char).collect()
+            }
+        }
+        _ => String::from_utf8_lossy(body).into_owned(),
+    }
+}
+
+fn normalize(input: &str) -> String {
+    let t = input.trim();
+    if t.starts_with("about:") || t.starts_with("file:") || t.contains("://") {
+        return String::from(t);
+    }
+    if t.starts_with('/') {
+        return format!("file:{t}");
+    }
+    if t.contains(' ') || !t.contains('.') {
+        return format!("{SEARCH}{}", html::urlencode(t));
+    }
+    format!("https://{t}")
+}
+
+/// Carica una pagina: (pagina, indirizzo finale, cifrata).
+fn load(input: &str, cols: usize) -> (html::Page, String, bool) {
+    let url = normalize(input);
+    let err_page = |title: &str, msg: &str, url: &str| -> html::Page {
+        let src = format!(
+            "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>Indirizzo: {url}</p><p>Se il sito usa HTTPS, puoi provare la versione semplificata: <a href=\"http://frogfind.com/read.php?a={u}\">apri con FrogFind</a>.</p><p><a href=\"{HOME}\">Torna alla pagina iniziale</a></p>",
+            u = html::urlencode(url)
+        );
+        html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols)
+    };
+    if url == HOME {
+        return (html::render(HOME_HTML, &http::Url::parse("https://localhost/").unwrap(), cols), String::from(HOME), false);
+    }
+    if let Some(path) = url.strip_prefix("file:") {
+        let base = http::Url::parse("http://localhost/").unwrap();
+        return match vfs::with(|v| v.read(path)) {
+            Ok(d) => {
+                let s = decode_body(&d, "");
+                let p = if path.ends_with(".txt") { html::plain(&s, cols) } else { html::render(&s, &base, cols) };
+                (p, url.clone(), false)
+            }
+            Err(e) => (err_page("File non trovato", e, path), url.clone(), false),
+        };
+    }
+    if !net::available() {
+        return (err_page("Nessuna rete", "Non ho trovato una scheda di rete compatibile. Nelle impostazioni della VM scegli una scheda Intel PRO/1000 (e1000) collegata in NAT.", &url), url.clone(), false);
+    }
+    let mut last = 0usize;
+    let r = http::get(&url, &mut |n| {
+        if n / 16384 != last {
+            last = n / 16384;
+            set_browser_status(format!("Ricevo... {} KB", n / 1024), C_WARN);
+        }
+    });
+    match r {
+        Ok(resp) => {
+            let ctype = String::from(resp.header("content-type").unwrap_or("text/html"));
+            let base = http::Url::parse(&resp.url).unwrap_or_else(|_| http::Url::parse("http://localhost/").unwrap());
+            let mut page = if ctype.contains("html") || ctype.contains("xml") {
+                html::render(&decode_body(&resp.body, &ctype), &base, cols)
+            } else if ctype.starts_with("text/") || ctype.contains("json") {
+                html::plain(&decode_body(&resp.body, &ctype), cols)
+            } else {
+                let msg = format!("Questo indirizzo contiene un file di tipo {} ({}). Per salvarlo usa nel Terminale: scarica {} /dati/nomefile", ctype, human(resp.body.len() as u64), resp.url);
+                err_page("File da scaricare", &msg, &resp.url)
+            };
+            if resp.status >= 400 && page.lines.len() < 3 {
+                page = err_page(&format!("Errore {}", resp.status), http::status_text(resp.status), &resp.url);
+            }
+            (page, resp.url.clone(), resp.secure)
+        }
+        Err(e) => (err_page("Pagina non raggiungibile", &e, &url), url.clone(), false),
+    }
+}
+
+/// Esegue i caricamenti chiesti dal Navigatore. Va chiamata dal ciclo principale,
+/// fuori dal lock del desktop, perche' aspetta la rete.
+pub fn browser_tick() {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.load(Ordering::Acquire) {
+        return;
+    }
+    let req = without_interrupts(|| {
+        let mut g = GUI.lock();
+        let g = g.as_mut()?;
+        let (url, push) = g.browser.pending.take()?;
+        let i = g.index_of(Kind::Browser);
+        let cols = browser_cols(&g.windows[i].content);
+        g.browser.loading = true;
+        g.browser.status = (format!("Carico {}...", head(&url, 70)), C_WARN);
+        g.stale(Kind::Browser);
+        DIRTY.store(true, Ordering::Release);
+        Some((url, push, cols))
+    });
+    let Some((url, push, cols)) = req else { return };
+    BUSY.store(true, Ordering::Release);
+    let t0 = interrupts::uptime_ms();
+    let (page, final_url, secure) = load(&url, cols);
+    let ms = interrupts::uptime_ms() - t0;
+    BUSY.store(false, Ordering::Release);
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            let b = &mut g.browser;
+            if push && !b.current.is_empty() && b.current != final_url {
+                b.history.push(b.current.clone());
+                if b.history.len() > 50 {
+                    b.history.remove(0);
+                }
+            }
+            b.loading = false;
+            b.status = (
+                if page.title.is_empty() { format!("Pronto ({} ms)", ms) } else { format!("{} ({} ms)", page.title, ms) },
+                C_DIM,
+            );
+            b.current = final_url.clone();
+            b.address = final_url;
+            b.secure = secure;
+            b.page = Some(page);
+            b.scroll = 0;
+            b.focus = None;
+            g.stale(Kind::Browser);
+            DIRTY.store(true, Ordering::Release);
         }
     });
 }

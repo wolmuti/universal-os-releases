@@ -1,6 +1,6 @@
 [package]
 name = "kernel"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -16,6 +16,11 @@ pic8259 = "0.11"
 pc-keyboard = "0.8"
 spin = "0.9"
 linked_list_allocator = "0.10"
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "proto-dhcpv4", "proto-dns", "socket-tcp", "socket-udp", "socket-icmp", "socket-dhcpv4", "socket-dns"] }
+embedded-tls = { version = "0.19", default-features = false, features = ["alloc"] }
+embedded-io = "0.7"
+rand_core = "0.6"
+rand_chacha = { version = "0.3", default-features = false }
 noto-sans-mono-bitmap = { version = "0.3", default-features = false, features = ["regular", "size_16", "unicode-basic-latin", "unicode-latin-1-supplement", "unicode-specials"] }
 
 [profile.dev]

@@ -2,7 +2,7 @@
 
 Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel.
 L'obiettivo a lungo termine è un microkernel con "personalità" che eseguono app Linux, Windows,
-Android e macOS. Stato attuale: **versione 0.4, desktop con file, installazione e aggiornamenti**. Il kernel si avvia su macchine virtuali e PC
+Android e macOS. Stato attuale: **versione 0.5, rete, Navigatore e gestore pacchetti**. Il kernel si avvia su macchine virtuali e PC
 (BIOS e UEFI), apre un desktop grafico con finestre e mouse, esegue programmi utente separati
 in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preemptive.
 
@@ -19,6 +19,12 @@ in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preempt
 - Driver del mouse PS/2, driver IDE per dischi e CD, orologio reale (RTC)
 - File system: exFAT (lettura e scrittura), UFS nativo con journaling e permessi, FAT e ISO 9660
 - Installazione su disco e aggiornamenti A/B senza reinstallare
+- Rete: driver per le schede Intel PRO/1000 (e1000 ed e1000e, quelle predefinite di VirtualBox,
+  VMware e QEMU), stack TCP/IP smoltcp con DHCP, DNS, TCP e ping
+- HTTP e HTTPS (TLS 1.3, collegamento cifrato; il certificato del sito non viene ancora verificato)
+- Navigatore: browser nativo per pagine HTML semplici, con link, moduli di ricerca, cronologia,
+  rotellina del mouse. Niente JavaScript né immagini
+- Gestore pacchetti: `pacchetti` elenca, installa e rimuove programmi da depositi sul CD o in rete
 - Paginazione gestita dal kernel: ogni processo ha il proprio spazio di indirizzamento
 - Caricatore di eseguibili ELF64 (lo stesso formato di Linux)
 - Processi in ring 3, scheduler preemptive round-robin (quanto di 20 ms), sleep e yield
@@ -51,10 +57,31 @@ rispetto alla tastiera italiana; lettere, numeri, spazio e Invio funzionano norm
 2. Compatibilità predefinita; "Installer disc image file (iso)": `os-universale.iso`.
 3. Sistema guest: **Other**, versione **Other 64-bit**. Firmware: BIOS o UEFI (con UEFI togli
    la spunta a Secure Boot).
-4. Memoria **512 MB**, 1 processore. Rete: nessuna (non serve ancora).
+4. Memoria **512 MB**, 1 processore. Rete: **NAT**.
 5. Tipo di disco: **IDE**, nuovo disco da almeno 2 GB. Il CD di solito è già IDE: controlla in
    Settings che "CD/DVD" sia su IDE e non su SATA.
 6. Avvia e clicca dentro per usare mouse e tastiera (Ctrl+Alt per uscire).
+
+Per la rete VMware usa la scheda **e1000** con "Other 64-bit". Se il comando `rete` dice che la
+scheda non è supportata (succede se la VM usa vmxnet3), spegni la VM, apri il file `.vmx` con un
+editor e imposta `ethernet0.virtualDev = "e1000"`.
+
+## Rete, Navigatore e pacchetti
+
+In VirtualBox la scheda predefinita (Rete > Scheda 1 > **NAT**, tipo **Intel PRO/1000 MT
+Desktop**) funziona già. All'avvio il sistema chiede un indirizzo con il DHCP.
+
+- `rete` mostra scheda, indirizzo, gateway e DNS; `rete dns 1.1.1.1` usa un DNS a scelta
+- `ping <nome>`, `risolvi <nome>`, `scarica <url> <file>` (per esempio `scarica example.com /dati/pagina.html`)
+- `naviga <indirizzo>` apre il **Navigatore**, che trovi anche nel dock. Nella barra puoi
+  scrivere un indirizzo o delle parole da cercare. Doppio clic su un file `.html` in Esplora lo apre
+- `pacchetti` elenca i programmi installabili, `pacchetti installa <nome>` li installa in
+  `/sistema/app`, poi si avviano con `esegui <nome>`. `pacchetti rimuovi <nome>` li toglie.
+  Il deposito del CD viene copiato sul disco durante l'installazione; `pacchetti sorgente <url>`
+  aggiunge un deposito in rete (una cartella con `indice.txt` e i file dei programmi)
+
+I pacchetti sono programmi nativi di OS Universale. Le app Linux, Windows, Android e macOS
+(per esempio Firefox) arriveranno con le "personalità" della Fase 2 e successive.
 
 ## Installare sul disco
 
@@ -90,7 +117,8 @@ Le impostazioni della Plancia e i file creati restano dopo lo spegnimento.
 - Trascina una finestra tenendo premuto il tasto sinistro sulla sua barra del titolo.
 - Il pallino rosso in alto a destra chiude la finestra; i pulsanti del dock la riaprono
   (o la nascondono, se è già in primo piano).
-- La tastiera scrive sempre nel Terminale, che si apre da solo quando premi un tasto.
+- La tastiera scrive nel Terminale, che si apre da solo quando premi un tasto. Se in primo piano
+  c'è il Navigatore, la tastiera va a lui: clicca il Terminale per tornare alla shell.
 
 ## Prova rapida della Fase 1
 
@@ -130,16 +158,25 @@ kernel/src/ufs.rs         file system nativo con giornale e permessi
 kernel/src/vfs.rs         albero unico /cd /avvio /sistema /dati
 kernel/src/install.rs     installazione e aggiornamenti A/B
 kernel/src/settings.rs    impostazioni della Plancia
+kernel/src/pci.rs         bus PCI
+kernel/src/e1000.rs       driver di rete Intel PRO/1000
+kernel/src/net.rs         stack TCP/IP (smoltcp): DHCP, DNS, TCP, ping
+kernel/src/random.rs      numeri casuali (ChaCha20)
+kernel/src/http.rs        client HTTP e HTTPS (TLS 1.3 con embedded-tls)
+kernel/src/html.rs        lettore HTML del Navigatore
+kernel/src/pkg.rs         gestore pacchetti
+pacchetti/indice.txt      deposito di pacchetti copiato sul CD
 tools/mkdisk.py           crea l'immagine di avvio copiata dall'installatore
 user/src/lib.rs           libreria di sistema per i programmi utente
-user/src/bin/*.rs         programmi utente (ciao, contatore, calcolo, intruso)
+user/src/bin/*.rs         programmi utente (ciao, contatore, calcolo, intruso, tabelline, dado, orologio)
 kernel/linker.ld          il kernel vive a 0xffffffff80000000 (higher half)
 limine.conf               menu di avvio
 ```
 
 ## Prossimi passi
 
-Driver SATA (AHCI), NVMe e USB (mouse e tastiera), rete; lettura e scrittura di NTFS ed ext4;
+Verifica dei certificati HTTPS, immagini nel Navigatore; driver SATA (AHCI), NVMe e USB
+(mouse e tastiera); lettura e scrittura di NTFS ed ext4;
 cartella utente in un'immagine ext4 dentro la partizione di sistema; IPC a messaggi e
 capability, APIC e più core (SMP). Poi la Fase 2: la personalità Linux, che traduce le
 syscall Linux per eseguire programmi come busybox senza ricompilarli.

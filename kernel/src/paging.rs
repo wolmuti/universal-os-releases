@@ -97,3 +97,31 @@ pub fn switch_to(pml4: u64) {
         unsafe { Cr3::write(PhysFrame::containing_address(PhysAddr::new(pml4)), fl) };
     }
 }
+
+/// Regione virtuale del kernel dove vengono mappati i registri dei dispositivi (MMIO).
+const MMIO_BASE: u64 = 0xffff_fd00_0000_0000;
+
+/// Mappa `size` byte di registri fisici di un dispositivo, senza cache.
+/// Va chiamata prima di creare processi: la meta' alta viene copiata alla creazione.
+pub fn map_mmio(phys: u64, size: u64) -> Option<u64> {
+    let start = phys & !0xFFF;
+    let end = (phys + size + 0xFFF) & !0xFFF;
+    let mut m = unsafe {
+        let t = &mut *(phys_to_virt(kernel_pml4()) as *mut PageTable);
+        OffsetPageTable::new(t, VirtAddr::new(hhdm()))
+    };
+    let mut p = start;
+    while p < end {
+        let page: Page<Size4KiB> = Page::containing_address(VirtAddr::new(MMIO_BASE + p));
+        if m.translate_page(page).is_err() {
+            let flags = F::PRESENT | F::WRITABLE | F::NO_CACHE | F::WRITE_THROUGH | F::NO_EXECUTE;
+            unsafe {
+                m.map_to_with_table_flags(page, PhysFrame::containing_address(PhysAddr::new(p)), flags, F::PRESENT | F::WRITABLE, &mut Frames)
+                    .ok()?
+                    .flush();
+            }
+        }
+        p += 4096;
+    }
+    Some(MMIO_BASE + phys)
+}

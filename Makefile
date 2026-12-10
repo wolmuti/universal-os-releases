@@ -28,6 +28,9 @@ iso: limine/limine kernel
 	cp $(KERNEL) iso_root/boot/kernel
 	grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2 > iso_root/boot/versione.txt
 	python3 tools/mkdisk.py $(KERNEL) $$(cat iso_root/boot/versione.txt) limine iso_root/boot/disco.img
+	mkdir -p iso_root/pacchetti
+	cp pacchetti/indice.txt iso_root/pacchetti/
+	for p in tabelline dado orologio; do cp user/target/x86_64-unknown-none/release/$$p iso_root/pacchetti/$$p.elf; done
 	cp limine.conf iso_root/boot/limine/
 	cp limine/limine-bios.sys limine/limine-bios-cd.bin limine/limine-uefi-cd.bin iso_root/boot/limine/
 	cp limine/BOOTX64.EFI limine/BOOTIA32.EFI iso_root/EFI/BOOT/

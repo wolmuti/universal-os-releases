@@ -127,6 +127,18 @@ pub fn tick() -> bool {
                 Ufs::format(dev.clone(), ufs::ROOT_CRED)?;
                 let mut fs = Ufs::open(dev)?;
                 vfs::populate_system(&mut fs)?;
+                // Copia il deposito di pacchetti del CD, cosi' resta disponibile senza CD.
+                if let Ok(index) = vfs::with(|v| v.read("/cd/pacchetti/indice.txt")) {
+                    let _ = fs.mkdir("/pacchetti", ufs::ROOT_CRED, 0o755);
+                    let _ = fs.write("/pacchetti/indice.txt", ufs::ROOT_CRED, &index);
+                    for line in String::from_utf8_lossy(&index).lines().filter(|l| !l.starts_with('#')) {
+                        if let Some(file) = line.split('|').nth(3).map(|f| f.trim()) {
+                            if let Ok(d) = vfs::with(|v| v.read(&format!("/cd/pacchetti/{file}"))) {
+                                let _ = fs.write(&format!("/pacchetti/{file}"), ufs::ROOT_CRED, &d);
+                            }
+                        }
+                    }
+                }
                 Ok(Step::FormatData)
             }
             Step::FormatData => {

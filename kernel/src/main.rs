@@ -11,6 +11,13 @@
 extern crate alloc;
 
 mod console;
+mod e1000;
+mod net;
+mod pci;
+mod random;
+mod http;
+mod html;
+mod pkg;
 mod block;
 mod elf;
 mod exfat;
@@ -132,6 +139,9 @@ extern "C" fn kmain() -> ! {
     if ndrives == 0 {
         status(false, format_args!("Nessun dispositivo IDE trovato"));
     }
+    for (ok, line) in net::init() {
+        status(ok, format_args!("{}", line));
+    }
     let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
     let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
     *install::BOOT_SLOT.lock() = slot;
@@ -198,7 +208,7 @@ fn banner() {
     kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
     kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
     set_color(FG);
-    kprintln!("Versione {} - Fase 1: desktop, file system, installazione", env!("CARGO_PKG_VERSION"));
+    kprintln!("Versione {} - desktop, file system, rete e Navigatore", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 
@@ -247,4 +257,10 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     set_color(FG);
     kprintln!("Il sistema e' fermo. Riavvia la macchina virtuale.");
     halt();
+}
+
+pub fn serial_log(args: core::fmt::Arguments) {
+    let mut s = serial::SERIAL.lock();
+    let _ = s.write_fmt(args);
+    let _ = s.write_str("\n");
 }

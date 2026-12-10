@@ -7,6 +7,8 @@ const QLEN: usize = 256;
 static QUEUE: [AtomicU8; QLEN] = [const { AtomicU8::new(0) }; QLEN];
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
+/// 4 se il mouse ha la rotellina (protocollo IntelliMouse), altrimenti 3.
+static PACKET: AtomicUsize = AtomicUsize::new(3);
 
 fn wait_write() {
     let mut s = Port::<u8>::new(0x64);
@@ -56,7 +58,15 @@ pub fn init() -> bool {
     config &= !0x20; // clock del mouse attivo
     cmd(0x60);
     data_write(config);
-    let ok = mouse_write(0xF6) && mouse_write(0xF4); // valori predefiniti, poi invio dati
+    let mut ok = mouse_write(0xF6); // valori predefiniti
+    // Sequenza "magica" 200/100/80 per attivare la rotellina.
+    for rate in [200u8, 100, 80] {
+        ok &= mouse_write(0xF3) && mouse_write(rate);
+    }
+    if mouse_write(0xF2) && data_read() == Some(3) {
+        PACKET.store(4, Ordering::Relaxed);
+    }
+    ok &= mouse_write(0xF4); // invio dati
     // Svuota eventuali byte rimasti.
     while unsafe { Port::<u8>::new(0x64).read() } & 0x01 != 0 {
         unsafe { Port::<u8>::new(0x60).read() };
@@ -90,17 +100,23 @@ pub struct Event {
     pub left: bool,
     #[allow(dead_code)]
     pub right: bool,
+    /// Rotellina: positivo = verso il basso.
+    pub wheel: i32,
+}
+
+pub fn has_wheel() -> bool {
+    PACKET.load(Ordering::Relaxed) == 4
 }
 
 /// Ricompone i pacchetti da 3 byte.
 pub struct Decoder {
-    buf: [u8; 3],
+    buf: [u8; 4],
     n: usize,
 }
 
 impl Decoder {
     pub const fn new() -> Self {
-        Decoder { buf: [0; 3], n: 0 }
+        Decoder { buf: [0; 4], n: 0 }
     }
 
     pub fn next(&mut self) -> Option<Event> {
@@ -110,7 +126,7 @@ impl Decoder {
             }
             self.buf[self.n] = b;
             self.n += 1;
-            if self.n == 3 {
+            if self.n == PACKET.load(Ordering::Relaxed) {
                 self.n = 0;
                 let f = self.buf[0];
                 if f & 0xC0 != 0 {
@@ -124,7 +140,8 @@ impl Decoder {
                 if f & 0x20 != 0 {
                     dy -= 256;
                 }
-                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0 });
+                let wheel = if self.buf.len() > 3 && PACKET.load(Ordering::Relaxed) == 4 { (self.buf[3] as i8 as i32).clamp(-8, 7) } else { 0 };
+                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0, wheel });
             }
         }
         None
