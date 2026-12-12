@@ -10,14 +10,14 @@ jobs:
   iso:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Strumenti
         run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools
       - name: Rust (versione indicata in rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add x86_64-unknown-none
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -40,7 +40,7 @@ jobs:
             -display none -serial file:seriale.log -no-reboot || true
           echo "--- uscita seriale ---"; head -c 4000 seriale.log || true
           test -s seriale.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Universal-OS-${{ env.VERSIONE }}-iso
           path: dist/*
