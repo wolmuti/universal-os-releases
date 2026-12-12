@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Strumenti
-        run: sudo apt-get update && sudo apt-get install -y xorriso
+        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools
       - name: Rust (versione indicata in rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
