@@ -1,0 +1,302 @@
+// Caricatore PE: sezioni, rilocazioni, importazioni, TLS, risorse.
+#include "osu.h"
+
+Mod *g_mods; u8 *g_exe, *g_self;
+static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[64];
+static int g_missing;
+
+// Librerie di sistema che questo file realizza da solo.
+static const char *const builtin = " kernel32 kernelbase ntdll user32 gdi32 gdi32full advapi32 sechost shell32 shlwapi shcore comctl32 comdlg32 msvcrt ucrtbase crtdll msvcrt20 msvcrt40 ole32 oleaut32 combase rpcrt4 ws2_32 wsock32 mswsock winmm version psapi imm32 uxtheme dwmapi msimg32 setupapi userenv bcrypt crypt32 cryptbase iphlpapi wtsapi32 powrprof winspool.drv secur32 dbghelp imagehlp netapi32 mpr normaliz bcryptprimitives usp10 oledlg propsys hid cfgmgr32 ncrypt cryptprimitives vcruntime140 msvcr100 msvcr110 msvcr120 msvcr90 msvcr80 msvcr71 msvcr70 ";
+static int is_builtin(const WCHAR *n) {
+    char b[80]; int i = 0; b[i++] = ' ';
+    for (; n[i - 1] && i < 70; i++) b[i] = (char)lowW(n[i - 1]);
+    b[i] = 0;
+    if (!strncmp(b, " api-ms-win-", 12) || !strncmp(b, " ext-ms-win-", 12)) return 1;
+    if (i > 5 && !strcmp(b + i - 4, ".dll")) i -= 4;
+    b[i++] = ' '; b[i] = 0;
+    return strstr(builtin, b) != 0;
+}
+IMAGE_NT_HEADERS *nth(void *b) { return (IMAGE_NT_HEADERS *)((u8 *)b + ((IMAGE_DOS_HEADER *)b)->e_lfanew); }
+Mod *mod_of(void *a) { for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && (u8 *)a >= m->base && (u8 *)a < m->base + m->size) return m; return 0; }
+static Mod *by_base(HMODULE h) { if (!h) h = (HMODULE)g_exe; for (Mod *m = g_mods; m; m = m->next) if (m->base == (u8 *)h) return m; return 0; }
+
+// ---------------- esportazioni ----------------
+static const struct { const char *dll; u16 ord; const char *name; } ords[] = {
+    { "ws2_32", 1, "accept" }, { "ws2_32", 2, "bind" }, { "ws2_32", 3, "closesocket" }, { "ws2_32", 4, "connect" }, { "ws2_32", 5, "getpeername" }, { "ws2_32", 6, "getsockname" }, { "ws2_32", 7, "getsockopt" }, { "ws2_32", 8, "htonl" }, { "ws2_32", 9, "htons" }, { "ws2_32", 10, "ioctlsocket" }, { "ws2_32", 11, "inet_addr" }, { "ws2_32", 12, "inet_ntoa" }, { "ws2_32", 13, "listen" }, { "ws2_32", 14, "ntohl" }, { "ws2_32", 15, "ntohs" }, { "ws2_32", 16, "recv" }, { "ws2_32", 17, "recvfrom" }, { "ws2_32", 18, "select" }, { "ws2_32", 19, "send" }, { "ws2_32", 20, "sendto" }, { "ws2_32", 21, "setsockopt" }, { "ws2_32", 22, "shutdown" }, { "ws2_32", 23, "socket" }, { "ws2_32", 51, "gethostbyaddr" }, { "ws2_32", 52, "gethostbyname" }, { "ws2_32", 53, "getprotobyname" }, { "ws2_32", 55, "getservbyname" }, { "ws2_32", 56, "getservbyport" }, { "ws2_32", 57, "gethostname" }, { "ws2_32", 101, "WSAAsyncSelect" }, { "ws2_32", 111, "WSAGetLastError" }, { "ws2_32", 112, "WSASetLastError" }, { "ws2_32", 115, "WSAStartup" }, { "ws2_32", 116, "WSACleanup" }, { "ws2_32", 151, "__WSAFDIsSet" },
+    { "comctl32", 17, "InitCommonControls" }, { "comctl32", 410, "SetWindowSubclass" }, { "comctl32", 411, "GetWindowSubclass" }, { "comctl32", 412, "RemoveWindowSubclass" }, { "comctl32", 413, "DefSubclassProc" }, { "comctl32", 6, "CreateStatusWindowA" }, { "comctl32", 380, "LoadIconMetric" },
+    { "oleaut32", 2, "SysAllocString" }, { "oleaut32", 3, "SysReAllocString" }, { "oleaut32", 4, "SysAllocStringLen" }, { "oleaut32", 6, "SysFreeString" }, { "oleaut32", 7, "SysStringLen" }, { "oleaut32", 8, "VariantInit" }, { "oleaut32", 9, "VariantClear" }, { "oleaut32", 10, "VariantCopy" }, { "oleaut32", 149, "SysStringByteLen" }, { "oleaut32", 150, "SysAllocStringByteLen" },
+    { "shell32", 680, "IsUserAnAdmin" }, { "shell32", 155, "ILFree" },
+};
+static const char *ordname(const char *dll, int ord) {
+    int n = 0; while (dll[n] && dll[n] != '.') n++;
+    for (int i = 0; i < LEN(ords); i++) if (ords[i].ord == ord && ((int)strlen(ords[i].dll) == n && !_strnicmp(ords[i].dll, dll, n))) return ords[i].name;
+    if (!_strnicmp(dll, "wsock32", 7)) return ordname("ws2_32", ord);
+    return 0;
+}
+static Mod *load(const WCHAR *n, const WCHAR *dir, int must);
+static void *exp_find(Mod *m, const char *name, int ord, int depth) {
+    if (depth > 8) return 0;
+    u8 *b = m->base; IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[0];
+    if (!d.VirtualAddress) return 0;
+    IMAGE_EXPORT_DIRECTORY *e = (void *)(b + d.VirtualAddress);
+    u32 *fn = (u32 *)(b + e->AddressOfFunctions), *nm = (u32 *)(b + e->AddressOfNames); u16 *od = (u16 *)(b + e->AddressOfNameOrdinals); u32 i;
+    if (name) {
+        int lo = 0, hi = (int)e->NumberOfNames - 1; i = ~0u;
+        while (lo <= hi) { int k = (lo + hi) / 2, c = strcmp(name, (char *)b + nm[k]); if (!c) { i = od[k]; break; } if (c < 0) hi = k - 1; else lo = k + 1; }
+        if (i == ~0u) return 0;
+    } else i = ord - e->Base;
+    if (i >= e->NumberOfFunctions || !fn[i]) return 0;
+    if (fn[i] >= d.VirtualAddress && fn[i] < d.VirtualAddress + d.Size) { // rimando a un'altra libreria
+        char t[256]; char *f = (char *)b + fn[i]; int k = 0; while (f[k] && k < 250) { t[k] = f[k]; k++; } t[k] = 0;
+        char *dot = strrchr(t, '.'); if (!dot) return 0; *dot = 0;
+        WCHAR *w = A2W(t); Mod *o = load(w, 0, 0); xfree(w); if (!o) return 0;
+        return dot[1] == '#' ? exp_find(o, 0, atoi(dot + 2), depth + 1) : exp_find(o, dot + 1, 0, depth + 1);
+    }
+    return b + fn[i];
+}
+int atoi(const char *);
+static int WINAPI not_there(void) { LOG("[osu] chiamata a una funzione di Windows non ancora disponibile"); SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return 0; }
+
+static void *resolve(Mod *m, const char *dll, const char *name, int ord) {
+    if (m->builtin && !name) { name = ordname(dll, ord); if (!name) return 0; }
+    void *p = exp_find(m, name, ord, 0);
+    if (!p && m->builtin && name) { // nomi del C++ e funzioni che da noi si chiamano k_...
+        static const char *const al[][2] = { { "??2@YAPEAX_K@Z", "malloc" }, { "??2@YAPAXI@Z", "malloc" }, { "??_U@YAPEAX_K@Z", "malloc" }, { "??_U@YAPAXI@Z", "malloc" }, { "??3@YAXPEAX@Z", "free" }, { "??3@YAXPAX@Z", "free" }, { "??_V@YAXPEAX@Z", "free" }, { "??_V@YAXPAX@Z", "free" }, { "?terminate@@YAXXZ", "terminate" }, { "_o_malloc", "malloc" }, { "RtlGetLastWin32Error", "GetLastError" }, { "RtlEnterCriticalSection", "EnterCriticalSection" }, { "RtlLeaveCriticalSection", "LeaveCriticalSection" }, { "RtlInitializeCriticalSection", "InitializeCriticalSection" }, { "RtlDeleteCriticalSection", "DeleteCriticalSection" } };
+        for (int i = 0; i < LEN(al); i++) if (!strcmp(al[i][0], name)) return exp_find(m, al[i][1], 0, 0);
+        extern void *cx_find(const char *); if (name[0] == '?' && (p = cx_find(name))) return p;
+        char t[200]; if (strlen(name) < 190) { t[0] = 'k'; t[1] = '_'; strcpy(t + 2, name); p = exp_find(m, t, 0, 0); }
+    }
+    return p;
+}
+static int bind(Mod *m, const WCHAR *dir) {
+    u8 *b = m->base; IMAGE_NT_HEADERS *h = nth(b); IMAGE_DATA_DIRECTORY d = h->OptionalHeader.DataDirectory[1];
+    if (d.VirtualAddress) for (IMAGE_IMPORT_DESCRIPTOR *i = (void *)(b + d.VirtualAddress); i->Name; i++) {
+        char *dn = (char *)b + i->Name; WCHAR *w = A2W(dn); Mod *o = load(w, dir, 1); xfree(w);
+        IMAGE_THUNK_DATA *t = (void *)(b + (i->OriginalFirstThunk ? i->OriginalFirstThunk : i->FirstThunk)), *a = (void *)(b + i->FirstThunk);
+        for (; t->u1.AddressOfData; t++, a++) {
+            int isord = IMAGE_SNAP_BY_ORDINAL(t->u1.Ordinal); const char *nm = isord ? 0 : (char *)((IMAGE_IMPORT_BY_NAME *)(b + t->u1.AddressOfData))->Name;
+            void *p = o ? resolve(o, dn, nm, isord ? (int)IMAGE_ORDINAL(t->u1.Ordinal) : 0) : 0;
+            if (!p) {
+                g_missing++;
+                if (nm) LOG("manca %s!%s", dn, nm); else LOG("manca %s!#%d", dn, (int)IMAGE_ORDINAL(t->u1.Ordinal));
+                p = (void *)not_there;
+            }
+            a->u1.Function = (ULONG_PTR)p;
+        }
+    }
+    // Importazioni ritardate: si risolvono subito, se ci sono; altrimenti ci pensa il programma.
+    return 0;
+}
+
+static Mod *map_image(const char *up, const WCHAR *wp, int exe) {
+    i64 fd = sys3(S_OPEN, P(up), 0x80000, 0); if (fd < 0) { SetLastError(kerr(fd)); return 0; }
+    u8 hd[4096]; memset(hd, 0, sizeof hd); sys4(S_PREAD, fd, P(hd), sizeof hd, 0);
+    IMAGE_DOS_HEADER *dz = (void *)hd; IMAGE_NT_HEADERS *h = 0;
+    if (dz->e_magic == 0x5A4D && dz->e_lfanew < 3000) h = (void *)(hd + dz->e_lfanew);
+    if (!h || h->Signature != 0x4550 || h->OptionalHeader.Magic != (RVA64 ? 0x20B : 0x10B) || h->FileHeader.Machine != (RVA64 ? 0x8664 : 0x14C)) { sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
+    u32 size = (h->OptionalHeader.SizeOfImage + 4095) & ~4095u; u8 *want = (u8 *)(ULONG_PTR)h->OptionalHeader.ImageBase;
+    int reloc = !(h->FileHeader.Characteristics & IMAGE_FILE_RELOCS_STRIPPED);
+    i64 r = sc(S_MMAP, P(want), size, 3, 0x100022, ~0ull, 0); // MAP_FIXED_NOREPLACE
+    if (r < 0 && r > -4096) {
+        if (exe && !reloc) { LOG("[osu] l'indirizzo %p richiesto dal programma e' occupato", want); sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
+        r = sc(S_MMAP, 0, size, 3, RVA64 ? 0x22 : 0x62, ~0ull, 0);
+        if (r < 0 && r > -4096) { sys1(S_CLOSE, fd); SetLastError(ERROR_NOT_ENOUGH_MEMORY); return 0; }
+    }
+    u8 *b = (u8 *)(uintptr_t)r; u32 hs = h->OptionalHeader.SizeOfHeaders;
+    sys4(S_PREAD, fd, P(b), hs < size ? hs : size, 0);
+    IMAGE_NT_HEADERS *n = nth(b); IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(n);
+    for (int i = 0; i < n->FileHeader.NumberOfSections; i++) {
+        u32 raw = s[i].SizeOfRawData, vs = s[i].Misc.VirtualSize ? (s[i].Misc.VirtualSize + 4095) & ~4095u : raw;
+        if (raw > vs) raw = vs;
+        if (s[i].VirtualAddress >= size) continue;
+        if (raw > size - s[i].VirtualAddress) raw = size - s[i].VirtualAddress;
+        u32 o = 0; while (o < raw) { i64 k = sys4(S_PREAD, fd, P(b + s[i].VirtualAddress + o), raw - o, (u64)(s[i].PointerToRawData & ~511u) + o); if (k <= 0) break; o += (u32)k; }
+    }
+    sys1(S_CLOSE, fd);
+    i64 delta = (i64)((u64)(uintptr_t)b - (u64)n->OptionalHeader.ImageBase);
+    IMAGE_DATA_DIRECTORY rd = n->OptionalHeader.DataDirectory[5];
+    if (delta && rd.VirtualAddress) for (u8 *p = b + rd.VirtualAddress, *e = p + rd.Size; p < e;) {
+        IMAGE_BASE_RELOCATION *q = (void *)p; if (!q->SizeOfBlock) break;
+        u16 *w = (u16 *)(q + 1); int c = (q->SizeOfBlock - 8) / 2;
+        while (c--) { u8 *x = b + q->VirtualAddress + (*w & 0xFFF); int t = *w++ >> 12; if (t == 3) *(u32 *)x += (u32)delta; else if (t == 10) *(u64 *)x += delta; else if (t == 1) *(u16 *)x += (u16)(delta >> 16); else if (t == 2) *(u16 *)x += (u16)delta; }
+        p += q->SizeOfBlock;
+    }
+    if (delta) n->OptionalHeader.ImageBase = (ULONG_PTR)b;
+    Mod *m = xalloc(sizeof *m); m->base = b; m->size = size; m->path = wdup(wp); WCHAR *sl = wcsrchr(m->path, '\\'); m->name = sl ? sl + 1 : m->path; m->refs = 1; m->tls = -1;
+    Mod **q = &g_mods; while (*q) q = &(*q)->next; *q = m;
+    return m;
+}
+static void protect(Mod *m) {
+    IMAGE_NT_HEADERS *n = nth(m->base); IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(n);
+    if (n->OptionalHeader.SectionAlignment < 4096) { sys3(S_MPROTECT, P(m->base), m->size, 7); return; }
+    for (int i = 0; i < n->FileHeader.NumberOfSections; i++) {
+        u32 c = s[i].Characteristics; int p = 1 | (c & IMAGE_SCN_MEM_WRITE ? 2 : 0) | (c & IMAGE_SCN_MEM_EXECUTE ? 4 : 0);
+        u32 z = ((s[i].Misc.VirtualSize ? s[i].Misc.VirtualSize : s[i].SizeOfRawData) + 4095) & ~4095u;
+        if (z) sys3(S_MPROTECT, P(m->base + s[i].VirtualAddress), z, p);
+    }
+}
+static void tls_setup(Mod *m) {
+    IMAGE_DATA_DIRECTORY d = nth(m->base)->OptionalHeader.DataDirectory[9]; if (!d.VirtualAddress) return;
+    IMAGE_TLS_DIRECTORY *t = (void *)(m->base + d.VirtualAddress);
+    int i = n_tls++; tlsd[i].start = (u8 *)(ULONG_PTR)t->StartAddressOfRawData; tlsd[i].len = (u32)(t->EndAddressOfRawData - t->StartAddressOfRawData); tlsd[i].zero = t->SizeOfZeroFill; tlsd[i].idx = (DWORD *)(ULONG_PTR)t->AddressOfIndex; tlsd[i].m = m;
+    *tlsd[i].idx = i; m->tls = i;
+}
+static void tls_block(int i) {
+    void ***pp = (void ***)(teb() + (RVA64 ? 0x58 : 0x2C)); if (!*pp) *pp = xalloc(64 * sizeof(void *));
+    if (!(*pp)[i]) { u8 *b = xalloc(tlsd[i].len + tlsd[i].zero + 64); memcpy(b, tlsd[i].start, tlsd[i].len); (*pp)[i] = b; }
+}
+static void call_tls(Mod *m, int reason) {
+    IMAGE_DATA_DIRECTORY d = nth(m->base)->OptionalHeader.DataDirectory[9]; if (!d.VirtualAddress) return;
+    IMAGE_TLS_DIRECTORY *t = (void *)(m->base + d.VirtualAddress);
+    PIMAGE_TLS_CALLBACK *c = (void *)(ULONG_PTR)t->AddressOfCallBacks;
+    if (c) for (; *c; c++) (*c)(m->base, reason, 0);
+}
+typedef BOOL (WINAPI *DllMainF)(HINSTANCE, DWORD, LPVOID);
+static BOOL call_main(Mod *m, int reason) {
+    DWORD ep = nth(m->base)->OptionalHeader.AddressOfEntryPoint;
+    call_tls(m, reason);
+    if (!ep || m->base == g_exe || m->builtin) return TRUE;
+    return ((DllMainF)(m->base + ep))((HINSTANCE)m->base, reason, 0);
+}
+void tls_thread(int reason) {
+    if (reason == DLL_THREAD_ATTACH) for (int i = 0; i < n_tls; i++) tls_block(i);
+    for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited) call_main(m, reason);
+}
+static int exists(const char *u) { KStat s; return sys2(S_STAT, P(u), P(&s)) >= 0 && (s.mode & 0xF000) == 0x8000; }
+static WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
+WCHAR *exe_dir(void) { WCHAR *d = wdup(g_mods->path); WCHAR *s = wcsrchr(d, '\\'); if (s) *s = 0; return d; }
+
+static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
+    const WCHAR *base = nm; for (const WCHAR *p = nm; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+    WCHAR leaf[260]; int n = 0; while (base[n] && n < 250) { leaf[n] = base[n]; n++; } leaf[n] = 0;
+    if (!wcschr(leaf, '.')) wcscat(leaf, L".dll"); else if (n && leaf[n - 1] == '.') leaf[n - 1] = 0;
+    for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->name, leaf) && (base == nm || !m->builtin || 1)) { m->refs++; return m; }
+    WCHAR *found = 0; char *u = 0;
+    if (base != nm) { found = fullpath(nm); if (!wcschr(base, '.')) { WCHAR *t = cat3(found, L".dll", L""); xfree(found); found = t; } u = upath(found); if (!u || !exists(u)) { xfree(u); xfree(found); found = 0; u = 0; } }
+    // Le librerie di sistema sono sempre le nostre; le altre si cercano accanto al programma.
+    int bi = is_builtin(leaf);
+    if (!found && !bi) {
+        WCHAR *ed = exe_dir(); const WCHAR *ds[4] = { dir, ed, L"C:\\Windows\\System32", L"." };
+        for (int i = 0; i < 4 && !found; i++) { if (!ds[i]) continue; WCHAR *f = cat3(ds[i], L"\\", leaf); u = upath(f); if (u && exists(u)) found = fullpath(f); else { xfree(u); u = 0; } xfree(f); }
+        xfree(ed);
+    }
+    if (bi && !u) {
+        Mod *m = xalloc(sizeof *m); m->base = g_self; m->size = nth(g_self)->OptionalHeader.SizeOfImage; m->builtin = 1; m->inited = 1; m->refs = 1; m->tls = -1;
+        m->path = cat3(L"C:\\Windows\\System32\\", leaf, L""); m->name = wcsrchr(m->path, '\\') + 1;
+        Mod **q = &g_mods; while (*q) q = &(*q)->next; *q = m; return m;
+    }
+    if (!found) { if (must) { g_missing++; LOG("manca la libreria %S", nm); } SetLastError(ERROR_MOD_NOT_FOUND); return 0; }
+    Mod *m = map_image(u, found, 0); xfree(u);
+    if (m) {
+        WCHAR *d2 = wdup(found); WCHAR *s = wcsrchr(d2, '\\'); if (s) *s = 0;
+        bind(m, d2); xfree(d2); protect(m); tls_setup(m);
+    } else if (must) { g_missing++; LOG("la libreria %S non si carica", nm); }
+    xfree(found); return m;
+}
+static int init_pending(void) { // le dipendenze sono state aggiunte dopo: si parte dal fondo
+    Mod *l[256]; int n = 0; for (Mod *m = g_mods; m && n < 256; m = m->next) if (!m->inited && !m->builtin) l[n++] = m;
+    for (int i = n - 1; i >= 0; i--) { l[i]->inited = 1; if (l[i]->tls >= 0) tls_block(l[i]->tls); if (!call_main(l[i], DLL_PROCESS_ATTACH) && l[i]->base != g_exe) return 0; }
+    return 1;
+}
+extern IMAGE_DOS_HEADER __ImageBase;
+int osu_load_exe(const char *up, int probe) {
+    g_self = (u8 *)&__ImageBase; WCHAR *wp = wpath(up);
+    Mod *m = map_image(up, wp, 1); if (!m) { LOG("[osu] %s: non e' un programma Windows che posso caricare", up); return 126; }
+    g_exe = m->base; *(void **)(peb() + (RVA64 ? 0x10 : 8)) = g_exe;
+    WCHAR *d = exe_dir(); bind(m, d); xfree(d);
+    if (g_missing) LOG("[osu] mancano %d funzioni", g_missing);
+    if (nth(g_exe)->OptionalHeader.DataDirectory[14].VirtualAddress) { LOG("[osu] programma .NET: serve un ambiente che non c'e' ancora"); return 126; }
+    if (g_missing && !uenv("OSU_FORZA")) return 126;
+    if (probe) return 100;
+    protect(m); tls_setup(m); init_pending();
+    return 0;
+}
+
+// ---------------- API dei moduli ----------------
+HMODULE WINAPI LoadLibraryExW(LPCWSTR n, HANDLE f, DWORD fl) {
+    if (!n || !*n) FAIL(ERROR_MOD_NOT_FOUND, 0);
+    if (fl & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE)) {
+        WCHAR *p = fullpath(n); char *u = upath(p); for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->path, p)) return (HMODULE)m->base;
+        Mod *m = u && exists(u) ? map_image(u, p, 0) : 0; if (m) { m->inited = 1; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
+    }
+    lock(&ml); int miss = g_missing; Mod *m = load(n, 0, 0); int bad = g_missing > miss; unlock(&ml);
+    if (bad && !uenv("OSU_FORZA")) LOG("[osu] %S caricata con funzioni mancanti", n);
+    if (!m) return 0;
+    if (!init_pending()) { SetLastError(ERROR_DLL_INIT_FAILED); return 0; }
+    return (HMODULE)m->base;
+}
+HMODULE WINAPI LoadLibraryW(LPCWSTR n) { return LoadLibraryExW(n, 0, 0); }
+HMODULE WINAPI LoadLibraryExA(LPCSTR n, HANDLE f, DWORD fl) { WCHAR *w = A2W(n); HMODULE h = LoadLibraryExW(w, f, fl); xfree(w); return h; }
+HMODULE WINAPI LoadLibraryA(LPCSTR n) { return LoadLibraryExA(n, 0, 0); }
+HMODULE WINAPI LoadPackagedLibrary(LPCWSTR n, DWORD r) { return LoadLibraryW(n); }
+BOOL WINAPI FreeLibrary(HMODULE h) { return TRUE; }
+void WINAPI FreeLibraryAndExitThread(HMODULE h, DWORD c) { ExitThread(c); }
+BOOL WINAPI DisableThreadLibraryCalls(HMODULE h) { return TRUE; }
+BOOL WINAPI SetDllDirectoryW(LPCWSTR p) { return TRUE; }
+BOOL WINAPI SetDllDirectoryA(LPCSTR p) { return TRUE; }
+BOOL WINAPI SetDefaultDllDirectories(DWORD f) { return TRUE; }
+HMODULE WINAPI GetModuleHandleW(LPCWSTR n) {
+    if (!n) return (HMODULE)g_exe;
+    const WCHAR *b = n; for (const WCHAR *p = n; *p; p++) if (*p == '\\' || *p == '/') b = p + 1;
+    WCHAR leaf[260]; int k = 0; while (b[k] && k < 250) { leaf[k] = b[k]; k++; } leaf[k] = 0; if (!wcschr(leaf, '.')) wcscat(leaf, L".dll");
+    for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->name, leaf)) return (HMODULE)m->base;
+    if (!_wcsicmp(leaf, L"kernel32.dll") || !_wcsicmp(leaf, L"ntdll.dll") || !_wcsicmp(leaf, L"kernelbase.dll")) return (HMODULE)load(leaf, 0, 0)->base;
+    FAIL(ERROR_MOD_NOT_FOUND, 0);
+}
+HMODULE WINAPI GetModuleHandleA(LPCSTR n) { if (!n) return (HMODULE)g_exe; WCHAR *w = A2W(n); HMODULE h = GetModuleHandleW(w); xfree(w); return h; }
+BOOL WINAPI GetModuleHandleExW(DWORD f, LPCWSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS) { Mod *m = mod_of((void *)n); *h = m ? (HMODULE)m->base : (u8 *)n >= g_self && (u8 *)n < g_self + nth(g_self)->OptionalHeader.SizeOfImage ? (HMODULE)g_self : 0; } else *h = GetModuleHandleW(n); return !!*h; }
+BOOL WINAPI GetModuleHandleExA(DWORD f, LPCSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS || !n) return GetModuleHandleExW(f, (LPCWSTR)n, h); *h = GetModuleHandleA(n); return !!*h; }
+DWORD WINAPI GetModuleFileNameW(HMODULE h, LPWSTR o, DWORD n) {
+    Mod *m = by_base(h); const WCHAR *p = m ? m->path : L""; DWORD l = wcslen(p); if (!m) FAIL(ERROR_MOD_NOT_FOUND, 0);
+    if (!n) return 0; if (l >= n) { memcpy(o, p, (n - 1) * 2); o[n - 1] = 0; FAIL(ERROR_INSUFFICIENT_BUFFER, n); } wcscpy(o, p); SetLastError(0); return l;
+}
+DWORD WINAPI GetModuleFileNameA(HMODULE h, LPSTR o, DWORD n) { WCHAR w[1024]; if (!GetModuleFileNameW(h, w, 1024)) return 0; char *a = W2A(w); DWORD l = strlen(a); if (l >= n) { if (n) { memcpy(o, a, n - 1); o[n - 1] = 0; } l = n; } else strcpy(o, a); xfree(a); return l; }
+DWORD WINAPI GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { return GetModuleFileNameW(h, o, n); }
+DWORD WINAPI K32GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { return GetModuleFileNameW(h, o, n); }
+FARPROC WINAPI GetProcAddress(HMODULE h, LPCSTR n) {
+    Mod *m = by_base(h); if (!m) { if ((u8 *)h == g_self) { static Mod s; s.base = g_self; s.builtin = 1; m = &s; } else FAIL(ERROR_MOD_NOT_FOUND, 0); }
+    void *p = ISRES(n) ? (m->builtin ? 0 : exp_find(m, 0, (int)(ULONG_PTR)n, 0)) : exp_find(m, n, 0, 0);
+    if (!p) SetLastError(ERROR_PROC_NOT_FOUND); return (FARPROC)p;
+}
+BOOL WINAPI K32EnumProcessModules(HANDLE p, HMODULE *h, DWORD cb, LPDWORD need) { DWORD n = 0; for (Mod *m = g_mods; m; m = m->next, n++) if ((n + 1) * sizeof *h <= cb) h[n] = (HMODULE)m->base; *need = n * sizeof *h; return TRUE; }
+
+// ---------------- risorse ----------------
+typedef IMAGE_RESOURCE_DIRECTORY RD; typedef IMAGE_RESOURCE_DIRECTORY_ENTRY RE;
+static u8 *rroot(HMODULE h, u8 **b) { *b = h ? (u8 *)((ULONG_PTR)h & ~(ULONG_PTR)3) : g_exe; IMAGE_DATA_DIRECTORY d = nth(*b)->OptionalHeader.DataDirectory[2]; return d.VirtualAddress ? *b + d.VirtualAddress : 0; }
+static RE *rfind(u8 *root, RD *d, const WCHAR *k) {
+    RE *e = (RE *)(d + 1); int nn = d->NumberOfNamedEntries, ni = d->NumberOfIdEntries; int id = -1;
+    if (ISRES(k)) id = (int)(ULONG_PTR)k; else if (*k == '#') { id = 0; for (const WCHAR *p = k + 1; *p; p++) id = id * 10 + *p - '0'; }
+    if (id >= 0) { for (int i = nn; i < nn + ni; i++) if ((int)e[i].Id == id) return e + i; return 0; }
+    for (int i = 0; i < nn; i++) { IMAGE_RESOURCE_DIR_STRING_U *s = (void *)(root + e[i].NameOffset); if (s->Length == wcslen(k) && !_wcsnicmp(s->NameString, k, s->Length)) return e + i; }
+    return 0;
+}
+HRSRC WINAPI FindResourceExW(HMODULE h, LPCWSTR t, LPCWSTR n, WORD lang) {
+    u8 *b, *r = rroot(h, &b); if (!r) FAIL(ERROR_RESOURCE_DATA_NOT_FOUND, 0);
+    RE *e = rfind(r, (RD *)r, t); if (!e || !e->DataIsDirectory) FAIL(ERROR_RESOURCE_TYPE_NOT_FOUND, 0);
+    e = rfind(r, (RD *)(r + e->OffsetToDirectory), n); if (!e) FAIL(ERROR_RESOURCE_NAME_NOT_FOUND, 0);
+    if (e->DataIsDirectory) { // lingua: quella chiesta, poi italiano, neutra, inglese, la prima
+        RD *d = (RD *)(r + e->OffsetToDirectory); RE *l = (RE *)(d + 1); int c = d->NumberOfIdEntries + d->NumberOfNamedEntries, best = 0, bs = -1; if (!c) return 0;
+        for (int i = 0; i < c; i++) { int id = l[i].Id, s = id == lang && lang ? 9 : id == 0x410 ? 5 : id == 0 ? 4 : id == 0x409 ? 3 : (id & 0x3FF) == 9 ? 2 : 0; if (s > bs) { bs = s; best = i; } }
+        e = l + best;
+    }
+    return (HRSRC)(r + e->OffsetToData);
+}
+HRSRC WINAPI FindResourceW(HMODULE h, LPCWSTR n, LPCWSTR t) { return FindResourceExW(h, t, n, 0); }
+HRSRC WINAPI FindResourceExA(HMODULE h, LPCSTR t, LPCSTR n, WORD l) { WCHAR *wn = A2Wr(n), *wt = A2Wr(t); HRSRC r = FindResourceExW(h, wt, wn, l); FREEr(wn); FREEr(wt); return r; }
+HRSRC WINAPI FindResourceA(HMODULE h, LPCSTR n, LPCSTR t) { return FindResourceExA(h, t, n, 0); }
+HGLOBAL WINAPI LoadResource(HMODULE h, HRSRC r) { if (!r) return 0; u8 *b; rroot(h, &b); return b + ((IMAGE_RESOURCE_DATA_ENTRY *)r)->OffsetToData; }
+LPVOID WINAPI LockResource(HGLOBAL g) { return g; }
+BOOL WINAPI FreeResource(HGLOBAL g) { return FALSE; }
+DWORD WINAPI SizeofResource(HMODULE h, HRSRC r) { return r ? ((IMAGE_RESOURCE_DATA_ENTRY *)r)->Size : 0; }
+void *res_find(HMODULE m, const WCHAR *t, const WCHAR *n, int lang, DWORD *size) { HRSRC r = FindResourceExW(m, t, n, (WORD)lang); if (!r) return 0; if (size) *size = SizeofResource(m, r); return LoadResource(m, r); }
+BOOL WINAPI EnumResourceNamesW(HMODULE h, LPCWSTR t, ENUMRESNAMEPROCW f, LONG_PTR p) {
+    u8 *b, *r = rroot(h, &b); if (!r) return FALSE; RE *e = rfind(r, (RD *)r, t); if (!e) return FALSE; RD *d = (RD *)(r + e->OffsetToDirectory); e = (RE *)(d + 1);
+    for (int i = 0; i < d->NumberOfIdEntries + d->NumberOfNamedEntries; i++) { WCHAR nm[256]; LPWSTR k; if (e[i].NameIsString) { IMAGE_RESOURCE_DIR_STRING_U *s = (void *)(r + e[i].NameOffset); memcpy(nm, s->NameString, s->Length * 2); nm[s->Length] = 0; k = nm; } else k = MAKEINTRESOURCEW(e[i].Id); if (!f(h, t, k, p)) break; }
+    return TRUE;
+}
+static const WCHAR *strres(HMODULE h, UINT id, int *len) {
+    u16 *p = res_find(h, MAKEINTRESOURCEW(6), MAKEINTRESOURCEW((id >> 4) + 1), 0, 0); if (!p) return 0;
+    for (UINT i = 0; i < (id & 15); i++) p += *p + 1; *len = *p; return *p ? (WCHAR *)(p + 1) : 0;
+}
+int WINAPI LoadStringW(HINSTANCE h, UINT id, LPWSTR o, int n) { int l = 0; const WCHAR *s = strres(h, id, &l); if (!n) { *(const WCHAR **)o = s; return l; } if (!s) { *o = 0; return 0; } if (l > n - 1) l = n - 1; memcpy(o, s, l * 2); o[l] = 0; return l; }
+int WINAPI LoadStringA(HINSTANCE h, UINT id, LPSTR o, int n) { int l = 0; const WCHAR *s = strres(h, id, &l); if (n > 0) *o = 0; if (!s || n < 1) return 0; int r = WideCharToMultiByte(0, 0, s, l, o, n - 1, 0, 0); if (!r && l) r = n - 1; o[r] = 0; return r; }
