@@ -1,5 +1,6 @@
 // Caricatore PE: sezioni, rilocazioni, importazioni, TLS, risorse.
 #include "osu.h"
+int osu_en(void);
 
 Mod *g_mods; u8 *g_exe, *g_self;
 static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[64];
@@ -276,7 +277,7 @@ HRSRC WINAPI FindResourceExW(HMODULE h, LPCWSTR t, LPCWSTR n, WORD lang) {
     e = rfind(r, (RD *)(r + e->OffsetToDirectory), n); if (!e) FAIL(ERROR_RESOURCE_NAME_NOT_FOUND, 0);
     if (e->DataIsDirectory) { // lingua: quella chiesta, poi italiano, neutra, inglese, la prima
         RD *d = (RD *)(r + e->OffsetToDirectory); RE *l = (RE *)(d + 1); int c = d->NumberOfIdEntries + d->NumberOfNamedEntries, best = 0, bs = -1; if (!c) return 0;
-        for (int i = 0; i < c; i++) { int id = l[i].Id, s = id == lang && lang ? 9 : id == 0x410 ? 5 : id == 0 ? 4 : id == 0x409 ? 3 : (id & 0x3FF) == 9 ? 2 : 0; if (s > bs) { bs = s; best = i; } }
+        for (int i = 0; i < c; i++) { int id = l[i].Id, s = id == lang && lang ? 9 : id == 0x410 ? (osu_en() ? 1 : 5) : id == 0 ? 4 : id == 0x409 ? (osu_en() ? 6 : 3) : (id & 0x3FF) == 9 ? (osu_en() ? 5 : 2) : 0; if (s > bs) { bs = s; best = i; } }
         e = l + best;
     }
     return (HRSRC)(r + e->OffsetToData);

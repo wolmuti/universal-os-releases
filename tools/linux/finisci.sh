@@ -1,5 +1,5 @@
 #!/bin/bash
-# Completa la radice Linux: Firefox, Wine, ponte grafico, utente e impostazioni italiane.
+# Completa la radice Linux: Firefox, Wine, ponte grafico, utente e impostazioni.
 # Uso: finisci.sh <radice> <cartella FirefoxApp> <installazione di Wine> <ponte compilato>
 set -e
 R=$1; FX=$2; WI=$3; PONTE=$4; QUI=$(cd "$(dirname "$0")" && pwd)
@@ -9,12 +9,13 @@ grep -q '^utente:' $R/etc/passwd || {
   echo 'utente:x:1000:' >> $R/etc/group
 }
 mkdir -p $R/home/utente $R/usr/local/bin $R/opt
-echo universale > $R/etc/hostname
-printf '127.0.0.1 localhost\n127.0.1.1 universale\n' > $R/etc/hosts
+echo universal-os > $R/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 universal-os\n' > $R/etc/hosts
 ln -sfn /proc/net/pnp $R/etc/resolv.conf   # i DNS avuti dalla rete
 ln -sfn /usr/share/zoneinfo/Europe/Rome $R/etc/localtime; echo Europe/Rome > $R/etc/timezone
 echo 'LANG=it_IT.UTF-8' > $R/etc/default/locale
 [ -d $R/usr/lib/locale/it_IT.utf8 ] || chroot $R localedef -i it_IT -f UTF-8 --no-archive it_IT.UTF-8
+[ -d $R/usr/lib/locale/en_US.utf8 ] || chroot $R localedef -i en_US -f UTF-8 --no-archive en_US.UTF-8
 echo 5c1e0a5b7d3f4e6f8a9b0c1d2e3f4a5b > $R/etc/machine-id
 mkdir -p $R/var/lib/dbus; ln -sfn /etc/machine-id $R/var/lib/dbus/machine-id
 
@@ -24,7 +25,7 @@ install -m755 $QUI/osu-sessione $QUI/osu-avvia $QUI/osu-apri $QUI/osu-windows $R
 
 # Il nostro livello Windows (make -C windows) e il carattere dell'interfaccia
 mkdir -p $R/usr/lib/osu-windows $R/usr/share/fonts/truetype/inter
-install -m755 $QUI/../../windows/out/osu64.dll $QUI/../../windows/out/osu32.dll $R/usr/lib/osu-windows/
+install -m755 $QUI/../../windows/out/osu64.dll $QUI/../../windows/out/osu32.dll $QUI/../../windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $QUI/../../fonts/* $R/usr/share/fonts/truetype/inter/
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/40-universal-os.conf
 
@@ -115,7 +116,7 @@ XTerm*background: #10141c
 XTerm*foreground: #e6e6e6
 XTerm*saveLines: 4000
 F
-printf 'PS1="\\u@universale:\\w\\$ "\nalias ls="ls --color=auto"\n[ -f ~/.bashrc.mio ] && . ~/.bashrc.mio\n' > $R/home/utente/.bashrc
+printf 'PS1="\\u@universal-os:\\w\\$ "\nalias ls="ls --color=auto"\n[ -f ~/.bashrc.mio ] && . ~/.bashrc.mio\n' > $R/home/utente/.bashrc
 printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > $R/home/utente/.profile
 # LibreOffice: niente suggerimento del giorno all'avvio
 cat > $R/etc/libreoffice/registry/osu.xcd <<'F'

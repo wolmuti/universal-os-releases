@@ -12,7 +12,7 @@ SRC = $(notdir $(wildcard src/*.c))
 O64 = $(SRC:%.c=out/o64/%.o)
 O32 = $(SRC:%.c=out/o32/%.o)
 
-all: out/osu64.dll out/osu32.dll
+all: out/osu64.dll out/osu32.dll out/bloccnote.exe
 out/o64/%.o: src/%.c src/osu.h src/gui.h | out/o64
 	$(CC64) $(CFLAGS) -c $< -o $@
 out/o32/%.o: src/%.c src/osu.h src/gui.h | out/o32
@@ -21,6 +21,10 @@ out/osu64.dll: $(O64)
 	$(CC64) $(LDFLAGS) -Wl,--image-base,0x6fff00000000 -Wl,-e,osu_entry -Wl,-Map,out/osu64.map -o $@ $^ -lgcc
 out/osu32.dll: $(O32)
 	$(CC32) $(LDFLAGS) -Wl,--image-base,0x7a000000 -Wl,-e,_osu_entry -Wl,-Map,out/osu32.map -o $@ $^ -lgcc
+# Programmi Windows nostri, compilati come qualunque programma Windows.
+out/bloccnote.exe: programmi/bloccnote.c ../tools/firma/firma.rc | out/o64
+	x86_64-w64-mingw32-windres -I../tools/firma ../tools/firma/firma.rc -O coff -o out/o64/bloccnote.res
+	$(CC64) -O2 -Wall -finput-charset=UTF-8 -municode -static -s -mwindows -Wl,--no-insert-timestamp -o $@ $< out/o64/bloccnote.res -lcomdlg32 -lgdi32
 out/o64 out/o32:
 	mkdir -p $@
 clean:

@@ -135,44 +135,49 @@ BOOL WINAPI IsCharUpperW(WCHAR c) { return !!(ctypeW(c) & C1_UPPER); }
 BOOL WINAPI IsCharLowerW(WCHAR c) { return !!(ctypeW(c) & C1_LOWER); }
 
 // ---------------- lingua ----------------
-LCID WINAPI GetUserDefaultLCID(void) { return 0x410; }
-LCID WINAPI GetSystemDefaultLCID(void) { return 0x410; }
-LCID WINAPI GetThreadLocale(void) { return 0x410; }
+// Italiano oppure inglese (britannico, che ha le stesse date), come nelle impostazioni del sistema.
+int osu_en(void);
+#define LINGUA (osu_en() ? 0x809 : 0x410)
+LCID WINAPI GetUserDefaultLCID(void) { return LINGUA; }
+LCID WINAPI GetSystemDefaultLCID(void) { return LINGUA; }
+LCID WINAPI GetThreadLocale(void) { return LINGUA; }
 BOOL WINAPI SetThreadLocale(LCID l) { return TRUE; }
-LANGID WINAPI GetUserDefaultLangID(void) { return 0x410; }
-LANGID WINAPI GetSystemDefaultLangID(void) { return 0x410; }
-LANGID WINAPI GetUserDefaultUILanguage(void) { return 0x410; }
-LANGID WINAPI GetSystemDefaultUILanguage(void) { return 0x410; }
+LANGID WINAPI GetUserDefaultLangID(void) { return LINGUA; }
+LANGID WINAPI GetSystemDefaultLangID(void) { return LINGUA; }
+LANGID WINAPI GetUserDefaultUILanguage(void) { return LINGUA; }
+LANGID WINAPI GetSystemDefaultUILanguage(void) { return LINGUA; }
 LANGID WINAPI SetThreadUILanguage(LANGID l) { return l; }
-LANGID WINAPI GetThreadUILanguage(void) { return 0x410; }
+LANGID WINAPI GetThreadUILanguage(void) { return LINGUA; }
 BOOL WINAPI SetThreadPreferredUILanguages(DWORD f, PCZZWSTR l, PULONG n) { return TRUE; }
-BOOL WINAPI GetUserPreferredUILanguages(DWORD f, PULONG n, PZZWSTR b, PULONG c) { *n = 1; if (b && *c >= 7) memcpy(b, L"it-IT\0", 14); *c = 7; return TRUE; }
+BOOL WINAPI GetUserPreferredUILanguages(DWORD f, PULONG n, PZZWSTR b, PULONG c) { *n = 1; if (b && *c >= 7) memcpy(b, osu_en() ? L"en-GB\0" : L"it-IT\0", 14); *c = 7; return TRUE; }
 BOOL WINAPI GetThreadPreferredUILanguages(DWORD f, PULONG n, PZZWSTR b, PULONG c) { return GetUserPreferredUILanguages(f, n, b, c); }
-int WINAPI GetUserDefaultLocaleName(LPWSTR o, int n) { if (n >= 6) wcscpy(o, L"it-IT"); return 6; }
-int WINAPI LCIDToLocaleName(LCID l, LPWSTR o, int n, DWORD f) { if (o && n >= 6) wcscpy(o, l == 0x409 ? L"en-US" : L"it-IT"); return 6; }
-LCID WINAPI LocaleNameToLCID(LPCWSTR n, DWORD f) { return n && !_wcsnicmp(n, L"en", 2) ? 0x409 : 0x410; }
+int WINAPI GetUserDefaultLocaleName(LPWSTR o, int n) { if (n >= 6) wcscpy(o, osu_en() ? L"en-GB" : L"it-IT"); return 6; }
+int WINAPI LCIDToLocaleName(LCID l, LPWSTR o, int n, DWORD f) { if (o && n >= 6) wcscpy(o, l == 0x409 ? L"en-US" : l == 0x809 ? L"en-GB" : L"it-IT"); return 6; }
+LCID WINAPI LocaleNameToLCID(LPCWSTR n, DWORD f) { return n && !_wcsicmp(n, L"en-GB") ? 0x809 : n && !_wcsnicmp(n, L"en", 2) ? 0x409 : n && *n ? 0x410 : LINGUA; }
 BOOL WINAPI IsValidLocale(LCID l, DWORD f) { return TRUE; }
 BOOL WINAPI IsValidLocaleName(LPCWSTR n) { return TRUE; }
-LCID WINAPI ConvertDefaultLocale(LCID l) { return l < 0x401 || l == 0x800 || l == 0x400 ? 0x410 : l; }
+LCID WINAPI ConvertDefaultLocale(LCID l) { return l < 0x401 || l == 0x800 || l == 0x400 ? LINGUA : l; }
 BOOL WINAPI EnumSystemLocalesW(LOCALE_ENUMPROCW f, DWORD fl) { static WCHAR a[] = L"00000410", b[] = L"00000409"; if (f(a)) f(b); return TRUE; }
 BOOL WINAPI EnumSystemLocalesA(LOCALE_ENUMPROCA f, DWORD fl) { static char a[] = "00000410", b[] = "00000409"; if (f(a)) f(b); return TRUE; }
-BOOL WINAPI EnumSystemLocalesEx(LOCALE_ENUMPROCEX f, DWORD a, LPARAM l, LPVOID r) { static WCHAR n[] = L"it-IT"; f(n, 0, l); return TRUE; }
-static const WCHAR *const gg[] = { L"lunedì", L"martedì", L"mercoledì", L"giovedì", L"venerdì", L"sabato", L"domenica" }, *const mm[] = { L"gennaio", L"febbraio", L"marzo", L"aprile", L"maggio", L"giugno", L"luglio", L"agosto", L"settembre", L"ottobre", L"novembre", L"dicembre" };
+BOOL WINAPI EnumSystemLocalesEx(LOCALE_ENUMPROCEX f, DWORD a, LPARAM l, LPVOID r) { static WCHAR n[] = L"it-IT", e[] = L"en-GB"; if (f(n, 0, l)) f(e, 0, l); return TRUE; }
+static const WCHAR *const gi[] = { L"lunedì", L"martedì", L"mercoledì", L"giovedì", L"venerdì", L"sabato", L"domenica" }, *const mi[] = { L"gennaio", L"febbraio", L"marzo", L"aprile", L"maggio", L"giugno", L"luglio", L"agosto", L"settembre", L"ottobre", L"novembre", L"dicembre" };
+static const WCHAR *const ge[] = { L"Monday", L"Tuesday", L"Wednesday", L"Thursday", L"Friday", L"Saturday", L"Sunday" }, *const me[] = { L"January", L"February", L"March", L"April", L"May", L"June", L"July", L"August", L"September", L"October", L"November", L"December" };
 int WINAPI GetLocaleInfoW(LCID l, LCTYPE t, LPWSTR o, int n) {
     int num = t & LOCALE_RETURN_NUMBER; t &= 0xFFFFFF; WCHAR b[40]; const WCHAR *s = 0; int v = -1;
+    int en = (l & 0x3FF) == 9 || ((l == 0x400 || l == 0x800 || !l) && osu_en()); const WCHAR *const *gg = en ? ge : gi, *const *mm = en ? me : mi;
     if (t >= LOCALE_SDAYNAME1 && t <= LOCALE_SDAYNAME7) s = gg[t - LOCALE_SDAYNAME1]; else if (t >= LOCALE_SMONTHNAME1 && t <= LOCALE_SMONTHNAME12) s = mm[t - LOCALE_SMONTHNAME1];
     else if (t >= LOCALE_SABBREVDAYNAME1 && t <= LOCALE_SABBREVDAYNAME7) { wcsncpy(b, gg[t - LOCALE_SABBREVDAYNAME1], 3); b[3] = 0; s = b; } else if (t >= LOCALE_SABBREVMONTHNAME1 && t <= LOCALE_SABBREVMONTHNAME12) { wcsncpy(b, mm[t - LOCALE_SABBREVMONTHNAME1], 3); b[3] = 0; s = b; }
     else switch (t) {
-    case LOCALE_SDECIMAL: case LOCALE_SMONDECIMALSEP: s = L","; break; case LOCALE_STHOUSAND: case LOCALE_SMONTHOUSANDSEP: s = L"."; break; case LOCALE_SLIST: s = L";"; break; case LOCALE_SGROUPING: case LOCALE_SMONGROUPING: s = L"3;0"; break;
+    case LOCALE_SDECIMAL: case LOCALE_SMONDECIMALSEP: s = en ? L"." : L","; break; case LOCALE_STHOUSAND: case LOCALE_SMONTHOUSANDSEP: s = en ? L"," : L"."; break; case LOCALE_SLIST: s = en ? L"," : L";"; break; case LOCALE_SGROUPING: case LOCALE_SMONGROUPING: s = L"3;0"; break;
     case LOCALE_SSHORTDATE: s = L"dd/MM/yyyy"; break; case LOCALE_SLONGDATE: s = L"dddd d MMMM yyyy"; break; case LOCALE_STIMEFORMAT: s = L"HH:mm:ss"; break; case 0x79: s = L"HH:mm"; break; case LOCALE_SDATE: s = L"/"; break; case LOCALE_STIME: s = L":"; break;
-    case LOCALE_SCURRENCY: s = L"€"; break; case LOCALE_SINTLSYMBOL: s = L"EUR"; break; case LOCALE_S1159: case LOCALE_S2359: s = L""; break; case LOCALE_SENGLANGUAGE: s = L"Italian"; break; case LOCALE_SENGCOUNTRY: s = L"Italy"; break; case LOCALE_SLANGUAGE: s = L"Italiano (Italia)"; break; case LOCALE_SNATIVELANGNAME: s = L"italiano"; break; case LOCALE_SCOUNTRY: case LOCALE_SNATIVECTRYNAME: s = L"Italia"; break;
-    case LOCALE_SABBREVLANGNAME: s = L"ITA"; break; case LOCALE_SISO639LANGNAME: s = L"it"; break; case LOCALE_SISO3166CTRYNAME: s = L"IT"; break; case LOCALE_SNAME: s = L"it-IT"; break; case LOCALE_SPOSITIVESIGN: s = L""; break; case LOCALE_SNEGATIVESIGN: s = L"-"; break;
-    case LOCALE_IDEFAULTANSICODEPAGE: v = 1252; break; case LOCALE_IDEFAULTCODEPAGE: v = 850; break; case LOCALE_ILANGUAGE: s = L"0410"; if (num) v = 0x410; break; case LOCALE_IDIGITS: case LOCALE_ICURRDIGITS: v = 2; break; case LOCALE_ITIME: case LOCALE_IDATE: case LOCALE_ILDATE: case LOCALE_ILZERO: case LOCALE_ITLZERO: case LOCALE_ICENTURY: case LOCALE_IDAYLZERO: case LOCALE_IMONLZERO: v = 1; break; case LOCALE_ICURRENCY: v = 3; break; case LOCALE_INEGCURR: v = 9; break; case LOCALE_INEGNUMBER: v = 1; break; case LOCALE_IFIRSTDAYOFWEEK: case LOCALE_IMEASURE: case LOCALE_IFIRSTWEEKOFYEAR: v = 0; break; case LOCALE_ICOUNTRY: v = 39; break; default: s = L""; }
+    case LOCALE_SCURRENCY: s = L"€"; break; case LOCALE_SINTLSYMBOL: s = L"EUR"; break; case LOCALE_S1159: case LOCALE_S2359: s = L""; break; case LOCALE_SENGLANGUAGE: s = en ? L"English" : L"Italian"; break; case LOCALE_SENGCOUNTRY: s = en ? L"United Kingdom" : L"Italy"; break; case LOCALE_SLANGUAGE: s = en ? L"English (United Kingdom)" : L"Italiano (Italia)"; break; case LOCALE_SNATIVELANGNAME: s = en ? L"English" : L"italiano"; break; case LOCALE_SCOUNTRY: case LOCALE_SNATIVECTRYNAME: s = en ? L"United Kingdom" : L"Italia"; break;
+    case LOCALE_SABBREVLANGNAME: s = en ? L"ENG" : L"ITA"; break; case LOCALE_SISO639LANGNAME: s = en ? L"en" : L"it"; break; case LOCALE_SISO3166CTRYNAME: s = en ? L"GB" : L"IT"; break; case LOCALE_SNAME: s = en ? l == 0x409 ? L"en-US" : L"en-GB" : L"it-IT"; break; case LOCALE_SPOSITIVESIGN: s = L""; break; case LOCALE_SNEGATIVESIGN: s = L"-"; break;
+    case LOCALE_IDEFAULTANSICODEPAGE: v = 1252; break; case LOCALE_IDEFAULTCODEPAGE: v = 850; break; case LOCALE_ILANGUAGE: s = en ? l == 0x409 ? L"0409" : L"0809" : L"0410"; if (num) v = en ? l == 0x409 ? 0x409 : 0x809 : 0x410; break; case LOCALE_IDIGITS: case LOCALE_ICURRDIGITS: v = 2; break; case LOCALE_ITIME: case LOCALE_IDATE: case LOCALE_ILDATE: case LOCALE_ILZERO: case LOCALE_ITLZERO: case LOCALE_ICENTURY: case LOCALE_IDAYLZERO: case LOCALE_IMONLZERO: v = 1; break; case LOCALE_ICURRENCY: v = 3; break; case LOCALE_INEGCURR: v = 9; break; case LOCALE_INEGNUMBER: v = 1; break; case LOCALE_IFIRSTDAYOFWEEK: case LOCALE_IMEASURE: case LOCALE_IFIRSTWEEKOFYEAR: v = 0; break; case LOCALE_ICOUNTRY: v = en ? 44 : 39; break; default: s = L""; }
     if (num) { if (n) *(DWORD *)o = v < 0 ? 0 : v; return 2; }
     if (!s) { sfW(b, 40, L"%d", v); s = b; }
     int k = wcslen(s) + 1; if (n) { if (n < k) FAIL(ERROR_INSUFFICIENT_BUFFER, 0); wcscpy(o, s); } return k;
 }
-int WINAPI GetLocaleInfoEx(LPCWSTR l, LCTYPE t, LPWSTR o, int n) { return GetLocaleInfoW(0x410, t, o, n); }
+int WINAPI GetLocaleInfoEx(LPCWSTR l, LCTYPE t, LPWSTR o, int n) { return GetLocaleInfoW(LocaleNameToLCID(l, 0), t, o, n); }
 int WINAPI GetLocaleInfoA(LCID l, LCTYPE t, LPSTR o, int n) { if (t & LOCALE_RETURN_NUMBER) { GetLocaleInfoW(l, t, (LPWSTR)o, n / 2); return 4; } WCHAR w[128]; int k = GetLocaleInfoW(l, t, w, 128); if (!n) return k; return k ? WideCharToMultiByte(0, 0, w, k, o, n, 0, 0) : 0; }
 BOOL WINAPI SetLocaleInfoA(LCID l, LCTYPE t, LPCSTR s) { return TRUE; }
 int WINAPI LCMapStringW(LCID l, DWORD f, LPCWSTR s, int n, LPWSTR o, int cap) {
