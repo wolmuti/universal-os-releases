@@ -7,3 +7,5 @@
 /disk.qcow2
 *.img
 /windows/out
+tools/firma/*.exe
+tools/firma/*.res
