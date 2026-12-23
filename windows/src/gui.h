@@ -51,7 +51,7 @@ typedef struct Cls { struct Cls *next; WCHAR *name; WNDPROC proc; int uni, style
 typedef struct Wnd {
     HWND h; struct Wnd *par, *kid, *next, *own; Cls *c; WNDPROC proc; int uni; DWORD st, ex; RECT r, cr; // r: rispetto al genitore; cr: area utente rispetto a r
     WCHAR *txt; HINSTANCE inst; UINT_PTR id; LONG_PTR ud; u8 *ext; int cbw; struct Queue *q; Rg_ inv; int erase, ncp, dead, inpaint; Prop *props; SCROLLINFO si[2]; int sbh[2]; HMENU menu, sysm;
-    int gid, mapped, zoom, icon, active; Surf s; char *path; size_t mapn; RECT dirty; RECT norm; void *data; HFONT font; HICON hic, hics; struct Subc *sub; HRGN rgn; int dlg; int alpha; HWND lastact; WCHAR *title;
+    int gid, mapped, zoom, icon, active; Surf s; char *path; size_t mapn; RECT dirty; RECT norm; void *data; HFONT font; HICON hic, hics; struct Subc *sub; HRGN rgn; int dlg; int alpha; HWND lastact; WCHAR *title; HDC odc; int shown, maxed, mined, perpx; int bits_clip; DWORD helpid; struct Tt *tips;
 } Wnd;
 Wnd *wget(HWND h); Wnd *wtop(Wnd *w); void worg(Wnd *w, int client, int *x, int *y); // origine nella superficie della finestra principale
 void wscr(Wnd *w, int client, int *x, int *y); // origine sullo schermo
@@ -75,7 +75,14 @@ Cls *cls_find(HINSTANCE i, const WCHAR *n);
 void reg_sys(const WCHAR *n, WNDPROC p, int style, int extra, int cur);
 void track_menu_bar(Wnd *w, int x, int key); int menu_bar_h(Wnd *w); void draw_menu_bar(Wnd *w, DC_ *d, RECT r);
 int menu_key(Wnd *w, WCHAR c); int accel_menu(Wnd *w, int vk);
-void draw_nc(Wnd *w); void calc_client(Wnd *w);
+void draw_nc(Wnd *w); void calc_client(Wnd *w); void nc_size(DWORD st, DWORD ex, int menu, int top, RECT *o); // bordi non utente
+void outer(Wnd *w, int *l, int *t, int *r, int *b); // cornice disegnata dal desktop
+HDC getdc(Wnd *w, int client, int nochild); void enddc(HDC h); extern Wnd g_desk; int child_of(Wnd *w, Wnd *p); int visible(Wnd *w);
+Wnd *hit(Wnd *w, int sx, int sy, int *ht); void set_cursor(HCURSOR c); int next_ev(Queue *q, Ge *e); void key_state(Queue *q, int vk, int down); int vk_of(int code); int vk_char(int vk, u8 *ks, WCHAR *o);
+void redraw_nc(Wnd *w); void postinput(Queue *q, HWND h, UINT m, WPARAM w, LPARAM l); int hook_call(int id, int code, WPARAM w, LPARAM l); HWND activate(Wnd *w, int click); LRESULT osu_menu_loop(void);
+int track_popup(Wnd *own, HMENU m, int x, int y, int fl, HWND not, int bar); void menu_free(HMENU h); int menu_count(HMENU h); int proc_uni(WNDPROC p, int flag);
+#define SX(l) ((int)(short)LOWORD(l))
+#define SY(l) ((int)(short)HIWORD(l))
 void sb_draw(DC_ *d, RECT r, int vert, SCROLLINFO *si, int en, int hot);
 int sb_track(HWND h, int bar, RECT r, int vert, POINT p); // r e p in coordinate dello schermo
 void frame3d(DC_ *d, RECT r, int style);
@@ -92,3 +99,7 @@ enum { E_MOTION = 1, E_BUTTON, E_WHEEL, E_KEY, E_FOCUS, E_CONFIG, E_CLOSE, E_STA
 enum { UF_NOFRAME = 1, UF_MENU = 2, UF_NOSIZE = 4, UF_NOMIN = 8, UF_NOMAX = 16, UF_TOPMOST = 32, UF_DIALOG = 64, UF_NOACT = 128 };
 #define FR_T 30 // barra del titolo disegnata dal desktop
 #define FR_B 1
+int osu_en(void); // 1 se la lingua scelta nel sistema e' l'inglese
+#define T_(it, en) (osu_en() ? L##en : L##it)
+RECT osu_work(void); void txt(HDC h, int x, int y, const WCHAR *s);
+Icon *icon_px(int w, int h); void icon_draw(DC_ *d, Icon *i, int x, int y, int w, int h, int gray);
