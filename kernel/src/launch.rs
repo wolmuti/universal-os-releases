@@ -42,7 +42,7 @@ pub fn env() -> Vec<Vec<u8>> {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    v.push(format!("HOSTNAME=universale"));
+    v.push(format!("HOSTNAME=universal-os"));
     let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };
     v.push(format!("LANG={lang}.UTF-8"));
     v.push(format!("LANGUAGE={short}"));
@@ -75,7 +75,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
                 .iter()
                 .map(|d| format!("{d}/{prog}"))
                 .find(|p| fs::lookup(p).is_some())
-                .ok_or_else(|| format!("'{prog}': programma non trovato"))?
+                .ok_or_else(|| crate::tf!("'{prog}': programma non trovato", "'{prog}': program not found"))?
         };
         let mut e = env();
         for x in extra_env {
@@ -83,7 +83,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
             e.retain(|v| !(v.starts_with(k.as_bytes()) && v.get(k.len()) == Some(&b'=')));
             e.push(x.as_bytes().to_vec());
         }
-        let l = elf::load(&dir, &path, None, argv.iter().map(|a| a.as_bytes().to_vec()).collect(), e, uid, 0).map_err(|e| format!("{prog}: {}", errtext(e)))?;
+        let l = elf::load(&dir, &path, None, argv.iter().map(|a| a.as_bytes().to_vec()).collect(), e, uid, 0).map_err(|e| format!("{prog}: {}", crate::lingua::err(errtext(e))))?;
         let con = out.unwrap_or_else(|| File::new(FileKind::Console, 2));
         let files = Arc::new(Bkl::new(Files { fds: (0..3).map(|_| Some((con.clone(), false))).collect() }));
         let regs = elf::user_regs(&l);

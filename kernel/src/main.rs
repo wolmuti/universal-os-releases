@@ -1,4 +1,4 @@
-//! OS Universale: kernel.
+//! Universal OS: kernel.
 //!
 //! Avvio tramite Limine (BIOS e UEFI), piu' core, memoria virtuale, processi nativi e
 //! programmi Linux, dischi IDE e SATA, rete, desktop grafico.
@@ -77,6 +77,7 @@ mod shell;
 
 use console::{ACCENT, ERR, FG};
 use core::fmt::Write;
+use lingua::t;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{
@@ -136,12 +137,16 @@ static _END: RequestsEndMarker = RequestsEndMarker::new();
 #[unsafe(no_mangle)]
 extern "C" fn kmain() -> ! {
     serial::SERIAL.lock().init();
-    let _ = writeln!(serial::SERIAL.lock(), "\n[serial] OS Universale: avvio del kernel");
+    let _ = writeln!(serial::SERIAL.lock(), "\n[serial] Universal OS: avvio del kernel");
 
     if !BASE_REVISION.is_supported() {
         let _ = writeln!(serial::SERIAL.lock(), "Revisione del protocollo Limine non supportata");
         halt();
     }
+
+    // La lingua scelta nel menu di avvio vale finche' non se ne salva una nelle impostazioni.
+    let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
+    lingua::ENGLISH.store(cmdline.split_whitespace().any(|w| w == "lingua=en"), core::sync::atomic::Ordering::Relaxed);
 
     let mut resolution = (0, 0);
     if let Some(resp) = FRAMEBUFFER.response() {
@@ -153,65 +158,60 @@ extern "C" fn kmain() -> ! {
     }
 
     banner();
-    status(resolution.0 > 0, format_args!("Schermo grafico {} x {}", resolution.0, resolution.1));
-    status(true, format_args!("Porta seriale COM1 a 115200 baud"));
+    boot!(resolution.0 > 0, "Schermo grafico {} x {}", "Graphics screen {} x {}", resolution.0, resolution.1);
+    boot!(true, "Porta seriale COM1 a 115200 baud", "Serial port COM1 at 115200 baud");
 
     let hhdm = HHDM.response().map(|r| r.offset).unwrap_or(0);
     let entries = MEMMAP.response().map(|r| r.entries()).unwrap_or(&[]);
     paging::set_hhdm(hhdm);
     let heap_ok = memory::init(entries, hhdm);
     if !heap_ok {
-        panic!("RAM insufficiente: servono almeno 64 MiB");
+        panic!("{}", t("RAM insufficiente: servono almeno 64 MiB", "Not enough RAM: at least 64 MiB needed"));
     }
     paging::init();
     gdt::init(0, 0);
     interrupts::init();
     time::init();
-    status(true, format_args!("Memoria: {} MiB, recuperata alla chiusura dei programmi", memory::STATS.lock().total_usable / 1024 / 1024));
-    status(true, format_args!("Processore a {} MHz, eccezioni e interrupt configurati", time::mhz()));
+    boot!(true, "Memoria: {} MiB, recuperata alla chiusura dei programmi", "Memory: {} MiB, reclaimed when programs close", memory::STATS.lock().total_usable / 1024 / 1024);
+    boot!(true, "Processore a {} MHz, eccezioni e interrupt configurati", "Processor at {} MHz, exceptions and interrupts set up", time::mhz());
     if let Some(r) = RSDP.response() {
         acpi::init(r.address as u64);
     }
     process::init();
     smp::init_bsp();
     let cores = MP.response().map(|r| smp::start_aps(r)).unwrap_or(1);
-    status(true, format_args!("Processore: {} core in uso", cores));
+    boot!(true, "Processore: {} core in uso", "Processor: {} cores in use", cores);
 
     let ndrives = ide::init();
     for d in ide::DRIVES.lock().iter() {
-        let what = if d.kind == ide::Kind::Ata { alloc::format!("disco {} MiB", d.sectors / 2048) } else { alloc::string::String::from("lettore CD") };
+        let what = if d.kind == ide::Kind::Ata { tf!("disco {} MiB", "disk {} MiB", d.sectors / 2048) } else { alloc::string::String::from(t("lettore CD", "CD drive")) };
         status(true, format_args!("{}: {} ({})", d.bus_name(), d.model, what));
     }
     if ndrives == 0 {
-        status(false, format_args!("Nessun disco trovato (sono supportati IDE, SATA, NVMe, SCSI, SAS e virtio)"));
+        boot!(false, "Nessun disco trovato (sono supportati IDE, SATA, NVMe, SCSI, SAS e virtio)", "No disk found (IDE, SATA, NVMe, SCSI, SAS and virtio are supported)");
     }
     smp::with_bkl(audio::init);
     match audio::name() {
-        Some(n) => status(true, format_args!("Suono: scheda {}", n)),
-        None => status(false, format_args!("Suono: nessuna scheda riconosciuta (HD Audio, AC97, Ensoniq)")),
+        Some(n) => boot!(true, "Suono: scheda {}", "Sound: {} card", n),
+        None => boot!(false, "Suono: nessuna scheda riconosciuta (HD Audio, AC97, Ensoniq)", "Sound: no known card (HD Audio, AC97, Ensoniq)"),
     }
     for (ok, line) in net::init() {
         status(ok, format_args!("{}", line));
     }
-    let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
     let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
     *install::BOOT_SLOT.lock() = slot;
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
-    // La lingua scelta nel menu di avvio vale finche' non se ne salva una nelle impostazioni.
-    if cmdline.split_whitespace().any(|w| w == "lingua=en") {
-        lingua::ENGLISH.store(true, core::sync::atomic::Ordering::Relaxed);
-    }
     settings::load();
     let installed = vfs::with(|v| v.installed);
-    status(true, format_args!("Avvio {}", if installed { alloc::format!("dal disco, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from("dal CD (modalita' prova)") }));
+    boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD (modalità prova)", "from the CD (trial mode)")) });
 
     launch::mount_apps();
     if let Some(v) = launch::apps_version() {
-        status(true, format_args!("Applicazioni Linux e Windows: raccolta {}", v));
+        boot!(true, "Applicazioni Linux e Windows: raccolta {}", "Linux and Windows apps: collection {}", v);
     } else {
-        status(false, format_args!("Raccolta di applicazioni assente: niente app Linux e Windows"));
+        boot!(false, "Raccolta di applicazioni assente: niente app Linux e Windows", "App collection missing: no Linux and Windows apps");
     }
 
     let mouse_ok = mouse::init();
@@ -219,19 +219,19 @@ extern "C" fn kmain() -> ! {
 
     process::start_scheduling();
     x86_64::instructions::interrupts::enable();
-    status(true, format_args!("Interrupt attivi: timer a {} Hz, tastiera PS/2", interrupts::TIMER_HZ));
+    boot!(true, "Interrupt attivi: timer a {} Hz, tastiera PS/2", "Interrupts on: timer at {} Hz, PS/2 keyboard", interrupts::TIMER_HZ);
 
     let (bl_name, bl_ver) = BOOTLOADER
         .response()
         .map(|r| (r.name(), r.version()))
-        .unwrap_or(("sconosciuto", ""));
+        .unwrap_or((t("sconosciuto", "unknown"), ""));
     let firmware = match FIRMWARE.response().map(|r| r.firmware_type) {
         Some(firmware::FIRMWARE_TYPE_X86BIOS) => "BIOS (legacy)",
         Some(firmware::FIRMWARE_TYPE_EFI64) => "UEFI 64 bit",
         Some(firmware::FIRMWARE_TYPE_EFI32) => "UEFI 32 bit",
-        _ => "sconosciuto",
+        _ => t("sconosciuto", "unknown"),
     };
-    status(true, format_args!("Avviato da {} {} su firmware {}", bl_name, bl_ver, firmware));
+    boot!(true, "Avviato da {} {} su firmware {}", "Booted by {} {} on {} firmware", bl_name, bl_ver, firmware);
 
     // Avvio del desktop grafico, dopo un attimo per leggere i messaggi di boot.
     let gui_on = match FRAMEBUFFER.response().and_then(|r| r.framebuffers().first().copied()) {
@@ -248,10 +248,10 @@ extern "C" fn kmain() -> ! {
         banner();
         let _ = writeln!(serial::SERIAL.lock(), "[serial] desktop grafico avviato");
     } else {
-        status(false, format_args!("Desktop grafico non disponibile: resto in modalita' testo"));
+        boot!(false, "Desktop grafico non disponibile: resto in modalità testo", "Graphical desktop not available: staying in text mode");
     }
     kprintln!();
-    kprintln!("Benvenuto! Scrivi 'aiuto' e premi Invio per vedere i comandi.");
+    say!("Benvenuto! Scrivi 'aiuto' e premi Invio per vedere i comandi.", "Welcome! Type 'help' and press Enter to see the commands.");
     kprintln!();
 
     shell::run(shell::BootInfo {
@@ -266,13 +266,13 @@ extern "C" fn kmain() -> ! {
 
 fn banner() {
     set_color(ACCENT);
-    kprintln!("  ___  ____    _   _       _                        _      ");
-    kprintln!(" / _ \\/ ___|  | | | |_ __ (_)_   _____ _ __ ___  __ _| | ___ ");
-    kprintln!("| | | \\___ \\  | | | | '_ \\| \\ \\ / / _ \\ '__/ __|/ _` | |/ _ \\");
-    kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
-    kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
+    kprintln!(" _   _       _                          _    ___  ____  ");
+    kprintln!("| | | |_ __ (_)_   _____ _ __ ___  __ _| |  / _ \\/ ___| ");
+    kprintln!("| | | | '_ \\| \\ \\ / / _ \\ '__/ __|/ _` | | | | | \\___ \\ ");
+    kprintln!("| |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | | | |_| |___) |");
+    kprintln!(" \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|  \\___/|____/ ");
     set_color(FG);
-    kprintln!("Versione {} - app Linux e Windows, rete, desktop", env!("CARGO_PKG_VERSION"));
+    say!("Versione {} - app Linux e Windows, rete, desktop", "Version {} - Linux and Windows apps, network, desktop", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 
@@ -317,10 +317,10 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
         serial::SERIAL.force_unlock();
     }
     set_color(ERR);
-    kprintln!("\n*** PANICO DEL KERNEL ***");
+    say!("\n*** PANICO DEL KERNEL ***", "\n*** KERNEL PANIC ***");
     kprintln!("{}", info);
     set_color(FG);
-    kprintln!("Il sistema e' fermo. Riavvia la macchina virtuale.");
+    say!("Il sistema è fermo. Riavvia la macchina virtuale.", "The system has stopped. Restart the virtual machine.");
     halt();
 }
 

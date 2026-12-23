@@ -145,11 +145,11 @@ fn tls_err(e: rustls::Error) -> String {
             C::UnknownIssuer => "certificato del sito firmato da un'autorita' sconosciuta: potrebbe non essere il sito vero",
             C::NotValidForName | C::NotValidForNameContext { .. } => "il certificato appartiene a un altro sito: potrebbe non essere il sito vero",
             C::Revoked => "certificato del sito revocato",
-            c => return format!("certificato del sito non valido ({c:?})"),
+            c => return crate::tf!("certificato del sito non valido ({c:?})", "the site's certificate is not valid ({c:?})"),
         },
-        E::AlertReceived(a) => return format!("il server ha rifiutato la connessione sicura ({a:?})"),
+        E::AlertReceived(a) => return crate::tf!("il server ha rifiutato la connessione sicura ({a:?})", "the server refused the secure connection ({a:?})"),
         E::PeerIncompatible(_) => "il server usa solo una sicurezza troppo vecchia",
-        e => return format!("errore TLS: {e:?}"),
+        e => return crate::tf!("errore TLS: {e:?}", "TLS error: {e:?}"),
     })
 }
 

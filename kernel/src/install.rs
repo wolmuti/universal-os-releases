@@ -331,8 +331,10 @@ fn write_config_of(disk: &Drive, s: &Slots) -> Result<(), &'static str> {
 fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     let default = if s.active == 'a' { 1 } else { 2 };
     let tag = |slot: char| if slot == s.active { "" } else { t(", versione precedente", ", previous version") };
+    // I messaggi di avvio arrivano prima delle impostazioni.
+    let lang = if crate::lingua::en() { " lingua=en" } else { "" };
     let conf = format!(
-        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n",
+        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n",
         s.a,
         tag('a'),
         s.b,

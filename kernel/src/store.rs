@@ -331,7 +331,7 @@ fn work() -> bool {
         fs::TREE_DIRTY.store(true, Ordering::Release);
         if !st.error {
             crate::serial_log(format_args!("[salvataggio] {e}"));
-            crate::gui::message(&format!("Non riesco a salvare i dati dei programmi: {e}"));
+            crate::gui::message(&crate::tf!("Non riesco a salvare i dati dei programmi: {e}", "I cannot save the programs' data: {e}"));
         }
         st.error = true;
         return false;

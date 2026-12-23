@@ -93,14 +93,14 @@ pub fn init() -> Vec<(bool, String)> {
     let nics: Vec<_> = devs.iter().filter(|d| d.class == 0x02).collect();
     let Some((d, name)) = nics.iter().find_map(|d| crate::e1000::supported(d).map(|n| (*d, n))) else {
         if let Some(d) = nics.first() {
-            out.push((false, format!("Rete: scheda {:04x}:{:04x} non supportata (serve una Intel PRO/1000 / e1000)", d.vendor, d.device)));
+            out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata (serve una Intel PRO/1000 / e1000)", "Network: card {:04x}:{:04x} not supported (an Intel PRO/1000 / e1000 is needed)", d.vendor, d.device)));
         } else {
-            out.push((false, String::from("Rete: nessuna scheda di rete trovata")));
+            out.push((false, String::from(crate::lingua::t("Rete: nessuna scheda di rete trovata", "Network: no network card found"))));
         }
         return out;
     };
     let Some(mut nic) = E1000::init(d, name) else {
-        out.push((false, format!("Rete: inizializzazione di {name} non riuscita")));
+        out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}")));
         return out;
     };
     let mac = nic.mac;
@@ -110,7 +110,7 @@ pub fn init() -> Vec<(bool, String)> {
     let mut sockets = SocketSet::new(vec![]);
     let dhcp = sockets.add(dhcpv4::Socket::new());
     let dns = sockets.add(dns::Socket::new(&[], vec![]));
-    out.push((true, format!("Rete: {} ({}), MAC {}", name, if nic.link_up() { "cavo collegato" } else { "cavo scollegato" }, mac_str(&mac))));
+    out.push((true, crate::tf!("Rete: {} ({}), MAC {}", "Network: {} ({}), MAC {}", name, if nic.link_up() { crate::lingua::t("cavo collegato", "cable connected") } else { crate::lingua::t("cavo scollegato", "cable disconnected") }, mac_str(&mac))));
     *NET.lock() = Some(Net {
         nic,
         iface,

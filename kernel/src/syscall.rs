@@ -419,7 +419,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         }
         63 => {
             let mut b = [0u8; 390];
-            for (i, s) in ["Linux", "universale", "6.8.0-osu", "#1 SMP PREEMPT OS Universale", "x86_64", "(none)"].iter().enumerate() {
+            for (i, s) in ["Linux", "universal-os", "6.8.0-osu", "#1 SMP PREEMPT Universal OS", "x86_64", "(none)"].iter().enumerate() {
                 b[i * 65..i * 65 + s.len()].copy_from_slice(s.as_bytes());
             }
             put(a[0], b)?;

@@ -544,10 +544,15 @@ fn begin(all: bool) -> Result<Work, String> {
         return Err(String::from("questo sistema non e' installato su disco"));
     }
     let mut todo = VecDeque::new();
-    if o.apps().is_some() {
-        todo.push_back(true);
+    let system = all && o.system().is_some();
+    if let Some(p) = o.apps() {
+        // Su un disco piccolo c'e' posto per una sola copia: il sistema si aggiorna lo stesso.
+        let fits = install::half(1 - launch::current_half().unwrap_or(1)).is_some_and(|d| p.bytes.div_ceil(512) <= d.count);
+        if fits || !system {
+            todo.push_back(true);
+        }
     }
-    if all && o.system().is_some() {
+    if system {
         todo.push_back(false);
     }
     if todo.is_empty() {

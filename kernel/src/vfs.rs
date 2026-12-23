@@ -55,7 +55,7 @@ pub fn populate_system(fs: &mut Ufs) -> Result<(), &'static str> {
     }
     let _ = fs.mkdir("/utenti/utente", root, 0o700);
     fs.chown("/utenti/utente", USER.uid, USER.gid, root)?;
-    fs.write("/config/sistema.txt", root, b"nome=OS Universale\nproprietario=sistema\n")?;
+    fs.write("/config/sistema.txt", root, b"nome=Universal OS\nproprietario=sistema\n")?;
     fs.write("/utenti/utente/benvenuto.txt", USER, "Questa e' la tua cartella personale.\nSolo tu (e l'amministratore) puoi leggerla.\n".as_bytes())?;
     Ok(())
 }
@@ -76,7 +76,7 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
     let mut v = VFS.lock();
     if let Some(d) = crate::ide::first(crate::ide::Kind::Atapi) {
         if let Some(iso) = Iso::open(d) {
-            log.push(format!("CD '{}' montato su /cd", iso.label));
+            log.push(crate::tf!("CD '{}' montato su /cd", "CD '{}' mounted on /cd", iso.label));
             v.cd = Some(iso);
         }
     }
@@ -96,17 +96,17 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
                     match Ufs::open(dev(1)) {
                         Ok(fs) => {
                             if fs.replayed > 0 {
-                                log.push(format!("Giornale: recuperati {} blocchi di una scrittura interrotta", fs.replayed));
+                                log.push(crate::tf!("Giornale: recuperati {} blocchi di una scrittura interrotta", "Journal: recovered {} blocks of an interrupted write", fs.replayed));
                             }
                             v.system = Some(fs);
                         }
-                        Err(e) => log.push(format!("Partizione di sistema non montata: {e}")),
+                        Err(e) => log.push(crate::tf!("Partizione di sistema non montata: {e}", "System partition not mounted: {e}")),
                     }
                 }
                 if parts[2].count > 0 {
                     match ExFat::open(dev(2)) {
                         Ok(fs) => v.data = Some(fs),
-                        Err(e) => log.push(format!("Partizione dati non montata: {e}")),
+                        Err(e) => log.push(crate::tf!("Partizione dati non montata: {e}", "Data partition not mounted: {e}")),
                     }
                 }
                 v.installed = v.boot.is_some() && v.system.is_some();
@@ -119,7 +119,7 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
             if let Ok(mut fs) = Ufs::open(ram) {
                 let _ = populate_system(&mut fs);
                 v.system = Some(fs);
-                log.push(String::from("Sistema in RAM (16 MiB): le modifiche si perdono allo spegnimento"));
+                log.push(String::from(crate::lingua::t("Sistema in RAM (16 MiB): le modifiche si perdono allo spegnimento", "System in RAM (16 MiB): changes are lost at shutdown")));
             }
         }
     }

@@ -1,6 +1,6 @@
 # Raccolta delle applicazioni (`applicazioni.img`)
 
-L'immagine contiene una radice Ubuntu 24.04 non modificata, più Firefox, Wine 10 e pochi file di OS Universale. Il kernel la monta in sola lettura e tiene a parte le modifiche.
+L'immagine contiene una radice Ubuntu 24.04 non modificata, più Firefox, Wine 10 e pochi file di Universal OS. Il kernel la monta in sola lettura e tiene a parte le modifiche.
 
 1. **Radice**: scompatta `ubuntu-base-24.04-base-amd64.tar.gz` in una cartella e lancia `sudo ./radice.sh <radice>` (circa 2 GB di pacchetti: LibreOffice, VLC, qpdfview, Xvfb, PulseAudio).
 2. **Firefox**: scompatta il pacchetto ufficiale per Linux x86-64 in una cartella `firefox/`.

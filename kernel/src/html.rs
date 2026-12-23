@@ -648,7 +648,7 @@ pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<
                         b.space = true;
                     }
                     "submit" | "image" => {
-                        let label = attr(attrs, "value").unwrap_or_else(|| String::from("Invia"));
+                        let label = attr(attrs, "value").unwrap_or_else(|| String::from(crate::lingua::t("Invia", "Submit")));
                         b.space = true;
                         b.start_text();
                         if b.space && b.x > b.indent {

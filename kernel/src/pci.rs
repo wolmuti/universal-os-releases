@@ -92,13 +92,13 @@ pub fn class_name(c: u8, s: u8) -> &'static str {
         (0x01, 0x01) => "controller IDE",
         (0x01, 0x06) => "controller SATA (AHCI)",
         (0x01, 0x08) => "controller NVMe",
-        (0x01, _) => "controller di memoria di massa",
-        (0x02, _) => "scheda di rete",
-        (0x03, _) => "scheda video",
+        (0x01, _) => crate::lingua::t("controller di memoria di massa", "mass storage controller"),
+        (0x02, _) => crate::lingua::t("scheda di rete", "network card"),
+        (0x03, _) => crate::lingua::t("scheda video", "video card"),
         (0x04, _) => "audio/multimedia",
         (0x06, _) => "bridge",
         (0x0C, 0x03) => "controller USB",
-        (0x0C, _) => "bus seriale",
+        (0x0C, _) => crate::lingua::t("bus seriale", "serial bus"),
         _ => "altro",
     }
 }

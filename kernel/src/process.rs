@@ -845,7 +845,7 @@ fn end_process(p: &Arc<Process>) {
     }
     p.exit_wq.wake_all();
     if native {
-        crate::kprintln!("[processo {} '{}' terminato con codice {}]", p.pid, pp.name, pp.code >> 8);
+        crate::say!("[processo {} '{}' terminato con codice {}]", "[process {} '{}' ended with code {}]", p.pid, pp.name, pp.code >> 8);
     }
     crate::launch::process_ended(p.pid, pp.code);
     match by_pid(pp.ppid) {
@@ -1121,7 +1121,7 @@ extern "C" fn trap_rust(regs: &mut Regs) {
             exit_group(11);
         }
         if v == 3 {
-            crate::kprintln!("Eccezione BREAKPOINT gestita a {:#x}: il kernel continua a funzionare.", regs.rip);
+            crate::say!("Eccezione BREAKPOINT gestita a {:#x}: il kernel continua a funzionare.", "BREAKPOINT exception handled at {:#x}: the kernel keeps running.", regs.rip);
             if !had {
                 smp::unlock();
             }
@@ -1140,12 +1140,12 @@ fn tick_current() {
 fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
     if proc().native {
         let what = match regs.vector {
-            0 => "divisione per zero",
-            6 => "istruzione non valida",
-            14 => "accesso a memoria non permessa",
-            _ => "errore del programma",
+            0 => crate::lingua::t("divisione per zero", "division by zero"),
+            6 => crate::lingua::t("istruzione non valida", "invalid instruction"),
+            14 => crate::lingua::t("accesso a memoria non permessa", "access to memory not allowed"),
+            _ => crate::lingua::t("errore del programma", "program error"),
         };
-        crate::kprintln!("[processo {} '{}' terminato: {} ({:#x}). Il kernel e' protetto.]", cur_proc().pid, proc().name, what, addr);
+        crate::say!("[processo {} '{}' terminato: {} ({:#x}). Il kernel è protetto.]", "[process {} '{}' ended: {} ({:#x}). The kernel is protected.]", cur_proc().pid, proc().name, what, addr);
         exit_group(sig);
     }
     let mut si = SigInfo::new(sig, code);
@@ -1161,7 +1161,7 @@ fn native_syscall(regs: &mut Regs) {
     regs.rax = match regs.rax {
         0 => match if a1 <= 4096 { mm::read_vec(a0, a1 as usize) } else { Err(errno::EINVAL) } {
             Ok(b) => {
-                crate::kprint!("{}", core::str::from_utf8(&b).unwrap_or("<testo non UTF-8>"));
+                crate::kprint!("{}", core::str::from_utf8(&b).unwrap_or(crate::lingua::t("<testo non UTF-8>", "<text not UTF-8>")));
                 a1
             }
             Err(_) => u64::MAX,

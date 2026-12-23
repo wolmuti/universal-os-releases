@@ -765,13 +765,13 @@ pub fn tick() {
     let host = ADD.lock().take();
     if let Some(h) = host {
         crate::gui::network_changed(match add_now(&h) {
-            Ok(n) => format!("Trovato {n}."),
+            Ok(n) => crate::tf!("Trovato {n}.", "Found {n}."),
             Err(e) => format!("{h}: {e}"),
         });
     }
     if SEARCH.swap(false, Ordering::AcqRel) {
         SEARCHING.store(true, Ordering::Release);
-        crate::gui::network_changed(String::from("Cerco i computer della rete..."));
+        crate::gui::network_changed(String::from(crate::lingua::t("Cerco i computer della rete...", "Looking for computers on the network...")));
         let msg = match net::neighbours(900) {
             Err(e) => String::from(e),
             Ok(ips) => {
@@ -780,12 +780,12 @@ pub fn tick() {
                     crate::gui::poll();
                     if net::port_open(ip, 445) && found(ip, None).is_ok() {
                         n += 1;
-                        crate::gui::network_changed(format!("Cerco... trovati {n}"));
+                        crate::gui::network_changed(crate::tf!("Cerco... trovati {n}", "Searching... found {n}"));
                     }
                 }
                 match n {
-                    0 => String::from("Nessun computer condivide cartelle in questa rete. Con la VM in NAT usa Aggiungi, oppure scegli la rete Bridge."),
-                    n => format!("{n} computer trovati."),
+                    0 => String::from(crate::lingua::t("Nessun computer condivide cartelle in questa rete. Con la VM in NAT usa Aggiungi, oppure scegli la rete Bridge.", "No computer shares folders on this network. With the VM in NAT use Add, or choose the Bridged network.")),
+                    n => crate::tf!("{n} computer trovati.", "{n} computers found."),
                 }
             }
         };

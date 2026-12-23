@@ -4,6 +4,7 @@ use crate::console::{self, ACCENT, FG, OK, WARN};
 use crate::print::set_color;
 use crate::{interrupts, kprint, kprintln, memory};
 use alloc::collections::VecDeque;
+use crate::lingua::t;
 use alloc::string::String;
 use alloc::vec::Vec;
 use pc_keyboard::{DecodedKey, HandleControl, KeyCode, Keyboard, ScancodeSet1};
@@ -21,7 +22,7 @@ pub struct BootInfo {
 
 fn prompt() {
     set_color(ACCENT);
-    kprint!("universale");
+    kprint!("universal");
     set_color(FG);
     kprint!("> ");
 }
@@ -133,11 +134,30 @@ fn cursor(on: bool) {
     crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
 }
 
+/// Nomi inglesi dei comandi e delle loro parole chiave.
+const COMMANDS_EN: [(&str, &str); 21] = [
+    ("network", "rete"), ("resolve", "risolvi"), ("download", "scarica"), ("browse", "naviga"), ("packages", "pacchetti"), ("versions", "versioni"),
+    ("switchslot", "cambiaslot"), ("install", "installa"), ("update", "aggiorna"), ("rename", "rinomina"), ("write", "scrivi"), ("disks", "dischi"),
+    ("journaltest", "provagiornale"), ("programs", "programmi"), ("map", "mappa"), ("alloc", "alloca"), ("colors", "colori"), ("trace", "traccia"),
+    ("panic", "panico"), ("open", "apri"), ("processes", "ps"),
+];
+const WORDS_EN: [(&str, &str, &str); 15] = [
+    ("rete", "search", "cerca"), ("rete", "add", "aggiungi"), ("rete", "login", "accedi"),
+    ("pacchetti", "list", "elenco"), ("pacchetti", "install", "installa"), ("pacchetti", "remove", "rimuovi"), ("pacchetti", "installed", "installati"),
+    ("pacchetti", "source", "sorgente"), ("pacchetti", "sources", "sorgenti"),
+    ("aggiorna", "search", "cerca"), ("aggiorna", "install", "installa"), ("aggiorna", "back", "indietro"), ("aggiorna", "app-back", "app-indietro"),
+    ("aggiorna", "key", "chiave"), ("installa", "confirm", "conferma"),
+];
+
 fn execute(cmd: &str, info: &BootInfo) {
     let (name, arg) = match cmd.split_once(' ') {
         Some((a, b)) => (a, b.trim()),
         None => (cmd, ""),
     };
+    let name = COMMANDS_EN.iter().find(|x| x.0 == name).map_or(name, |x| x.1);
+    let (word, rest) = arg.split_at(arg.find(' ').unwrap_or(arg.len()));
+    let translated = WORDS_EN.iter().find(|x| x.0 == name && x.1 == word).map(|x| alloc::format!("{}{}", x.2, rest));
+    let arg = translated.as_deref().unwrap_or(arg);
     match name {
         "" => {}
         "aiuto" | "help" | "?" => help(),
@@ -147,17 +167,17 @@ fn execute(cmd: &str, info: &BootInfo) {
         "cpu" => cpu(),
         "tempo" | "uptime" => {
             let ms = interrupts::uptime_ms();
-            kprintln!("Acceso da {}.{:02} secondi ({} tick del timer)", ms / 1000, (ms % 1000) / 10, interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed));
+            say!("Acceso da {}.{:02} secondi ({} tick del timer)", "On for {}.{:02} seconds ({} timer ticks)", ms / 1000, (ms % 1000) / 10, interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed));
         }
         "eco" | "echo" => kprintln!("{}", arg),
         "alloca" => alloc_test(arg),
         "frame" => {
             match memory::alloc_frame() {
                 Some(p) => {
-                    kprintln!("Frame fisico da 4 KiB: {:#x} (subito restituito)", p);
+                    say!("Frame fisico da 4 KiB: {:#x} (subito restituito)", "4 KiB physical frame: {:#x} (returned at once)", p);
                     memory::decref(p);
                 }
-                None => kprintln!("Memoria fisica esaurita"),
+                None => say!("Memoria fisica esaurita", "Out of physical memory"),
             }
         }
         "colori" => colors(),
@@ -166,27 +186,27 @@ fn execute(cmd: &str, info: &BootInfo) {
                 set_color(ACCENT);
                 kprint!("  {:<12}", n);
                 set_color(FG);
-                kprintln!("{} ({} byte, ELF64)", d, img.len());
+                kprintln!("{} ({} byte, ELF64)", crate::lingua::err(d), img.len());
             }
             for p in crate::pkg::installed() {
                 set_color(ACCENT);
                 kprint!("  {:<12}", p.name);
                 set_color(FG);
-                kprintln!("{} (pacchetto {})", p.description, p.version);
+                say!("{} (pacchetto {})", "{} (package {})", p.description, p.version);
             }
         }
         "esegui" | "run" => match crate::programs::find(arg).map(alloc::borrow::Cow::Borrowed).or_else(|| crate::pkg::load(arg).map(alloc::borrow::Cow::Owned)) {
             Some(img) => match crate::process::spawn(arg, &img) {
-                Ok(pid) => kprintln!("[avviato '{}' come processo {}]", arg, pid),
+                Ok(pid) => say!("[avviato '{}' come processo {}]", "[started '{}' as process {}]", arg, pid),
                 Err(e) => {
                     set_color(WARN);
-                    kprintln!("Impossibile avviare '{}': {}", arg, e);
+                    say!("Impossibile avviare '{}': {}", "Cannot start '{}': {}", arg, e);
                     set_color(FG);
                 }
             },
             None => {
                 set_color(WARN);
-                kprintln!("Programma '{}' non trovato. Scrivi 'programmi' per l'elenco.", arg);
+                say!("Programma '{}' non trovato. Scrivi 'programmi' per l'elenco.", "Program '{}' not found. Type 'programs' for the list.", arg);
                 set_color(FG);
             }
         },
@@ -195,33 +215,33 @@ fn execute(cmd: &str, info: &BootInfo) {
         "traccia" => {
             let on = !crate::syscall::TRACE.load(core::sync::atomic::Ordering::Relaxed);
             crate::syscall::TRACE.store(on, core::sync::atomic::Ordering::Relaxed);
-            kprintln!("Traccia delle chiamate di sistema: {}", if on { "attiva" } else { "spenta" });
+            say!("Traccia delle chiamate di sistema: {}", "System call trace: {}", if on { t("attiva", "on") } else { t("spenta", "off") });
         }
         "rete" if arg.starts_with("cerca") => {
             crate::smb::search();
             crate::smb::tick();
             match crate::smb::list("") {
                 Ok(l) if !l.is_empty() => l.iter().for_each(|e| kprintln!("  /rete/{}", e.name)),
-                _ => kprintln!("Nessun computer condivide cartelle in questa rete."),
+                _ => say!("Nessun computer condivide cartelle in questa rete.", "No computer shares folders on this network."),
             }
         }
         "rete" if arg.starts_with("aggiungi ") => match crate::smb::add_now(arg[9..].trim()) {
-            Ok(n) => kprintln!("Trovato: /rete/{n}"),
-            Err(e) => kprintln!("Non riuscito: {e}"),
+            Ok(n) => say!("Trovato: /rete/{n}", "Found: /rete/{n}"),
+            Err(e) => say!("Non riuscito: {e}", "Failed: {e}"),
         },
         "rete" if arg.starts_with("accedi ") => {
             let v: Vec<&str> = arg.split_whitespace().skip(1).collect();
             match v[..] {
-                [pc, utente] => kprintln!("{}", crate::smb::login(pc, utente, "").map(|_| "Accesso riuscito.").unwrap_or_else(|e| e)),
-                [pc, utente, pass] => kprintln!("{}", crate::smb::login(pc, utente, pass).map(|_| "Accesso riuscito.").unwrap_or_else(|e| e)),
-                _ => kprintln!("Uso: rete accedi <computer> <utente> <password>"),
+                [pc, utente] => kprintln!("{}", crate::smb::login(pc, utente, "").map(|_| t("Accesso riuscito.", "Signed in.")).unwrap_or_else(|e| e)),
+                [pc, utente, pass] => kprintln!("{}", crate::smb::login(pc, utente, pass).map(|_| t("Accesso riuscito.", "Signed in.")).unwrap_or_else(|e| e)),
+                _ => say!("Uso: rete accedi <computer> <utente> <password>", "Usage: network login <computer> <user> <password>"),
             }
         }
         "rete" | "net" => match arg.strip_prefix("dns") {
             Some(list) if !list.trim().is_empty() => {
                 let ips: Vec<core::net::Ipv4Addr> = list.split_whitespace().filter_map(|a| a.parse().ok()).collect();
                 if ips.is_empty() {
-                    err("uso: rete dns <indirizzo> [altro indirizzo]");
+                    err(t("uso: rete dns <indirizzo> [altro indirizzo]", "usage: network dns <address> [another address]"));
                 } else {
                     report(crate::net::set_dns(&ips));
                 }
@@ -236,7 +256,7 @@ fn execute(cmd: &str, info: &BootInfo) {
         "scarica" | "wget" => download(arg),
         "naviga" | "browser" => {
             crate::gui::open_browser(if arg.is_empty() { None } else { Some(arg) });
-            kprintln!("Apro il Navigatore.");
+            say!("Apro il Navigatore.", "Opening the Navigator.");
         }
         "pacchetti" | "pkg" => packages(arg),
         "pci" => {
@@ -246,8 +266,8 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }
         "uccidi" | "kill" => match arg.parse::<u32>() {
-            Ok(pid) if pid > 0 && crate::process::kill(pid) => kprintln!("Processo {} terminato.", pid),
-            _ => kprintln!("Nessun processo utente con pid '{}'.", arg),
+            Ok(pid) if pid > 0 && crate::process::kill(pid) => say!("Processo {} terminato.", "Process {} ended.", pid),
+            _ => say!("Nessun processo utente con pid '{}'.", "No user process with pid '{}'.", arg),
         },
         "pulisci" | "clear" | "cls" => irq::without_interrupts(|| {
             if let Some(c) = console::CONSOLE.lock().as_mut() {
@@ -255,7 +275,7 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }),
         "riavvia" | "reboot" => {
-            kprintln!("Riavvio...");
+            say!("Riavvio...", "Restarting...");
             crate::reboot()
         }
         "ls" | "dir" => fs_ls(if arg.is_empty() { "/" } else { arg }),
@@ -265,20 +285,20 @@ fn execute(cmd: &str, info: &BootInfo) {
         },
         "rinomina" => match arg.split_once(' ') {
             Some((p, n)) => report(crate::vfs::with(|v| v.rename(p, n))),
-            None => err("uso: rinomina <percorso> <nuovo nome>"),
+            None => err(t("uso: rinomina <percorso> <nuovo nome>", "usage: rename <path> <new name>")),
         },
         "mkdir" => report(crate::vfs::with(|v| v.mkdir(arg))),
         "rm" => report(crate::vfs::with(|v| v.remove(arg))),
         "scrivi" => match arg.split_once(' ') {
             Some((p, t)) => report(crate::vfs::with(|v| v.write(p, alloc::format!("{t}\n").as_bytes()))),
-            None => err("uso: scrivi <percorso> <testo>"),
+            None => err(t("uso: scrivi <percorso> <testo>", "usage: write <path> <text>")),
         },
         "permessi" | "chmod" => match arg.split_once(' ') {
             Some((m, p)) => match u16::from_str_radix(m, 8) {
                 Ok(perm) => report(crate::vfs::with(|v| v.chmod(p, perm))),
-                Err(_) => err("uso: permessi <ottale, es. 640> <percorso>"),
+                Err(_) => err(t("uso: permessi <ottale, es. 640> <percorso>", "usage: chmod <octal, e.g. 640> <path>")),
             },
-            None => err("uso: permessi <ottale, es. 640> <percorso>"),
+            None => err(t("uso: permessi <ottale, es. 640> <percorso>", "usage: chmod <octal, e.g. 640> <path>")),
         },
         "chi" | "whoami" => {
             let c = crate::vfs::with(|v| v.cred);
@@ -289,7 +309,7 @@ fn execute(cmd: &str, info: &BootInfo) {
                 v.cred = if v.cred.uid == 0 { crate::vfs::USER } else { crate::ufs::ROOT_CRED };
                 v.cred.uid == 0
             });
-            kprintln!("{}", if now_admin { "Ora sei amministratore: attenzione, puoi modificare i file di sistema." } else { "Sei tornato utente normale." });
+            kprintln!("{}", if now_admin { t("Ora sei amministratore: attenzione, puoi modificare i file di sistema.", "You are now an administrator: careful, you can change system files.") } else { t("Sei tornato utente normale.", "You are a normal user again.") });
         }
         "dischi" => {
             for d in crate::ide::DRIVES.lock().iter() {
@@ -299,7 +319,7 @@ fn execute(cmd: &str, info: &BootInfo) {
         "installa" => match crate::install::can_install() {
             Err(e) => err(&e),
             Ok(d) if arg == "conferma" => {
-                kprintln!("Installo su {} ({} MiB)...", d.model, d.sectors / 2048);
+                say!("Installo su {} ({} MiB)...", "Installing on {} ({} MiB)...", d.model, d.sectors / 2048);
                 crate::install::start();
                 let mut last = String::new();
                 while crate::install::tick() {
@@ -317,22 +337,22 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
             Ok(d) => {
                 set_color(WARN);
-                kprintln!("Il disco {} ({} MiB) verra' cancellato del tutto.", d.model, d.sectors / 2048);
+                say!("Il disco {} ({} MiB) verrà cancellato del tutto.", "The disk {} ({} MiB) will be completely erased.", d.model, d.sectors / 2048);
                 set_color(FG);
-                kprintln!("Scrivi 'installa conferma' per procedere, oppure usa la Plancia.");
+                say!("Scrivi 'installa conferma' per procedere, oppure usa la finestra Impostazioni.", "Type 'install confirm' to proceed, or use Settings.");
             }
         },
         "versioni" => match crate::install::read_slots() {
             Some(sl) => {
                 let booted = crate::install::booted(&sl);
                 for slot in ['a', 'b'] {
-                    let half = crate::install::apps_half(slot).map(|h| alloc::format!(", applicazioni nella copia {}", h + 1)).unwrap_or_default();
-                    kprintln!("Slot {}: {}{}{}", slot.to_ascii_uppercase(), sl.version(slot), half, if booted == slot { "  (in uso)" } else { "" });
+                    let half = crate::install::apps_half(slot).map(|h| tf!(", applicazioni nella copia {}", ", apps in copy {}", h + 1)).unwrap_or_default();
+                    kprintln!("Slot {}: {}{}{}", slot.to_ascii_uppercase(), sl.version(slot), half, if booted == slot { t("  (in uso)", "  (in use)") } else { "" });
                 }
-                kprintln!("Al prossimo avvio: slot {}", sl.active.to_ascii_uppercase());
-                kprintln!("Applicazioni in uso: {}", crate::launch::version_text());
+                say!("Al prossimo avvio: slot {}", "Next start: slot {}", sl.active.to_ascii_uppercase());
+                say!("Applicazioni in uso: {}", "Apps in use: {}", crate::launch::version_text());
             }
-            None => err("il sistema non e' installato su disco"),
+            None => err(t("il sistema non è installato su disco", "the system is not installed on a disk")),
         },
         "cambiaslot" => match crate::install::rollback() {
             Ok(m) => kprintln!("{}", m),
@@ -340,9 +360,9 @@ fn execute(cmd: &str, info: &BootInfo) {
         },
         "aggiorna" => update(arg),
         "provagiornale" => {
-            let r = crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.simulate_crash("/registro/prova.txt", crate::ufs::ROOT_CRED, b"scritto durante un crash simulato\n"));
+            let r = crate::vfs::with(|v| v.system.as_mut().ok_or(t("sistema non montato", "system not mounted"))?.simulate_crash("/registro/prova.txt", crate::ufs::ROOT_CRED, b"scritto durante un crash simulato\n"));
             match r {
-                Ok(n) => kprintln!("Scritti giornale e commit ({} blocchi) senza aggiornare il file system. Riavvia: il giornale verra' rigiocato e /sistema/registro/prova.txt apparira'.", n),
+                Ok(n) => say!("Scritti giornale e commit ({} blocchi) senza aggiornare il file system. Riavvia: il giornale verrà rigiocato e /sistema/registro/prova.txt apparirà.", "Journal and commit written ({} blocks) without updating the file system. Restart: the journal will be replayed and /sistema/registro/prova.txt will appear.", n),
                 Err(e) => err(e),
             }
         }
@@ -351,60 +371,61 @@ fn execute(cmd: &str, info: &BootInfo) {
         "int3" => x86_64::instructions::interrupts::int3(),
         _ => {
             set_color(WARN);
-            kprintln!("Comando sconosciuto: '{}'. Scrivi 'aiuto' per l'elenco.", name);
+            say!("Comando sconosciuto: '{}'. Scrivi 'aiuto' per l'elenco.", "Unknown command: '{}'. Type 'help' for the list.", name);
             set_color(FG);
         }
     }
 }
 
 fn help() {
-    let cmds: [(&str, &str); 44] = [
-        ("rete", "stato della rete (indirizzo, gateway, DNS)"),
-        ("rete dns <ip>", "usa un server DNS a scelta, es. rete dns 1.1.1.1"),
-        ("ping <host>", "verifica se un computer risponde"),
-        ("risolvi <nome>", "trova l'indirizzo IP di un nome (DNS)"),
-        ("scarica <url> <file>", "scarica un file da internet"),
-        ("naviga <indirizzo>", "apre una pagina nel Navigatore"),
-        ("pacchetti", "elenca i programmi installabili"),
-        ("pacchetti installa <n>", "installa un programma"),
-        ("pacchetti rimuovi <n>", "disinstalla un programma"),
-        ("pacchetti sorgente <url>", "aggiunge un deposito di pacchetti"),
-        ("pci", "elenca le periferiche PCI"),
-        ("versioni", "mostra le versioni negli slot A e B"),
-        ("cambiaslot", "al prossimo avvio usa l'altro slot"),
-        ("installa", "installa il sistema sul disco (come la Plancia)"),
-        ("aggiorna", "aggiorna dal CD nello slot libero"),
-        ("rinomina <p> <nome>", "rinomina un file o una cartella"),
-        ("ls <percorso>", "elenca una cartella (/dati, /sistema, /avvio, /cd)"),
-        ("cat <file>", "mostra il contenuto di un file"),
-        ("scrivi <file> <testo>", "crea o sovrascrive un file"),
-        ("mkdir <percorso>", "crea una cartella"),
-        ("rm <percorso>", "elimina un file o una cartella"),
-        ("permessi <ottale> <p>", "cambia i permessi (solo in /sistema)"),
-        ("chi", "mostra l'utente attuale"),
-        ("admin", "passa da utente ad amministratore e viceversa"),
-        ("dischi", "elenca dischi e lettori"),
-        ("provagiornale", "simula un crash per provare il journaling"),
-        ("aiuto", "mostra questo elenco"),
-        ("programmi", "elenca i programmi utente disponibili"),
-        ("esegui <nome>", "avvia un programma come processo in ring 3"),
-        ("ps", "elenca i processi in esecuzione"),
-        ("uccidi <pid>", "termina un processo"),
-        ("info", "informazioni sul sistema e sul boot"),
-        ("cpu", "modello e caratteristiche del processore"),
-        ("mem", "RAM disponibile, heap e frame usati"),
-        ("mappa", "mappa della memoria fornita dal firmware"),
-        ("tempo", "da quanto tempo e' acceso il sistema"),
-        ("eco <testo>", "ripete il testo"),
-        ("alloca <n>", "prova l'heap allocando n KiB"),
-        ("frame", "alloca un frame fisico da 4 KiB"),
-        ("colori", "prova la palette dello schermo"),
-        ("pulisci", "pulisce lo schermo"),
-        ("int3", "prova il gestore delle eccezioni"),
-        ("riavvia", "riavvia la macchina"),
-        ("spegni", "spegne la VM (QEMU, VirtualBox)"),
+    let cmds: [((&str, &str), (&str, &str)); 44] = [
+        (("rete", "stato della rete (indirizzo, gateway, DNS)"), ("network", "network status (address, gateway, DNS)")),
+        (("rete dns <ip>", "usa un server DNS a scelta, es. rete dns 1.1.1.1"), ("network dns <ip>", "use a DNS server of your choice, e.g. network dns 1.1.1.1")),
+        (("ping <host>", "verifica se un computer risponde"), ("ping <host>", "check whether a computer answers")),
+        (("risolvi <nome>", "trova l'indirizzo IP di un nome (DNS)"), ("resolve <name>", "find the IP address of a name (DNS)")),
+        (("scarica <url> <file>", "scarica un file da internet"), ("download <url> <file>", "download a file from the internet")),
+        (("naviga <indirizzo>", "apre una pagina nel Navigatore"), ("browse <address>", "open a page in the Navigator")),
+        (("pacchetti", "elenca i programmi installabili"), ("packages", "list the programs you can install")),
+        (("pacchetti installa <n>", "installa un programma"), ("packages install <n>", "install a program")),
+        (("pacchetti rimuovi <n>", "disinstalla un programma"), ("packages remove <n>", "uninstall a program")),
+        (("pacchetti sorgente <url>", "aggiunge un deposito di pacchetti"), ("packages source <url>", "add a package source")),
+        (("pci", "elenca le periferiche PCI"), ("pci", "list the PCI devices")),
+        (("versioni", "mostra le versioni negli slot A e B"), ("versions", "show the versions in slots A and B")),
+        (("cambiaslot", "al prossimo avvio usa l'altro slot"), ("switchslot", "use the other slot at the next start")),
+        (("installa", "installa il sistema sul disco"), ("install", "install the system on the disk")),
+        (("aggiorna", "cerca aggiornamenti firmati ('aggiorna installa' li installa)"), ("update", "look for signed updates ('update install' installs them)")),
+        (("rinomina <p> <nome>", "rinomina un file o una cartella"), ("rename <p> <name>", "rename a file or folder")),
+        (("ls <percorso>", "elenca una cartella (/dati, /sistema, /avvio, /cd)"), ("ls <path>", "list a folder (/dati, /sistema, /avvio, /cd)")),
+        (("cat <file>", "mostra il contenuto di un file"), ("cat <file>", "show the contents of a file")),
+        (("scrivi <file> <testo>", "crea o sovrascrive un file"), ("write <file> <text>", "create or overwrite a file")),
+        (("mkdir <percorso>", "crea una cartella"), ("mkdir <path>", "create a folder")),
+        (("rm <percorso>", "elimina un file o una cartella"), ("rm <path>", "delete a file or folder")),
+        (("permessi <ottale> <p>", "cambia i permessi (solo in /sistema)"), ("chmod <octal> <p>", "change permissions (only in /sistema)")),
+        (("chi", "mostra l'utente attuale"), ("whoami", "show the current user")),
+        (("admin", "passa da utente ad amministratore e viceversa"), ("admin", "switch between user and administrator")),
+        (("dischi", "elenca dischi e lettori"), ("disks", "list disks and drives")),
+        (("provagiornale", "simula un crash per provare il journaling"), ("journaltest", "simulate a crash to test journaling")),
+        (("aiuto", "mostra questo elenco"), ("help", "show this list")),
+        (("programmi", "elenca i programmi utente disponibili"), ("programs", "list the user programs available")),
+        (("esegui <nome>", "avvia un programma come processo in ring 3"), ("run <name>", "start a program as a ring 3 process")),
+        (("ps", "elenca i processi in esecuzione"), ("ps", "list the running processes")),
+        (("uccidi <pid>", "termina un processo"), ("kill <pid>", "end a process")),
+        (("info", "informazioni sul sistema e sul boot"), ("info", "information on the system and boot")),
+        (("cpu", "modello e caratteristiche del processore"), ("cpu", "processor model and features")),
+        (("mem", "RAM disponibile, heap e frame usati"), ("mem", "available RAM, heap and frames used")),
+        (("mappa", "mappa della memoria fornita dal firmware"), ("map", "memory map given by the firmware")),
+        (("tempo", "da quanto tempo è acceso il sistema"), ("uptime", "how long the system has been on")),
+        (("eco <testo>", "ripete il testo"), ("echo <text>", "repeat the text")),
+        (("alloca <n>", "prova l'heap allocando n KiB"), ("alloc <n>", "test the heap by allocating n KiB")),
+        (("frame", "alloca un frame fisico da 4 KiB"), ("frame", "allocate a 4 KiB physical frame")),
+        (("colori", "prova la palette dello schermo"), ("colors", "test the screen palette")),
+        (("pulisci", "pulisce lo schermo"), ("clear", "clear the screen")),
+        (("int3", "prova il gestore delle eccezioni"), ("int3", "test the exception handler")),
+        (("riavvia", "riavvia la macchina"), ("reboot", "restart the machine")),
+        (("spegni", "spegne la macchina"), ("shutdown", "turn the machine off")),
     ];
-    for (c, d) in cmds {
+    for (it, en) in cmds {
+        let (c, d) = if crate::lingua::en() { en } else { it };
         set_color(ACCENT);
         kprint!("  {:<14}", c);
         set_color(FG);
@@ -415,14 +436,14 @@ fn help() {
 /// Esegue un comando nella shell Linux e aspetta che finisca.
 fn linux(cmd: &str) {
     if cmd.is_empty() {
-        return err("uso: linux <comando>, per esempio: linux ls /usr/bin");
+        return err(t("uso: linux <comando>, per esempio: linux ls /usr/bin", "usage: linux <command>, for example: linux ls /usr/bin"));
     }
     match crate::launch::start(&["/bin/bash", "-c", cmd], "/home/utente", None, None, &[], 1000) {
         Err(e) => err(&e),
         Ok(pid) => loop {
             if let Some(c) = crate::launch::exit_code(pid) {
                 if c != 0 {
-                    let t = if c & 0x7F != 0 { alloc::format!("interrotto dal segnale {}", c & 0x7F) } else { alloc::format!("uscito con codice {}", c >> 8) };
+                    let t = if c & 0x7F != 0 { tf!("interrotto dal segnale {}", "stopped by signal {}", c & 0x7F) } else { tf!("uscito con codice {}", "exited with code {}", c >> 8) };
                     kprintln!("[{}]", t);
                 }
                 break;
@@ -440,20 +461,20 @@ fn ps() {
     for p in crate::process::list() {
         kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", p.pid, p.name.chars().take(16).collect::<String>(), p.state, p.threads, p.cpu_ms, p.mem_kb);
     }
-    kprintln!("  Cambi di contesto totali: {}", crate::process::SWITCHES.load(core::sync::atomic::Ordering::Relaxed));
+    say!("  Cambi di contesto totali: {}", "  Total context switches: {}", crate::process::SWITCHES.load(core::sync::atomic::Ordering::Relaxed));
 }
 
 fn net_status() {
     let Some(s) = crate::net::status() else {
-        err("nessuna scheda di rete supportata (in VirtualBox/VMware usa una scheda Intel PRO/1000 o e1000)");
+        err(t("nessuna scheda di rete supportata (in VirtualBox/VMware usa una scheda Intel PRO/1000 o e1000)", "no supported network card (in VirtualBox/VMware use an Intel PRO/1000 or e1000 card)"));
         return;
     };
-    kprintln!("  Scheda:   {}", s.nic);
+    say!("  Scheda:   {}", "  Card:     {}", s.nic);
     kprintln!("  MAC:      {}", s.mac);
-    kprintln!("  Cavo:     {}", if s.link { alloc::format!("collegato, {} Mbit/s", s.speed) } else { String::from("scollegato") });
+    say!("  Cavo:     {}", "  Cable:    {}", if s.link { tf!("collegato, {} Mbit/s", "connected, {} Mbit/s", s.speed) } else { String::from(t("scollegato", "disconnected")) });
     match s.ip {
-        Some(ip) => kprintln!("  Indirizzo: {}", ip),
-        None => kprintln!("  Indirizzo: in attesa del DHCP..."),
+        Some(ip) => say!("  Indirizzo: {}", "  Address:  {}", ip),
+        None => say!("  Indirizzo: in attesa del DHCP...", "  Address:  waiting for DHCP..."),
     }
     if let Some(g) = s.gateway {
         kprintln!("  Gateway:  {}", g);
@@ -462,12 +483,12 @@ fn net_status() {
         let d: Vec<String> = s.dns.iter().map(|a| alloc::format!("{a}")).collect();
         kprintln!("  DNS:      {}", d.join(", "));
     }
-    kprintln!("  Pacchetti: {} ricevuti, {} inviati", s.rx, s.tx);
+    say!("  Pacchetti: {} ricevuti, {} inviati", "  Packets:  {} received, {} sent", s.rx, s.tx);
 }
 
 fn ping(host: &str) {
     if host.is_empty() {
-        return err("uso: ping <nome o indirizzo>");
+        return err(t("uso: ping <nome o indirizzo>", "usage: ping <name or address>"));
     }
     let ip = match crate::net::resolve(host) {
         Ok(ip) => ip,
@@ -479,20 +500,20 @@ fn ping(host: &str) {
         match crate::net::ping(ip, seq) {
             Ok(Some(ms)) => {
                 ok += 1;
-                kprintln!("  risposta da {}: seq={} tempo={} ms", ip, seq, ms);
+                say!("  risposta da {}: seq={} tempo={} ms", "  reply from {}: seq={} time={} ms", ip, seq, ms);
             }
-            Ok(None) => kprintln!("  seq={}: nessuna risposta", seq),
+            Ok(None) => say!("  seq={}: nessuna risposta", "  seq={}: no reply", seq),
             Err(e) => return err(e),
         }
     }
-    kprintln!("{} risposte su 4", ok);
+    say!("{} risposte su 4", "{} replies out of 4", ok);
 }
 
 fn download(arg: &str) {
     let Some((url, path)) = arg.split_once(' ') else {
-        return err("uso: scarica <url> <percorso>, es. scarica example.com /dati/pagina.html");
+        return err(t("uso: scarica <url> <percorso>, es. scarica example.com /dati/pagina.html", "usage: download <url> <path>, e.g. download example.com /dati/page.html"));
     };
-    kprintln!("Scarico {}...", url);
+    say!("Scarico {}...", "Downloading {}...", url);
     let mut last = 0;
     let r = crate::http::get(url, &mut |n| {
         if n / 262_144 != last {
@@ -502,10 +523,10 @@ fn download(arg: &str) {
     });
     match r {
         Ok(r) if r.status == 200 => {
-            kprintln!("Ricevuti {} byte ({}).", r.body.len(), r.header("content-type").unwrap_or("tipo sconosciuto"));
+            say!("Ricevuti {} byte ({}).", "Received {} bytes ({}).", r.body.len(), r.header("content-type").unwrap_or(t("tipo sconosciuto", "unknown type")));
             report(crate::vfs::with(|v| v.write(path.trim(), &r.body)));
         }
-        Ok(r) => err(&alloc::format!("il server ha risposto {} {}", r.status, crate::http::status_text(r.status))),
+        Ok(r) => err(&tf!("il server ha risposto {} {}", "the server answered {} {}", r.status, crate::http::status_text(r.status))),
         Err(e) => err(&e),
     }
 }
@@ -521,70 +542,70 @@ fn packages(arg: &str) {
             let inst = crate::pkg::installed();
             for e in errors {
                 set_color(WARN);
-                kprintln!("  deposito non raggiungibile: {}", e);
+                say!("  deposito non raggiungibile: {}", "  source not reachable: {}", e);
                 set_color(FG);
             }
             if all.is_empty() {
-                kprintln!("Nessun pacchetto disponibile.");
+                say!("Nessun pacchetto disponibile.", "No packages available.");
             }
             for p in all.iter().filter(|p| name.is_empty() || p.name.contains(name) || p.description.contains(name)) {
                 set_color(ACCENT);
                 kprint!("  {:<14}", p.name);
                 set_color(FG);
-                let mark = if inst.iter().any(|q| q.name == p.name) { "  [installato]" } else { "" };
+                let mark = if inst.iter().any(|q| q.name == p.name) { t("  [installato]", "  [installed]") } else { "" };
                 kprintln!("{} {} ({}){}", p.version, p.description, p.source, mark);
             }
-            kprintln!("Per installare: pacchetti installa <nome>");
+            say!("Per installare: pacchetti installa <nome>", "To install: packages install <name>");
         }
         "installa" | "install" => {
             if name.is_empty() {
-                return err("uso: pacchetti installa <nome>");
+                return err(t("uso: pacchetti installa <nome>", "usage: packages install <name>"));
             }
-            kprintln!("Installo {}...", name);
+            say!("Installo {}...", "Installing {}...", name);
             match crate::pkg::install(name, &mut |_| {}) {
                 Ok(p) => {
                     set_color(OK);
-                    kprintln!("Installato {} {}. Avvialo con: esegui {}", p.name, p.version, p.name);
+                    say!("Installato {} {}. Avvialo con: esegui {}", "Installed {} {}. Start it with: run {}", p.name, p.version, p.name);
                     set_color(FG);
                 }
                 Err(e) => err(&e),
             }
         }
         "rimuovi" | "remove" => match crate::pkg::remove(name) {
-            Ok(()) => kprintln!("Rimosso {}.", name),
+            Ok(()) => say!("Rimosso {}.", "Removed {}.", name),
             Err(e) => err(&e),
         },
         "installati" => {
             let l = crate::pkg::installed();
             if l.is_empty() {
-                kprintln!("Nessun pacchetto installato.");
+                say!("Nessun pacchetto installato.", "No packages installed.");
             }
             for p in l {
                 kprintln!("  {:<14}{} {}", p.name, p.version, p.description);
             }
         }
         "sorgente" | "deposito" => match crate::pkg::add_source(name) {
-            Ok(()) => kprintln!("Deposito aggiunto: {}", name),
+            Ok(()) => say!("Deposito aggiunto: {}", "Source added: {}", name),
             Err(e) => err(&e),
         },
         "sorgenti" | "depositi" => {
             for s in crate::pkg::sources() {
-                kprintln!("  {}", if s == "cd" { "cd (cartella /cd/pacchetti, copiata in /sistema/pacchetti all'installazione)" } else { &s });
+                kprintln!("  {}", if s == "cd" { t("cd (cartella /cd/pacchetti, copiata in /sistema/pacchetti all'installazione)", "cd (folder /cd/pacchetti, copied to /sistema/pacchetti at installation)") } else { &s });
             }
         }
-        _ => err("uso: pacchetti [elenco|installa|rimuovi|installati|sorgente|sorgenti]"),
+        _ => err(t("uso: pacchetti [elenco|installa|rimuovi|installati|sorgente|sorgenti]", "usage: packages [list|install|remove|installed|source|sources]")),
     }
 }
 
 fn err(e: &str) {
     set_color(WARN);
-    kprintln!("Errore: {}", e);
+    say!("Errore: {}", "Error: {}", crate::lingua::err(e));
     set_color(FG);
 }
 
 fn report(r: Result<(), &'static str>) {
     match r {
-        Ok(()) => kprintln!("Fatto."),
+        Ok(()) => say!("Fatto.", "Done."),
         Err(e) => err(e),
     }
 }
@@ -606,12 +627,12 @@ fn fs_ls(path: &str) {
 }
 
 fn sysinfo(info: &BootInfo) {
-    kprintln!("Sistema:      OS Universale {} (microkernel in Rust)", env!("CARGO_PKG_VERSION"));
+    say!("Sistema:      Universal OS {} (microkernel in Rust)", "System:       Universal OS {} (microkernel in Rust)", env!("CARGO_PKG_VERSION"));
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
-    kprintln!("Schermo:      {} x {}", info.resolution.0, info.resolution.1);
+    say!("Schermo:      {} x {}", "Screen:       {} x {}", info.resolution.0, info.resolution.1);
     kprintln!("HHDM:         {:#x}", info.hhdm);
-    kprintln!("Architettura: x86_64, modalita' long, paginazione a 4 livelli");
+    say!("Architettura: x86_64, modalità long, paginazione a 4 livelli", "Architecture: x86_64, long mode, 4-level paging");
 }
 
 fn mem() {
@@ -620,10 +641,10 @@ fn mem() {
         (s.total_usable, s.regions)
     };
     let free = memory::free_pages() as u64 * 4;
-    kprintln!("RAM utilizzabile: {} MiB in {} regioni", total / 1024 / 1024, regions);
-    kprintln!("Libera:           {} MiB", free / 1024);
-    kprintln!("Cache dei file:   {} MiB (si libera quando serve)", crate::fs::cached_pages() * 4 / 1024);
-    kprintln!("Usata dal kernel: {} KiB", memory::heap_used() / 1024);
+    say!("RAM utilizzabile: {} MiB in {} regioni", "Usable RAM:       {} MiB in {} regions", total / 1024 / 1024, regions);
+    say!("Libera:           {} MiB", "Free:             {} MiB", free / 1024);
+    say!("Cache dei file:   {} MiB (si libera quando serve)", "File cache:       {} MiB (freed when needed)", crate::fs::cached_pages() * 4 / 1024);
+    say!("Usata dal kernel: {} KiB", "Used by kernel:   {} KiB", memory::heap_used() / 1024);
 }
 
 fn alloc_free() -> usize {
@@ -644,7 +665,7 @@ fn cpu() {
     vendor[0..4].copy_from_slice(&v.ebx.to_le_bytes());
     vendor[4..8].copy_from_slice(&v.edx.to_le_bytes());
     vendor[8..12].copy_from_slice(&v.ecx.to_le_bytes());
-    kprintln!("Produttore: {}", core::str::from_utf8(&vendor).unwrap_or("?"));
+    say!("Produttore: {}", "Vendor:     {}", core::str::from_utf8(&vendor).unwrap_or("?"));
     let ext = __cpuid(0x8000_0000).eax;
     if ext >= 0x8000_0004 {
         let mut brand = [0u8; 48];
@@ -655,7 +676,7 @@ fn cpu() {
             }
         }
         let s = core::str::from_utf8(&brand).unwrap_or("?").trim_matches(char::from(0)).trim();
-        kprintln!("Modello:    {}", s);
+        say!("Modello:    {}", "Model:      {}", s);
     }
     let f = __cpuid(1);
     let feats = [
@@ -671,7 +692,7 @@ fn cpu() {
         (f.ecx & (1 << 21) != 0, "x2APIC"),
     ];
     let list: Vec<&str> = feats.iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect();
-    kprintln!("Funzioni:   {}", list.join(" "));
+    say!("Funzioni:   {}", "Features:   {}", list.join(" "));
 }
 
 fn alloc_test(arg: &str) {
@@ -679,19 +700,19 @@ fn alloc_test(arg: &str) {
     let mut v: Vec<u8> = Vec::new();
     if v.try_reserve_exact(kib * 1024).is_err() {
         set_color(WARN);
-        kprintln!("Heap insufficiente per {} KiB", kib);
+        say!("Heap insufficiente per {} KiB", "Not enough heap for {} KiB", kib);
         set_color(FG);
         return;
     }
     v.resize(kib * 1024, 0xAB);
     let ok = v.iter().all(|&b| b == 0xAB);
     set_color(if ok { OK } else { WARN });
-    kprintln!("Allocati e verificati {} KiB a {:p}; ora li libero.", kib, v.as_ptr());
+    say!("Allocati e verificati {} KiB a {:p}; ora li libero.", "Allocated and checked {} KiB at {:p}; freeing them now.", kib, v.as_ptr());
     set_color(FG);
 }
 
 fn colors() {
-    for (c, n) in [(console::FG, "testo"), (ACCENT, "accento"), (OK, "ok"), (WARN, "avviso"), (console::ERR, "errore")] {
+    for (c, n) in [(console::FG, t("testo", "text")), (ACCENT, t("accento", "accent")), (OK, "ok"), (WARN, t("avviso", "warning")), (console::ERR, t("errore", "error"))] {
         set_color(c);
         kprint!("{} ", n);
     }
@@ -700,7 +721,7 @@ fn colors() {
 }
 
 pub fn shutdown() {
-    kprintln!("Salvo i dati e spengo...");
+    say!("Salvo i dati e spengo...", "Saving data and shutting down...");
     crate::store::flush();
     crate::acpi::power_off();
     unsafe {
@@ -709,7 +730,7 @@ pub fn shutdown() {
         Port::<u16>::new(0xB004).write(0x2000); // Bochs / vecchio QEMU
     }
     set_color(WARN);
-    kprintln!("Non riesco a spegnere questa macchina: i dati sono salvati, puoi chiuderla.");
+    say!("Non riesco a spegnere questa macchina: i dati sono salvati, puoi chiuderla.", "I can't power off this machine: your data is saved, you can close it.");
     set_color(FG);
 }
 
@@ -723,7 +744,7 @@ fn update(arg: &str) {
         "indietro" => Ask::BackSystem,
         "app-indietro" => Ask::BackApps,
         "chiave" => Ask::ImportKey,
-        _ => return err("uso: aggiorna [cerca|installa|app|indietro|app-indietro|chiave]"),
+        _ => return err(t("uso: aggiorna [cerca|installa|app|indietro|app-indietro|chiave]", "usage: update [search|install|app|back|app-back|key]")),
     });
     let mut last = 0;
     while aggiorna::busy() {
@@ -739,14 +760,18 @@ fn update(arg: &str) {
     }
     let s = STATE.lock();
     if arg.is_empty() || arg == "cerca" {
-        for (n, p) in ["CD", "Dati", "Rete", "Internet"].iter().zip(&s.places) {
+        for (n, p) in ["CD", t("Dati", "Data"), t("Rete", "Network"), "Internet"].iter().zip(&s.places) {
             kprintln!("  {:<9} {}", n, p.0);
         }
     }
+    if matches!(arg, "indietro" | "app-indietro" | "chiave") {
+        kprintln!("{}", s.message);
+        return;
+    }
     match &s.phase {
-        Phase::Failed(e) => err(&alloc::format!("non riuscito: {e}")),
-        Phase::Ready => kprintln!("Aggiornamento pronto: riavvia per usarlo."),
-        _ if s.offer.is_some() => kprintln!("Scrivi 'aggiorna installa' per procedere."),
+        Phase::Failed(e) => err(&tf!("non riuscito: {e}", "failed: {e}")),
+        Phase::Ready => say!("Aggiornamento pronto: riavvia per usarlo.", "Update ready: restart to use it."),
+        _ if s.offer.is_some() => say!("Scrivi 'aggiorna installa' per procedere.", "Type 'update install' to proceed."),
         _ => {}
     }
     if !s.message.is_empty() {

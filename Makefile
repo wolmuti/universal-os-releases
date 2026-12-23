@@ -1,7 +1,7 @@
-# OS Universale - build del kernel e dell'immagine ISO avviabile (BIOS + UEFI).
+# Universal OS - build del kernel e dell'immagine ISO avviabile (BIOS + UEFI).
 
 LIMINE_BRANCH := v11.x-binary
-ISO := os-universale.iso
+ISO := universal-os.iso
 # Immagine delle applicazioni (vedi tools/linux/LEGGIMI.md); senza, la ISO contiene solo il sistema.
 APP ?= applicazioni.img
 KERNEL := kernel/target/x86_64-unknown-none/release/kernel
