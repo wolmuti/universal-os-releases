@@ -1,12 +1,45 @@
 #!/bin/bash
-# osu-windows <programma.exe|.msi> [argomenti]: esegue un programma Windows con Wine.
-osu-sessione
-export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
+# osu-windows <programma.exe|.msi> [argomenti]: apre un programma Windows.
+# Prima prova il nostro livello Windows (il kernel carica il file .exe direttamente); se il programma
+# chiede funzioni che ancora mancano (codice 126) lo apre con Wine, se nelle impostazioni e' permesso.
+# Con --figlio e' un altro programma Windows ad avviarlo: cartella, uscita ed errori restano i suoi.
+figlio=; [ "$1" = --figlio ] && { figlio=1; shift; }
 f=$1; shift
+imposta=/sistema/config/impostazioni.txt
+registro=/tmp/registro-windows.txt
+inglese() { grep -q '^lingua=1' $imposta 2>/dev/null; }
+avviso() { echo "$1" > /dev/avviso; }
+
+con_wine() {
+  if grep -q '^wine=0' $imposta 2>/dev/null; then
+    if inglese; then avviso "$(basename "$f") needs Windows features that are not ready yet (details in $registro)."
+    else avviso "$(basename "$f") usa funzioni di Windows non ancora pronte (dettagli in $registro)."; fi
+    exit 126
+  fi
+  osu-sessione
+  export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
+  exec wine "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
+}
+
 case ${f,,} in
-  *.msi) set -- msiexec /i "$f" "$@" ;;
-  *.bat) set -- cmd /c "$f" "$@" ;;
-  *.lnk) set -- start /unix "$f" "$@" ;;
-  *) [ -f "$f" ] && cd "$(dirname "$f")"; set -- "$f" "$@" ;;
+  *.msi) con_wine msiexec /i "$f" "$@" ;;
+  *.bat|*.cmd) con_wine cmd /c "$f" "$@" ;;
+  *.lnk) con_wine start /unix "$f" "$@" ;;
 esac
-exec wine "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
+[ -f "$f" ] || { echo "$f: file non trovato" >&2; exit 127; }
+f=$(realpath "$f")
+[ -n "$OSU_WINE" ] && con_wine "$f" "$@"
+
+# Tipo di programma: 3 = da terminale.
+pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)
+if [ -n "$figlio" ]; then
+  "$f" "$@"; r=$?
+elif [ "${tipo// /}" = 3 ]; then
+  [ -t 1 ] || [ -p /dev/stdout ] || exec osu-avvia xterm -hold -e osu-windows "$f" "$@"
+  "$f" "$@"; r=$?
+else
+  cd "$(dirname "$f")" 2>/dev/null
+  "$f" "$@" >$registro 2>&1 </dev/null; r=$?
+fi
+[ $r = 126 ] && con_wine "$f" "$@"
+exit $r

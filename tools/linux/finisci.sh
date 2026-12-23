@@ -22,6 +22,12 @@ mkdir -p $R/var/lib/dbus; ln -sfn /etc/machine-id $R/var/lib/dbus/machine-id
 install -m755 $PONTE $R/usr/local/bin/ponte
 install -m755 $QUI/osu-sessione $QUI/osu-avvia $QUI/osu-apri $QUI/osu-windows $R/usr/local/bin/
 
+# Il nostro livello Windows (make -C windows) e il carattere dell'interfaccia
+mkdir -p $R/usr/lib/osu-windows $R/usr/share/fonts/truetype/inter
+install -m755 $QUI/../../windows/out/osu64.dll $QUI/../../windows/out/osu32.dll $R/usr/lib/osu-windows/
+install -m644 $QUI/../../fonts/* $R/usr/share/fonts/truetype/inter/
+install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/40-universal-os.conf
+
 # Firefox
 rm -rf $R/opt/firefox; cp -a "$FX" $R/opt/firefox
 rm -f $R/opt/firefox/{updater,crashreporter,minidump-analyzer,pingsender,precomplete,*.sig}
@@ -101,7 +107,7 @@ metadata-network-access=0
 F
 printf '[General]\nIsFirstStart=0\n' > $R/home/utente/.config/vlc/vlc-qt-interface.conf
 mkdir -p $R/home/utente/.config/gtk-3.0
-printf '[Settings]\ngtk-enable-animations=0\ngtk-application-prefer-dark-theme=0\ngtk-font-name=DejaVu Sans 10\n' > $R/home/utente/.config/gtk-3.0/settings.ini
+printf '[Settings]\ngtk-enable-animations=0\ngtk-application-prefer-dark-theme=0\ngtk-font-name=Inter 10\n' > $R/home/utente/.config/gtk-3.0/settings.ini
 cat > $R/home/utente/.Xresources <<'F'
 XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11

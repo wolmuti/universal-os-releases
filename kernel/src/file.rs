@@ -313,6 +313,10 @@ impl File {
             FileKind::Node(node) => {
                 match &node.i.g().kind {
                     Kind::Dev(Dev::Full) => return Err(ENOSPC),
+                    Kind::Dev(Dev::Avviso) => {
+                        crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
+                        return Ok(n);
+                    }
                     Kind::Dev(_) => return Ok(n),
                     Kind::ProcFile(_) => return Ok(n),
                     _ => {}

@@ -568,7 +568,7 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
                     y += 34;
                 }
             }
-            None => y = sentence(c, hits, x, y, maxw, &[("Non vedo dischi su cui installare. Aggiungi alla VM un disco SATA o IDE di almeno 8 GB.", None)], C_DIM),
+            None => y = sentence(c, hits, x, y, maxw, &[("Non vedo dischi su cui installare. Aggiungi alla VM un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", None)], C_DIM),
         }
     }
     if let Some((t, u)) = sys_use {

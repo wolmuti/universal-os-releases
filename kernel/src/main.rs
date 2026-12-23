@@ -27,6 +27,9 @@ mod pic;
 mod pipe;
 mod ponte;
 mod finestre;
+mod nvme;
+mod scsi;
+mod virtio;
 mod proc;
 mod signal;
 mod smb;
@@ -173,10 +176,10 @@ extern "C" fn kmain() -> ! {
     let ndrives = ide::init();
     for d in ide::DRIVES.lock().iter() {
         let what = if d.kind == ide::Kind::Ata { alloc::format!("disco {} MiB", d.sectors / 2048) } else { alloc::string::String::from("lettore CD") };
-        status(true, format_args!("{}: {} ({})", if matches!(d.bus, ide::Bus::Ahci(_)) { "SATA" } else { "IDE" }, d.model, what));
+        status(true, format_args!("{}: {} ({})", d.bus_name(), d.model, what));
     }
     if ndrives == 0 {
-        status(false, format_args!("Nessun disco trovato (sono supportati IDE e SATA)"));
+        status(false, format_args!("Nessun disco trovato (sono supportati IDE, SATA, NVMe, SCSI, SAS e virtio)"));
     }
     smp::with_bkl(audio::init);
     match audio::name() {

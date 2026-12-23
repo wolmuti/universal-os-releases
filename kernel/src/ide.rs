@@ -1,5 +1,5 @@
 //! Dischi e lettori CD: elenco comune e driver IDE/ATA in modalita' PIO (porte classiche).
-//! I dischi SATA passano dal driver `ahci`.
+//! Gli altri dischi passano dai driver `ahci`, `nvme`, `scsi` e `virtio`.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -16,6 +16,9 @@ pub enum Kind {
 pub enum Bus {
     Ide { base: u16, ctrl: u16, slave: bool },
     Ahci(usize),
+    Nvme(usize),
+    Scsi(usize),
+    Virtio(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -168,9 +171,24 @@ pub fn init() -> usize {
         dma_init();
     }
     crate::ahci::init(&mut list);
+    crate::nvme::init(&mut list);
+    crate::scsi::init(&mut list);
+    crate::virtio::init(&mut list);
     let n = list.len();
     *DRIVES.lock() = list;
     n
+}
+
+impl Drive {
+    pub fn bus_name(&self) -> &'static str {
+        match self.bus {
+            Bus::Ide { .. } => "IDE",
+            Bus::Ahci(_) => "SATA",
+            Bus::Nvme(_) => "NVMe",
+            Bus::Scsi(i) => crate::scsi::bus_name(i),
+            Bus::Virtio(_) => "virtio",
+        }
+    }
 }
 
 pub fn drive(id: usize) -> Option<Drive> {
@@ -316,6 +334,9 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
     let io = match d.bus {
         Bus::Ide { base, ctrl, slave } => Ide { base, ctrl, slave },
         Bus::Ahci(i) => return crate::ahci::read(d, i, lba, buf),
+        Bus::Nvme(i) => return crate::nvme::read(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::read(i, lba, buf),
+        Bus::Virtio(i) => return crate::virtio::read(i, lba, buf),
     };
     let _g = CHANNEL.lock();
     let mut buf = buf;
@@ -368,6 +389,9 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
     let io = match d.bus {
         Bus::Ide { base, ctrl, slave } => Ide { base, ctrl, slave },
         Bus::Ahci(i) => return crate::ahci::write(d, i, lba, buf),
+        Bus::Nvme(i) => return crate::nvme::write(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::write(i, lba, buf),
+        Bus::Virtio(i) => return crate::virtio::write(i, lba, buf),
     };
     let _g = CHANNEL.lock();
     let mut buf = buf;
@@ -435,6 +459,8 @@ pub fn read_cd(d: &Drive, lba: u32, buf: &mut [u8]) -> Result<(), &'static str> 
     let (base, ctrl, slave) = match d.bus {
         Bus::Ide { base, ctrl, slave } => (base, ctrl, slave),
         Bus::Ahci(i) => return crate::ahci::read_cd(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::read_cd(i, lba, buf),
+        _ => return Err("non e' un lettore CD"),
     };
     let _g = CHANNEL.lock();
     let mut l = lba;

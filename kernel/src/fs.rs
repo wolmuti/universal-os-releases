@@ -41,6 +41,8 @@ pub enum Dev {
     Pts(u32),
     Ponte,
     Finestra,
+    /// Una riga scritta qui compare nella barra del desktop.
+    Avviso,
     Audio,
 }
 
@@ -870,7 +872,7 @@ pub fn init(img: Option<&'static Image>) {
     volatile("/run/user/1000", 0o700, 1000);
     volatile("/var/tmp", 0o1777, 0);
     let dev = volatile("/dev", 0o755, 0);
-    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("audio-osu", Dev::Audio)] {
+    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("audio-osu", Dev::Audio)] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
     volatile("/dev/shm", 0o1777, 0);
