@@ -12,6 +12,10 @@ Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su
 - **Navigatore**: verifica i certificati HTTPS e mostra immagini PNG, JPEG e GIF.
 - **Rete locale**: Esplora trova i computer vicini e apre le loro cartelle condivise.
 
+## Ottenere la ISO
+
+La ISO pesa circa 1 GB ed è divisa in tre parti. Scarica i quattro file della cartella `iso-0.6.0` in una stessa cartella di Windows e fai doppio clic su `unisci.bat`: crea `os-universale-0.6.0.iso` e controlla che sia integra. Su Linux e macOS: `cat os-universale-0.6.0.iso.parte? > os-universale-0.6.0.iso`.
+
 ## Requisiti della macchina virtuale
 
 | Voce | Consigliato | Minimo |
@@ -24,7 +28,7 @@ Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su
 
 ### VMware Workstation o Player
 
-1. File > New Virtual Machine > **Custom (advanced)** e scegli `os-universale.iso`.
+1. File > New Virtual Machine > **Custom (advanced)** e scegli `os-universale-0.6.0.iso`.
 2. Sistema: **Other**, versione **Other 64-bit**.
 3. Memoria **4 GB**, 2 o più processori, disco **SATA** o **IDE** da 16 GB. Non usare SCSI né NVMe: non sono ancora supportati.
 4. Rete **NAT** per navigare. Per vedere tutti i computer di casa in Esplora scegli **Bridged**.
@@ -64,7 +68,7 @@ Spegni sempre da Plancia > **Spegni**: i file cambiati dalle applicazioni vengon
 - **Alt+Tab** cambia finestra, **Alt+F4** la chiude. I pallini riducono a icona, ingrandiscono e chiudono.
 - **Esplora** apre con doppio clic PDF, video, musica, documenti Office, immagini, pagine web e programmi Windows. Le cartelle dei programmi sono in `/dati`.
 - **Rete** (in Esplora): **Cerca computer** elenca quelli che condividono cartelle, **Aggiungi computer** ne cerca uno per nome o indirizzo IP. Se servono nome utente e password, Esplora li chiede: sono quelli del computer da aprire. Restano in memoria fino allo spegnimento.
-- **Terminale**: `aiuto` elenca i comandi, `linux <comando>` esegue un comando di Ubuntu, per esempio `linux ls /usr/bin`. Per una shell completa apri xterm dal menu Applicazioni.
+- **Terminale**: `aiuto` elenca i comandi, `linux <comando>` esegue un comando di Ubuntu, per esempio `linux ls /usr/bin`. Per una shell completa apri **Shell Linux** dal menu Applicazioni.
 - **Plancia** contiene aspetto, tastiera, disco, aggiornamenti e spegnimento.
 
 La prima apertura di ogni applicazione è la più lenta.
