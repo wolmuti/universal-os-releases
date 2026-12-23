@@ -731,7 +731,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     // Barra degli strumenti.
     let x0 = 162;
     let mut bx = x0;
-    bx += button(c, hits, bx, 8, "Su", Action::Up, false) + 8;
+    bx += button(c, hits, bx, 8, t("Su", "Up"), Action::Up, false) + 8;
     if st.preview.is_some() {
         button(c, hits, bx, 8, t("Chiudi", "Close"), Action::ClosePreview, false);
     } else if st.cwd == "/" {
@@ -867,7 +867,7 @@ fn draw_processes(c: &mut Canvas) {
         right(c, w - 120, y, &format!("{}.{} s", p.cpu_ms / 1000, p.cpu_ms / 100 % 10), C_TEXT);
         right(c, w - 18, y, &format!("{} MB", p.mem_kb / 1024), C_TEXT);
     }
-    let foot = tf!("{} processi, acceso da {} minuti", "{} processes, on for {} minutes", l.len(), interrupts::uptime_ms() / 60_000);
+    let foot = tf!("Processi: {}. Acceso da {} minuti.", "Processes: {}. On for {} minutes.", l.len(), interrupts::uptime_ms() / 60_000);
     c.text(16, h - 26, &foot, C_DIM);
 }
 

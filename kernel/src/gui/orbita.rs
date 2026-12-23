@@ -401,7 +401,7 @@ pub fn title(k: Kind) -> String {
         Kind::Panel => t("Impostazioni", "Settings"),
         Kind::Processes => t("Processi", "Processes"),
         Kind::Browser => t("Navigatore", "Navigator"),
-        Kind::Orbita => "Orbita",
+        Kind::Orbita => t("Orbita", "Orbit"),
         Kind::Custom => t("Personalizza", "Personalize"),
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::App => "",

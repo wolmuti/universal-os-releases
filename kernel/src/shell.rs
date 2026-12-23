@@ -427,7 +427,7 @@ fn help() {
     for (it, en) in cmds {
         let (c, d) = if crate::lingua::en() { en } else { it };
         set_color(ACCENT);
-        kprint!("  {:<14}", c);
+        kprint!("  {:<25}", c);
         set_color(FG);
         kprintln!("{}", d);
     }

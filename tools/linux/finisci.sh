@@ -88,6 +88,10 @@ if [ ! -d $R/home/utente/.wine ]; then
   [ -n "$SM" ] && umount $R/proc
 fi
 
+# Le cartelle personali di Wine sono quelle di Universal OS
+U=$R/home/utente/.wine/drive_c/users/utente
+for c in Documents:Documenti Pictures:Immagini Music:Musica Downloads:Scaricati; do rm -rf "$U/${c%:*}"; ln -s /dati/${c#*:} "$U/${c%:*}"; done
+
 # Suoni: PulseAudio scrive in un "tubo" che porta alla scheda audio
 mkdir -p $R/etc/pulse
 cat > $R/etc/pulse/osu.pa <<'F'

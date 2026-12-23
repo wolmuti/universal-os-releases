@@ -57,7 +57,7 @@ i64 sc(int n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f);
 #define sys4(n, a, b, c, d) sc(n, a, b, c, d, 0, 0)
 enum { S_READ = 0, S_WRITE = 1, S_OPEN = 2, S_CLOSE = 3, S_STAT = 4, S_FSTAT = 5, S_POLL = 7, S_LSEEK = 8, S_MMAP = 9, S_MPROTECT = 10, S_MUNMAP = 11,
     S_SIGACTION = 13, S_SIGPROCMASK = 14, S_IOCTL = 16, S_PREAD = 17, S_PWRITE = 18, S_PIPE2 = 293, S_YIELD = 24, S_DUP = 32, S_NANOSLEEP = 35, S_GETPID = 39, S_SOCKET = 41,
-    S_FORK = 57, S_VFORK = 58, S_EXECVE = 59, S_EXIT = 60, S_WAIT4 = 61, S_KILL = 62, S_FCNTL = 72, S_FSYNC = 74, S_FTRUNCATE = 77, S_CHDIR = 80, S_RENAME = 82, S_MKDIR = 83, S_RMDIR = 84,
+    S_FORK = 57, S_VFORK = 58, S_EXECVE = 59, S_EXIT = 60, S_WAIT4 = 61, S_KILL = 62, S_FCNTL = 72, S_FSYNC = 74, S_FTRUNCATE = 77, S_CHDIR = 80, S_RENAME = 82, S_MKDIR = 83, S_RMDIR = 84, S_SYMLINK = 88,
     S_UNLINK = 87, S_CHMOD = 90, S_SYSINFO = 99, S_STATFS = 137, S_ARCH_PRCTL = 158, S_GETTID = 186, S_FUTEX = 202, S_SET_THREAD_AREA = 205, S_GETDENTS64 = 217, S_CLOCK_GETTIME = 228,
     S_EXIT_GROUP = 231, S_UTIMENSAT = 280, S_EVENTFD2 = 290, S_DUP2 = 33, S_GETRANDOM = 318, S_MEMFD = 319, S_CLONE = 56, S_MODIFY_LDT = 154 };
 typedef struct { u64 dev, ino, nlink; u32 mode, uid, gid, pad; u64 rdev, size, blksize, blocks, at, atn, mt, mtn, ct, ctn; u64 r[3]; } KStat;

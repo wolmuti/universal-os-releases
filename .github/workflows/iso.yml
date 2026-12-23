@@ -30,13 +30,13 @@ jobs:
       - name: Nome con la versione
         run: |
           V=$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)
-          mkdir dist && cp os-universale.iso "dist/Universal-OS-$V.iso"
+          mkdir dist && cp universal-os.iso "dist/Universal-OS-$V.iso"
           sha256sum dist/*.iso | tee dist/SHA256SUMS.txt
           echo "VERSIONE=$V" >> $GITHUB_ENV
       - name: Prova di avvio in QEMU (BIOS)
         run: |
           sudo apt-get install -y qemu-system-x86
-          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom os-universale.iso -boot d \
+          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom universal-os.iso -boot d \
             -display none -serial file:seriale.log -no-reboot || true
           echo "--- uscita seriale ---"; head -c 4000 seriale.log || true
           test -s seriale.log
