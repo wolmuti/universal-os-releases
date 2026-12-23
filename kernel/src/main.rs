@@ -26,6 +26,7 @@ mod mm;
 mod pic;
 mod pipe;
 mod ponte;
+mod finestre;
 mod proc;
 mod signal;
 mod smb;

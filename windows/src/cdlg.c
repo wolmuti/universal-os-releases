@@ -1,4 +1,5 @@
 // Finestre di dialogo comuni: apri/salva, cartelle, colori, caratteri, trova.
+#define UNICODE
 #define CINTERFACE
 #define COBJMACROS
 #include "gui.h"
@@ -6,6 +7,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <cderr.h>
+int WINAPI StrCmpLogicalW(LPCWSTR a, LPCWSTR b); BOOL WINAPI PathMatchSpecW(LPCWSTR s, LPCWSTR p); LPWSTR WINAPI StrFormatByteSizeW(LONGLONG v, LPWSTR o, UINT n);
 void *dt_new(const WCHAR *title, int w, int h, DWORD st); void dt_add(void *t, const WCHAR *cls, const WCHAR *tx, DWORD st, DWORD ex, int x, int y, int w, int h, int id); INT_PTR dt_run(void *t, HWND own, DLGPROC p, LPARAM l);
 const WCHAR *csidl(int c); static DWORD g_err;
 DWORD WINAPI CommDlgExtendedError(void) { return g_err; }

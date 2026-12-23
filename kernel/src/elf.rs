@@ -121,7 +121,55 @@ fn header(n: &Arc<Node>) -> Result<Head, i32> {
     })
 }
 
+/// Cartella del nostro livello Windows (sorgenti in windows/).
+const WINDOWS: &str = "/usr/lib/osu-windows";
+
+/// Programma Windows: il file PE lo carica la nostra libreria, che qui viene mappata al suo
+/// indirizzo fisso. Restituisce indirizzo base, punto d'ingresso, fine e se e' a 32 bit.
+fn map_windows(m: &mut Mm, exe: &Arc<Node>) -> Result<(u64, u64, u64, bool), i32> {
+    let read = |n: &Arc<Node>, o: u64, l: usize| {
+        let mut v = alloc::vec![0u8; l];
+        n.read_at(o, &mut v).and_then(|k| if k == l { Ok(v) } else { Err(ENOEXEC) })
+    };
+    let head = |n: &Arc<Node>| {
+        let o = u32_at(&read(n, 60, 4)?, 0) as u64;
+        let h = read(n, o, 24 + 60)?;
+        if &h[..4] != b"PE\0\0" { Err(ENOEXEC) } else { Ok((o, h)) }
+    };
+    let bits32 = match u16_at(&head(exe)?.1, 24) {
+        0x10b => true,
+        0x20b => false,
+        _ => return Err(ENOEXEC),
+    };
+    let lib = fs::lookup(&alloc::format!("{WINDOWS}/osu{}.dll", if bits32 { 32 } else { 64 })).ok_or(ENOEXEC)?;
+    lib.prepare()?;
+    let (o, h) = head(&lib)?;
+    let base = if bits32 { u32_at(&h, 24 + 28) as u64 } else { u64_at(&h, 24 + 24) };
+    let end = base + u32_at(&h, 24 + 56) as u64;
+    if base & 0xFFF != 0 || base == 0 || end > USER_TOP {
+        return Err(ENOEXEC);
+    }
+    m.insert(base, Vma { end: base + 4096, prot: PROT_READ | PROT_WRITE, shared: false, node: Some((lib.clone(), 0)), grows: false });
+    let secs = read(&lib, o + 24 + u16_at(&h, 20) as u64, u16_at(&h, 6) as usize * 40)?;
+    for s in secs.chunks_exact(40) {
+        let up = |i| (u32_at(s, i) as u64 + 0xFFF) & !0xFFF;
+        let (vs, va, raw, off, c) = (up(8), base + u32_at(s, 12) as u64, up(16).min(up(8)), u32_at(s, 20) as u64, u32_at(s, 36));
+        if va & 0xFFF != 0 || off & 0xFFF != 0 || va + vs > end {
+            return Err(ENOEXEC);
+        }
+        let prot = PROT_READ | if c >> 31 != 0 { PROT_WRITE } else { 0 } | if c & 0x2000_0000 != 0 { PROT_EXEC } else { 0 };
+        if raw > 0 {
+            m.insert(va, Vma { end: va + raw, prot, shared: false, node: Some((lib.clone(), off)), grows: false });
+        }
+        if vs > raw {
+            m.insert(va + raw, Vma { end: va + vs, prot, shared: false, node: None, grows: false });
+        }
+    }
+    Ok((base, base + u32_at(&h, 24 + 16) as u64, end, bits32))
+}
+
 pub struct Loaded {
+    pub bits32: bool,
     pub mm: MmRef,
     pub entry: u64,
     pub sp: u64,
@@ -139,12 +187,14 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     if n.is_dir() || !matches!(n.i.g().kind, fs::Kind::File) {
         return Err(EACCES);
     }
-    if n.i.g().mode & 0o111 == 0 && !n.i.g().host {
-        return Err(EACCES);
-    }
     n.prepare()?;
     let mut first = [0u8; 256];
     let k = n.read_at(0, &mut first)?;
+    // I programmi Windows non hanno il permesso di esecuzione di Unix.
+    let windows = k > 64 && &first[..2] == b"MZ";
+    if !windows && n.i.g().mode & 0o111 == 0 && !n.i.g().host {
+        return Err(EACCES);
+    }
     if k > 2 && &first[..2] == b"#!" {
         if depth > 4 {
             return Err(ELOOP);
@@ -165,7 +215,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         l.name = path.rsplit('/').next().unwrap_or(path).to_string();
         return Ok(l);
     }
-    let h = header(&n)?;
+    let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, ph: Vec::new() } } else { header(&n)? };
     let mm = Mm::new().ok_or(ENOMEM)?;
     let m = mm.g();
     let base = if h.dynamic { 0x5555_5555_0000 + (crate::random::u64() & 0xFFFF) * 4096 } else { 0 };
@@ -175,8 +225,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     } else {
         base
     };
-    let end = map_image(m, &n, &h, base)?;
-    let mut entry = base + h.entry;
+    let (base, mut entry, end, bits32) = if windows { map_windows(m, &n)? } else { (base, base + h.entry, map_image(m, &n, &h, base)?, false) };
     let mut ibase = 0;
     if let Some(p) = h.ph.iter().find(|p| p.ty == PT_INTERP) {
         let mut v = alloc::vec![0u8; p.filesz as usize];
@@ -197,7 +246,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     m.brk = m.brk_start;
 
     // Stack: cresce fino a 8 MiB.
-    let top = USER_TOP - (crate::random::u64() & 0xFFF) * 4096;
+    let top = if bits32 { 0x7FFF_0000 } else { USER_TOP - (crate::random::u64() & 0xFFF) * 4096 };
     m.stack_top = top;
     m.insert(top - 0x21000, Vma { end: top, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: true });
     let mut st: Vec<u8> = Vec::new(); // contenuto dal fondo verso l'alto
@@ -268,7 +317,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     m.env = (sbase + env_start as u64, sbase + env_end as u64);
     m.auxv = aux.iter().flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect();
     let cmdline = strings[..env_start].to_vec();
-    Ok(Loaded { mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
+    Ok(Loaded { bits32, mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
 }
 
 /// Scrive in uno spazio di indirizzamento non attivo.
@@ -289,7 +338,7 @@ pub fn poke(m: &mut Mm, a: u64, d: &[u8]) -> Result<(), i32> {
 }
 
 pub fn user_regs(l: &Loaded) -> Regs {
-    Regs { rip: l.entry, rsp: l.sp, cs: gdt::USER_CS as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
+    Regs { rip: l.entry, rsp: l.sp, cs: if l.bits32 { gdt::USER32_CS } else { gdt::USER_CS } as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
 }
 
 /// execve: sostituisce il programma del processo corrente.

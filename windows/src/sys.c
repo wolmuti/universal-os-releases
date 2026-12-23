@@ -641,5 +641,5 @@ static void __attribute__((used)) osu_start(u64 *sp) {
 #ifdef _WIN64
 asm(".globl osu_entry\nosu_entry:\n mov %rsp,%rcx\n and $-16,%rsp\n sub $32,%rsp\n xor %ebp,%ebp\n call osu_start\n ud2\n");
 #else
-asm(".globl _osu_entry\n_osu_entry:\n mov %esp,%eax\n and $-16,%esp\n sub $12,%esp\n push %eax\n xor %ebp,%ebp\n call _osu_start\n ud2\n");
+asm(".globl _osu_entry\n_osu_entry:\n mov $0x2b,%eax\n mov %eax,%ds\n mov %eax,%es\n mov %esp,%eax\n and $-16,%esp\n sub $12,%esp\n push %eax\n xor %ebp,%ebp\n call _osu_start\n ud2\n");
 #endif

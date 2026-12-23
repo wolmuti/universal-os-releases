@@ -6,10 +6,12 @@ use crate::gfx::{Canvas, FONT_H, blend, rgb, text_width};
 use crate::settings::{self, SETTINGS};
 use crate::pic::{self, Pic};
 use crate::ponte::{self, Ev, F_FIXED, F_FULL, F_NOFRAME, F_OVERRIDE, Msg};
+use crate::finestre::{self, Surf, What};
 use crate::{html, http, install, interrupts, launch, mouse, net, process, rtc, vfs};
 use pc_keyboard::{DecodedKey, KeyCode};
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 use spin::Mutex;
@@ -116,7 +118,17 @@ struct Window {
     visible: bool,
     hits: Vec<Hit>,
     stale: bool,
+    /// Il programma l'ha mostrata (una finestra ridotta resta "mostrata").
+    mapped: bool,
+    /// Pixel delle finestre di /dev/finestra, trasparenza (bit 8: per pixel) e puntatore.
+    surf: Option<Arc<Surf>>,
+    alpha: u32,
+    cursor: u32,
 }
+
+/// Opzioni oltre a quelle del ponte.
+const F_NOMAX: u32 = 1 << 8;
+const F_NOMIN: u32 = 1 << 9;
 
 impl Window {
     fn frame(&self) -> bool {
@@ -254,6 +266,10 @@ pub struct Gui {
     /// Il puntatore dell'applicazione e' "parcheggiato" fuori.
     parked: bool,
     xfocus: u32,
+    /// Finestra di /dev/finestra che ha catturato il mouse, e quella sotto il puntatore.
+    cap: u32,
+    over: u32,
+    cursor_img: (u32, [u32; 24], [u32; 24]),
     title_click: (usize, u64),
     keys: crate::keyboard::Raw,
     damage: Option<(i32, i32, i32, i32)>,
@@ -327,6 +343,10 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         visible,
         hits: Vec::new(),
         stale: true,
+        mapped: true,
+        surf: None,
+        alpha: 255,
+        cursor: 0,
     };
     let windows = alloc::vec![
         mk(Kind::Processes, "Processi", wi - 600, TOPBAR + 60, 540, 330, false),
@@ -359,6 +379,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         app_grab: false,
         parked: true,
         xfocus: 0,
+        cap: 0,
+        over: 0,
+        cursor_img: (0, [0; 24], [0; 24]),
         title_click: (usize::MAX, 0),
         keys: crate::keyboard::Raw::new(),
         damage: None,
@@ -399,6 +422,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     });
     DIRTY.store(true, Ordering::Release);
     launch::set_screen(w, h);
+    without_interrupts(|| *finestre::SCREEN.lock() = (w as i32, h as i32));
     true
 }
 
@@ -759,12 +783,125 @@ const CURSOR: [&str; 19] = [
     "X.........X", "X..........X", "X......XXXXX", "X...X..X", "X..XX..X", "X.X  X..X", "XX   X..X", "      X..X", "       XX",
 ];
 
+/// Puntatori diversi dalla freccia: 24 righe da 24 bit con il centro in (12, 12), tratto e contorno.
+fn cursor_image(shape: u32) -> ([u32; 24], [u32; 24]) {
+    let mut a = [0u32; 24];
+    let mut put = |x: i32, y: i32| {
+        if (0..24).contains(&x) && (0..24).contains(&y) {
+            a[y as usize] |= 1 << x;
+        }
+    };
+    // Doppia freccia lungo (dx, dy).
+    let mut arrows = |dx: i32, dy: i32| {
+        let n = if dx != 0 && dy != 0 { 6 } else { 8 };
+        for i in -n..=n {
+            put(12 + i * dx, 12 + i * dy);
+            if dx != 0 && dy != 0 {
+                put(13 + i * dx, 12 + i * dy);
+            }
+        }
+        for s in [-1, 1] {
+            for k in 1..=4 {
+                if dx != 0 && dy != 0 {
+                    put(12 + s * n * dx - s * dx * k, 12 + s * n * dy);
+                    put(12 + s * n * dx, 12 + s * n * dy - s * dy * k);
+                } else {
+                    for o in -k..=k {
+                        put(12 + (s * (n - k)) * dx + o * dy, 12 + (s * (n - k)) * dy + o * dx);
+                    }
+                }
+            }
+        }
+    };
+    match shape {
+        5 => arrows(1, 1),
+        6 => arrows(1, -1),
+        7 => arrows(1, 0),
+        8 => arrows(0, 1),
+        9 => {
+            arrows(1, 0);
+            arrows(0, 1);
+        }
+        1 => {
+            for y in 4..=20 {
+                put(12, y);
+            }
+            for x in [9, 10, 14, 15] {
+                put(x, 3);
+                put(x, 21);
+            }
+            for x in [11, 13] {
+                put(x, 4);
+                put(x, 20);
+            }
+        }
+        2 => {
+            // Clessidra.
+            for x in 6..=18 {
+                for y in [3, 4, 20, 21] {
+                    put(x, y);
+                }
+            }
+            for k in 0..=5 {
+                for (x, y) in [(7 + k, 5 + k), (17 - k, 5 + k), (7 + k, 19 - k), (17 - k, 19 - k)] {
+                    put(x, y);
+                    put(x, y + if y < 12 { 1 } else { -1 });
+                }
+                for x in 12 - k..=12 + k {
+                    if k < 4 {
+                        put(x, 15 + k);
+                    }
+                }
+            }
+        }
+        3 => {
+            for i in 3..=21 {
+                put(i, 12);
+                put(12, i);
+            }
+        }
+        10 => {
+            for y in -9..=9i32 {
+                for x in -9..=9i32 {
+                    let d = x * x + y * y;
+                    if (50..=84).contains(&d) || d < 60 && (x - y).abs() <= 1 {
+                        put(12 + x, 12 + y);
+                    }
+                }
+            }
+        }
+        11 => {
+            // Mano: la punta dell'indice e' il punto attivo.
+            const HAND: [&str; 12] = ["XX", "XX", "XX", "XX", "XXXX", "XXXXXX", "XXXXXXXX", "XXXXXXXX", "XXXXXXXX", "XXXXXXXX", " XXXXXX", " XXXXXX"];
+            for (y, r) in HAND.iter().enumerate() {
+                for (x, c) in r.bytes().enumerate() {
+                    if c == b'X' {
+                        put(12 + x as i32, 12 + y as i32);
+                    }
+                }
+            }
+            for (x, y) in [(11, 18), (10, 18), (11, 19), (10, 17), (9, 17), (11, 20)] {
+                put(x, y);
+            }
+        }
+        255 => {}
+        _ => arrows(0, 1),
+    }
+    let mut e = [0u32; 24];
+    for y in 0..24usize {
+        for k in y.saturating_sub(1)..=(y + 1).min(23) {
+            e[y] |= a[k] | a[k] << 1 | a[k] >> 1;
+        }
+    }
+    (a, e)
+}
+
 impl Gui {
     fn dock_items(&self) -> Vec<DockItem> {
         let native = [(Kind::Apps, "Applicazioni"), (Kind::Files, "Esplora"), (Kind::Panel, "Plancia"), (Kind::Terminal, "Terminale"), (Kind::Browser, "Navigatore"), (Kind::Processes, "Processi")];
         let mut v: Vec<DockItem> = native.iter().map(|(k, l)| DockItem { x: 0, w: 0, win: self.index_of(*k), label: String::from(*l) }).collect();
         for (i, w) in self.windows.iter().enumerate() {
-            if w.is_app() && w.xid != 0 && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent) {
+            if w.is_app() && w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent) {
                 v.push(DockItem { x: 0, w: 0, win: i, label: w.title.clone() });
             }
         }
@@ -810,8 +947,14 @@ impl Gui {
     fn sync_focus(&mut self) {
         let id = self.top().map(|i| self.windows[i].xid).unwrap_or(0);
         if id != self.xfocus {
-            self.xfocus = id;
-            ponte::send(Ev::Focus(id));
+            let old = core::mem::replace(&mut self.xfocus, id);
+            if finestre::mine(old) {
+                finestre::send(old, finestre::E_FOCUS, 0, 0, 0, 0, 0);
+            }
+            if finestre::mine(id) {
+                finestre::send(id, finestre::E_FOCUS, 0, 0, 1, 0, 0);
+            }
+            ponte::send(Ev::Focus(if finestre::mine(id) { 0 } else { id }));
         }
     }
 
@@ -824,30 +967,20 @@ impl Gui {
                 }
                 Msg::Closed => {
                     for i in 0..self.windows.len() {
-                        if self.windows[i].is_app() {
+                        if self.windows[i].is_app() && !finestre::mine(self.windows[i].xid) {
                             self.forget(i);
                         }
                     }
-                    (self.xfocus, self.app_grab, self.app_drag, self.parked) = (0, false, None, true);
+                    if !finestre::mine(self.xfocus) {
+                        self.xfocus = 0;
+                    }
+                    (self.app_grab, self.app_drag, self.parked) = (false, None, true);
                 }
                 Msg::Win { id, x, y, w, h, flags, parent } => {
                     let i = match self.app(id) {
                         Some(i) => i,
                         None => {
-                            let nw = Window {
-                                kind: Kind::App, title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-                                visible: true, hits: Vec::new(), stale: false,
-                            };
-                            let i = match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
-                                Some(i) => {
-                                    self.windows[i] = nw;
-                                    i
-                                }
-                                None => {
-                                    self.windows.push(nw);
-                                    self.windows.len() - 1
-                                }
-                            };
+                            let i = self.new_app(id, flags, parent);
                             self.toast.1 = 0;
                             self.raise(i);
                             i
@@ -874,11 +1007,7 @@ impl Gui {
                     }
                 }
                 Msg::Damage(x, y, w, h) => {
-                    let r = (x, y, x + w, y + h);
-                    self.damage = Some(match self.damage {
-                        Some(d) => (d.0.min(r.0), d.1.min(r.1), d.2.max(r.2), d.3.max(r.3)),
-                        None => r,
-                    });
+                    self.damage((x, y, x + w, y + h));
                 }
                 Msg::Drag(id, dir) => {
                     if self.buttons.0 && dir <= 8 {
@@ -891,7 +1020,201 @@ impl Gui {
         }
     }
 
+    fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
+        let nw = Window {
+            kind: Kind::App, title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0,
+        };
+        match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
+            Some(i) => {
+                self.windows[i] = nw;
+                i
+            }
+            None => {
+                self.windows.push(nw);
+                self.windows.len() - 1
+            }
+        }
+    }
+
+    fn damage(&mut self, r: (i32, i32, i32, i32)) {
+        self.damage = Some(match self.damage {
+            Some(d) => (d.0.min(r.0), d.1.min(r.1), d.2.max(r.2), d.3.max(r.3)),
+            None => r,
+        });
+    }
+
+    /// Posizione e opzioni di una finestra di /dev/finestra.
+    fn place(&mut self, i: usize, r: &finestre::Rect, flags: u32, max: bool) {
+        let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
+        let bit = |f: u32, g: u32| if flags & f != 0 { g } else { 0 };
+        let mut f = bit(finestre::UF_NOFRAME, F_NOFRAME) | bit(finestre::UF_NOSIZE, F_FIXED) | bit(finestre::UF_NOACT, F_OVERRIDE | F_NOFRAME) | bit(finestre::UF_NOMAX, F_NOMAX) | bit(finestre::UF_NOMIN, F_NOMIN);
+        if max {
+            f |= ponte::F_MAX;
+        }
+        if f & (F_NOFRAME | F_OVERRIDE) == F_NOFRAME && r.x <= 0 && r.y <= 0 && r.x + r.w >= sw && r.y + r.h >= sh {
+            f |= F_FULL;
+        }
+        // Mentre la si trascina, comanda il mouse.
+        let moving = self.app_drag.map(|d| d.xid == self.windows[i].xid && d.edges == 0).unwrap_or(false);
+        let w = &mut self.windows[i];
+        w.flags = f;
+        (w.cw, w.ch) = (r.w.max(1), r.h.max(1));
+        if !moving {
+            (w.x, w.y) = if w.frame() { (r.x - 1, r.y - TITLE) } else { (r.x, r.y) };
+        }
+    }
+
+    fn window_messages(&mut self) {
+        for (id, m) in finestre::take() {
+            if let What::Bye = m {
+                for i in 0..self.windows.len() {
+                    if finestre::conn_of(self.windows[i].xid) == finestre::conn_of(id) {
+                        self.forget(i);
+                    }
+                }
+                continue;
+            }
+            if let What::Warp(x, y) = m {
+                (self.mx, self.my) = (x.clamp(0, self.fb.w as i32 - 1), y.clamp(0, self.fb.h as i32 - 1));
+                continue;
+            }
+            if let What::Create { r, flags, owner, title } = m {
+                let i = self.new_app(id, 0, owner);
+                self.windows[i].title = title;
+                (self.windows[i].visible, self.windows[i].mapped) = (false, false);
+                self.place(i, &r, flags, false);
+                continue;
+            }
+            let Some(i) = self.app(id) else { continue };
+            match m {
+                What::Destroy => self.forget(i),
+                What::Title(t) => self.windows[i].title = t,
+                What::Buffer(s, ..) => {
+                    if s.is_some() {
+                        self.windows[i].surf = s;
+                    }
+                }
+                What::Damage(r) => {
+                    let (x, y) = self.windows[i].origin();
+                    if self.windows[i].visible {
+                        self.damage((x + r.x, y + r.y, x + r.x + r.w, y + r.y + r.h));
+                    }
+                }
+                What::Move { r, flags, max } => self.place(i, &r, flags, max),
+                What::Show(on, quiet) => {
+                    self.windows[i].mapped = on;
+                    self.windows[i].visible = on;
+                    if on {
+                        self.toast.1 = 0;
+                        let top = self.top();
+                        self.raise(i);
+                        if let (true, Some(t), 0) = (quiet, top, self.windows[i].flags & F_OVERRIDE) {
+                            // Mostrata senza darle la tastiera.
+                            if t != i {
+                                self.raise(t);
+                            }
+                        }
+                    } else {
+                        self.order.retain(|&j| j != i);
+                        self.order.insert(0, i);
+                    }
+                }
+                What::Cursor(c) => {
+                    for w in self.windows.iter_mut().filter(|w| finestre::conn_of(w.xid) == finestre::conn_of(id)) {
+                        w.cursor = c;
+                    }
+                    let (x, y) = self.cursor_at;
+                    self.damage((x - 12, y - 12, x + 14, y + 20));
+                }
+                What::Raise(on) => {
+                    if self.windows[i].mapped && (on || self.windows[i].flags & F_OVERRIDE != 0) {
+                        self.windows[i].visible = true;
+                        self.raise(i);
+                    }
+                }
+                What::State(1) => self.minimize(i),
+                What::State(_) => {
+                    if self.windows[i].mapped && !self.windows[i].visible {
+                        self.windows[i].visible = true;
+                        self.raise(i);
+                    }
+                }
+                What::Grab(1) => self.cap = id,
+                What::Grab(2) => {
+                    self.cap = 0;
+                    if self.buttons.0 {
+                        self.start_drag(id, 0);
+                    }
+                }
+                What::Grab(_) => {
+                    if finestre::conn_of(self.cap) == finestre::conn_of(id) {
+                        self.cap = 0;
+                    }
+                }
+                What::Alpha(a) => self.windows[i].alpha = a,
+                What::Create { .. } | What::Warp(..) | What::Bye => {}
+            }
+        }
+    }
+
+    /// Mouse per una finestra di /dev/finestra: posizione, tasti cambiati e rotella.
+    fn window_mouse(&mut self, i: usize, old: (bool, bool, bool), wheel: i32) {
+        let id = self.windows[i].xid;
+        let (ox, oy) = self.windows[i].origin();
+        let (x, y) = (self.mx - ox, self.my - oy);
+        self.hover_window(id);
+        finestre::send(id, finestre::E_MOTION, x, y, 0, 0, 0);
+        let b = self.buttons;
+        for (n, was, is) in [(1, old.0, b.0), (2, old.1, b.1), (3, old.2, b.2)] {
+            if was != is {
+                finestre::send(id, finestre::E_BUTTON, x, y, n, is as i32, 0);
+            }
+        }
+        if wheel != 0 {
+            finestre::send(id, finestre::E_WHEEL, x, y, 0, -120 * wheel, 0);
+        }
+    }
+
+    fn hover_window(&mut self, id: u32) {
+        if self.over != id {
+            if self.over != 0 {
+                finestre::send(self.over, finestre::E_MOTION, -9999, -9999, 0, 0, 0);
+            }
+            self.over = id;
+        }
+    }
+
+    /// Il puntatore da disegnare: quello chiesto dal programma o le frecce sui bordi.
+    fn cursor_shape(&self) -> u32 {
+        let by_edges = |e: u8| match e {
+            5 | 10 => 5,
+            6 | 9 => 6,
+            1 | 2 => 7,
+            4 | 8 => 8,
+            _ => 0,
+        };
+        if let Some(d) = self.app_drag {
+            return by_edges(d.edges);
+        }
+        if let Some(i) = self.app(self.cap).or_else(|| self.app(self.over)) {
+            return self.windows[i].cursor;
+        }
+        self.window_at(self.mx, self.my).map(|i| by_edges(self.edge_at(i))).unwrap_or(0)
+    }
+
     fn forget(&mut self, i: usize) {
+        let id = self.windows[i].xid;
+        if self.cap == id {
+            self.cap = 0;
+        }
+        if self.over == id {
+            self.over = 0;
+        }
+        if self.app_drag.map(|d| d.xid == id).unwrap_or(false) {
+            self.app_drag = None;
+        }
+        self.windows[i].surf = None;
         self.windows[i].xid = 0;
         self.windows[i].visible = false;
         self.order.retain(|&j| j != i);
@@ -900,7 +1223,7 @@ impl Gui {
     fn start_drag(&mut self, xid: u32, edges: u8) {
         let Some(i) = self.app(xid) else { return };
         let w = &self.windows[i];
-        if w.flags & F_FULL != 0 || edges != 0 && w.flags & F_FIXED != 0 {
+        if w.flags & F_FULL != 0 || finestre::mine(xid) && w.flags & ponte::F_MAX != 0 || edges != 0 && w.flags & F_FIXED != 0 {
             return;
         }
         let (x, y) = w.origin();
@@ -911,7 +1234,17 @@ impl Gui {
         let (dx, dy) = (self.mx - d.mx, self.my - d.my);
         if d.edges == 0 {
             let top = TOPBAR + self.app(d.xid).map(|i| if self.windows[i].frame() { TITLE } else { 0 }).unwrap_or(0);
-            ponte::send(Ev::Move(d.xid, d.x + dx, (d.y + dy).max(top)));
+            let (x, y) = (d.x + dx, (d.y + dy).max(top));
+            if finestre::mine(d.xid) {
+                if let Some(i) = self.app(d.xid) {
+                    let w = &mut self.windows[i];
+                    (w.x, w.y) = if w.frame() { (x - 1, y - TITLE) } else { (x, y) };
+                    finestre::send(d.xid, finestre::E_CONFIG, x, y, w.cw, w.ch, 0);
+                    DIRTY.store(true, Ordering::Release);
+                }
+                return;
+            }
+            ponte::send(Ev::Move(d.xid, x, y));
             return;
         }
         let (mut x, mut y, mut w, mut h) = (d.x, d.y, d.w, d.h);
@@ -931,6 +1264,10 @@ impl Gui {
             y += k;
             h -= k;
         }
+        if finestre::mine(d.xid) {
+            finestre::send(d.xid, finestre::E_CONFIG, x, y, w.max(80), h.max(40), 1);
+            return;
+        }
         ponte::send(Ev::Geometry(d.xid, x, y, w.max(80), h.max(40)));
     }
 
@@ -947,7 +1284,7 @@ impl Gui {
 
     /// Tasto per l'applicazione in primo piano; false se in primo piano c'e' altro.
     fn scancode(&mut self, sc: u8) -> bool {
-        let Some((code, press, _repeat)) = self.keys.add(sc) else {
+        let Some((code, press, repeat)) = self.keys.add(sc) else {
             return self.xfocus != 0;
         };
         let alt = self.keys.held(64);
@@ -980,7 +1317,9 @@ impl Gui {
             }
             return false;
         }
-        if !_repeat {
+        if finestre::mine(self.xfocus) {
+            finestre::send(self.xfocus, finestre::E_KEY, 0, 0, code as i32, press as i32, 0);
+        } else if !repeat {
             ponte::send(Ev::Key(code, press));
         }
         true
@@ -988,7 +1327,12 @@ impl Gui {
 
     fn close(&mut self, i: usize) {
         if self.windows[i].is_app() {
-            ponte::send(Ev::Close(self.windows[i].xid));
+            let id = self.windows[i].xid;
+            if finestre::mine(id) {
+                finestre::send(id, finestre::E_CLOSE, 0, 0, 0, 0, 0);
+            } else {
+                ponte::send(Ev::Close(id));
+            }
         } else {
             self.windows[i].visible = false;
         }
@@ -999,10 +1343,16 @@ impl Gui {
         self.windows[i].visible = false;
         if self.windows[i].is_app() {
             let id = self.windows[i].xid;
-            ponte::send(Ev::Lower(id));
+            if finestre::mine(id) {
+                finestre::send(id, finestre::E_STATE, 0, 0, 1, 0, 0);
+            } else {
+                ponte::send(Ev::Lower(id));
+            }
             for w in self.windows.iter_mut().filter(|w| w.is_app() && w.xid != 0 && w.parent == id) {
                 w.visible = false;
-                ponte::send(Ev::Lower(w.xid));
+                if !finestre::mine(w.xid) {
+                    ponte::send(Ev::Lower(w.xid));
+                }
             }
         }
     }
@@ -1035,7 +1385,7 @@ impl Gui {
         if id != 0 {
             for k in self.order.clone() {
                 if k != i && self.windows[k].xid != 0 && self.windows[k].parent == id && self.windows[k].flags & F_OVERRIDE == 0 {
-                    self.windows[k].visible |= self.windows[i].visible;
+                    self.windows[k].visible |= self.windows[i].visible && self.windows[k].mapped;
                     self.raise_tree(k);
                 }
             }
@@ -1448,6 +1798,21 @@ impl Gui {
             DIRTY.store(true, Ordering::Release);
         }
 
+        if self.cap != 0 && self.app_drag.is_none() {
+            // Un programma Windows ha catturato il mouse (menu aperto, trascinamento...).
+            let Some(i) = self.app(self.cap) else {
+                self.cap = 0;
+                return;
+            };
+            let press = pressed || ev.middle && !old.1 || ev.right && !old.2;
+            let same = self.window_at(self.mx, self.my).map(|j| finestre::conn_of(self.windows[j].xid) == finestre::conn_of(self.cap)).unwrap_or(false);
+            self.window_mouse(i, old, ev.wheel);
+            if !press || same || old != (false, false, false) {
+                return;
+            }
+            // Clic fuori da tutte le sue finestre: la cattura finisce e il clic vale per chi sta sotto.
+            self.cap = 0;
+        }
         // Un'applicazione tiene il mouse finche' non si rilasciano i tasti.
         if self.app_grab {
             ponte::send(Ev::Motion(self.mx, self.my));
@@ -1481,6 +1846,19 @@ impl Gui {
             let (cx, cy) = win.origin();
             win.is_app() && self.mx >= cx && self.my >= cy && self.mx < cx + win.cw && self.my < cy + win.ch
         });
+        if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
+            if pressed || ev.middle && !old.1 || ev.right && !old.2 {
+                self.dismiss();
+                if self.windows[i].flags & F_OVERRIDE == 0 {
+                    self.raise(i);
+                    self.sync_focus();
+                }
+                DIRTY.store(true, Ordering::Release);
+            }
+            self.window_mouse(i, old, ev.wheel);
+            return;
+        }
+        self.hover_window(0);
         if let Some(i) = inside {
             ponte::send(Ev::Motion(self.mx, self.my));
             self.parked = false;
@@ -1522,6 +1900,9 @@ impl Gui {
                 if self.windows[i].visible && self.top() == Some(i) {
                     self.minimize(i);
                 } else {
+                    if finestre::mine(self.windows[i].xid) && !self.windows[i].visible {
+                        finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
+                    }
                     self.windows[i].visible = true;
                     self.windows[i].stale = true;
                     self.raise(i);
@@ -1537,7 +1918,7 @@ impl Gui {
         let win = &self.windows[i];
         let near = |(cx, cy): (i32, i32)| (self.mx - cx).pow(2) + (self.my - cy).pow(2) <= 81;
         let (wx, wy, xid, app) = (win.x, win.y, win.xid, win.is_app());
-        let (c, m, r) = (near(win.close_center()), app && near(win.min_center()), app && near(win.max_center()));
+        let (c, m, r) = (near(win.close_center()), app && win.flags & F_NOMIN == 0 && near(win.min_center()), app && win.flags & (F_NOMAX | F_FIXED) == 0 && near(win.max_center()));
         self.dismiss();
         self.raise(i);
         self.sync_focus();
@@ -1549,13 +1930,13 @@ impl Gui {
             self.minimize(i);
             self.sync_focus();
         } else if r {
-            ponte::send(Ev::ToggleMax(xid));
+            self.toggle_max(i);
         } else if edge != 0 {
             self.start_drag(xid, edge);
         } else if self.my < wy + TITLE {
             if app {
                 if self.title_click.0 == i && now - self.title_click.1 < 400 {
-                    ponte::send(Ev::ToggleMax(xid));
+                    self.toggle_max(i);
                     self.title_click = (usize::MAX, 0);
                 } else {
                     self.title_click = (i, now);
@@ -1573,6 +1954,15 @@ impl Gui {
         }
     }
 
+    fn toggle_max(&mut self, i: usize) {
+        let w = &self.windows[i];
+        if !finestre::mine(w.xid) {
+            ponte::send(Ev::ToggleMax(w.xid));
+        } else if w.flags & (F_NOMAX | F_FIXED) == 0 {
+            finestre::send(w.xid, finestre::E_STATE, 0, 0, if w.flags & ponte::F_MAX != 0 { 0 } else { 2 }, 0, 0);
+        }
+    }
+
     fn in_dock(&self, d: &DockItem) -> bool {
         let y = self.fb.h as i32 - DOCK_H + 8;
         self.mx >= d.x && self.mx < d.x + d.w && self.my >= y && self.my < y + DOCK_H - 16
@@ -1580,7 +1970,7 @@ impl Gui {
 
     /// Se un'applicazione ha un menu aperto, un clic altrove deve chiuderlo.
     fn dismiss(&mut self) {
-        if self.windows.iter().any(|w| w.xid != 0 && w.visible && w.flags & F_OVERRIDE != 0) {
+        if self.windows.iter().any(|w| w.xid != 0 && !finestre::mine(w.xid) && w.visible && w.flags & F_OVERRIDE != 0) {
             for (x, y, p) in [(1, 1, true), (1, 1, false)] {
                 ponte::send(Ev::Motion(x, y));
                 ponte::send(Ev::Button(1, p));
@@ -1646,8 +2036,10 @@ impl Gui {
             };
             dot(win.close_center(), C_CLOSE);
             if win.is_app() {
-                dot(win.min_center(), C_WARN);
-                if win.flags & F_FIXED == 0 {
+                if win.flags & F_NOMIN == 0 {
+                    dot(win.min_center(), C_WARN);
+                }
+                if win.flags & (F_FIXED | F_NOMAX) == 0 {
                     dot(win.max_center(), C_OK);
                 }
             }
@@ -1655,6 +2047,16 @@ impl Gui {
         let (cx, cy) = win.origin();
         if !win.is_app() {
             back.blit(&win.content, cx, cy);
+            return;
+        }
+        if finestre::mine(win.xid) {
+            let Some(s) = &win.surf else { return };
+            let (w, h) = (win.cw.min(s.stride as i32), win.ch.min(s.rows as i32));
+            if win.alpha == 255 {
+                back.blit_raw(s.px, s.stride, w, h, cx, cy);
+            } else {
+                back.blend_raw(s.px, s.stride, w, h, cx, cy, win.alpha & 255, win.alpha & 256 != 0);
+            }
             return;
         }
         // I pixel dell'applicazione stanno nello schermo del server X, alla stessa posizione.
@@ -1703,14 +2105,28 @@ impl Gui {
             }
         }
         if self.mouse_ok {
-            for (dy, row) in CURSOR.iter().enumerate() {
-                for (dx, ch) in row.bytes().enumerate() {
-                    let c = match ch {
-                        b'X' => 0x000000,
-                        b'.' => 0xFFFFFF,
-                        _ => continue,
-                    };
-                    self.back.put(self.mx + dx as i32, self.my + dy as i32, c);
+            let shape = self.cursor_shape();
+            if self.cursor_img.0 != shape {
+                let (ink, edge) = cursor_image(shape);
+                self.cursor_img = (shape, ink, edge);
+            }
+            if shape == 0 || shape == 12 {
+                for (dy, row) in CURSOR.iter().enumerate() {
+                    for (dx, ch) in row.bytes().enumerate() {
+                        let c = match ch {
+                            b'X' => 0x000000,
+                            b'.' => 0xFFFFFF,
+                            _ => continue,
+                        };
+                        self.back.put(self.mx + dx as i32, self.my + dy as i32, c);
+                    }
+                }
+            } else {
+                for dy in 0..24 {
+                    for dx in 0..24 {
+                        let c = if self.cursor_img.1[dy] >> dx & 1 != 0 { 0 } else if self.cursor_img.2[dy] >> dx & 1 != 0 { 0xFFFFFF } else { continue };
+                        self.back.put(self.mx + dx as i32 - 12, self.my + dy as i32 - 12, c);
+                    }
                 }
             }
             self.cursor_at = (self.mx, self.my);
@@ -1789,6 +2205,7 @@ impl Gui {
 pub fn on_scancode(sc: u8) -> bool {
     let r = without_interrupts(|| GUI.lock().as_mut().map(|g| g.scancode(sc)).unwrap_or(false));
     ponte::flush();
+    finestre::flush();
     r
 }
 
@@ -1864,6 +2281,7 @@ pub fn poll() {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
         g.app_messages();
+        g.window_messages();
         while let Some(ev) = g.decoder.next() {
             g.handle_mouse(ev);
         }
@@ -1898,14 +2316,15 @@ pub fn poll() {
             g.last_render = now;
             // Vecchia e nuova posizione del puntatore: insieme se vicine, altrimenti separate.
             if (cx - g.mx).abs() < 60 && (cy - g.my).abs() < 60 {
-                g.render((cx.min(g.mx), cy.min(g.my), cx.max(g.mx) + 13, cy.max(g.my) + 19));
+                g.render((cx.min(g.mx) - 12, cy.min(g.my) - 12, cx.max(g.mx) + 13, cy.max(g.my) + 19));
             } else {
-                g.render((cx, cy, cx + 13, cy + 19));
-                g.render((g.mx, g.my, g.mx + 13, g.my + 19));
+                g.render((cx - 12, cy - 12, cx + 13, cy + 19));
+                g.render((g.mx - 12, g.my - 12, g.mx + 13, g.my + 19));
             }
         }
     });
     ponte::flush();
+    finestre::flush();
     // Avvio delle applicazioni, fuori dal blocco del desktop.
     let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
     match without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.power)).unwrap_or(0)) {

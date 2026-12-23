@@ -145,6 +145,25 @@ impl Canvas {
             unsafe { core::ptr::copy_nonoverlapping(src.add(s), self.px[d..d + n].as_mut_ptr(), n) };
         }
     }
+
+    /// Come `blit_raw`, con trasparenza: `a` per tutta l'immagine e, se `per_pixel`, quella di ogni
+    /// punto (con i colori gia' moltiplicati, come li passano i programmi Windows).
+    #[allow(clippy::too_many_arguments)]
+    pub fn blend_raw(&mut self, src: *const u32, stride: usize, w: i32, h: i32, x: i32, y: i32, a: u32, per_pixel: bool) {
+        for yy in y.max(self.clip.1)..(y + h).min(self.clip.3) {
+            for xx in x.max(self.clip.0)..(x + w).min(self.clip.2) {
+                let p = unsafe { *src.add((yy - y) as usize * stride + (xx - x) as usize) };
+                let i = yy as usize * self.w + xx as usize;
+                if per_pixel {
+                    let k = 255 - (p >> 24) * a / 255;
+                    let ch = |s: u32| (((p >> s & 0xFF) * a + (self.px[i] >> s & 0xFF) * k) / 255).min(255) << s;
+                    self.px[i] = ch(16) | ch(8) | ch(0);
+                } else {
+                    self.px[i] = blend(self.px[i], p & 0xFF_FFFF, a);
+                }
+            }
+        }
+    }
 }
 
 pub fn text_width(s: &str) -> i32 {

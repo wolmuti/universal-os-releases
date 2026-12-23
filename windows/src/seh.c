@@ -175,6 +175,7 @@ void __attribute__((used)) osu_exc(Saved *s0) { // il puntatore sta in 4(%esp) g
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; RtlCaptureContext(&c); osu_dispatch(r, &c); }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c) {
+    if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
     if (vectored(r, c)) osu_restore(c); u32 lo = (u32)*(void **)(teb() + 8), hi = (u32)*(void **)(teb() + 4);
     for (Reg *f = head(); f != (Reg *)-1 && (u32)f >= lo && (u32)f < hi; f = f->next) { void *disp = 0; int q = f->h(r, f, c, &disp); if (q == 0) { if (r->ExceptionFlags & 1) break; osu_restore(c); } }
     die(r, c);

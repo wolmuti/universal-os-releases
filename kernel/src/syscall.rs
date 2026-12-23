@@ -1209,6 +1209,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             }
             Kind::Dev(Dev::Tty) => Some(slave(proc().tty.clone().ok_or(ENXIO)?, flags)),
             Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
+            Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
             Kind::Fifo(q) => Some(if flags & 3 == 0 { FileKind::PipeR(q.clone()) } else { FileKind::PipeW(q.clone()) }),
             Kind::Sock(_) => return Err(ENXIO),
@@ -1331,7 +1332,7 @@ fn file_stat(f: &Arc<File>) -> [u64; 18] {
         FileKind::Unix(_) | FileKind::Inet(_) | FileKind::Netlink(_) => (S_IFSOCK | 0o777, 0),
         FileKind::PtyM(_) => (S_IFCHR | 0o666, 5 << 8 | 2),
         FileKind::PtyS(p) => (S_IFCHR | 0o620, 136 << 8 | p.n as u64),
-        FileKind::Console | FileKind::Ponte => (S_IFCHR | 0o666, 5 << 8 | 1),
+        FileKind::Console | FileKind::Ponte | FileKind::Finestra(_) => (S_IFCHR | 0o666, 5 << 8 | 1),
         _ => (0o600, 0),
     };
     let ino = match &f.kind {

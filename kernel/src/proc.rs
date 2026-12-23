@@ -84,6 +84,7 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Inotify => "anon_inode:inotify".into(),
         FileKind::PidFd(_) => "anon_inode:[pidfd]".into(),
         FileKind::Ponte => "/dev/ponte".into(),
+        FileKind::Finestra(_) => "/dev/finestra".into(),
         FileKind::Audio => "/dev/audio-osu".into(),
         FileKind::Console => "/dev/console".into(),
     }

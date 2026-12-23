@@ -154,3 +154,7 @@ void *malloc(size_t); void *calloc(size_t, size_t); void free(void *); void *rea
 int console_ctrl(void);
 typedef struct Fi { char *_ptr; int _cnt; char *_base; int _flag, _file, _charbuf, _bufsiz; char *_tmpfname; } FI; // come la struttura FILE di msvcrt
 int fputc(int, FI *); int fgetc(FI *); int ungetc(int, FI *); int fflush(FI *); int fputs(const char *, FI *); FI *__iob_func(void); size_t fwrite(const void *, size_t, size_t, FI *);
+int abs(int); size_t strcspn(const char *, const char *); size_t strspn(const char *, const char *); char *strncpy(char *, const char *, size_t); char *strncat(char *, const char *, size_t); char *strpbrk(const char *, const char *);
+size_t wcsspn(const WCHAR *, const WCHAR *); size_t wcscspn(const WCHAR *, const WCHAR *); WCHAR *wcspbrk(const WCHAR *, const WCHAR *);
+void WINAPI RtlRaiseException(EXCEPTION_RECORD *);
+void WINAPI RtlRestoreContext(CONTEXT *, EXCEPTION_RECORD *);

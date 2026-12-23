@@ -72,6 +72,7 @@ pub enum FileKind {
     PtyS(Arc<crate::tty::Pty>),
     Inotify,
     Ponte,
+    Finestra(Arc<crate::finestre::Conn>),
     Audio,
     /// Uscita di un programma verso il terminale del sistema.
     Console,
@@ -111,6 +112,7 @@ impl Drop for File {
             FileKind::PtyM(p) => p.close_master(),
             FileKind::PtyS(p) => p.close_slave(),
             FileKind::Ponte => crate::ponte::closed(),
+            FileKind::Finestra(c) => c.close(),
             FileKind::Audio => crate::audio::closed(),
             _ => {}
         }
@@ -282,6 +284,7 @@ impl File {
             FileKind::PtyM(p) => p.master_read(a, n, nb),
             FileKind::PtyS(p) => p.slave_read(a, n, nb),
             FileKind::Ponte => crate::ponte::read(a, n, nb),
+            FileKind::Finestra(c) => c.read(a, n, nb),
             FileKind::Inotify => {
                 if nb {
                     return Err(EAGAIN);
@@ -345,6 +348,7 @@ impl File {
             FileKind::PtyM(p) => p.master_write(a, n),
             FileKind::PtyS(p) => p.slave_write(a, n, nb),
             FileKind::Ponte => crate::ponte::write(a, n),
+            FileKind::Finestra(c) => c.write(a, n),
             FileKind::Audio => crate::audio::write(a, n, nb),
             FileKind::Console => {
                 let v = mm::read_vec(a, n.min(8192))?;
@@ -404,6 +408,7 @@ impl File {
             FileKind::PtyM(p) => p.poll_master(w),
             FileKind::PtyS(p) => p.poll_slave(w),
             FileKind::Ponte => crate::ponte::poll(w),
+            FileKind::Finestra(c) => c.poll(w),
             FileKind::Audio => crate::audio::poll(w),
             FileKind::Inotify => 0,
             FileKind::Console => OUT,
