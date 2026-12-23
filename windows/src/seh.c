@@ -50,7 +50,7 @@ static void __attribute__((noreturn)) die(EXCEPTION_RECORD *r, CONTEXT *c) {
 #else
     if (uenv("OSU_PILA")) for (u32 *s = (u32 *)c->Esp, n = 0, k = 0; n < 200 && k < 24; n++) { Mod *q = mod_of((void *)s[n]); if (q || (s[n] >= P(g_self) && s[n] < P(g_self) + 0x400000)) { LOG("   %S+%x", q ? q->name : L"sistema", (u32)(s[n] - (q ? P(q->base) : P(g_self)))); k++; } }
 #endif
-    if (uenv("OSU_FINESTRA_ERRORI")) { WCHAR t[200]; sfW(t, 200, L"Il programma si e' fermato per un errore (%08X).", r->ExceptionCode); MessageBoxW(0, t, L"OS Universale", MB_ICONERROR); }
+    if (uenv("OSU_FINESTRA_ERRORI")) { WCHAR t[200]; sfW(t, 200, L"Il programma si e' fermato per un errore (%08X).", r->ExceptionCode); MessageBoxW(0, t, L"Universal OS", MB_ICONERROR); }
     osu_exit(255);
 }
 static int vectored(EXCEPTION_RECORD *r, CONTEXT *c) { EXCEPTION_POINTERS p = { r, c }; for (int i = 0; i < nveh; i++) if (veh[i](&p) == EXCEPTION_CONTINUE_EXECUTION) return 1; return 0; }
@@ -74,6 +74,7 @@ void osu_restore(CONTEXT *) __attribute__((noreturn));
 void __attribute__((used)) osu_exc(Saved *s) {
     EXCEPTION_RECORD r; CONTEXT c; RtlCaptureContext(&c); fill(s, &r);
     c.R8 = s->r8; c.R9 = s->r9; c.R10 = s->r10; c.R11 = s->r11; c.R12 = s->r12; c.R13 = s->r13; c.R14 = s->r14; c.R15 = s->r15; c.Rdi = s->di; c.Rsi = s->si; c.Rbp = s->bp; c.Rbx = s->bx; c.Rdx = s->dx; c.Rax = s->ax; c.Rcx = s->cx; c.Rsp = s->sp; c.Rip = s->ip; c.EFlags = (DWORD)s->fl;
+    volatile u64 mark[3] = { 0x4F53554D41524B31, 0x9E3779B97F4A7C15, P(&c) }; (void)mark; // riconosciuto da trap_ctx
     osu_dispatch(&r, &c);
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; RtlCaptureContext(&c); osu_dispatch(r, &c); }
@@ -114,8 +115,11 @@ PEXCEPTION_ROUTINE WINAPI RtlVirtualUnwind(DWORD type, DWORD64 base, DWORD64 pc,
     }
     c->Rip = *(u64 *)c->Rsp; c->Rsp += 8; return h;
 }
+// Oltre la routine che riceve gli errori del processore si riparte dallo stato salvato al momento dell'errore.
+static int trap_ctx(CONTEXT *c, u64 lo) { for (u64 p = lo & ~7ull; p + 24 <= c->Rsp; p += 8) if (*(u64 *)p == 0x4F53554D41524B31 && ((u64 *)p)[1] == 0x9E3779B97F4A7C15) { *c = *(CONTEXT *)((u64 *)p)[2]; return 1; } return 0; }
 static int inst(u64 sp) { return sp >= *(u64 *)(teb() + 0x10) && sp < *(u64 *)(teb() + 8) && !(sp & 7); }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *orig) {
+    if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
     if (vectored(r, orig)) osu_restore(orig);
     CONTEXT c = *orig; DISPATCHER_CONTEXT d; memset(&d, 0, sizeof d); u64 nested = 0;
     for (int n = 0; n < 4000 && inst(c.Rsp); n++) {
@@ -124,7 +128,7 @@ void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *orig) {
         d.ControlPc = pc; d.ImageBase = base; d.FunctionEntry = f; d.ContextRecord = &c; CONTEXT before = c;
         PEXCEPTION_ROUTINE h = RtlVirtualUnwind(UNW_FLAG_EHANDLER, base, pc, f, &c, &data, &est, 0);
         if (h && inst(est)) { d.EstablisherFrame = est; d.LanguageHandler = h; d.HandlerData = data; d.ScopeIndex = 0; CONTEXT oc = *orig; EXCEPTION_DISPOSITION q = h(r, (void *)est, &oc, &d); if (q == ExceptionContinueExecution) { if (r->ExceptionFlags & 1) break; osu_restore(&oc); } }
-        if (!c.Rip) break;
+        if (!c.Rip && !trap_ctx(&c, est)) break;
     }
     die(r, orig);
 }
@@ -138,7 +142,7 @@ void WINAPI RtlUnwindEx(PVOID target, PVOID tip, PEXCEPTION_RECORD r, PVOID ret,
         PEXCEPTION_ROUTINE h = RtlVirtualUnwind(UNW_FLAG_UHANDLER, base, pc, f, &nx, &data, &est, 0); if (!inst(est)) break; int last = est == P(target); if (last) r->ExceptionFlags |= 0x20;
         if (h) { d.ControlPc = pc; d.ImageBase = base; d.FunctionEntry = f; d.EstablisherFrame = est; d.TargetIp = P(tip); d.ContextRecord = &c; d.LanguageHandler = h; d.HandlerData = data; d.ScopeIndex = 0; c.Rax = P(ret); h(r, (void *)est, &c, &d); r->ExceptionFlags &= ~0x40; }
         if (last) { c.Rax = P(ret); c.Rip = P(tip); if (r->ExceptionCode == 0x80000029 && r->NumberParameters >= 1) { extern void osu_consol(CONTEXT *, void *, EXCEPTION_RECORD *); osu_consol(&c, (void *)r->ExceptionInformation[0], r); } if (cx) *cx = c; osu_restore(&c); }
-        if (est > P(target) && target) break; c = nx; if (!c.Rip) break;
+        if (est > P(target) && target) break; c = nx; if (!c.Rip && !trap_ctx(&c, est)) break;
     }
     die(r, &c);
 }
