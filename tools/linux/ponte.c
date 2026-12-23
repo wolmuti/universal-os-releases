@@ -19,7 +19,6 @@
 #include <unistd.h>
 
 #define BARRA 28   /* barra superiore del desktop */
-#define DOCK 52    /* dock in basso */
 #define TITOLO 30  /* barra del titolo disegnata dal kernel */
 
 enum { F_OVERRIDE = 1, F_SENZA_CORNICE = 2, F_SCHERMO_INTERO = 4, F_FISSA = 8, F_MAX = 16, F_AVVISO = 32 };
@@ -157,9 +156,20 @@ static void limiti(struct fin *f, int *w, int *h) {
     if (*h < 1) *h = 1;
 }
 
+/* Spazio occupato dalle barre del desktop: cambia quando l'utente sposta la barra dei programmi. */
+static void barre(int *sinistra, int *alto, int *basso) {
+    char t[8];
+    *sinistra = 0; *alto = BARRA; *basso = 62;
+    FILE *f = fopen("/dev/ponte-schermo", "r");
+    if (!f) return;
+    if (fscanf(f, "%*d %*d %7s %d %d %d", t, sinistra, alto, basso) != 4) { *sinistra = 0; *alto = BARRA; *basso = 62; }
+    fclose(f);
+}
+
 static void area(struct fin *f, int *x, int *y, int *w, int *h) {
-    int t = f->flag & F_SENZA_CORNICE ? 0 : TITOLO, b = t ? 1 : 0;
-    *x = b; *y = BARRA + t; *w = sw - 2 * b; *h = sh - BARRA - DOCK - t - b;
+    int t = f->flag & F_SENZA_CORNICE ? 0 : TITOLO, b = t ? 1 : 0, sin, alto, basso;
+    barre(&sin, &alto, &basso);
+    *x = sin + b; *y = alto + t; *w = sw - sin - 2 * b; *h = sh - alto - basso - t - b;
 }
 
 static void ingrandisci(struct fin *f, int si, unsigned come) {
@@ -379,10 +389,12 @@ int main(void) {
     XMapWindow(dpy, segnale);
     XChangeProperty(dpy, root, a_check, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&segnale, 1);
     XChangeProperty(dpy, segnale, a_check, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&segnale, 1);
-    XChangeProperty(dpy, segnale, a_name, a_utf8, 8, PropModeReplace, (unsigned char *)"OSUniversale", 12);
+    XChangeProperty(dpy, segnale, a_name, a_utf8, 8, PropModeReplace, (unsigned char *)"UniversalOS", 11);
     Atom sup[] = {a_state, a_name, a_type, a_active, a_clients, a_moveresize, a_extents, a_check, a_workarea, s_full, s_maxv, s_maxh, s_focused, s_modal, t_normal, t_dialog, t_menu, t_popup, t_dropdown, t_tooltip, t_splash, t_utility};
     XChangeProperty(dpy, root, a_supported, XA_ATOM, 32, PropModeReplace, (unsigned char *)sup, sizeof sup / sizeof *sup);
-    long wa[4] = {0, BARRA, sw, sh - BARRA - DOCK};
+    int sin, alto, basso;
+    barre(&sin, &alto, &basso);
+    long wa[4] = {sin, alto, sw - sin, sh - alto - basso};
     XChangeProperty(dpy, root, a_workarea, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)wa, 4);
     long uno = 1, zero = 0;
     XChangeProperty(dpy, root, at("_NET_NUMBER_OF_DESKTOPS"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&uno, 1);

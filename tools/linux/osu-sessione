@@ -5,7 +5,7 @@ flock 9
 if [ -S /tmp/.X11-unix/X0 ] && [ -f /run/user/1000/pronta ] && kill -0 "$(cat /run/user/1000/pronta)" 2>/dev/null; then exit 0; fi
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /run/user/1000/pronta
 mkdir -p /run/user/1000/x /run/user/1000/pulse
-read -r W H T < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; T=it; }
+read -r W H T _ < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; T=it; }
 export DISPLAY=:0
 Xvfb :0 -screen 0 ${W}x${H}x24 -fbdir /run/user/1000/x -nocursor -nolisten tcp -noreset -ac -dpi 96 +extension MIT-SHM >/tmp/registro-xvfb.txt 2>&1 9>&- &
 X=$!

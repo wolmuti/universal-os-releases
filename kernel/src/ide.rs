@@ -29,6 +29,8 @@ pub struct Drive {
     pub model: String,
     pub sectors: u64, // settori da 512 byte (ATA)
     pub lba48: bool,
+    /// Misura vera dei settori del disco.
+    pub block: usize,
 }
 
 pub static DRIVES: Mutex<Vec<Drive>> = Mutex::new(Vec::new());
@@ -163,7 +165,7 @@ pub fn init() -> usize {
     for (base, ctrl) in [(0x1F0u16, 0x3F6u16), (0x170, 0x376)] {
         for slave in [false, true] {
             if let Some((kind, model, sectors, lba48)) = probe(base, ctrl, slave) {
-                list.push(Drive { id: list.len(), bus: Bus::Ide { base, ctrl, slave }, kind, model, sectors, lba48 });
+                list.push(Drive { id: list.len(), bus: Bus::Ide { base, ctrl, slave }, kind, model, sectors, lba48, block: 512 });
             }
         }
     }

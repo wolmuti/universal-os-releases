@@ -120,6 +120,7 @@ fn port(r: u64, id: usize) -> Option<Drive> {
         model: crate::ide::ident_string(&words),
         sectors: if kind == Kind::Atapi { 0 } else if lba48 && n48 > 0 { n48 } else { n28 },
         lba48,
+        block: 512,
     })
 }
 

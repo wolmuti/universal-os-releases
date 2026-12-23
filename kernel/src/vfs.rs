@@ -6,7 +6,7 @@
 //!   /rete     computer e cartelle condivise della rete locale (SMB)
 //!   /dati     partizione dati condivisa (exFAT: leggibile da Windows, macOS, Linux, Android)
 
-use crate::block::{BlockDev, CdFile, Extents, RamDisk};
+use crate::block::{BlockDev, Extents, RamDisk};
 use crate::exfat::ExFat;
 use crate::fat::Fat;
 use crate::iso9660::Iso;
@@ -143,6 +143,9 @@ fn split_mount(path: &str) -> (&str, String) {
     }
 }
 
+/// Il cestino sta nei dati, cosi' svuotarlo o recuperare un file si fa anche da un altro sistema.
+pub const TRASH: &str = "/dati/Cestino";
+
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
 }
@@ -274,6 +277,25 @@ impl Vfs {
         }
     }
 
+    /// Mette nel cestino un elemento di /dati (altrove lo elimina). Dice se ora sta nel cestino.
+    pub fn trash(&mut self, path: &str) -> Result<bool, &'static str> {
+        if !path.starts_with("/dati/") || path == TRASH || path.starts_with("/dati/Cestino/") {
+            return self.remove(path).map(|_| false);
+        }
+        if !self.exists(TRASH) {
+            self.mkdir(TRASH)?;
+        }
+        let name = path.rsplit('/').next().unwrap_or("");
+        let (base, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i..]),
+            _ => (name, ""),
+        };
+        let taken = self.list(TRASH)?;
+        let new = (1..10_000).map(|n| if n == 1 { String::from(name) } else { format!("{base} ({n}){ext}") }).find(|n| !taken.iter().any(|e| e.name.to_lowercase() == n.to_lowercase()));
+        let new = new.ok_or("il cestino e' pieno")?;
+        self.data.as_mut().ok_or("dati non montati")?.move_to(&path[5..], &format!("/Cestino/{new}")).map(|_| true)
+    }
+
     pub fn chmod(&mut self, path: &str, perm: u16) -> Result<(), &'static str> {
         let (m, rest) = split_mount(path);
         let cred = self.cred;
@@ -291,7 +313,7 @@ impl Vfs {
             "cd" => {
                 let iso = self.cd.as_ref().ok_or("nessun CD")?;
                 let e = iso.find(&rest).ok_or("file non trovato")?;
-                Ok((e.size as u64, Arc::new(CdFile { drive: iso.drive.clone(), lba: e.lba, size: e.size as u64 })))
+                Ok((e.size as u64, iso.file(&e)))
             }
             "sistema" => {
                 let fs = self.system.as_ref().ok_or("sistema non montato")?;

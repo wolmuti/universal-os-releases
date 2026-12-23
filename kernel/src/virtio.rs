@@ -157,7 +157,7 @@ pub fn init(list: &mut Vec<Drive>) {
             Ok((b, sectors)) => {
                 let mut l = DISKS.lock();
                 l.push(b);
-                list.push(Drive { id: list.len(), bus: Bus::Virtio(l.len() - 1), kind: Kind::Ata, model: String::from("Disco virtio"), sectors, lba48: true });
+                list.push(Drive { id: list.len(), bus: Bus::Virtio(l.len() - 1), kind: Kind::Ata, model: String::from("Disco virtio"), sectors, lba48: true, block: 512 });
             }
             Err(e) => crate::serial_log(format_args!("[virtio] {e}")),
         }

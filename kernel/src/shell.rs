@@ -3,9 +3,11 @@
 use crate::console::{self, ACCENT, FG, OK, WARN};
 use crate::print::set_color;
 use crate::{interrupts, kprint, kprintln, memory};
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use pc_keyboard::{DecodedKey, HandleControl, KeyCode, Keyboard, ScancodeSet1};
+use spin::Mutex;
 use x86_64::instructions::{interrupts as irq, port::Port};
 
 pub struct BootInfo {
@@ -24,47 +26,73 @@ fn prompt() {
     kprint!("> ");
 }
 
+/// Tasti destinati alla shell, in attesa che sia libera.
+static TYPED: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
+static KEYS: Mutex<Option<Keyboard<crate::keyboard::Layout, ScancodeSet1>>> = Mutex::new(None);
+
+/// Smista la tastiera: applicazioni e finestre del desktop ricevono subito i loro tasti, quelli
+/// della shell restano in coda. Si puo' chiamare anche mentre si aspetta la rete.
+pub fn pump_keys() -> bool {
+    let mut got = false;
+    while let Some(sc) = interrupts::pop_scancode() {
+        got = true;
+        let taken = crate::gui::on_scancode(sc);
+        let key = {
+            let mut g = KEYS.lock();
+            let kb = g.get_or_insert_with(|| Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::Ignore));
+            kb.add_byte(sc).ok().flatten().and_then(|ev| kb.process_keyevent(ev))
+        };
+        let Some(key) = key else { continue };
+        if taken || crate::gui::on_key(&key) {
+            continue;
+        }
+        TYPED.lock().push_back(match key {
+            DecodedKey::Unicode(c) => c,
+            DecodedKey::RawKey(KeyCode::Return) => '\n',
+            DecodedKey::RawKey(KeyCode::Backspace) => '\u{8}',
+            _ => continue,
+        });
+    }
+    got
+}
+
+/// Scrive ed esegue un comando come se fosse stato battuto (dal menu Orbita).
+pub fn type_command(c: &str) {
+    TYPED.lock().extend(c.chars().chain(['\n']));
+}
+
 pub fn run(info: BootInfo) -> ! {
-    let mut kb = Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::Ignore);
     let mut line = String::new();
     let mut serial_line = String::new();
     let mut blink = 0u64;
     prompt();
     loop {
-        let mut got = false;
-        while let Some(sc) = interrupts::pop_scancode() {
-            got = true;
-            let taken = crate::gui::on_scancode(sc);
-            if let Ok(Some(ev)) = kb.add_byte(sc) {
-                if let Some(key) = kb.process_keyevent(ev) {
-                    if taken || crate::gui::on_key(&key) {
-                        continue;
-                    }
-                    cursor(false);
-                    match key {
-                        DecodedKey::Unicode('\n') | DecodedKey::RawKey(KeyCode::Return) => {
-                            kprintln!();
-                            execute(line.trim(), &info);
-                            line.clear();
-                            prompt();
-                        }
-                        DecodedKey::Unicode('\u{8}') | DecodedKey::RawKey(KeyCode::Backspace) => {
-                            if line.pop().is_some() {
-                                irq::without_interrupts(|| {
-                                    if let Some(c) = console::CONSOLE.lock().as_mut() {
-                                        c.backspace();
-                                    }
-                                });
-                                crate::serial_backspace();
+        let got = pump_keys();
+        loop {
+            let Some(c) = TYPED.lock().pop_front() else { break };
+            cursor(false);
+            match c {
+                '\n' | '\r' => {
+                    kprintln!();
+                    execute(line.trim(), &info);
+                    line.clear();
+                    prompt();
+                }
+                '\u{8}' | '\u{7f}' => {
+                    if line.pop().is_some() {
+                        irq::without_interrupts(|| {
+                            if let Some(c) = console::CONSOLE.lock().as_mut() {
+                                c.backspace();
                             }
-                        }
-                        DecodedKey::Unicode(c) if !c.is_control() && line.len() < 200 => {
-                            line.push(c);
-                            kprint!("{}", c);
-                        }
-                        _ => {}
+                        });
+                        crate::serial_backspace();
                     }
                 }
+                c if !c.is_control() && line.len() < 200 => {
+                    line.push(c);
+                    kprint!("{}", c);
+                }
+                _ => {}
             }
         }
         // Comandi dalla porta seriale: utile per le prove e la diagnosi.
@@ -91,6 +119,7 @@ pub fn run(info: BootInfo) -> ! {
         crate::smb::tick();
         crate::gui::poll();
         crate::gui::browser_tick();
+        crate::aggiorna::tick();
         crate::process::relax();
     }
 }
@@ -295,13 +324,13 @@ fn execute(cmd: &str, info: &BootInfo) {
         },
         "versioni" => match crate::install::read_slots() {
             Some(sl) => {
-                let booted = crate::install::BOOT_SLOT.lock().unwrap_or('?');
-                kprintln!("Slot A: {}{}", sl.a, if booted == 'a' { "  (in uso)" } else { "" });
-                kprintln!("Slot B: {}{}", sl.b, if booted == 'b' { "  (in uso)" } else { "" });
-                kprintln!("Al prossimo avvio: slot {}", sl.active.to_ascii_uppercase());
-                if let Some(v) = crate::install::cd_version() {
-                    kprintln!("Nel CD: versione {}", v);
+                let booted = crate::install::booted(&sl);
+                for slot in ['a', 'b'] {
+                    let half = crate::install::apps_half(slot).map(|h| alloc::format!(", applicazioni nella copia {}", h + 1)).unwrap_or_default();
+                    kprintln!("Slot {}: {}{}{}", slot.to_ascii_uppercase(), sl.version(slot), half, if booted == slot { "  (in uso)" } else { "" });
                 }
+                kprintln!("Al prossimo avvio: slot {}", sl.active.to_ascii_uppercase());
+                kprintln!("Applicazioni in uso: {}", crate::launch::version_text());
             }
             None => err("il sistema non e' installato su disco"),
         },
@@ -309,10 +338,7 @@ fn execute(cmd: &str, info: &BootInfo) {
             Ok(m) => kprintln!("{}", m),
             Err(e) => err(e),
         },
-        "aggiorna" => match crate::install::update_from_cd() {
-            Ok(m) => kprintln!("{}", m),
-            Err(e) => err(e),
-        },
+        "aggiorna" => update(arg),
         "provagiornale" => {
             let r = crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.simulate_crash("/registro/prova.txt", crate::ufs::ROOT_CRED, b"scritto durante un crash simulato\n"));
             match r {
@@ -685,4 +711,45 @@ pub fn shutdown() {
     set_color(WARN);
     kprintln!("Non riesco a spegnere questa macchina: i dati sono salvati, puoi chiuderla.");
     set_color(FG);
+}
+
+/// aggiorna [installa|app|indietro|app-indietro|chiave]
+fn update(arg: &str) {
+    use crate::aggiorna::{self, Ask, Phase, STATE};
+    aggiorna::ask(match arg {
+        "" | "cerca" => Ask::Search,
+        "installa" => Ask::All,
+        "app" => Ask::Apps,
+        "indietro" => Ask::BackSystem,
+        "app-indietro" => Ask::BackApps,
+        "chiave" => Ask::ImportKey,
+        _ => return err("uso: aggiorna [cerca|installa|app|indietro|app-indietro|chiave]"),
+    });
+    let mut last = 0;
+    while aggiorna::busy() {
+        aggiorna::tick();
+        crate::gui::poll();
+        if let Phase::Working { what, done, total } = &STATE.lock().phase {
+            let pct = done * 10 / (*total).max(1);
+            if pct != last {
+                last = pct;
+                kprintln!("  {}: {}0%", what, pct);
+            }
+        }
+    }
+    let s = STATE.lock();
+    if arg.is_empty() || arg == "cerca" {
+        for (n, p) in ["CD", "Dati", "Rete", "Internet"].iter().zip(&s.places) {
+            kprintln!("  {:<9} {}", n, p.0);
+        }
+    }
+    match &s.phase {
+        Phase::Failed(e) => err(&alloc::format!("non riuscito: {e}")),
+        Phase::Ready => kprintln!("Aggiornamento pronto: riavvia per usarlo."),
+        _ if s.offer.is_some() => kprintln!("Scrivi 'aggiorna installa' per procedere."),
+        _ => {}
+    }
+    if !s.message.is_empty() {
+        kprintln!("{}", s.message);
+    }
 }

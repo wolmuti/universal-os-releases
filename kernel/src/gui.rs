@@ -1,9 +1,15 @@
-//! Desktop di OS Universale: compositore a doppio buffer, finestre trascinabili,
-//! barra superiore, dock, cursore e le applicazioni Esplora, Plancia e Processi.
+//! Desktop di Universal OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
+//! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
+
+mod aggiorna;
+mod orbita;
+mod personalizza;
 
 use crate::console::{self, Console};
-use crate::gfx::{Canvas, FONT_H, blend, rgb, text_width};
-use crate::settings::{self, SETTINGS};
+use crate::gfx::{self, Canvas, FONT_H, Font, blend, rgb, text_width, width};
+use crate::lingua::{err, t};
+use crate::settings::{self, DOCK_H, DOCK_W, SETTINGS, TOPBAR};
+use crate::sfondi;
 use crate::pic::{self, Pic};
 use crate::ponte::{self, Ev, F_FIXED, F_FULL, F_NOFRAME, F_OVERRIDE, Msg};
 use crate::finestre::{self, Surf, What};
@@ -20,10 +26,7 @@ use x86_64::instructions::interrupts::without_interrupts;
 pub static DIRTY: AtomicBool = AtomicBool::new(true);
 static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
-const TOPBAR: i32 = 28;
 const TITLE: i32 = 30;
-const DOCK_H: i32 = 52;
-const BTN_W: i32 = 112;
 const ROW_H: i32 = 22;
 
 const C_TOP: u32 = rgb(0x0E, 0x12, 0x1A);
@@ -40,31 +43,43 @@ const C_ERR: u32 = rgb(0xFF, 0x6B, 0x6B);
 const C_OK: u32 = rgb(0x6C, 0xD4, 0x8A);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     Terminal,
     Files,
     Panel,
     Processes,
     Browser,
-    Apps,
+    /// Il menu principale.
+    Orbita,
+    /// Personalizza: sfondo, colore, barra.
+    Custom,
+    /// Aggiorna ora.
+    Update,
     /// Finestra di un'applicazione Linux o Windows.
     App,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
-    Accent,
-    Wallpaper,
+    Nothing,
+    Accent(usize),
+    Wallpaper(usize),
+    Bar(usize),
+    Language(bool),
     MouseSpeed,
     Clock,
     Keyboard,
-    Launch(usize),
+    Wine,
+    Daily,
+    Open(Kind),
+    OrbItem(usize),
+    OrbFavorite(usize),
+    OrbPlace(usize),
     PowerOff,
     InstallAsk,
     InstallYes,
     InstallNo,
-    Update,
-    Rollback,
+    Upd(crate::aggiorna::Ask),
     Reboot,
     Admin,
     Place(u8),
@@ -72,6 +87,8 @@ enum Action {
     NewFolder,
     NewFile,
     Delete,
+    EmptyTrash,
+    SetWallpaper,
     Private,
     Row(usize),
     ClosePreview,
@@ -244,16 +261,34 @@ struct AppDrag {
 
 struct DockItem {
     x: i32,
+    y: i32,
     w: i32,
-    win: usize,
+    h: i32,
+    what: Dock,
     label: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dock {
+    Orbita,
+    Window(usize),
+    /// Un'applicazione non ancora aperta.
+    Launch(usize),
+}
+
+/// Lavori lunghi chiesti dal desktop, svolti fuori dal suo blocco.
+#[derive(Default)]
+struct Jobs {
+    scan: bool,
+    wallpaper: bool,
+    thumbs: bool,
+    bars: bool,
 }
 
 pub struct Gui {
     fb: Fb,
     back: Canvas,
     wallpaper: Canvas,
-    wallpaper_style: usize,
     windows: Vec<Window>,
     order: Vec<usize>,
     mx: i32,
@@ -286,36 +321,27 @@ pub struct Gui {
     files: FilesState,
     panel: PanelState,
     browser: BrowserState,
+    orbita: orbita::State,
+    thumbs: Vec<Canvas>,
+    jobs: Jobs,
 }
 
-fn wallpaper(w: usize, h: usize, style: usize) -> Canvas {
-    let mut c = Canvas::new(w, h, 0);
-    let (a, b, glow1, glow2) = match style {
-        1 => ((0x06, 0x08, 0x10), (0x10, 0x16, 0x26), rgb(0x30, 0x50, 0x90), rgb(0x20, 0x30, 0x60)),
-        2 => ((0x2A, 0x10, 0x30), (0x60, 0x28, 0x30), rgb(0xFF, 0x9A, 0x50), rgb(0xD0, 0x50, 0x90)),
-        _ => ((0x0B, 0x10, 0x24), (0x35, 0x22, 0x64), rgb(0x5A, 0xB4, 0xFF), rgb(0xB0, 0x6C, 0xFF)),
+/// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
+fn wallpaper(w: usize, h: usize) -> Canvas {
+    let (style, path) = {
+        let s = SETTINGS.lock();
+        (s.wallpaper, s.picture.clone())
     };
-    for y in 0..h {
-        for x in 0..w {
-            let t = ((x * 255 / w.max(1)) + (y * 255 / h.max(1))) / 2;
-            let m = |p: u32, q: u32| p + (q.saturating_sub(p)) * t as u32 / 255;
-            c.px[y * w + x] = (m(a.0, b.0) << 16) | (m(a.1, b.1) << 8) | m(a.2, b.2);
-        }
-    }
-    let circles = [(w as i32 * 3 / 4, h as i32 / 3, h as i32 / 3, glow1), (w as i32 / 5, h as i32 * 3 / 4, h as i32 / 4, glow2)];
-    for (cx, cy, r, col) in circles {
-        for y in (cy - r).max(0)..(cy + r).min(h as i32) {
-            for x in (cx - r).max(0)..(cx + r).min(w as i32) {
-                let d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                if d2 < r * r {
-                    let al = (40 * (r * r - d2) / (r * r)) as u32;
-                    let i = y as usize * w + x as usize;
-                    c.px[i] = blend(c.px[i], col, al);
-                }
+    if style == sfondi::OWN {
+        return match vfs::with(|v| v.read(&path)).and_then(|d| pic::decode(&d)) {
+            Ok(p) => sfondi::cover(&p, w, h),
+            Err(e) => {
+                message(&tf!("Lo sfondo {} non si apre: {}", "The wallpaper {} cannot be opened: {}", path, err(e)));
+                sfondi::draw(w, h, 0)
             }
-        }
+        };
     }
-    c
+    sfondi::draw(w, h, style)
 }
 
 pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
@@ -324,20 +350,21 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     if fb.bpp < 24 || crate::memory::heap_free() < need || w < 800 || h < 600 {
         return false;
     }
-    settings::load();
     let (wi, hi) = (w as i32, h as i32);
     let avail_h = hi - TOPBAR - DOCK_H - TITLE - 24;
+    let bar_x = settings::bars().0;
+    let top = settings::bars().1;
     let fw = (wi / 2 - 40).clamp(520, 660);
     let pw = (wi - fw - 3 * 24).clamp(480, 600);
-    let mk = |kind, title: &str, x, y, cw: i32, ch: i32, visible| Window {
+    let mk = |kind, x, y, cw: i32, ch: i32, visible| Window {
         kind,
-        title: String::from(title),
-        x,
-        y,
+        title: orbita::title(kind),
+        x: x + bar_x,
+        y: y + top - TOPBAR,
         cw,
         ch,
         xid: 0,
-        flags: 0,
+        flags: if kind == Kind::Orbita { F_NOFRAME } else { 0 },
         parent: 0,
         content: Canvas::new(cw as usize, ch as usize, C_PANEL),
         visible,
@@ -349,14 +376,15 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor: 0,
     };
     let windows = alloc::vec![
-        mk(Kind::Processes, "Processi", wi - 600, TOPBAR + 60, 540, 330, false),
-        mk(Kind::Terminal, "Terminale", 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
-        mk(Kind::Files, "Esplora", 24, TOPBAR + 16, fw, avail_h.min(470), true),
-        mk(Kind::Panel, "Plancia", wi - pw - 26, TOPBAR + 16, pw, avail_h.min(600), true),
-        mk(Kind::Browser, "Navigatore", 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
-        mk(Kind::Apps, "Applicazioni", (wi - 620) / 2, TOPBAR + 50, 620, avail_h.min(430), false),
+        mk(Kind::Processes, wi - 600 - bar_x, TOPBAR + 60, 540, 330, false),
+        mk(Kind::Terminal, 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
+        mk(Kind::Files, 24, TOPBAR + 16, fw, avail_h.min(470), true),
+        mk(Kind::Panel, wi - pw - 26 - bar_x, TOPBAR + 16, pw, avail_h.min(600), true),
+        mk(Kind::Browser, 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
+        mk(Kind::Orbita, 24, TOPBAR + 40, 1, 1, false),
+        mk(Kind::Custom, (wi - 780) / 2, TOPBAR + 34, 780.min(wi - 20), 430, false),
+        mk(Kind::Update, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
     ];
-    let style = SETTINGS.lock().wallpaper;
     let mut g = Gui {
         fb: Fb {
             base: fb.address() as *mut u8,
@@ -367,10 +395,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             shifts: (fb.red_mask_shift, fb.green_mask_shift, fb.blue_mask_shift),
         },
         back: Canvas::new(w, h, 0),
-        wallpaper: wallpaper(w, h, style),
-        wallpaper_style: style,
+        wallpaper: wallpaper(w, h),
         windows,
-        order: alloc::vec![5, 4, 0, 1, 2, 3],
+        order: alloc::vec![7, 6, 5, 4, 0, 1, 2, 3],
         mx: wi / 2,
         my: hi / 2,
         buttons: (false, false, false),
@@ -411,6 +438,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             pics: Vec::new(),
             want_pics: false,
         },
+        orbita: orbita::State::new(),
+        thumbs: Vec::new(),
+        jobs: Jobs::default(),
     };
     g.files_refresh();
     g.windows[1].content.fill(0, 0, 10_000, 10_000, rgb(0x10, 0x14, 0x1C));
@@ -452,6 +482,23 @@ fn button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: A
     w
 }
 
+fn big_width(label: &str) -> i32 {
+    width(Font::Bold, label) + 32
+}
+
+fn big_button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action, primary: bool) -> i32 {
+    let w = big_width(label);
+    if primary {
+        c.round_rect(x, y, w, 38, 8, settings::accent());
+    } else {
+        c.round_rect(x, y, w, 38, 8, C_BORDER);
+        c.round_rect(x + 1, y + 1, w - 2, 36, 7, C_TITLE_OFF);
+    }
+    c.write(Font::Bold, x + 16, y + 11, label, if primary { rgb(0x0B, 0x10, 0x18) } else { C_TEXT });
+    hits.push(Hit { x, y, w, h: 38, a });
+    w
+}
+
 /// Scrive una frase che va a capo da sola; le parti con un'azione diventano "chip" cliccabili.
 fn sentence(c: &mut Canvas, hits: &mut Vec<Hit>, x0: i32, mut y: i32, maxw: i32, parts: &[(&str, Option<Action>)], color: u32) -> i32 {
     let mut x = x0;
@@ -489,7 +536,7 @@ fn sentence(c: &mut Canvas, hits: &mut Vec<Hit>, x0: i32, mut y: i32, maxw: i32,
 }
 
 fn heading(c: &mut Canvas, x: i32, y: i32, t: &str) -> i32 {
-    c.text(x, y, t, settings::accent());
+    c.write(Font::Bold, x, y, t, settings::accent());
     c.fill(x, y + 19, c.w as i32 - 2 * x, 1, C_BORDER);
     y + 28
 }
@@ -506,126 +553,152 @@ fn human(n: u64) -> String {
     }
 }
 
-// ---------------- Plancia ----------------
+// ---------------- Impostazioni ----------------
 
 fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
     hits.clear();
     c.fill(0, 0, c.w as i32, c.h as i32, C_PANEL);
     let maxw = c.w as i32 - 40;
     let x = 20;
-    c.text(x, 14, "Tocca le parole colorate per cambiarle.", C_DIM);
-    let mut y = 44;
-    let s = SETTINGS.lock();
-    let (acc, wall, speed, clock) = (settings::ACCENTS[s.accent].0, settings::WALLPAPERS[s.wallpaper], settings::SPEEDS[s.mouse_speed].0, s.real_clock);
-    let kbd = settings::KEYBOARDS[s.keyboard];
-    drop(s);
-    y = heading(c, x, y, "Aspetto");
-    y = sentence(c, hits, x, y, maxw, &[("Il colore principale e'", None), (acc, Some(Action::Accent)), ("e lo sfondo e'", None), (wall, Some(Action::Wallpaper)), (".", None)], C_TEXT);
-    y = sentence(c, hits, x, y, maxw, &[("Il puntatore si muove a velocita'", None), (speed, Some(Action::MouseSpeed)), ("e in alto vedo", None), (if clock { "l'ora esatta" } else { "da quanto e' acceso" }, Some(Action::Clock)), (". La tastiera e'", None), (kbd, Some(Action::Keyboard)), (".", None)], C_TEXT);
+    let en = crate::lingua::en();
+    let bw = button(c, hits, x, 12, "Italiano", Action::Language(false), !en);
+    let bw = bw + 8 + button(c, hits, x + bw + 8, 12, "English", Action::Language(true), en);
+    c.text(x + bw + 16, 17, t("Tocca le parole colorate per cambiarle.", "Click the coloured words to change them."), C_DIM);
+    let mut y = 52;
+    let (speed, clock, kbd, wine, daily) = {
+        let s = SETTINGS.lock();
+        (settings::SPEEDS[s.mouse_speed], s.real_clock, settings::KEYBOARDS[s.keyboard], s.wine, s.daily)
+    };
+    y = heading(c, x, y, t("Uso", "Use"));
+    y = sentence(
+        c, hits, x, y, maxw,
+        &[
+            (t("La tastiera è", "The keyboard is"), None), (t(kbd.0, kbd.1), Some(Action::Keyboard)), (t(", il puntatore si muove a velocità", ", the pointer speed is"), None),
+            (t(speed.0, speed.1), Some(Action::MouseSpeed)), (t("e in alto vedo", "and the top bar shows"), None),
+            (if clock { t("data e ora", "date and time") } else { t("da quanto è acceso", "how long it has been on") }, Some(Action::Clock)),
+            (t(". Sfondo, colori e barra sono in", ". Wallpaper, colours and taskbar are in"), None), (t("Personalizza", "Personalize"), Some(Action::Open(Kind::Custom))), (".", None),
+        ],
+        C_TEXT,
+    );
+    y = sentence(
+        c, hits, x, y, maxw,
+        &[
+            (t("I programmi Windows si aprono con il nostro livello Windows; se usano funzioni che ancora mancano,", "Windows programs open with our own Windows layer; if they need features that are still missing,"), None),
+            (if wine { t("si prova con Wine", "Wine is tried") } else { t("non si aprono", "they do not open") }, Some(Action::Wine)), (".", None),
+        ],
+        C_TEXT,
+    );
     y += 6;
 
     let (installed, cred, sys_use, data_use) = vfs::with(|v| {
         (v.installed, v.cred, v.system.as_ref().and_then(|f| f.usage().ok()), v.data.as_ref().map(|d| (d.total_bytes(), d.total_bytes() - d.free_bytes())))
     });
-    y = heading(c, x, y, "Disco");
+    y = heading(c, x, y, t("Disco", "Disk"));
     if installed {
-        let d = install::target_disk();
-        let name = d.as_ref().map(|d| d.model.clone()).unwrap_or_default();
-        y = sentence(c, hits, x, y, maxw, &[("Il sistema e' installato sul disco", None), (&name, None), (".", None)], C_TEXT);
-        if let Some((text, pct)) = install::progress_text() {
-            c.text(x, y, &text, if pct == 0 { C_ERR } else { C_TEXT });
-            y += 22;
-            c.round_rect(x, y, maxw, 10, 5, C_BORDER);
-            c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
-            y += 22;
-        }
+        let name = install::target_disk().map(|d| d.model.clone()).unwrap_or_default();
+        y = sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato sul disco", "The system is installed on the disk"), None), (&name, None), (".", None)], C_TEXT);
     } else {
-        y = sentence(c, hits, x, y, maxw, &[("Il sistema sta girando dal CD: cio' che salvi resta in memoria e si perde allo spegnimento.", None)], C_WARN);
+        y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD: what you save stays in memory and is lost at shutdown."), None)], C_WARN);
         match install::target_disk() {
             Some(d) => {
                 let size = human(d.sectors * 512);
                 if let Some((text, pct)) = install::progress_text() {
                     let color = if pct == 0 { C_ERR } else if pct == 100 { C_OK } else { C_TEXT };
-                    c.text(x, y, &text, color);
-                    y += 22;
+                    y = sentence(c, hits, x, y, maxw, &[(&text, None)], color);
                     if pct > 0 && pct < 100 {
                         c.round_rect(x, y, maxw, 10, 5, C_BORDER);
                         c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
                         y += 22;
                     }
                     if pct == 100 {
-                        button(c, hits, x, y, "Riavvia ora", Action::Reboot, true);
+                        button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
                         y += 34;
                     }
                 } else if st.confirm {
-                    y = sentence(c, hits, x, y, maxw, &[("Tutto il contenuto del disco verra' cancellato. Sei sicuro?", None)], C_WARN);
-                    let bw = button(c, hits, x, y, "Si', installa", Action::InstallYes, true);
-                    button(c, hits, x + bw + 10, y, "Annulla", Action::InstallNo, false);
+                    y = sentence(c, hits, x, y, maxw, &[(t("Tutto il contenuto del disco verrà cancellato. Sei sicuro?", "Everything on the disk will be erased. Are you sure?"), None)], C_WARN);
+                    let bw = button(c, hits, x, y, t("Sì, installa", "Yes, install"), Action::InstallYes, true);
+                    button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
                     y += 34;
                 } else {
-                    y = sentence(c, hits, x, y, maxw, &[("Ho trovato il disco", None), (&d.model, None), ("da", None), (&size, None), (": avvio, sistema (con journaling e permessi), dati exFAT da usare anche con gli altri sistemi e applicazioni.", None)], C_TEXT);
-                    button(c, hits, x, y, "Installa su questo disco", Action::InstallAsk, true);
+                    y = sentence(
+                        c, hits, x, y, maxw,
+                        &[
+                            (t("Ho trovato il disco", "Disk found:"), None), (&d.model, None), (t("da", "of"), None), (&size, None),
+                            (t(": avvio, sistema (con giornale e permessi), dati exFAT da usare anche con gli altri sistemi e applicazioni.", ": boot, system (with journal and permissions), exFAT data to share with other systems, and applications."), None),
+                        ],
+                        C_TEXT,
+                    );
+                    button(c, hits, x, y, t("Installa su questo disco", "Install on this disk"), Action::InstallAsk, true);
                     y += 34;
                 }
             }
-            None => y = sentence(c, hits, x, y, maxw, &[("Non vedo dischi su cui installare. Aggiungi alla VM un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", None)], C_DIM),
+            None => y = sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM),
         }
     }
-    if let Some((t, u)) = sys_use {
-        y = sentence(c, hits, x, y, maxw, &[(&format!("Sistema: {} usati su {}.", human(u), human(t)), None)], C_DIM);
+    let mut used = String::new();
+    if let Some((total, u)) = sys_use {
+        used += &tf!("Sistema: {} usati su {}. ", "System: {} of {} used. ", human(u), human(total));
     }
-    if let Some((t, u)) = data_use {
-        y = sentence(c, hits, x, y, maxw, &[(&format!("Dati condivisi (exFAT): {} usati su {}.", human(u), human(t)), None)], C_DIM);
+    if let Some((total, u)) = data_use {
+        used += &tf!("Dati: {} usati su {}.", "Data: {} of {} used.", human(u), human(total));
     }
-    y += 6;
+    y = sentence(c, hits, x, y, maxw, &[(used.trim(), None)], C_DIM) + 6;
 
-    y = heading(c, x, y, "Aggiornamenti");
-    match install::read_slots() {
-        Some(sl) if installed => {
-            let booted = install::BOOT_SLOT.lock().unwrap_or(sl.active);
-            let (cur, other, other_slot) = if booted == 'a' { (&sl.a, &sl.b, 'B') } else { (&sl.b, &sl.a, 'A') };
-            y = sentence(c, hits, x, y, maxw, &[(&format!("Stai usando la versione {cur} (slot {}). Nell'altro slot c'e' la {other}.", booted.to_ascii_uppercase()), None)], C_TEXT);
-            let cdv = install::cd_version();
-            let mut bx = x;
-            match cdv {
-                Some(v) if &v != cur => {
-                    y = sentence(c, hits, x, y, maxw, &[(&format!("Nel CD c'e' la versione {v}: la installo nello slot {other_slot} senza toccare i tuoi file."), None)], C_TEXT);
-                    bx += button(c, hits, bx, y, "Aggiorna ora", Action::Update, true) + 10;
-                }
-                _ => y = sentence(c, hits, x, y, maxw, &[("Inserisci un CD con una nuova versione per aggiornare.", None)], C_DIM),
-            }
-            bx += button(c, hits, bx, y, "Usa l'altro slot", Action::Rollback, false) + 10;
-            let _ = bx;
-            y += 34;
-        }
-        _ => y = sentence(c, hits, x, y, maxw, &[("Gli aggiornamenti senza reinstallare funzionano dopo l'installazione: ogni versione nuova va nello slot libero e puoi sempre tornare indietro.", None)], C_DIM),
-    }
-    y += 6;
-    y = heading(c, x, y, "Rete");
-    match net::status() {
-        Some(n) if !n.link => y = sentence(c, hits, x, y, maxw, &[("La scheda", None), (&n.nic, None), ("non ha il cavo collegato: controlla la rete nelle impostazioni della VM.", None)], C_WARN),
+    y = heading(c, x, y, t("Aggiornamenti", "Updates"));
+    let version = tf!("Stai usando la versione {}.", "You are using version {}.", install::VERSION);
+    y = sentence(
+        c, hits, x, y, maxw,
+        &[
+            (&version, None), (t("Il controllo quotidiano è", "The daily check is"), None), (if daily { t("acceso", "on") } else { t("spento", "off") }, Some(Action::Daily)),
+            (t(". Per cercare e installare versioni nuove apri", ". To look for new versions and install them open"), None), (t("Aggiorna ora", "Update now"), Some(Action::Open(Kind::Update))), (".", None),
+        ],
+        C_TEXT,
+    ) + 6;
+    y = heading(c, x, y, t("Rete", "Network"));
+    y = match net::status() {
+        Some(n) if !n.link => sentence(c, hits, x, y, maxw, &[(&tf!("La scheda {} non ha il cavo collegato: controlla la rete nelle impostazioni della macchina virtuale.", "The {} card has no cable connected: check the network settings of the virtual machine.", n.nic), None)], C_WARN),
         Some(n) => match n.ip {
-            Some(ip) => y = sentence(c, hits, x, y, maxw, &[(&format!("Sono in rete con l'indirizzo {} tramite {}.", ip.address(), n.nic), None)], C_TEXT),
-            None => y = sentence(c, hits, x, y, maxw, &[("Chiedo un indirizzo alla rete (DHCP)...", None)], C_DIM),
+            Some(ip) => sentence(c, hits, x, y, maxw, &[(&tf!("Sono in rete con l'indirizzo {} tramite {}.", "Connected with address {} through {}.", ip.address(), n.nic), None)], C_TEXT),
+            None => sentence(c, hits, x, y, maxw, &[(t("Chiedo un indirizzo alla rete (DHCP)…", "Asking the network for an address (DHCP)…"), None)], C_DIM),
         },
-        None => y = sentence(c, hits, x, y, maxw, &[("Non ho trovato una scheda di rete compatibile: nella VM scegli Intel PRO/1000 (e1000).", None)], C_DIM),
-    }
+        None => sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_DIM),
+    };
     y += 6;
-    y = heading(c, x, y, "Sicurezza");
-    let who = if cred.uid == 0 { "amministratore" } else { "utente" };
-    y = sentence(c, hits, x, y, maxw, &[("Stai lavorando come", None), (who, Some(Action::Admin)), (if cred.uid == 0 { ": puoi modificare tutto, anche i file di sistema." } else { ": i file di sistema sono protetti." }, None)], if cred.uid == 0 { C_WARN } else { C_TEXT });
-    y += 6;
-    let bw = button(c, hits, x, y, "Spegni", Action::PowerOff, false);
-    button(c, hits, x + bw + 10, y, "Riavvia", Action::Reboot, false);
-    y += 34;
+    y = heading(c, x, y, t("Sicurezza", "Security"));
+    let root = cred.uid == 0;
+    let who = if root { t("amministratore", "administrator") } else { t("utente", "user") };
+    let what = if root { t(": puoi modificare tutto, anche i file di sistema.", ": you can change everything, system files included.") } else { t(": i file di sistema sono protetti.", ": system files are protected.") };
+    y = sentence(c, hits, x, y, maxw, &[(t("Stai lavorando come", "You are working as"), None), (who, Some(Action::Admin)), (what, None)], if root { C_WARN } else { C_TEXT }) + 6;
+    let bw = button(c, hits, x, y, t("Spegni", "Shut down"), Action::PowerOff, false);
+    let bw = bw + 10 + button(c, hits, x + bw + 10, y, t("Riavvia", "Restart"), Action::Reboot, false);
     if !st.message.0.is_empty() {
-        sentence(c, hits, x, y + 4, maxw, &[(&st.message.0, None)], st.message.1);
+        c.text(x + bw + 16, y + 5, &gfx::fit(Font::Ui, &st.message.0, maxw - bw - 20), st.message.1);
     }
 }
 
 // ---------------- Esplora ----------------
 
-const PLACES: [(&str, &str, &str); 5] = [("Dati", "/dati", "exFAT, condivisa"), ("Sistema", "/sistema", "UFS, con permessi"), ("Avvio", "/avvio", "FAT, sola lettura"), ("CD", "/cd", "ISO, sola lettura"), ("Rete", "/rete", "altri computer")];
+/// Nome, percorso e descrizione dei dischi, nelle due lingue.
+const PLACES: [((&str, &str), (&str, &str), &str); 6] = [
+    (("Dati", "Data"), ("exFAT, condivisa", "exFAT, shared"), "/dati"),
+    (("Sistema", "System"), ("UFS, con permessi", "UFS, with permissions"), "/sistema"),
+    (("Avvio", "Boot"), ("FAT, sola lettura", "FAT, read only"), "/avvio"),
+    (("CD", "CD"), ("ISO, sola lettura", "ISO, read only"), "/cd"),
+    (("Rete", "Network"), ("altri computer", "other computers"), "/rete"),
+    (("Cestino", "Trash"), ("file eliminati", "deleted files"), vfs::TRASH),
+];
+
+/// Le cartelle standard hanno un nome italiano sul disco; in inglese si mostrano tradotte.
+fn shown_name<'a>(cwd: &str, name: &'a str) -> &'a str {
+    const NAMES: [(&str, &str, &str); 11] = [
+        ("/dati", "Documenti", "Documents"), ("/dati", "Immagini", "Pictures"), ("/dati", "Musica", "Music"), ("/dati", "Scaricati", "Downloads"), ("/dati", "Cestino", "Trash"),
+        ("/dati", "Aggiornamenti", "Updates"), ("/", "dati", "Data"), ("/", "sistema", "System"), ("/", "avvio", "Boot"), ("/", "rete", "Network"), ("/", "cd", "CD"),
+    ];
+    if !crate::lingua::en() {
+        return name;
+    }
+    NAMES.iter().find(|n| n.0 == cwd && n.1 == name).map(|n| n.2).unwrap_or(name)
+}
 
 fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     hits.clear();
@@ -635,7 +708,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     // Barra laterale con i luoghi.
     c.fill(0, 0, 150, h, C_SIDE);
     let mut y = 12;
-    for (i, (name, path, desc)) in PLACES.iter().enumerate() {
+    for (i, (name, desc, path)) in PLACES.iter().enumerate() {
         let mounted = vfs::with(|v| match i {
             0 => v.data.is_some(),
             1 => v.system.is_some(),
@@ -646,12 +719,12 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         if !mounted {
             continue;
         }
-        let active = st.cwd.starts_with(path);
+        let active = st.cwd.starts_with(path) && (i > 0 || !st.cwd.starts_with(vfs::TRASH));
         if active {
             c.round_rect(6, y - 4, 138, 42, 6, blend(C_SIDE, acc, 50));
         }
-        c.text(16, y, name, if active { acc } else { C_TEXT });
-        c.text(16, y + 18, desc, C_DIM);
+        c.text(16, y, t(name.0, name.1), if active { acc } else { C_TEXT });
+        c.write(Font::Small, 16, y + 18, t(desc.0, desc.1), C_DIM);
         hits.push(Hit { x: 6, y: y - 4, w: 138, h: 42, a: Action::Place(i as u8) });
         y += 50;
     }
@@ -661,6 +734,11 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     bx += button(c, hits, bx, 8, "Su", Action::Up, false) + 8;
     if st.preview.is_some() {
         button(c, hits, bx, 8, "Chiudi", Action::ClosePreview, false);
+    } else if st.cwd == "/" {
+        // L'elenco dei dischi: niente da creare o cancellare.
+    } else if st.cwd == vfs::TRASH {
+        bx += button(c, hits, bx, 8, "Elimina per sempre", Action::Delete, false) + 8;
+        button(c, hits, bx, 8, "Svuota il cestino", Action::EmptyTrash, false);
     } else if st.cwd == "/rete" {
         bx += button(c, hits, bx, 8, "Cerca computer", Action::NetSearch, false) + 8;
         button(c, hits, bx, 8, "Aggiungi computer", Action::NetAdd, false);
@@ -671,7 +749,10 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;
         bx += button(c, hits, bx, 8, "Rinomina", Action::Rename, false) + 8;
         bx += button(c, hits, bx, 8, "Elimina", Action::Delete, false) + 8;
-        if st.cwd.starts_with("/sistema") {
+        let chosen = st.selected.and_then(|i| st.entries.get(i));
+        if chosen.is_some_and(|e| !e.is_dir && pic::is_image(&e.name)) {
+            button(c, hits, bx, 8, "Usa come sfondo", Action::SetWallpaper, true);
+        } else if st.cwd.starts_with("/sistema") {
             button(c, hits, bx, 8, "Privato", Action::Private, false);
         }
     }
@@ -703,18 +784,18 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             if st.selected == Some(i) {
                 c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL, acc, 60));
             }
-            // Icona: cartella o foglio.
             if e.is_dir {
-                c.fill(x0, yy + 4, 8, 3, rgb(0xE8, 0xB8, 0x4A));
-                c.fill(x0, yy + 6, 16, 11, rgb(0xE8, 0xB8, 0x4A));
+                c.fill(x0, yy + 3, 7, 3, 0xE8C06A);
+                c.round_rect(x0, yy + 5, 16, 11, 2, 0xE8C06A);
             } else {
-                c.fill(x0 + 2, yy + 2, 12, 15, rgb(0xC8, 0xD0, 0xDC));
-                c.fill(x0 + 4, yy + 7, 8, 1, rgb(0x70, 0x78, 0x88));
-                c.fill(x0 + 4, yy + 10, 8, 1, rgb(0x70, 0x78, 0x88));
+                let (color, _) = orbita::file_look(&e.name);
+                c.round_rect(x0 + 2, yy + 1, 12, 16, 2, color);
+                c.fill(x0 + 5, yy + 6, 6, 1, C_PANEL);
+                c.fill(x0 + 5, yy + 9, 6, 1, C_PANEL);
+                c.fill(x0 + 5, yy + 12, 4, 1, C_PANEL);
             }
-            c.text(x0 + 24, yy + 2, &e.name, C_TEXT);
             let right = if show_perm {
-                format!("{}  {:<8} {:>8}", e.perm.clone().unwrap_or_default(), vfs::user_name(e.owner.unwrap_or(0)), if e.is_dir { String::new() } else { human(e.size) })
+                format!("{}   {}   {}", e.perm.clone().unwrap_or_default(), vfs::user_name(e.owner.unwrap_or(0)), if e.is_dir { String::new() } else { human(e.size) })
             } else if e.is_dir {
                 String::from("cartella")
             } else {
@@ -722,6 +803,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             };
             let rw = text_width(&right);
             c.text(w - 16 - rw, yy + 2, &right, C_DIM);
+            c.text(x0 + 24, yy + 2, &gfx::fit(Font::Ui, shown_name(&st.cwd, &e.name), w - x0 - 56 - rw), C_TEXT);
             hits.push(Hit { x: x0 - 4, y: yy - 2, w: w - x0 - 8, h: ROW_H, a: Action::Row(i) });
         }
         if st.entries.is_empty() {
@@ -747,35 +829,46 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             let fx = bx + 178;
             c.round_rect(fx, fy, bw - 192, 28, 4, if a.field == i { acc } else { C_BORDER });
             c.round_rect(fx + 1, fy + 1, bw - 194, 26, 4, C_PANEL);
-            let t: String = if a.what == AskKind::Login && i == 1 { a.text[1].chars().map(|_| '*').collect() } else { a.text[i].clone() };
-            let t = tail(&t, ((bw - 210) / crate::gfx::FONT_W as i32) as usize);
-            c.text(fx + 7, fy + 5, &if a.field == i { format!("{t}_") } else { t }, C_TEXT);
+            let t: String = if a.what == AskKind::Login && i == 1 { a.text[1].chars().map(|_| '•').collect() } else { a.text[i].clone() };
+            let end = c.text(fx + 7, fy + 5, gfx::fit_tail(&t, bw - 212), C_TEXT);
+            if a.field == i {
+                c.fill(fx + 8 + end, fy + 5, 1, 17, C_TEXT);
+            }
             hits.push(Hit { x: fx, y: fy, w: bw - 192, h: 28, a: Action::AskField(i) });
         }
         let bw2 = button(c, hits, bx + 14, by + bh - 38, "Conferma", Action::AskOk, true);
         button(c, hits, bx + 22 + bw2, by + bh - 38, "Annulla", Action::AskCancel, false);
     }
     c.fill(150, h - 26, w - 150, 1, C_BORDER);
-    let status = if st.message.0.is_empty() { format!("{} elementi. Doppio clic per aprire.", st.entries.len()) } else { st.message.0.clone() };
+    let status = if st.message.0.is_empty() { orbita::count_text(st.entries.len()) } else { st.message.0.clone() };
     c.text(x0, h - 21, &status, if st.message.0.is_empty() { C_DIM } else { st.message.1 });
 }
 
 fn draw_processes(c: &mut Canvas) {
-    c.fill(0, 0, c.w as i32, c.h as i32, C_PANEL);
-    c.text(16, 10, "PID   NOME             STATO          CPU s   MEMORIA", settings::accent());
-    c.fill(16, 30, c.w as i32 - 32, 1, C_BORDER);
+    let (w, h) = (c.w as i32, c.h as i32);
+    c.fill(0, 0, w, h, C_PANEL);
+    let right = |c: &mut Canvas, x: i32, y: i32, s: &str, col: u32| {
+        c.text(x - text_width(s), y, s, col);
+    };
+    let acc = settings::accent();
+    right(c, 56, 10, "PID", acc);
+    c.text(76, 10, t("Nome", "Name"), acc);
+    c.text(w - 310, 10, t("Stato", "State"), acc);
+    right(c, w - 120, 10, "CPU", acc);
+    right(c, w - 18, 10, t("Memoria", "Memory"), acc);
+    c.fill(16, 32, w - 32, 1, C_BORDER);
     let mut l = process::list();
     l.sort_by(|a, b| b.cpu_ms.cmp(&a.cpu_ms));
-    let rows: Vec<String> = l
-        .iter()
-        .map(|p| format!("{:<5} {:<16} {:<13} {:>4}.{} {:>6} MiB", p.pid, p.name.chars().take(16).collect::<String>(), p.state, p.cpu_ms / 1000, p.cpu_ms / 100 % 10, p.mem_kb / 1024))
-        .collect();
-    let switches = process::SWITCHES.load(Ordering::Relaxed);
-    for (i, r) in rows.iter().take(((c.h as i32 - 70) / 19).max(1) as usize).enumerate() {
-        c.text(16, 38 + i as i32 * 19, r, C_TEXT);
+    for (i, p) in l.iter().take(((h - 74) / 20).max(1) as usize).enumerate() {
+        let y = 40 + i as i32 * 20;
+        right(c, 56, y, &format!("{}", p.pid), C_DIM);
+        c.text(76, y, &gfx::fit(Font::Ui, &p.name, w - 400), C_TEXT);
+        c.text(w - 310, y, &err(&format!("{}", p.state)), C_DIM);
+        right(c, w - 120, y, &format!("{}.{} s", p.cpu_ms / 1000, p.cpu_ms / 100 % 10), C_TEXT);
+        right(c, w - 18, y, &format!("{} MB", p.mem_kb / 1024), C_TEXT);
     }
-    let foot = format!("Cambi di contesto: {}   Acceso da {} s", switches, interrupts::uptime_ms() / 1000);
-    c.text(16, c.h as i32 - 26, &foot, C_DIM);
+    let foot = tf!("{} processi, acceso da {} minuti", "{} processes, on for {} minutes", l.len(), interrupts::uptime_ms() / 60_000);
+    c.text(16, h - 26, &foot, C_DIM);
 }
 
 const CURSOR: [&str; 19] = [
@@ -898,26 +991,104 @@ fn cursor_image(shape: u32) -> ([u32; 24], [u32; 24]) {
 
 impl Gui {
     fn dock_items(&self) -> Vec<DockItem> {
-        let native = [(Kind::Apps, "Applicazioni"), (Kind::Files, "Esplora"), (Kind::Panel, "Plancia"), (Kind::Terminal, "Terminale"), (Kind::Browser, "Navigatore"), (Kind::Processes, "Processi")];
-        let mut v: Vec<DockItem> = native.iter().map(|(k, l)| DockItem { x: 0, w: 0, win: self.index_of(*k), label: String::from(*l) }).collect();
-        for (i, w) in self.windows.iter().enumerate() {
-            if w.is_app() && w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent) {
-                v.push(DockItem { x: 0, w: 0, win: i, label: w.title.clone() });
+        let item = |what, label: String| DockItem { x: 0, y: 0, w: 0, h: 44, what, label };
+        let win = |k: Kind| item(Dock::Window(self.index_of(k)), orbita::title(k));
+        let mut v = alloc::vec![item(Dock::Orbita, String::new()), win(Kind::Files)];
+        let apps: Vec<usize> = (0..self.windows.len())
+            .filter(|&i| {
+                let w = &self.windows[i];
+                w.is_app() && w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent)
+            })
+            .collect();
+        if launch::ready() && !apps.iter().any(|&i| self.windows[i].title.contains("Firefox")) {
+            v.push(item(Dock::Launch(0), String::from("Firefox")));
+        }
+        v.push(win(Kind::Terminal));
+        v.push(win(Kind::Custom));
+        v.push(item(Dock::Window(self.index_of(Kind::Update)), t("Aggiorna", "Update").into()));
+        // Le altre finestre del sistema compaiono solo quando sono aperte.
+        for k in [Kind::Panel, Kind::Browser, Kind::Processes] {
+            if self.windows[self.index_of(k)].mapped && self.windows[self.index_of(k)].visible {
+                v.push(win(k));
             }
         }
-        let n = v.len() as i32;
-        let bw = BTN_W.min((self.fb.w as i32 - 40) / n - 6).max(30);
-        let mut x = (self.fb.w as i32 - n * (bw + 6) + 6) / 2;
+        v.extend(apps.iter().map(|&i| item(Dock::Window(i), self.windows[i].title.clone())));
+        let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
+        if SETTINGS.lock().bar == 1 {
+            // In verticale: i pulsanti si stringono se sono tanti.
+            let n = v.len() as i32;
+            let room = sh - TOPBAR - 30;
+            let bh = ((room - 6 * (n - 1)) / n).clamp(20, 44);
+            let mut y = TOPBAR + (room + 30 - n * (bh + 6) + 6) / 2;
+            for d in v.iter_mut() {
+                (d.x, d.y, d.w, d.h) = (12, y, DOCK_W - 20, bh);
+                y += bh + 6;
+            }
+            return v;
+        }
         for d in v.iter_mut() {
-            (d.x, d.w) = (x, bw);
-            x += bw + 6;
+            d.w = if d.what == Dock::Orbita { 52 } else { (text_width(&d.label) + 28).min(170) };
+        }
+        let room = sw - 60 - 6 * (v.len() as i32 - 1);
+        let total: i32 = v.iter().map(|d| d.w).sum();
+        let mut x = 30;
+        for d in v.iter_mut() {
+            if total > room {
+                d.w = (d.w * room / total).max(24);
+            }
+            d.x = x;
+            d.y = if SETTINGS.lock().bar == 2 { TOPBAR + 10 } else { sh - DOCK_H + 6 };
+            x += d.w + 6;
         }
         v
     }
 
+    /// Mostra una finestra del sistema e la porta davanti.
+    fn show(&mut self, k: Kind) {
+        let i = self.index_of(k);
+        if k == Kind::Custom && self.thumbs.is_empty() {
+            self.jobs.thumbs = true;
+        }
+        if k == Kind::Update && !self.windows[i].visible {
+            crate::aggiorna::ask(crate::aggiorna::Ask::Search);
+        }
+        self.windows[i].visible = true;
+        self.windows[i].stale = true;
+        self.raise(i);
+        self.sync_focus();
+        DIRTY.store(true, Ordering::Release);
+    }
+
+    /// Le barre si sono spostate: le finestre devono restare raggiungibili.
+    fn bars_moved(&mut self) {
+        let (l, top, b) = settings::bars();
+        let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
+        for i in 0..self.windows.len() {
+            let w = &self.windows[i];
+            if w.kind == Kind::Orbita || w.xid != 0 && (!w.frame() || !w.visible) {
+                continue;
+            }
+            let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
+            if (x, y) == (w.x, w.y) {
+                continue;
+            }
+            if w.xid == 0 {
+                (self.windows[i].x, self.windows[i].y) = (x, y);
+            } else if finestre::mine(w.xid) {
+                let w = &mut self.windows[i];
+                (w.x, w.y) = (x, y);
+                finestre::send(w.xid, finestre::E_CONFIG, x + 1, y + TITLE, w.cw, w.ch, 0);
+            } else {
+                ponte::send(Ev::Move(w.xid, x + 1, y + TITLE));
+            }
+        }
+        self.jobs.bars = true;
+        finestre::screen_changed();
+    }
+
     /// Chiede di aprire un'applicazione (parte appena il desktop e' libero).
     fn open(&mut self, name: &str, cmd: Vec<String>) {
-        if launch::apps_version().is_none() {
+        if !launch::ready() {
             self.toast = (String::from("Le applicazioni non sono installate: servono il CD completo o l'installazione su disco."), interrupts::uptime_ms() + 7000);
         } else {
             self.toast = (format!("Avvio {name}..."), interrupts::uptime_ms() + 9000);
@@ -1233,7 +1404,7 @@ impl Gui {
     fn drag_app(&mut self, d: AppDrag) {
         let (dx, dy) = (self.mx - d.mx, self.my - d.my);
         if d.edges == 0 {
-            let top = TOPBAR + self.app(d.xid).map(|i| if self.windows[i].frame() { TITLE } else { 0 }).unwrap_or(0);
+            let top = settings::bars().1 + self.app(d.xid).map(|i| if self.windows[i].frame() { TITLE } else { 0 }).unwrap_or(0);
             let (x, y) = (d.x + dx, (d.y + dy).max(top));
             if finestre::mine(d.xid) {
                 if let Some(i) = self.app(d.xid) {
@@ -1288,13 +1459,9 @@ impl Gui {
             return self.xfocus != 0;
         };
         let alt = self.keys.held(64);
-        // Tasto Windows: applicazioni. Alt+Tab: finestra successiva. Alt+F4: chiudi.
+        // Tasto Windows: menu Orbita. Alt+Tab: finestra successiva. Alt+F4: chiudi.
         if press && (code == 133 || code == 134) {
-            let i = self.index_of(Kind::Apps);
-            self.windows[i].visible = !self.windows[i].visible;
-            self.windows[i].stale = true;
-            self.raise(i);
-            DIRTY.store(true, Ordering::Release);
+            self.toggle_orbita();
             return true;
         }
         if press && alt && code == 23 {
@@ -1502,36 +1669,62 @@ impl Gui {
     fn act(&mut self, a: Action) {
         let now = interrupts::uptime_ms();
         match a {
-            Action::Accent | Action::Wallpaper | Action::MouseSpeed | Action::Clock | Action::Keyboard => {
+            Action::Nothing => {}
+            Action::Accent(_) | Action::Wallpaper(_) | Action::Bar(_) | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Wine | Action::Daily => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
-                        Action::Accent => s.accent = (s.accent + 1) % settings::ACCENTS.len(),
-                        Action::Wallpaper => s.wallpaper = (s.wallpaper + 1) % settings::WALLPAPERS.len(),
+                        Action::Accent(i) => s.accent = i,
+                        Action::Wallpaper(i) => s.wallpaper = i,
+                        Action::Bar(i) => s.bar = i,
                         Action::MouseSpeed => s.mouse_speed = (s.mouse_speed + 1) % settings::SPEEDS.len(),
                         Action::Keyboard => {
                             s.keyboard = (s.keyboard + 1) % settings::KEYBOARDS.len();
                             ponte::send(Ev::Keyboard(s.keyboard as i32));
                         }
+                        Action::Wine => s.wine = !s.wine,
+                        Action::Daily => s.daily = !s.daily,
+                        Action::Language(en) => crate::lingua::ENGLISH.store(en, Ordering::Relaxed),
                         _ => s.real_clock = !s.real_clock,
                     }
                 }
+                match a {
+                    Action::Wallpaper(sfondi::OWN) if SETTINGS.lock().picture.is_empty() => {
+                        // Ancora nessuna immagine: si sceglie in Esplora.
+                        SETTINGS.lock().wallpaper = 0;
+                        self.go_to("/dati/Immagini");
+                        self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN);
+                        self.show(Kind::Files);
+                    }
+                    Action::Wallpaper(_) => self.jobs.wallpaper = true,
+                    Action::Bar(_) => self.bars_moved(),
+                    Action::Language(_) => {
+                        for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
+                            w.title = orbita::title(w.kind);
+                        }
+                        if self.browser.current == HOME {
+                            self.browser.pending = Some((String::from(HOME), false));
+                        }
+                        self.files.message.0.clear();
+                    }
+                    _ => {}
+                }
                 let saved = settings::save();
                 self.panel.message = match saved {
-                    Ok(_) if vfs::with(|v| v.installed) => (String::from("Salvato."), C_OK),
-                    Ok(_) => (String::from("Salvato in memoria (dal CD non resta dopo lo spegnimento)."), C_DIM),
-                    Err(e) => (format!("Non salvato: {e}"), C_ERR),
+                    Ok(_) if vfs::with(|v| v.installed) => (t("Salvato.", "Saved.").into(), C_OK),
+                    Ok(_) => (t("Salvato in memoria: dal CD non resta dopo lo spegnimento.", "Saved in memory: from the CD it is lost at shutdown.").into(), C_DIM),
+                    Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
                 };
-                for k in [Kind::Panel, Kind::Files, Kind::Processes] {
-                    self.stale(k);
-                }
+                self.windows.iter_mut().for_each(|w| w.stale = true);
             }
-            Action::Launch(i) => {
-                let a = &launch::APPS[i];
-                self.open(a.name, a.cmd.iter().map(|s| String::from(*s)).collect());
-                let w = self.index_of(Kind::Apps);
-                self.windows[w].visible = false;
+            Action::Open(k) => {
+                self.close_orbita();
+                self.show(k);
             }
+            Action::OrbItem(i) => self.orbita_run(i),
+            Action::OrbFavorite(i) => self.orbita_favorite(i),
+            Action::OrbPlace(i) => self.orbita_place(i),
+            Action::Upd(a) => crate::aggiorna::ask(a),
             Action::PowerOff => self.power = 1,
             Action::InstallAsk => self.panel.confirm = true,
             Action::InstallNo => self.panel.confirm = false,
@@ -1539,37 +1732,17 @@ impl Gui {
                 self.panel.confirm = false;
                 install::start();
             }
-            Action::Update => {
-                self.panel.message = match install::update_from_cd() {
-                    Ok(m) => (m, C_OK),
-                    Err(e) => (format!("Aggiornamento non riuscito: {e}"), C_ERR),
-                }
-            }
-            Action::Rollback => {
-                self.panel.message = match install::rollback() {
-                    Ok(m) => (m, C_OK),
-                    Err(e) => (format!("Non riuscito: {e}"), C_ERR),
-                }
-            }
             Action::Reboot => self.power = 2,
             Action::Admin => {
                 vfs::with(|v| v.cred = if v.cred.uid == 0 { vfs::USER } else { crate::ufs::ROOT_CRED });
                 self.files_refresh();
             }
-            Action::Place(i) => {
-                self.files.cwd = String::from(PLACES[i as usize].1);
-                self.files.ask = None;
-                self.files.preview = None;
-                self.files.message = (String::new(), C_DIM);
-                self.files_refresh();
-            }
+            Action::Place(i) => self.go_to(PLACES[i as usize].2),
             Action::Up => {
                 self.files.preview = None;
                 let p = vfs::parent(&self.files.cwd);
-                if p != "/" {
-                    self.files.ask = None;
-                    self.files.cwd = p;
-                }
+                self.files.ask = None;
+                self.files.cwd = p;
                 self.files.message = (String::new(), C_DIM);
                 self.files_refresh();
             }
@@ -1639,11 +1812,27 @@ impl Gui {
                 if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
                     let name = e.name.clone();
                     let path = vfs::join(&self.files.cwd, &name);
-                    let r = vfs::with(|v| v.remove(&path)).map(|_| format!("Eliminato '{name}'"));
+                    let r = vfs::with(|v| v.trash(&path)).map(|kept| if kept { tf!("'{}' ora è nel cestino", "'{}' is now in the trash", name) } else { tf!("Eliminato '{}'", "Deleted '{}'", name) });
                     self.files_refresh();
                     self.files_msg(r);
                 } else {
                     self.files.message = (String::from("Seleziona prima un elemento."), C_WARN);
+                }
+            }
+            Action::EmptyTrash => {
+                let r = vfs::with(|v| v.list(vfs::TRASH)?.iter().try_for_each(|e| v.remove(&vfs::join(vfs::TRASH, &e.name))));
+                self.files_refresh();
+                self.files_msg(r.map(|_| t("Cestino svuotato", "Trash emptied").into()));
+            }
+            Action::SetWallpaper => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
+                    let mut s = SETTINGS.lock();
+                    (s.picture, s.wallpaper) = (vfs::join(&self.files.cwd, &e.name), sfondi::OWN);
+                    drop(s);
+                    self.jobs.wallpaper = true;
+                    let r = settings::save().map(|_| t("Sfondo cambiato", "Wallpaper changed").into());
+                    self.files_msg(r);
+                    self.stale(Kind::Custom);
                 }
             }
             Action::Private => {
@@ -1673,51 +1862,65 @@ impl Gui {
                 self.files.selected = Some(i);
                 self.files.message = (String::new(), C_DIM);
                 if double {
-                    if let Some(e) = self.files.entries.get(i) {
-                        let path = vfs::join(&self.files.cwd, &e.name);
-                        let lower = e.name.to_ascii_lowercase();
-                        if e.is_dir {
-                            self.files.cwd = path;
-                            self.files_refresh();
-                        } else if lower.ends_with(".html") || lower.ends_with(".htm") {
-                            self.browser.pending = Some((format!("file:{path}"), true));
-                            let bi = self.index_of(Kind::Browser);
-                            self.windows[bi].visible = true;
-                            self.raise(bi);
-                        } else if pic::is_image(&lower) {
-                            self.browser.pending = Some((format!("file:{path}"), true));
-                            let b = self.index_of(Kind::Browser);
-                            self.windows[b].visible = true;
-                            self.raise(b);
-                        } else if launch::opens(&lower) {
-                            let name = e.name.clone();
-                            self.open(&name, alloc::vec![String::from("osu-apri"), path]);
-                        } else if e.size > 32 << 20 {
-                            self.files.message = (format!("'{}' e' grande ({}) e di un tipo che non so aprire.", e.name, human(e.size)), C_WARN);
-                        } else {
-                            let name = e.name.clone();
-                            match vfs::with(|v| v.read(&path)) {
-                                Ok(data) if data.starts_with(b"\x7fELF") && launch::apps_version().is_some() => {
-                                    self.open(&name, alloc::vec![String::from("osu-apri"), path]);
-                                }
-                                Ok(data) => {
-                                    let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
-                                        alloc::vec![format!("File binario di {}.", human(data.len() as u64))]
-                                    } else {
-                                        String::from_utf8_lossy(&data[..data.len().min(8192)]).lines().take(40).map(|l| l.chars().take(90).collect()).collect()
-                                    };
-                                    self.files.preview = Some((name, lines));
-                                }
-                                Err(e) => self.files.message = (format!("Impossibile aprire '{name}': {e}"), C_ERR),
-                            }
-                        }
-                    }
+                    self.open_entry(i);
                 }
             }
         }
         self.stale(Kind::Files);
         self.stale(Kind::Panel);
         self.stale(Kind::Browser);
+    }
+
+    /// Doppio clic su una voce di Esplora.
+    fn open_entry(&mut self, i: usize) {
+        if let Some(e) = self.files.entries.get(i) {
+            let path = vfs::join(&self.files.cwd, &e.name);
+            let lower = e.name.to_ascii_lowercase();
+            if e.is_dir {
+                self.files.cwd = path;
+                self.files_refresh();
+            } else if lower.ends_with(".html") || lower.ends_with(".htm") {
+                self.browser.pending = Some((format!("file:{path}"), true));
+                let bi = self.index_of(Kind::Browser);
+                self.windows[bi].visible = true;
+                self.raise(bi);
+            } else if pic::is_image(&lower) {
+                self.browser.pending = Some((format!("file:{path}"), true));
+                let b = self.index_of(Kind::Browser);
+                self.windows[b].visible = true;
+                self.raise(b);
+            } else if launch::opens(&lower) {
+                let name = e.name.clone();
+                self.open(&name, alloc::vec![String::from("osu-apri"), path]);
+            } else if e.size > 32 << 20 {
+                self.files.message = (format!("'{}' e' grande ({}) e di un tipo che non so aprire.", e.name, human(e.size)), C_WARN);
+            } else {
+                let name = e.name.clone();
+                match vfs::with(|v| v.read(&path)) {
+                    Ok(data) if data.starts_with(b"\x7fELF") && launch::apps_version().is_some() => {
+                        self.open(&name, alloc::vec![String::from("osu-apri"), path]);
+                    }
+                    Ok(data) => {
+                        let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
+                            alloc::vec![format!("File binario di {}.", human(data.len() as u64))]
+                        } else {
+                            String::from_utf8_lossy(&data[..data.len().min(8192)]).lines().take(40).map(|l| l.chars().take(90).collect()).collect()
+                        };
+                        self.files.preview = Some((name, lines));
+                    }
+                    Err(e) => self.files.message = (format!("Impossibile aprire '{name}': {e}"), C_ERR),
+                }
+            }
+        }
+    }
+
+    /// Porta Esplora in una cartella.
+    fn go_to(&mut self, path: &str) {
+        self.files.cwd = path.into();
+        self.files.ask = None;
+        self.files.preview = None;
+        self.files.message = (String::new(), C_DIM);
+        self.files_refresh();
     }
 
     fn browser_scroll(&mut self, d: i32) {
@@ -1785,7 +1988,7 @@ impl Gui {
 
     fn handle_mouse(&mut self, ev: mouse::Event) {
         let (w, h) = (self.fb.w as i32, self.fb.h as i32);
-        let k = settings::SPEEDS[SETTINGS.lock().mouse_speed].1;
+        let k = settings::SPEEDS[SETTINGS.lock().mouse_speed].2;
         self.mx = (self.mx + ev.dx * k / 2).clamp(0, w - 1);
         self.my = (self.my + ev.dy * k / 2).clamp(0, h - 1);
         let old = self.buttons;
@@ -1832,20 +2035,24 @@ impl Gui {
         if let Some((i, ox, oy)) = self.drag {
             let win = &mut self.windows[i];
             win.x = (self.mx - ox).clamp(-win.w() + 60, w - 60);
-            win.y = (self.my - oy).clamp(TOPBAR, h - DOCK_H - TITLE);
+            let (_, top, bottom) = settings::bars();
+            win.y = (self.my - oy).clamp(top, h - bottom - TITLE);
             DIRTY.store(true, Ordering::Release);
         }
         if released {
             self.drag = None;
         }
 
-        let bars = !self.fullscreen() && (self.my < TOPBAR || self.my >= h - DOCK_H && self.hover != usize::MAX);
+        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover != usize::MAX);
         let over = if bars && self.window_at(self.mx, self.my).map(|i| self.windows[i].flags & F_OVERRIDE == 0).unwrap_or(true) { None } else { self.window_at(self.mx, self.my) };
         let inside = over.filter(|&i| {
             let win = &self.windows[i];
             let (cx, cy) = win.origin();
             win.is_app() && self.mx >= cx && self.my >= cy && self.mx < cx + win.cw && self.my < cy + win.ch
         });
+        if pressed && over != Some(self.index_of(Kind::Orbita)) && self.dock_items().get(self.hover).map(|d| d.what) != Some(Dock::Orbita) {
+            self.close_orbita();
+        }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
                 self.dismiss();
@@ -1886,6 +2093,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Files)) {
                 self.files_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Orbita)) {
+                self.orbita_scroll(ev.wheel * 2);
+                DIRTY.store(true, Ordering::Release);
             }
         }
         if !pressed {
@@ -1896,7 +2106,15 @@ impl Gui {
             // Un clic fuori chiude i menu aperti delle applicazioni.
             self.dismiss();
             if let Some(d) = self.dock_items().into_iter().find(|d| self.in_dock(d)) {
-                let i = d.win;
+                let i = match d.what {
+                    Dock::Orbita => return self.toggle_orbita(),
+                    Dock::Launch(a) => return self.run_item(orbita::Run::App(a), ""),
+                    Dock::Window(i) => i,
+                };
+                if self.windows[i].xid == 0 && !self.windows[i].visible {
+                    let k = self.windows[i].kind;
+                    return self.show(k);
+                }
                 if self.windows[i].visible && self.top() == Some(i) {
                     self.minimize(i);
                 } else {
@@ -1933,7 +2151,7 @@ impl Gui {
             self.toggle_max(i);
         } else if edge != 0 {
             self.start_drag(xid, edge);
-        } else if self.my < wy + TITLE {
+        } else if self.windows[i].frame() && self.my < wy + TITLE {
             if app {
                 if self.title_click.0 == i && now - self.title_click.1 < 400 {
                     self.toggle_max(i);
@@ -1946,8 +2164,9 @@ impl Gui {
                 self.drag = Some((i, self.mx - wx, self.my - wy));
             }
         } else {
-            let (lx, ly) = (self.mx - wx - 1, self.my - wy - TITLE);
-            let hit = self.windows[i].hits.iter().find(|h| lx >= h.x && lx < h.x + h.w && ly >= h.y && ly < h.y + h.h).map(|h| h.a);
+            let (cx, cy) = self.windows[i].origin();
+            let (lx, ly) = (self.mx - cx, self.my - cy);
+            let hit = self.windows[i].hits.iter().rev().find(|h| lx >= h.x && lx < h.x + h.w && ly >= h.y && ly < h.y + h.h).map(|h| h.a);
             if let Some(a) = hit {
                 self.act(a);
             }
@@ -1964,8 +2183,7 @@ impl Gui {
     }
 
     fn in_dock(&self, d: &DockItem) -> bool {
-        let y = self.fb.h as i32 - DOCK_H + 8;
-        self.mx >= d.x && self.mx < d.x + d.w && self.my >= y && self.my < y + DOCK_H - 16
+        self.mx >= d.x && self.mx < d.x + d.w && self.my >= d.y && self.my < d.y + d.h
     }
 
     /// Se un'applicazione ha un menu aperto, un clic altrove deve chiuderlo.
@@ -2003,8 +2221,10 @@ impl Gui {
                 Kind::Panel => draw_panel(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
                 Kind::Processes => draw_processes(&mut self.windows[i].content),
+                Kind::Orbita => orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita),
+                Kind::Custom => personalizza::draw(&mut self.windows[i].content, &mut hits, &self.thumbs),
+                Kind::Update => aggiorna::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
-                Kind::Apps => draw_apps(&mut self.windows[i].content, &mut hits),
                 Kind::Terminal | Kind::App => {}
             }
             self.windows[i].hits = hits;
@@ -2022,18 +2242,9 @@ impl Gui {
             if focused {
                 back.fill(x + 12, y + TITLE - 2, 28, 2, settings::accent());
             }
-            let room = ((w - if win.is_app() { 170 } else { 70 }) / crate::gfx::FONT_W as i32).max(3) as usize;
-            let title = head(&win.title, room);
+            let title = gfx::fit(Font::Ui, &win.title, (w - if win.is_app() { 170 } else { 90 }).max(20));
             back.text(x + (w - text_width(&title)) / 2, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT } else { C_DIM });
-            let mut dot = |(cx, cy): (i32, i32), col: u32| {
-                for yy in -6..=6 {
-                    for xx in -6..=6 {
-                        if xx * xx + yy * yy <= 36 {
-                            back.put(cx + xx, cy + yy, if focused { col } else { C_BORDER });
-                        }
-                    }
-                }
-            };
+            let mut dot = |(cx, cy): (i32, i32), col: u32| back.circle(cx * 4, cy * 4, 25, 0, if focused { col } else { C_BORDER });
             dot(win.close_center(), C_CLOSE);
             if win.is_app() {
                 if win.flags & F_NOMIN == 0 {
@@ -2045,6 +2256,14 @@ impl Gui {
             }
         }
         let (cx, cy) = win.origin();
+        if win.kind == Kind::Orbita {
+            for k in (4..=20).step_by(4) {
+                back.fill_alpha(x - k / 2, y + 6 - k / 4, w + k, h + k / 2, 0, 18);
+            }
+            back.round_rect(x - 1, y - 1, w + 2, h + 2, 14, C_BORDER);
+            back.blit_round(&win.content, x, y, 13);
+            return;
+        }
         if !win.is_app() {
             back.blit(&win.content, cx, cy);
             return;
@@ -2076,11 +2295,6 @@ impl Gui {
         if r.0 >= r.2 || r.1 >= r.3 {
             return;
         }
-        let style = SETTINGS.lock().wallpaper;
-        if style != self.wallpaper_style {
-            self.wallpaper = wallpaper(self.fb.w, self.fb.h, style);
-            self.wallpaper_style = style;
-        }
         self.redraw_stale();
         self.back.clip = r;
         let top = self.top();
@@ -2090,7 +2304,7 @@ impl Gui {
         }
         for &i in &self.order {
             let win = &self.windows[i];
-            let hit = win.x < r.2 && win.y < r.3 && win.x + win.w() + 6 > r.0 && win.y + win.h() + 8 > r.1;
+            let hit = win.x - 12 < r.2 && win.y < r.3 && win.x + win.w() + 12 > r.0 && win.y + win.h() + 16 > r.1;
             if win.visible && hit && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
                 Self::draw_window(&mut self.back, win, Some(i) == top);
             }
@@ -2136,42 +2350,60 @@ impl Gui {
     }
 
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
-        let (w, h) = (self.fb.w as i32, self.fb.h as i32);
+        let w = self.fb.w as i32;
         let acc = settings::accent();
         if r.1 < TOPBAR {
-            self.back.fill_alpha(0, 0, w, TOPBAR, C_TOP, 220);
-            self.back.text(12, 6, "OS Universale", acc);
+            self.back.fill(0, 0, w, TOPBAR, C_TOP);
+            let mut x = 12 + self.back.write(Font::Bold, 12, 6, "Universal OS", acc) + 14;
+            let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
+            if admin {
+                x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN) + 14;
+            } else if !installed {
+                x += self.back.text(x, 6, t("in prova dal CD", "running from the CD"), C_DIM) + 14;
+            }
             let clock = if SETTINGS.lock().real_clock {
-                let t = crate::time::civil(crate::time::real_s());
-                format!("{:02}/{:02}/{}  {:02}:{:02}", t.day, t.month, t.year, t.hour, t.minute)
+                let d = crate::time::civil(crate::time::real_s());
+                format!("{:02}/{:02}/{}  {:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute)
             } else {
                 let ms = interrupts::uptime_ms();
-                format!("acceso da {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
+                tf!("acceso da {:02}:{:02}:{:02}", "on for {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
             };
             let cw = text_width(&clock);
             self.back.text(w - cw - 12, 6, &clock, C_TEXT);
-            let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
-            let (info, col) = if self.toast.1 > interrupts::uptime_ms() {
-                (self.toast.0.clone(), C_WARN)
-            } else {
-                (format!("{}{}", if installed { "installato su disco" } else { "dal CD" }, if admin { "  -  amministratore" } else { "" }), if admin { C_WARN } else { C_DIM })
-            };
-            self.back.text(w / 2 - text_width(&info) / 2, 6, &info, col);
+            let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM) };
+            // Al centro, ma senza coprire quello che c'e' ai lati.
+            let room = w - cw - 24 - x;
+            let info = gfx::fit(Font::Ui, info, room.max(40));
+            let iw = text_width(&info);
+            self.back.text((w / 2 - iw / 2).min(w - cw - 24 - iw).max(x), 6, &info, col);
         }
-        if r.3 > h - DOCK_H {
-            let items = self.dock_items();
-            let dx = items[0].x - 10;
-            let dw = items.last().map(|d| d.x + d.w).unwrap_or(0) + 10 - dx;
-            self.back.fill_alpha(dx, h - DOCK_H, dw, DOCK_H - 4, C_TOP, 200);
-            let by = h - DOCK_H + 8;
-            for (k, d) in items.iter().enumerate() {
-                let win = &self.windows[d.win];
-                self.back.round_rect(d.x, by, d.w, DOCK_H - 16, 6, if self.hover == k { C_TITLE_ON } else { C_TITLE_OFF });
-                let label = head(&d.label, ((d.w - 8) / crate::gfx::FONT_W as i32).max(1) as usize);
-                self.back.text(d.x + (d.w - text_width(&label)) / 2, by + 6, &label, if win.is_app() { acc } else if win.visible { C_TEXT } else { C_DIM });
-                if win.visible {
-                    self.back.fill(d.x + d.w / 2 - 8, by + DOCK_H - 19, 16, 2, acc);
-                }
+        let items = self.dock_items();
+        let (first, last) = (&items[0], &items[items.len() - 1]);
+        let (dx, dy, dr, db) = (first.x - 6, first.y - 6, last.x + last.w + 6, last.y + last.h + 6);
+        if dx >= r.2 || dy >= r.3 || dr <= r.0 || db <= r.1 {
+            return;
+        }
+        self.back.round_rect(dx, dy, dr - dx, db - dy, 12, C_TOP);
+        let top = self.top();
+        for (k, d) in items.iter().enumerate() {
+            if d.what == Dock::Orbita {
+                self.back.round_rect(d.x, d.y, d.w, d.h, 8, acc);
+                let (cx, cy) = ((d.x + d.w / 2) * 4, (d.y + d.h / 2) * 4);
+                let s = d.h.min(44);
+                self.back.circle(cx, cy, s, 8 * s / 44, 0x0B1018);
+                self.back.circle(cx, cy, 16 * s / 44, 0, 0x0B1018);
+                self.back.circle(cx + 32 * s / 44, cy - 30 * s / 44, 12 * s / 44, 0, 0x0B1018);
+                continue;
+            }
+            let win = if let Dock::Window(i) = d.what { Some(i) } else { None };
+            let open = win.is_some_and(|i| self.windows[i].visible);
+            if self.hover == k || win.is_some() && win == top {
+                self.back.round_rect(d.x, d.y, d.w, d.h, 8, if self.hover == k { C_TITLE_ON } else { C_TITLE_OFF });
+            }
+            let label = gfx::fit(Font::Ui, &d.label, d.w - 12);
+            self.back.text(d.x + (d.w - text_width(&label)) / 2, d.y + (d.h - 18) / 2, &label, if open || self.hover == k { C_TEXT } else { C_DIM });
+            if open && d.h > 30 {
+                self.back.round_rect(d.x + d.w / 2 - 9, d.y + d.h - 6, 18, 3, 1, acc);
             }
         }
     }
@@ -2209,36 +2441,17 @@ pub fn on_scancode(sc: u8) -> bool {
     r
 }
 
-// ---------------- Applicazioni ----------------
-
-fn draw_apps(c: &mut Canvas, hits: &mut Vec<Hit>) {
-    hits.clear();
-    c.fill(0, 0, c.w as i32, c.h as i32, C_PANEL);
-    let (tw, th) = ((c.w as i32 - 40) / 4, 92);
-    let mut y = 12;
-    for group in ["Applicazioni", "Programmi Windows"] {
-        y = heading(c, 20, y, group);
-        let mut n = 0;
-        for (i, a) in launch::APPS.iter().enumerate().filter(|(_, a)| a.group == group) {
-            let (x, yy) = (20 + n % 4 * tw, y + n / 4 * th);
-            c.round_rect(x + (tw - 44) / 2, yy + 4, 44, 44, 10, a.color);
-            let l = text_width(a.letter);
-            c.text(x + (tw - l) / 2, yy + 18, a.letter, 0xFFFFFF);
-            c.text(x + (tw - l) / 2 + 1, yy + 18, a.letter, 0xFFFFFF);
-            c.text(x + (tw - text_width(a.name)) / 2, yy + 54, a.name, C_TEXT);
-            hits.push(Hit { x: x + 4, y: yy, w: tw - 8, h: th - 14, a: Action::Launch(i) });
-            n += 1;
-        }
-        y += (n + 3) / 4 * th + 4;
-    }
-    c.text(20, c.h as i32 - 26, "I file .exe, .msi, .pdf, i video e i documenti si aprono con doppio clic in Esplora.", C_DIM);
-}
-
 /// Un tasto premuto. Se in primo piano c'e' il Navigatore lo riceve lui (true);
 /// altrimenti porta in primo piano il Terminale, che riceve la tastiera.
 pub fn on_key(key: &DecodedKey) -> bool {
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
+            let o = g.index_of(Kind::Orbita);
+            if g.windows[o].visible {
+                g.orbita_key(key);
+                DIRTY.store(true, Ordering::Release);
+                return true;
+            }
             let b = g.index_of(Kind::Browser);
             if g.windows[b].visible && g.order.last() == Some(&b) {
                 g.browser_key(key);
@@ -2295,6 +2508,7 @@ pub fn poll() {
             g.last_second = now / 1000;
             g.stale(Kind::Processes);
             g.stale(Kind::Panel);
+            g.stale(Kind::Orbita);
             DIRTY.store(true, Ordering::Release);
         }
         if now < g.last_render + 16 {
@@ -2325,6 +2539,7 @@ pub fn poll() {
     });
     ponte::flush();
     finestre::flush();
+    run_jobs();
     // Avvio delle applicazioni, fuori dal blocco del desktop.
     let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
     match without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.power)).unwrap_or(0)) {
@@ -2335,9 +2550,59 @@ pub fn poll() {
     for cmd in todo {
         let v: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
         if let Err(e) = launch::start(&v, "/home/utente", None, None, &[], 1000) {
-            message(&format!("Non riuscito: {e}"));
+            message(&tf!("Non riuscito: {}", "Failed: {}", err(&e)));
         }
     }
+}
+
+/// I lavori lunghi del desktop: qui gli interrupt sono accesi e il desktop non e' bloccato.
+fn run_jobs() {
+    let Some((jobs, w, h)) = without_interrupts(|| GUI.lock().as_mut().map(|g| (core::mem::take(&mut g.jobs), g.fb.w, g.fb.h))) else { return };
+    let done = |f: &mut dyn FnMut(&mut Gui)| {
+        without_interrupts(|| {
+            if let Some(g) = GUI.lock().as_mut() {
+                f(g);
+            }
+        });
+        DIRTY.store(true, Ordering::Release);
+    };
+    if jobs.bars {
+        launch::set_screen(w, h);
+    }
+    if jobs.wallpaper {
+        let mut c = Some(wallpaper(w, h));
+        done(&mut |g| g.wallpaper = c.take().unwrap());
+    }
+    if jobs.thumbs {
+        let mut l = personalizza::thumbnails();
+        done(&mut |g| {
+            g.thumbs = core::mem::take(&mut l);
+            g.stale(Kind::Custom);
+        });
+    }
+    if jobs.scan {
+        let (mut programs, mut files) = orbita::scan();
+        done(&mut |g| {
+            g.orbita.installed = core::mem::take(&mut programs);
+            g.orbita.files = core::mem::take(&mut files);
+            let (sel, scroll) = (g.orbita.sel, g.orbita.scroll);
+            g.orbita.rebuild();
+            if sel < g.orbita.shown.len() {
+                (g.orbita.sel, g.orbita.scroll) = (sel, scroll);
+            }
+            g.stale(Kind::Orbita);
+        });
+    }
+}
+
+/// Lo stato di "Aggiorna ora" e' cambiato.
+pub fn update_changed() {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            g.stale(Kind::Update);
+        }
+    });
+    DIRTY.store(true, Ordering::Release);
 }
 
 /// La ricerca dei computer in rete ha qualcosa di nuovo da mostrare in Esplora.
@@ -2408,15 +2673,6 @@ fn browser_cols(c: &Canvas) -> usize {
     ((c.w as i32 - 28) / crate::gfx::FONT_W as i32).max(20) as usize
 }
 
-fn tail(s: &str, max: usize) -> String {
-    let n = s.chars().count();
-    if n <= max { String::from(s) } else { s.chars().skip(n - max).collect() }
-}
-
-fn head(s: &str, max: usize) -> String {
-    if s.chars().count() <= max { String::from(s) } else { s.chars().take(max.saturating_sub(3)).collect::<String>() + "..." }
-}
-
 fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
@@ -2437,13 +2693,13 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     if !focused && st.secure {
         tx += c.text(tx, 13, "sicuro", C_OK) + 8;
     }
-    let room = ((x + bw - 10 - tx) / fw).max(4) as usize;
+    let room = (x + bw - 10 - tx).max(20);
     if focused {
         let t = format!("{}_", st.address);
-        c.text(tx, 13, &tail(&t, room), C_TEXT);
+        c.text(tx, 13, gfx::fit_tail(&t, room), C_TEXT);
     } else {
         let t = if st.current == HOME { String::from("Pagina iniziale") } else { st.current.clone() };
-        c.text(tx, 13, &head(&t, room), C_DIM);
+        c.text(tx, 13, &gfx::fit(Font::Ui, &t, room), C_DIM);
     }
     hits.push(Hit { x, y: 8, w: bw, h: 26, a: Action::BrAddress });
 
@@ -2453,9 +2709,16 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     if let Some(p) = &st.page {
         for (r, line) in p.lines.iter().skip(st.scroll).take(rows).enumerate() {
             let y = y0 + r as i32 * LINE_H;
+            // Le parole hanno larghezze diverse: un pezzo segue il precedente, oppure parte dalla sua colonna.
+            let (mut at, mut col) = (14, 0);
             for sp in line {
-                let sx = 14 + sp.col as i32 * fw;
-                let sw = sp.text.chars().count() as i32 * fw;
+                let n = sp.text.chars().count();
+                let sx = if sp.col == col { at } else { at.max(14 + sp.col as i32 * fw) };
+                let pre = matches!(sp.style, html::Style::Pre);
+                let bold = matches!(sp.style, html::Style::Bold | html::Style::Heading(_));
+                let field = matches!(sp.style, html::Style::Input(_));
+                let sw = if pre || field { n as i32 * fw } else if bold { width(Font::Bold, &sp.text) } else { text_width(&sp.text) };
+                (at, col) = (sx + sw, sp.col + n);
                 match sp.style {
                     html::Style::Text => {
                         c.text(sx, y, &sp.text, C_TEXT);
@@ -2464,17 +2727,13 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                         c.text(sx, y, &sp.text, C_DIM);
                     }
                     html::Style::Pre => {
-                        c.text(sx, y, &sp.text, C_PRE);
+                        c.mono(sx, y, &sp.text, C_PRE);
                     }
                     html::Style::Bold => {
-                        c.text(sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
-                        c.text(sx + 1, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
+                        c.write(Font::Bold, sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
                     }
-                    html::Style::Heading(n) => {
-                        c.text(sx, y, &sp.text, acc);
-                        if n <= 2 {
-                            c.text(sx + 1, y, &sp.text, acc);
-                        }
+                    html::Style::Heading(_) => {
+                        c.write(Font::Bold, sx, y, &sp.text, acc);
                     }
                     html::Style::Link(i) => {
                         c.text(sx, y, &sp.text, C_LINK);
@@ -2489,7 +2748,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                         c.fill(sx + 1, y, sw - 2, LINE_H - 2, C_PANEL);
                         let v = p.forms.get(f).map(|f| f.value.clone()).unwrap_or_default();
                         let v = if on { format!("{v}_") } else { v };
-                        c.text(sx + 4, y, &tail(&v, sp.text.chars().count().saturating_sub(1)), C_TEXT);
+                        c.text(sx + 4, y, gfx::fit_tail(&v, sw - 8), C_TEXT);
                         hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrField(f) });
                     }
                     html::Style::Button(f) => {
@@ -2541,9 +2800,8 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     }
     rx -= text_width(&pos) + 8;
     c.text(rx, sy + 5, &pos, C_DIM);
-    let room = ((rx - 20) / fw).max(4) as usize;
     let (msg, col) = if st.loading { (st.status.0.clone(), C_WARN) } else { st.status.clone() };
-    c.text(10, sy + 5, &head(&msg, room), col);
+    c.text(10, sy + 5, &gfx::fit(Font::Ui, &msg, (rx - 20).max(20)), col);
 }
 
 /// Apre il Navigatore (dal terminale), eventualmente su un indirizzo.
@@ -2769,7 +3027,7 @@ pub fn browser_tick() {
         let i = g.index_of(Kind::Browser);
         let cols = browser_cols(&g.windows[i].content);
         g.browser.loading = true;
-        g.browser.status = (format!("Carico {}...", head(&url, 70)), C_WARN);
+        g.browser.status = (format!("Carico {}...", gfx::fit(Font::Ui, &url, 500)), C_WARN);
         g.stale(Kind::Browser);
         DIRTY.store(true, Ordering::Release);
         Some((url, push, cols))

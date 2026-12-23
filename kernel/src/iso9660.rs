@@ -1,8 +1,10 @@
-//! Lettore ISO 9660 (sola lettura) per il CD del sistema: serve all'installazione
+//! Lettore ISO 9660 (sola lettura), per un CD o per un file .iso: serve all'installazione
 //! e agli aggiornamenti, e permette di sfogliare il CD.
 
-use crate::ide::{self, Drive};
+use crate::block::{BlockDev, CdFile, Slice};
+use crate::ide::Drive;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -45,15 +47,20 @@ fn rock_ridge_name(rec: &[u8], name_len: usize) -> Option<String> {
 }
 
 pub struct Iso {
-    pub drive: Drive,
+    dev: Arc<dyn BlockDev>,
     root: Entry,
     pub label: String,
 }
 
 impl Iso {
+    /// Il CD in un lettore.
     pub fn open(drive: Drive) -> Option<Iso> {
+        Iso::open_on(Arc::new(CdFile { drive, lba: 0, size: 1 << 40 }))
+    }
+
+    pub fn open_on(dev: Arc<dyn BlockDev>) -> Option<Iso> {
         let mut pvd = vec![0u8; 2048];
-        ide::read_cd(&drive, 16, &mut pvd).ok()?;
+        dev.read(16 * 4, &mut pvd).ok()?;
         if pvd[0] != 1 || &pvd[1..6] != b"CD001" {
             return None;
         }
@@ -65,13 +72,18 @@ impl Iso {
             size: u32::from_le_bytes(r[10..14].try_into().unwrap()),
         };
         let label = String::from(core::str::from_utf8(&pvd[40..72]).unwrap_or("CD").trim());
-        Some(Iso { drive, root, label })
+        Some(Iso { dev, root, label })
+    }
+
+    /// Un file come dispositivo, per leggerlo a pezzi.
+    pub fn file(&self, e: &Entry) -> Arc<dyn BlockDev> {
+        Arc::new(Slice { dev: self.dev.clone(), start: e.lba as u64 * 4, count: e.size.div_ceil(2048) as u64 * 4 })
     }
 
     pub fn list_dir(&self, dir: &Entry) -> Result<Vec<Entry>, &'static str> {
         let sectors = dir.size.div_ceil(2048);
         let mut buf = vec![0u8; sectors as usize * 2048];
-        ide::read_cd(&self.drive, dir.lba, &mut buf)?;
+        self.dev.read(dir.lba as u64 * 4, &mut buf)?;
         let mut out = Vec::new();
         let mut off = 0usize;
         while off < buf.len() {
@@ -108,13 +120,13 @@ impl Iso {
 
     pub fn read_file(&self, e: &Entry) -> Result<Vec<u8>, &'static str> {
         let mut buf = vec![0u8; e.size.div_ceil(2048) as usize * 2048];
-        ide::read_cd(&self.drive, e.lba, &mut buf)?;
+        self.dev.read(e.lba as u64 * 4, &mut buf)?;
         buf.truncate(e.size as usize);
         Ok(buf)
     }
 
     /// Legge una parte di un file grande (offset e lunghezza multipli di 2048).
     pub fn read_part(&self, e: &Entry, offset: u64, buf: &mut [u8]) -> Result<(), &'static str> {
-        ide::read_cd(&self.drive, e.lba + (offset / 2048) as u32, buf)
+        self.dev.read(e.lba as u64 * 4 + offset / 512, buf)
     }
 }

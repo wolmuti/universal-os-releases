@@ -2,9 +2,9 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use noto_sans_mono_bitmap::{FontWeight, RasterHeight, get_raster, get_raster_width};
 
-pub const FONT_W: usize = get_raster_width(FontWeight::Regular, RasterHeight::Size16);
+/// Larghezza di una colonna del Navigatore: quella delle lettere a larghezza fissa.
+pub const FONT_W: usize = 8;
 pub const FONT_H: usize = 16;
 
 pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
@@ -94,41 +94,117 @@ impl Canvas {
         self.fill(x + w - 1, y, 1, h, c);
     }
 
-    /// Scrive testo con antialiasing; restituisce la larghezza in pixel.
+    /// Scrive testo con il carattere dell'interfaccia; restituisce la larghezza in pixel.
     pub fn text(&mut self, x: i32, y: i32, s: &str, c: u32) -> i32 {
-        let mut cx = x;
-        if y >= self.clip.3 || y + FONT_H as i32 <= self.clip.1 {
-            return text_width(s);
+        self.write(Font::Ui, x, y, s, c)
+    }
+
+    pub fn write(&mut self, f: Font, x: i32, y: i32, s: &str, c: u32) -> i32 {
+        let t = table(f);
+        if y >= self.clip.3 || y + t.line as i32 + 4 <= self.clip.1 {
+            return width(f, s);
         }
+        let mut at = x * 64;
         for ch in s.chars() {
-            if cx >= self.clip.2 || cx + FONT_W as i32 <= self.clip.0 {
-                cx += FONT_W as i32;
-                continue;
-            }
-            if let Some(g) = get_raster(ch, FontWeight::Regular, RasterHeight::Size16)
-                .or_else(|| get_raster('?', FontWeight::Regular, RasterHeight::Size16))
-            {
-                for (dy, line) in g.raster().iter().enumerate() {
-                    for (dx, &v) in line.iter().enumerate() {
-                        if v > 0 {
-                            let px = cx + dx as i32;
-                            let py = y + dy as i32;
-                            if px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
-                                let i = py as usize * self.w + px as usize;
-                                self.px[i] = blend(self.px[i], c, v as u32);
-                            }
-                        }
+            let g = t.glyph(ch);
+            let (gx, gy) = ((at + 32 >> 6) + g.left as i32, y + t.base as i32 + g.top as i32);
+            for dy in 0..g.h as i32 {
+                let py = gy + dy;
+                if py < self.clip.1 || py >= self.clip.3 {
+                    continue;
+                }
+                for dx in 0..g.w as i32 {
+                    let px = gx + dx;
+                    let v = t.dots[g.at + (dy * g.w as i32 + dx) as usize];
+                    if v > 0 && px >= self.clip.0 && px < self.clip.2 {
+                        let i = py as usize * self.w + px as usize;
+                        self.px[i] = blend(self.px[i], c, v as u32);
                     }
                 }
             }
-            cx += FONT_W as i32;
+            at += g.adv as i32;
         }
-        cx - x
+        (at + 63 >> 6) - x
+    }
+
+    /// Testo a larghezza fissa (8 pixel), per codice e tabelle.
+    pub fn mono(&mut self, x: i32, y: i32, s: &str, c: u32) {
+        use noto_sans_mono_bitmap::{FontWeight, RasterHeight, get_raster};
+        for (i, ch) in s.chars().enumerate() {
+            let Some(r) = get_raster(ch, FontWeight::Regular, RasterHeight::Size16).or_else(|| get_raster('?', FontWeight::Regular, RasterHeight::Size16)) else { continue };
+            for (dy, row) in r.raster().iter().enumerate() {
+                for (dx, &v) in row.iter().enumerate() {
+                    let (px, py) = (x + (i * FONT_W + dx) as i32, y + dy as i32);
+                    if v > 0 && px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
+                        let k = py as usize * self.w + px as usize;
+                        self.px[k] = blend(self.px[k], c, v as u32);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Icona 24x24 di un solo colore.
+    pub fn icon(&mut self, i: Icon, x: i32, y: i32, c: u32) {
+        let d = &ICONS[i as usize * 576..i as usize * 576 + 576];
+        for (k, &v) in d.iter().enumerate() {
+            let (px, py) = (x + k as i32 % 24, y + k as i32 / 24);
+            if v > 0 && px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
+                let i = py as usize * self.w + px as usize;
+                self.px[i] = blend(self.px[i], c, v as u32);
+            }
+        }
+    }
+
+    /// Cerchio con i bordi sfumati: pieno, o solo il contorno se `thick4` > 0. Misure in quarti di pixel.
+    pub fn circle(&mut self, cx4: i32, cy4: i32, r4: i32, thick4: i32, c: u32) {
+        let (x0, x1) = ((cx4 - r4) / 4 - 1, (cx4 + r4) / 4 + 1);
+        let (y0, y1) = ((cy4 - r4) / 4 - 1, (cy4 + r4) / 4 + 1);
+        let inner = if thick4 > 0 { (r4 - thick4).max(0) } else { 0 };
+        let (out2, in2) = (r4 * r4, inner * inner);
+        for y in y0.max(self.clip.1)..=y1.min(self.clip.3 - 1) {
+            for x in x0.max(self.clip.0)..=x1.min(self.clip.2 - 1) {
+                // Lontano dal bordo basta il centro del pixel.
+                let (dx, dy) = (x * 4 + 2 - cx4, y * 4 + 2 - cy4);
+                let d = dx * dx + dy * dy;
+                let far = |r: i32| (d - r * r).abs() > 16 * r.max(1) / 2 + 64;
+                let n = if far(r4) && (inner == 0 || far(inner)) {
+                    if d < out2 && d >= in2 { 16 } else { 0 }
+                } else {
+                    let mut n = 0;
+                    for sy in 0..4 {
+                        for sx in 0..4 {
+                            let (dx, dy) = ((x * 4 + sx) * 2 + 1 - cx4 * 2, (y * 4 + sy) * 2 + 1 - cy4 * 2);
+                            let d = dx * dx + dy * dy;
+                            n += (d < out2 * 4 && d >= in2 * 4) as u32;
+                        }
+                    }
+                    n
+                };
+                if n > 0 {
+                    let i = y as usize * self.w + x as usize;
+                    self.px[i] = blend(self.px[i], c, (n * 16).min(255));
+                }
+            }
+        }
     }
 
     /// Copia un'altra tela in (x, y), con ritaglio.
     pub fn blit(&mut self, src: &Canvas, x: i32, y: i32) {
         self.blit_raw(src.px.as_ptr(), src.w, src.w as i32, src.h as i32, x, y);
+    }
+
+    /// Copia un'altra tela con gli angoli arrotondati.
+    pub fn blit_round(&mut self, src: &Canvas, x: i32, y: i32, r: i32) {
+        let (w, h) = (src.w as i32, src.h as i32);
+        for dy in 0..h {
+            let k = if dy < r { r - dy } else if dy >= h - r { dy - (h - r) + 1 } else { 0 };
+            let mut inset = 0;
+            while (r - inset) * (r - inset) + k * k > r * r + r && inset < r {
+                inset += 1;
+            }
+            self.blit_raw(unsafe { src.px.as_ptr().add(dy as usize * src.w + inset as usize) }, src.w, w - 2 * inset, 1, x + inset, y + dy);
+        }
     }
 
     /// Copia un'immagine `w` x `h` (righe lunghe `stride` pixel) in (x, y).
@@ -167,5 +243,127 @@ impl Canvas {
 }
 
 pub fn text_width(s: &str) -> i32 {
-    (s.chars().count() * FONT_W) as i32
+    width(Font::Ui, s)
+}
+
+pub fn width(f: Font, s: &str) -> i32 {
+    let t = table(f);
+    (s.chars().map(|c| t.glyph(c).adv as i32).sum::<i32>() + 63) >> 6
+}
+
+/// La parte iniziale di `s` che sta in `room` pixel, con i puntini se e' tagliata.
+pub fn fit(f: Font, s: &str, room: i32) -> alloc::string::String {
+    if width(f, s) <= room {
+        return s.into();
+    }
+    let t = table(f);
+    let mut left = room * 64 - t.glyph('…').adv as i32;
+    let mut o = alloc::string::String::new();
+    for c in s.chars() {
+        left -= t.glyph(c).adv as i32;
+        if left < 0 {
+            break;
+        }
+        o.push(c);
+    }
+    o.push('…');
+    o
+}
+
+/// La parte finale di `s` che sta in `room` pixel (per le caselle in cui si scrive).
+pub fn fit_tail(s: &str, room: i32) -> &str {
+    let t = table(Font::Ui);
+    let mut left = room * 64;
+    for (i, c) in s.char_indices().rev() {
+        left -= t.glyph(c).adv as i32;
+        if left < 0 {
+            return &s[i + c.len_utf8()..];
+        }
+    }
+    s
+}
+
+// ---------------- caratteri ----------------
+
+/// Inter nelle misure usate dal desktop (disegnato da tools/mkfont.py).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Font {
+    Ui,
+    Bold,
+    Small,
+    Title,
+    Huge,
+}
+
+#[derive(Clone, Copy)]
+struct Glyph {
+    left: i8,
+    top: i8,
+    w: u8,
+    h: u8,
+    adv: u16,
+    at: usize,
+}
+struct Table {
+    line: u8,
+    base: u8,
+    list: &'static [u8],
+    dots: &'static [u8],
+}
+static INTER: &[u8] = include_bytes!("inter.bin");
+static ICONS: &[u8] = include_bytes!("icone.bin");
+
+/// Le icone, nell'ordine di tools/mkicone.js.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Globe,
+    Text,
+    Table,
+    Play,
+    Book,
+    Folder,
+    Terminal,
+    Note,
+    Slides,
+    Windows,
+    Gear,
+    Update,
+    Pulse,
+    Palette,
+}
+
+fn table(f: Font) -> Table {
+    let n = u16::from_le_bytes([INTER[0], INTER[1]]) as usize;
+    let count = |o: usize| u16::from_le_bytes([INTER[o + 2], INTER[o + 3]]) as usize;
+    let mut o = 2;
+    let mut mine = 2;
+    for i in 0..n {
+        if i == f as usize {
+            mine = o;
+        }
+        o += 4 + count(o) * 12;
+    }
+    Table { line: INTER[mine], base: INTER[mine + 1], list: &INTER[mine + 4..mine + 4 + count(mine) * 12], dots: &INTER[o..] }
+}
+
+impl Table {
+    fn glyph(&self, c: char) -> Glyph {
+        let find = |c: u32| {
+            let (mut a, mut b) = (0, self.list.len() / 12);
+            while a < b {
+                let m = (a + b) / 2;
+                let e = &self.list[m * 12..m * 12 + 12];
+                match (u16::from_le_bytes([e[0], e[1]]) as u32).cmp(&c) {
+                    core::cmp::Ordering::Equal => {
+                        return Some(Glyph { left: e[2] as i8, top: e[3] as i8, w: e[4], h: e[5], adv: u16::from_le_bytes([e[6], e[7]]), at: u32::from_le_bytes([e[8], e[9], e[10], e[11]]) as usize });
+                    }
+                    core::cmp::Ordering::Less => a = m + 1,
+                    core::cmp::Ordering::Greater => b = m,
+                }
+            }
+            None
+        };
+        // Le lettere di altri alfabeti qui mancano.
+        find(c as u32).or_else(|| find('?' as u32)).unwrap_or(Glyph { left: 0, top: 0, w: 0, h: 0, adv: 512, at: 0 })
+    }
 }

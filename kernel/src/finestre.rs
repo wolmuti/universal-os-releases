@@ -113,7 +113,7 @@ pub fn open() -> Result<Arc<Conn>, i32> {
     let c = Arc::new(Conn { id: NEXT.fetch_add(1, Ordering::Relaxed) & 0x3FFF, out: Mutex::new(VecDeque::new()), q: WaitQueue::new() });
     let a = crate::settings::accent();
     let colorref = (a & 0xFF) << 16 | a & 0xFF00 | a >> 16;
-    c.out.lock().push_back([E_SCREEN, 0, w, h, colorref as i32, 0, 0, 0]);
+    c.out.lock().push_back([E_SCREEN, 0, w, h, colorref as i32, crate::settings::bars_packed(), 0, 0]);
     st(|s| s.conns.push(c.clone()));
     Ok(c)
 }
@@ -242,6 +242,13 @@ fn wake_gui() {
 
 pub fn take() -> Vec<(u32, What)> {
     st(|s| core::mem::take(&mut s.inbox))
+}
+
+/// Le barre del desktop si sono spostate: lo dice a tutti i programmi.
+pub fn screen_changed() {
+    let (w, h) = x86_64::instructions::interrupts::without_interrupts(|| *SCREEN.lock());
+    st(|s| s.conns.iter().for_each(|c| c.out.lock().push_back([E_SCREEN, 0, w, h, 0, crate::settings::bars_packed(), 0, 0])));
+    PENDING.store(true, Ordering::Release);
 }
 
 /// Manda un evento alla finestra `xid`.

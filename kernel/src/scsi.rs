@@ -195,7 +195,8 @@ impl Card {
             d.block = size as usize;
             sectors = (last + 1) * (size as u64 / 512);
         }
-        Some((d, Drive { id, bus: Bus::Scsi(0), kind, model, sectors, lba48: true }))
+        let block = d.block;
+        Some((d, Drive { id, bus: Bus::Scsi(0), kind, model, sectors, lba48: true, block }))
     }
 
     fn rw(&mut self, d: &Disk, lba: u64, n: usize, write: bool) -> Result<(), &'static str> {

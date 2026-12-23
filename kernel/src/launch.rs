@@ -1,15 +1,17 @@
-//! Avvio dei programmi Linux (e, tramite Wine, Windows) dal desktop e dal terminale.
+//! Avvio dei programmi Linux e Windows dal desktop e dal terminale.
 
 use crate::errno::*;
 use crate::file::{File, FileKind};
 use crate::process::{self, Files};
 use crate::smp::{self, Bkl};
+use crate::gfx::Icon;
 use crate::{elf, fs};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Codici di uscita dei programmi avviati dal sistema.
 static ENDED: Bkl<BTreeMap<u32, i32>> = Bkl::new(BTreeMap::new());
@@ -33,14 +35,17 @@ pub fn console_write(b: &[u8]) {
 pub fn env() -> Vec<Vec<u8>> {
     let mut v: Vec<String> = [
         "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games:/opt/wine/bin",
-        "HOME=/home/utente", "USER=utente", "LOGNAME=utente", "SHELL=/bin/bash", "LANG=it_IT.UTF-8", "LANGUAGE=it", "TERM=xterm-256color",
-        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CACHE_HOME=/home/utente/.cache", "XDG_CURRENT_DESKTOP=OSUniversale", "TZ=Europe/Rome",
+        "HOME=/home/utente", "USER=utente", "LOGNAME=utente", "SHELL=/bin/bash", "TERM=xterm-256color",
+        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CACHE_HOME=/home/utente/.cache", "XDG_CURRENT_DESKTOP=UniversalOS", "TZ=Europe/Rome",
         "NO_AT_BRIDGE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "LIBGL_ALWAYS_SOFTWARE=1",
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
     v.push(format!("HOSTNAME=universale"));
+    let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };
+    v.push(format!("LANG={lang}.UTF-8"));
+    v.push(format!("LANGUAGE={short}"));
     v.into_iter().map(|s| s.into_bytes()).collect()
 }
 
@@ -105,23 +110,37 @@ pub fn apps_version() -> Option<String> {
     smp::with_bkl(|| VERSION.g().clone())
 }
 
+/// Copia delle applicazioni in uso (0 o 1) quando il sistema e' installato.
+static HALF: Bkl<Option<u64>> = Bkl::new(None);
+static READY: AtomicBool = AtomicBool::new(false);
+
+pub fn current_half() -> Option<u64> {
+    smp::with_bkl(|| *HALF.g())
+}
+
+/// Le applicazioni ci sono? Si puo' chiedere anche dall'interno del desktop.
+pub fn ready() -> bool {
+    READY.load(Ordering::Relaxed)
+}
+
+/// Versione delle applicazioni, vuota se mancano. Si puo' chiedere anche dall'interno del desktop.
+pub fn version_text() -> String {
+    x86_64::instructions::interrupts::without_interrupts(|| TEXT.lock().clone())
+}
+static TEXT: spin::Mutex<String> = spin::Mutex::new(String::new());
+
 /// Cerca l'immagine delle applicazioni: quarta partizione, disco dati, CD.
 fn find_image() -> Option<Arc<dyn crate::block::BlockDev>> {
-    use crate::{block, ide, vfs};
+    use crate::{install, vfs};
     if vfs::with(|v| v.installed) {
-        let disks: Vec<_> = ide::DRIVES.lock().iter().filter(|d| d.kind == ide::Kind::Ata).cloned().collect();
-        for d in disks {
-            if let Some(p) = block::read_mbr(&d) {
-                if p[1].kind == 0x7F && p[3].count > 0 {
-                    // Due copie, una per versione: si usa quella di questo kernel.
-                    let half = |i: u64| Arc::new(block::Partition { drive: d.clone(), start: p[3].start + i * (p[3].count / 2), count: p[3].count / 2 });
-                    let v = [0, 1].map(|i| crate::image::version(&*half(i)));
-                    let i = v.iter().position(|v| v.as_deref() == Some(crate::install::VERSION)).or_else(|| v.iter().position(|v| v.is_some()));
-                    if let Some(i) = i {
-                        return Some(half(i as u64));
-                    }
-                }
-            }
+        let halves = [install::half(0), install::half(1)];
+        let v = [0, 1].map(|i| halves[i].as_ref().and_then(|h| crate::image::version(h)));
+        // La copia scelta per questo slot; in mancanza, quella della stessa versione del kernel.
+        let chosen = install::read_slots().and_then(|s| install::apps_half(install::booted(&s))).map(|i| i as usize);
+        let i = chosen.filter(|i| v[*i].is_some()).or_else(|| v.iter().position(|v| v.as_deref() == Some(install::VERSION))).or_else(|| v.iter().position(|v| v.is_some()));
+        if let Some(i) = i {
+            smp::with_bkl(|| *HALF.g() = Some(i as u64));
+            return halves.into_iter().nth(i).flatten().map(|h| Arc::new(h) as _);
         }
     }
     for p in ["/dati/applicazioni.img", "/cd/applicazioni.img"] {
@@ -134,6 +153,8 @@ fn find_image() -> Option<Arc<dyn crate::block::BlockDev>> {
 
 pub fn mount_apps() {
     let img = find_image().and_then(crate::image::Image::open);
+    READY.store(img.is_some(), Ordering::Relaxed);
+    x86_64::instructions::interrupts::without_interrupts(|| *TEXT.lock() = img.map(|i| i.version.clone()).unwrap_or_default());
     smp::with_bkl(|| {
         *VERSION.g() = img.map(|i| i.version.clone());
         fs::init(img);
@@ -143,9 +164,10 @@ pub fn mount_apps() {
 /// Lo script che avvia il server X legge da qui la misura dello schermo.
 pub fn set_screen(w: usize, h: usize) {
     let k = if crate::settings::SETTINGS.lock().keyboard == 0 { "it" } else { "us" };
+    let (l, t, b) = crate::settings::bars();
     smp::with_bkl(|| {
         if fs::ready() {
-            fs::put_file("/dev/ponte-schermo", format!("{w} {h} {k}\n").as_bytes(), 0o444);
+            fs::put_file("/dev/ponte-schermo", format!("{w} {h} {k} {l} {t} {b}\n").as_bytes(), 0o444);
         }
     });
 }
@@ -153,35 +175,71 @@ pub fn set_screen(w: usize, h: usize) {
 // ---------------- elenco delle applicazioni ----------------
 
 pub struct App {
-    pub name: &'static str,
-    pub group: &'static str,
-    pub letter: &'static str,
+    pub name: (&'static str, &'static str),
+    pub group: (&'static str, &'static str),
+    pub icon: Icon,
     pub color: u32,
     pub cmd: &'static [&'static str],
 }
-const fn app(name: &'static str, group: &'static str, letter: &'static str, color: u32, cmd: &'static [&'static str]) -> App {
-    App { name, group, letter, color, cmd }
+const fn app(name: (&'static str, &'static str), group: (&'static str, &'static str), icon: Icon, color: u32, cmd: &'static [&'static str]) -> App {
+    App { name, group, icon, color, cmd }
 }
-const L: &str = "Applicazioni";
-const W: &str = "Programmi Windows";
-pub static APPS: [App; 11] = [
-    app("Firefox", L, "F", 0xE66000, &["osu-avvia", "firefox"]),
-    app("Video e musica", L, "VLC", 0xE88400, &["osu-avvia", "vlc"]),
-    app("Lettore PDF", L, "PDF", 0xC03030, &["osu-avvia", "qpdfview"]),
-    app("Scrittura", L, "W", 0x2060C0, &["osu-avvia", "soffice", "--writer"]),
-    app("Tabelle", L, "C", 0x208040, &["osu-avvia", "soffice", "--calc"]),
-    app("Presentazioni", L, "I", 0xB05020, &["osu-avvia", "soffice", "--impress"]),
-    app("Shell Linux", L, ">_", 0x404860, &["osu-avvia", "xterm", "-ls"]),
-    app("File Windows", W, "C:", 0x2070A0, &["osu-windows", "winefile"]),
-    app("Blocco note", W, "TXT", 0x5080B0, &["osu-windows", "notepad"]),
-    app("Disinstalla", W, "X", 0x806080, &["osu-windows", "uninstaller"]),
-    app("Impostazioni", W, "W", 0x606878, &["osu-windows", "winecfg"]),
+const OFFICE: (&str, &str) = ("Ufficio", "Office");
+/// L'ordine conta: i preferiti di Orbita usano queste posizioni.
+pub static APPS: [App; 8] = [
+    app(("Firefox", "Firefox"), ("Internet", "Internet"), Icon::Globe, 0xFFA94D, &["osu-avvia", "firefox"]),
+    app(("Video e musica", "Video and music"), ("Video", "Video"), Icon::Play, 0xFFC857, &["osu-avvia", "vlc"]),
+    app(("Lettore PDF", "PDF reader"), ("Documenti", "Documents"), Icon::Book, 0xFF7A7A, &["osu-avvia", "qpdfview"]),
+    app(("Scrittura", "Writer"), OFFICE, Icon::Text, 0x5AB4FF, &["osu-avvia", "soffice", "--writer"]),
+    app(("Tabelle", "Sheets"), OFFICE, Icon::Table, 0x4CD18C, &["osu-avvia", "soffice", "--calc"]),
+    app(("Presentazioni", "Slides"), OFFICE, Icon::Slides, 0xFFA94D, &["osu-avvia", "soffice", "--impress"]),
+    app(("Blocco note", "Notepad"), ("Windows", "Windows"), Icon::Note, 0xB08CFF, &["osu-windows", "/usr/lib/osu-windows/bloccnote.exe"]),
+    app(("Shell Linux", "Linux shell"), ("Sistema", "System"), Icon::Terminal, 0xA9B2C0, &["osu-avvia", "xterm", "-ls"]),
 ];
+
+/// I programmi Windows installati: (nome, percorso).
+pub fn windows_programs() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    smp::with_bkl(|| {
+        if !fs::ready() {
+            return;
+        }
+        for home in ["/home/utente/Windows", "/home/utente/.wine/drive_c"] {
+            for base in ["Program Files", "Program Files (x86)"] {
+                let root = format!("{home}/{base}");
+                let Some(d) = fs::lookup(&root) else { continue };
+                for (name, ..) in d.names() {
+                    if ["Common Files", "Internet Explorer", "Windows Media Player", "Windows NT"].contains(&name.as_str()) {
+                        continue;
+                    }
+                    let Some(d) = fs::lookup(&format!("{root}/{name}")).filter(|d| d.is_dir()) else { continue };
+                    let skip = ["unins", "setup", "update", "crash", "helper", "install"];
+                    let mut l: Vec<(String, u64)> = d
+                        .names()
+                        .into_iter()
+                        .filter(|(n, ..)| n.to_ascii_lowercase().ends_with(".exe") && !skip.iter().any(|s| n.to_ascii_lowercase().contains(s)))
+                        .map(|(n, ..)| (n.clone(), fs::lookup(&format!("{root}/{name}/{n}")).map(|f| f.size()).unwrap_or(0)))
+                        .collect();
+                    // Il programma principale: quello che si chiama come la cartella, altrimenti il piu' grande.
+                    let plain = |s: &str| s.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
+                    let folder = plain(&name);
+                    l.sort_by_key(|(n, size)| (!folder.contains(&plain(&n[..n.len() - 4])), core::cmp::Reverse(*size)));
+                    if let Some((n, _)) = l.first() {
+                        if !out.iter().any(|o| o.0 == name) {
+                            out.push((name.clone(), format!("{root}/{name}/{n}")));
+                        }
+                    }
+                }
+            }
+        }
+    });
+    out
+}
 
 /// Tipi di file che si aprono con un'applicazione (e non nel visualizzatore interno).
 pub fn opens(name: &str) -> bool {
     let e = name.rsplit('.').next().unwrap_or("");
-    apps_version().is_some()
+    ready()
         && name.contains('.')
         && matches!(
             e,

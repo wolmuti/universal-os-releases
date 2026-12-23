@@ -756,15 +756,27 @@ impl ExFat {
     }
 
     pub fn rename(&mut self, from: &str, to_name: &str) -> Result<(), &'static str> {
+        valid_name(to_name)?;
         let (parent, _) = Self::split(from);
-        let uname = valid_name(to_name)?;
+        self.move_to(from, &if parent == "/" { alloc::format!("/{to_name}") } else { alloc::format!("{parent}/{to_name}") })
+    }
+
+    /// Sposta un file o una cartella, senza ricopiarne il contenuto.
+    pub fn move_to(&mut self, from: &str, target: &str) -> Result<(), &'static str> {
+        let (parent, _) = Self::split(from);
+        let (new_parent, name) = Self::split(target);
+        let uname = valid_name(&name)?;
         let e = self.stat(from)?;
-        let target = if parent == "/" { alloc::format!("/{to_name}") } else { alloc::format!("{parent}/{to_name}") };
-        if self.stat(&target).is_ok() {
+        if e.is_dir && (new_parent.to_lowercase() + "/").starts_with(&(from.to_lowercase() + "/")) {
+            return Err("una cartella non puo' finire dentro se stessa");
+        }
+        if self.stat(target).is_ok() {
             return Err("esiste gia' un elemento con questo nome");
         }
         let set = self.entry_set(&uname, if e.is_dir { ATTR_DIR } else { 0x20 }, e.first_cluster, e.size, e.contiguous);
-        self.remove_set(&parent, &e)?;
-        self.insert_set(&parent, &set)
+        // Prima la voce nuova: se manca lo spazio, quella vecchia resta al suo posto.
+        self.insert_set(&new_parent, &set)?;
+        let e = self.stat(from)?;
+        self.remove_set(&parent, &e)
     }
 }

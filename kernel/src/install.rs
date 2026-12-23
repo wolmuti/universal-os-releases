@@ -6,12 +6,14 @@
 //!   3. Dati   exFAT          (condivisa con gli altri sistemi operativi)
 //!   4. App    due copie dell'immagine delle applicazioni, una per slot
 //!
-//! Aggiornamento: il nuovo kernel dal CD va nello slot non in uso, limine.conf punta
+//! Aggiornamento (aggiorna.rs): il kernel nuovo va nello slot non in uso, limine.conf punta
 //! al nuovo slot e il vecchio resta nel menu come "versione precedente". Sistema e dati
 //! non vengono toccati, quindi non serve reinstallare.
 
 use crate::block::{self, BlockDev, Partition};
 use crate::exfat::{self, ExFat};
+use crate::lingua::{err, t};
+use crate::tf;
 use crate::ide::{self, Drive, Kind};
 use crate::ufs::{self, Ufs};
 use crate::vfs;
@@ -31,8 +33,8 @@ pub enum Step {
     Partitioning,
     FormatSystem,
     FormatData,
-    /// Copia delle applicazioni nella meta' `half` della quarta partizione.
-    Apps { done: u64, total: u64, half: u64, update: bool },
+    /// Copia delle applicazioni nella prima meta' della quarta partizione.
+    Apps { done: u64, total: u64 },
     Done,
     Failed(String),
 }
@@ -42,11 +44,9 @@ pub struct Installer {
     disk: Option<Drive>,
     image: Option<crate::iso9660::Entry>,
     apps: Option<crate::iso9660::Entry>,
-    /// Aggiornamento: lo slot diventa quello attivo solo alla fine.
-    slots: Option<Slots>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None, slots: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -57,8 +57,12 @@ pub fn target_disk() -> Option<Drive> {
 
 pub fn can_install() -> Result<Drive, String> {
     let d = target_disk().ok_or_else(|| String::from("nessun disco trovato"))?;
+    if d.block > 512 {
+        // Il BIOS e la tabella MBR contano in settori da 512 byte.
+        return Err(tf!("il disco {} usa blocchi da {} byte: va bene per i dati, ma non per avviare il sistema", "disk {} uses {}-byte blocks: fine for data, but it cannot start the system", d.model, d.block));
+    }
     if d.sectors < 2048 * MIB {
-        return Err(format!("il disco e' troppo piccolo ({} MiB, ne servono almeno 2048)", d.sectors / MIB));
+        return Err(tf!("il disco e' troppo piccolo ({} MiB, ne servono almeno 2048)", "the disk is too small ({} MiB, at least 2048 are needed)", d.sectors / MIB));
     }
     let ok = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")).is_some());
     if !ok {
@@ -147,6 +151,8 @@ pub fn tick() -> bool {
                 Ufs::format(dev.clone(), ufs::ROOT_CRED)?;
                 let mut fs = Ufs::open(dev)?;
                 vfs::populate_system(&mut fs)?;
+                // Lingua, tastiera e aspetto scelti durante la prova.
+                fs.write("/config/impostazioni.txt", ufs::ROOT_CRED, crate::settings::text().as_bytes())?;
                 // Copia il deposito di pacchetti del CD, cosi' resta disponibile senza CD.
                 if let Ok(index) = vfs::with(|v| v.read("/cd/pacchetti/indice.txt")) {
                     let _ = fs.mkdir("/pacchetti", ufs::ROOT_CRED, 0o755);
@@ -168,13 +174,13 @@ pub fn tick() -> bool {
                 let mut fs = ExFat::open(dev)?;
                 vfs::populate_data(&mut fs)?;
                 Ok(match &ins.apps {
-                    Some(e) => Step::Apps { done: 0, total: e.size as u64, half: 0, update: false },
+                    Some(e) => Step::Apps { done: 0, total: e.size as u64 },
                     None => Step::Done,
                 })
             }
-            Step::Apps { done, total, half, update } => {
+            Step::Apps { done, total } => {
                 let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
-                let start = p.start + half * (p.count / 2);
+                let start = p.start;
                 if total.div_ceil(512) > p.count / 2 {
                     return Err("la partizione delle applicazioni e' troppo piccola");
                 }
@@ -188,17 +194,17 @@ pub fn tick() -> bool {
                 };
                 if done == 0 {
                     ide::write(&disk, start, &[0u8; 4096])?;
-                    return Ok(Step::Apps { done: HEAD.min(total), total, half, update });
+                    return Ok(Step::Apps { done: HEAD.min(total), total });
                 }
                 if done < total {
                     let n = (2 << 20).min(total - done);
                     copy(done, n)?;
-                    return Ok(Step::Apps { done: done + n, total, half, update });
+                    return Ok(Step::Apps { done: done + n, total });
                 }
                 copy(0, HEAD.min(total))?;
-                if let Some(s) = ins.slots.take() {
-                    write_boot_config(&s)?;
-                }
+                let mut s = read_slots_of(&disk).ok_or("slots.txt mancante")?;
+                (s.app_a, s.app_b) = (Some(0), Some(0));
+                write_config_of(&disk, &s)?;
                 Ok(Step::Done)
             }
             s => Ok(s),
@@ -213,41 +219,94 @@ pub fn tick() -> bool {
 }
 
 pub fn progress_text() -> Option<(String, u32)> {
+    let say = |it: &str, en: &str| String::from(t(it, en));
     match &INSTALLER.lock().step {
         Step::Idle => None,
-        Step::Copying { done, total } => Some((String::from("Copio il sistema sul disco"), (done * 10 / (*total).max(1)) as u32 + 1)),
-        Step::Partitioning => Some((String::from("Creo le partizioni"), 12)),
-        Step::FormatSystem => Some((String::from("Preparo la partizione di sistema (UFS)"), 14)),
-        Step::FormatData => Some((String::from("Preparo la partizione dati (exFAT)"), 17)),
-        Step::Apps { done, total, .. } => Some((format!("Copio le applicazioni: {} MB su {}", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
-        Step::Done => Some((String::from("Fatto: togli il CD e riavvia"), 100)),
-        Step::Failed(e) => Some((format!("Installazione non riuscita: {e}"), 0)),
+        Step::Copying { done, total } => Some((say("Copio il sistema sul disco", "Copying the system to the disk"), (done * 10 / (*total).max(1)) as u32 + 1)),
+        Step::Partitioning => Some((say("Creo le partizioni", "Creating the partitions"), 12)),
+        Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
+        Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
+        Step::Apps { done, total } => Some((tf!("Copio le applicazioni: {} MB su {}", "Copying the applications: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Done => Some((say("Fatto: togli il CD e riavvia", "Done: remove the CD and restart"), 100)),
+        Step::Failed(e) => Some((tf!("Installazione non riuscita: {}", "Installation failed: {}", err(e)), 0)),
     }
 }
 
-// ---------------- aggiornamenti A/B ----------------
+// ---------------- versioni installate ----------------
 
+/// Le due versioni sul disco e, per ognuna, quale copia delle applicazioni usa.
+#[derive(Clone)]
 pub struct Slots {
     pub active: char,
-    pub a: String,
-    pub b: String,
+    a: String,
+    b: String,
+    app_a: Option<u64>,
+    app_b: Option<u64>,
+}
+
+impl Slots {
+    pub fn version(&self, slot: char) -> &str {
+        if slot == 'a' { &self.a } else { &self.b }
+    }
+    pub fn version_mut(&mut self, slot: char) -> &mut String {
+        if slot == 'a' { &mut self.a } else { &mut self.b }
+    }
+    pub fn half_mut(&mut self, slot: char) -> &mut Option<u64> {
+        if slot == 'a' { &mut self.app_a } else { &mut self.app_b }
+    }
+}
+
+pub fn other(slot: char) -> char {
+    if slot == 'a' { 'b' } else { 'a' }
+}
+
+/// Lo slot da cui e' partito il sistema.
+pub fn booted(s: &Slots) -> char {
+    BOOT_SLOT.lock().unwrap_or(s.active)
 }
 
 pub fn read_slots() -> Option<Slots> {
-    let raw = vfs::with(|v| v.read("/avvio/slots.txt")).ok()?;
-    let text = core::str::from_utf8(&raw).ok()?;
-    let mut s = Slots { active: 'a', a: String::from("?"), b: String::from("?") };
+    parse_slots(&vfs::with(|v| v.read("/avvio/slots.txt")).ok()?)
+}
+
+fn boot_of(disk: &Drive) -> Option<crate::fat::Fat> {
+    let p = block::read_mbr(disk)?[0];
+    crate::fat::Fat::open(Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count }))
+}
+
+fn read_slots_of(disk: &Drive) -> Option<Slots> {
+    let f = boot_of(disk)?;
+    parse_slots(&f.read_file(&f.find("/slots.txt")?).ok()?)
+}
+
+fn parse_slots(raw: &[u8]) -> Option<Slots> {
+    let text = core::str::from_utf8(raw).ok()?;
+    let mut s = Slots { active: 'a', a: String::from("?"), b: String::from("?"), app_a: None, app_b: None };
     for line in text.lines() {
-        let line = line.trim();
-        if let Some(v) = line.strip_prefix("attivo=") {
-            s.active = v.chars().next().unwrap_or('a');
-        } else if let Some(v) = line.strip_prefix("a=") {
-            s.a = String::from(v);
-        } else if let Some(v) = line.strip_prefix("b=") {
-            s.b = String::from(v);
+        let Some((k, v)) = line.trim().split_once('=') else { continue };
+        match k {
+            "attivo" => s.active = if v == "b" { 'b' } else { 'a' },
+            "a" => s.a = v.into(),
+            "b" => s.b = v.into(),
+            "appa" => s.app_a = v.parse().ok().filter(|n| *n < 2),
+            "appb" => s.app_b = v.parse().ok().filter(|n| *n < 2),
+            _ => {}
         }
     }
     Some(s)
+}
+
+/// La copia delle applicazioni scelta per uno slot, se scritta nella configurazione.
+pub fn apps_half(slot: char) -> Option<u64> {
+    let s = read_slots()?;
+    if slot == 'a' { s.app_a } else { s.app_b }
+}
+
+/// Una delle due meta' della partizione delle applicazioni.
+pub fn half(i: u64) -> Option<Partition> {
+    let drive = our_disk()?;
+    let p = block::read_mbr(&drive)?[3];
+    (p.count > 0).then(|| Partition { start: p.start + i * (p.count / 2), count: p.count / 2, drive })
 }
 
 fn pad(mut text: String, size: usize) -> alloc::vec::Vec<u8> {
@@ -262,30 +321,33 @@ fn pad(mut text: String, size: usize) -> alloc::vec::Vec<u8> {
     text.into_bytes()
 }
 
-fn write_boot_config(s: &Slots) -> Result<(), &'static str> {
+pub fn write_boot_config(s: &Slots) -> Result<(), &'static str> {
+    vfs::with(|v| write_config(v.boot.as_ref().ok_or("partizione di avvio assente")?, s))
+}
+fn write_config_of(disk: &Drive, s: &Slots) -> Result<(), &'static str> {
+    write_config(&boot_of(disk).ok_or("partizione di avvio assente")?, s)
+}
+
+fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     let default = if s.active == 'a' { 1 } else { 2 };
-    let tag = |slot: char| if slot == s.active { "" } else { ", precedente" };
+    let tag = |slot: char| if slot == s.active { "" } else { t(", versione precedente", ", previous version") };
     let conf = format!(
-        "timeout: 3\ndefault_entry: {default}\ninterface_branding: OS Universale\n\n/OS Universale {} (slot A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n/OS Universale {} (slot B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n",
+        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n",
         s.a,
         tag('a'),
         s.b,
         tag('b')
     );
-    let slots = format!("attivo={}\na={}\nb={}\n", s.active, s.a, s.b);
-    vfs::with(|v| -> Result<(), &'static str> {
-        let fat = v.boot.as_ref().ok_or("partizione di avvio assente")?;
-        let c = fat.find("/limine.conf").ok_or("limine.conf mancante")?;
-        fat.overwrite(&c, &pad(conf, c.size as usize))?;
-        let t = fat.find("/slots.txt").ok_or("slots.txt mancante")?;
-        fat.overwrite(&t, &pad(slots, t.size as usize))
-    })
-}
-
-/// Versione disponibile sul CD, se diversa da quella in uso.
-pub fn cd_version() -> Option<String> {
-    let raw = vfs::with(|v| v.read("/cd/boot/versione.txt")).ok()?;
-    Some(String::from(core::str::from_utf8(&raw).ok()?.trim()))
+    let mut slots = format!("attivo={}\na={}\nb={}\n", s.active, s.a, s.b);
+    for (k, h) in [("appa", s.app_a), ("appb", s.app_b)] {
+        if let Some(h) = h {
+            slots += &format!("{k}={h}\n");
+        }
+    }
+    let c = fat.find("/limine.conf").ok_or("limine.conf mancante")?;
+    let f = fat.find("/slots.txt").ok_or("slots.txt mancante")?;
+    fat.overwrite(&f, &pad(slots, f.size as usize))?;
+    fat.overwrite(&c, &pad(conf, c.size as usize))
 }
 
 fn our_disk() -> Option<Drive> {
@@ -293,46 +355,21 @@ fn our_disk() -> Option<Drive> {
     disks.into_iter().find(|d| d.kind == Kind::Ata && block::read_mbr(d).map(|p| p[1].kind == 0x7F).unwrap_or(false))
 }
 
-pub fn update_from_cd() -> Result<String, &'static str> {
-    let slots = read_slots().ok_or("questo sistema non e' installato su disco")?;
-    let new_version = cd_version().ok_or("nessun CD di OS Universale inserito")?;
-    let kernel = vfs::with(|v| v.read("/cd/boot/kernel"))?;
-    let target = if slots.active == 'a' { 'b' } else { 'a' };
-    vfs::with(|v| -> Result<(), &'static str> {
+/// Scrive un kernel nuovo nello slot non in uso e lo rilegge. Restituisce lo slot.
+pub fn write_kernel(data: &[u8]) -> Result<char, &'static str> {
+    let slot = other(booted(&read_slots().ok_or("questo sistema non e' installato su disco")?));
+    vfs::with(|v| {
         let fat = v.boot.as_ref().ok_or("partizione di avvio assente")?;
-        let f = fat.find(if target == 'a' { "/kernel-a" } else { "/kernel-b" }).ok_or("slot mancante")?;
-        fat.overwrite(&f, &kernel)
-    })?;
-    let mut s = slots;
-    if target == 'a' {
-        s.a = new_version.clone();
-    } else {
-        s.b = new_version.clone();
-    }
-    s.active = target;
-    // Anche le applicazioni hanno due copie: si scrive quella che non e' in uso.
-    if let (Some(e), Some(disk)) = (cd_apps(), our_disk()) {
-        let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
-        let half = |i: u64| block::Partition { drive: disk.clone(), start: p.start + i * (p.count / 2), count: p.count / 2 };
-        if p.count > 0 {
-            let v = [0, 1].map(|i| crate::image::version(&half(i)));
-            if !v.iter().any(|v| v.as_deref() == Some(new_version.as_str())) {
-                let used = v.iter().position(|v| v.as_deref() == Some(VERSION)).or_else(|| v.iter().position(|v| v.is_some())).unwrap_or(1);
-                let mut ins = INSTALLER.lock();
-                ins.step = Step::Apps { done: 0, total: e.size as u64, half: 1 - used as u64, update: true };
-                (ins.disk, ins.apps, ins.slots) = (Some(disk), Some(e), Some(s));
-                return Ok(String::from("Copio le applicazioni nuove: ci vuole qualche minuto"));
-            }
-        }
-    }
-    write_boot_config(&s)?;
-    Ok(format!("Versione {new_version} scritta nello slot {}: riavvia per usarla", target.to_ascii_uppercase()))
+        let f = fat.find(if slot == 'a' { "/kernel-a" } else { "/kernel-b" }).ok_or("slot mancante")?;
+        fat.overwrite(&f, data)?;
+        if fat.read_file(&f)?.starts_with(data) { Ok(slot) } else { Err("il disco non ha scritto bene il sistema nuovo") }
+    })
 }
 
+/// Al prossimo avvio parte l'altra versione.
 pub fn rollback() -> Result<String, &'static str> {
     let mut s = read_slots().ok_or("questo sistema non e' installato su disco")?;
-    s.active = if s.active == 'a' { 'b' } else { 'a' };
+    s.active = other(s.active);
     write_boot_config(&s)?;
-    let v = if s.active == 'a' { &s.a } else { &s.b };
-    Ok(format!("Al prossimo avvio partira' la versione {v} (slot {})", s.active.to_ascii_uppercase()))
+    Ok(tf!("Al prossimo avvio partirà la versione {}.", "The next start will use version {}.", s.version(s.active)))
 }

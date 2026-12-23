@@ -58,6 +58,10 @@ mod rtc;
 mod settings;
 mod ufs;
 mod vfs;
+mod aggiorna;
+#[macro_use]
+mod lingua;
+mod sfondi;
 mod gfx;
 mod gui;
 mod mouse;
@@ -195,6 +199,11 @@ extern "C" fn kmain() -> ! {
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
+    // La lingua scelta nel menu di avvio vale finche' non se ne salva una nelle impostazioni.
+    if cmdline.split_whitespace().any(|w| w == "lingua=en") {
+        lingua::ENGLISH.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+    settings::load();
     let installed = vfs::with(|v| v.installed);
     status(true, format_args!("Avvio {}", if installed { alloc::format!("dal disco, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from("dal CD (modalita' prova)") }));
 

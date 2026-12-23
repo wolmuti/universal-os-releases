@@ -277,6 +277,7 @@ fn wait_in<T>(fast: bool, timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option
             }
             continue;
         }
+        crate::shell::pump_keys();
         crate::gui::poll();
         crate::process::relax();
     }

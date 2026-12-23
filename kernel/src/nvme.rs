@@ -144,7 +144,7 @@ fn controller(r: u64, list: &mut Vec<Drive>) -> Result<(), &'static str> {
         }
         let mut l = DISKS.lock();
         l.push(Disk { io, ns: *ns, block: *block, buf, prp, max: limit });
-        list.push(Drive { id: list.len(), bus: Bus::Nvme(l.len() - 1), kind: Kind::Ata, model: model.clone(), sectors: size * (*block as u64 / 512), lba48: true });
+        list.push(Drive { id: list.len(), bus: Bus::Nvme(l.len() - 1), kind: Kind::Ata, model: model.clone(), sectors: size * (*block as u64 / 512), lba48: true, block: *block });
     }
     Ok(())
 }

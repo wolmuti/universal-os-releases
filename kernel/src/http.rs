@@ -1,6 +1,7 @@
 //! Client HTTP/1.1 e HTTPS (TLS 1.2 e 1.3, certificati verificati) con redirect e "chunked".
 
 use crate::net::{self, TcpStream};
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -15,7 +16,7 @@ use rustls::{ClientConfig, RootCertStore};
 use spin::Mutex;
 
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
-pub const USER_AGENT: &str = "OSUniversale/0.6 (Navigatore)";
+pub const USER_AGENT: &str = concat!("UniversalOS/", env!("CARGO_PKG_VERSION"), " (Navigatore)");
 
 #[derive(Clone, Debug)]
 pub struct Url {
@@ -120,7 +121,7 @@ impl Response {
     }
 }
 
-trait Conn {
+trait Conn: Send {
     fn send(&mut self, d: &[u8]) -> Result<(), String>;
     fn recv(&mut self, b: &mut [u8]) -> Result<usize, String>;
 }
@@ -326,6 +327,74 @@ fn fetch(u: &Url, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
     r.url = u.to_string();
     r.secure = u.https;
     Ok(r)
+}
+
+/// Un file grande scaricato a pezzi, senza tenerlo in memoria.
+pub struct Stream {
+    conn: Box<dyn Conn>,
+    /// Byte gia' ricevuti insieme all'intestazione.
+    early: VecDeque<u8>,
+    /// Quanti ne mancano.
+    pub left: u64,
+}
+
+impl Stream {
+    /// Apre `url` dal byte `from` in poi, seguendo i redirect.
+    pub fn open(url: &str, from: u64) -> Result<Stream, String> {
+        let mut url = String::from(url);
+        for _ in 0..6 {
+            let u = Url::parse(&url)?;
+            let ip = net::resolve(&u.host).map_err(String::from)?;
+            let tcp = TcpStream::connect(ip, u.port).map_err(String::from)?;
+            let mut conn: Box<dyn Conn> = if u.https { Box::new(Tls::open(tcp, &u.host)?) } else { Box::new(tcp) };
+            let range = if from > 0 { format!("Range: bytes={from}-\r\n") } else { String::new() };
+            conn.send(format!("GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: */*\r\nAccept-Encoding: identity\r\n{range}Connection: close\r\n\r\n", u.path, u.host, USER_AGENT).as_bytes())?;
+            let mut raw = Vec::new();
+            let mut buf = vec![0u8; 8192];
+            let end = loop {
+                if let Some(i) = find(&raw, b"\r\n\r\n") {
+                    break i;
+                }
+                let n = conn.recv(&mut buf)?;
+                if n == 0 || raw.len() > 65536 {
+                    return Err(String::from("risposta del server non valida"));
+                }
+                raw.extend_from_slice(&buf[..n]);
+            };
+            let r = parse_response(&raw[..end + 4])?;
+            if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
+                url = r.header("location").and_then(|l| u.join(l)).ok_or_else(|| String::from("redirect non valido"))?;
+                continue;
+            }
+            if r.status != if from > 0 { 206 } else { 200 } {
+                return Err(format!("{} {}", r.status, status_text(r.status)));
+            }
+            let left = r.header("content-length").and_then(|v| v.parse().ok()).ok_or_else(|| String::from("risposta del server non valida"))?;
+            return Ok(Stream { conn, early: raw[end + 4..].iter().copied().collect(), left });
+        }
+        Err(String::from("troppi redirect"))
+    }
+
+    /// Riempie `buf`; si ferma prima solo se il file finisce.
+    pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+        let want = buf.len().min(self.left as usize);
+        let mut done = 0;
+        while done < want {
+            let n = if self.early.is_empty() {
+                self.conn.recv(&mut buf[done..want])?
+            } else {
+                let n = self.early.len().min(want - done);
+                buf[done..done + n].iter_mut().zip(self.early.drain(..n)).for_each(|(d, s)| *d = s);
+                n
+            };
+            if n == 0 {
+                return Err(String::from("il server ha chiuso la connessione"));
+            }
+            done += n;
+            self.left -= n as u64;
+        }
+        Ok(done)
+    }
 }
 
 fn exchange(c: &mut dyn Conn, req: &[u8], progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {

@@ -66,6 +66,28 @@ impl BlockDev for CdFile {
     }
 }
 
+/// Un tratto di un altro dispositivo.
+pub struct Slice {
+    pub dev: Arc<dyn BlockDev>,
+    pub start: u64,
+    pub count: u64,
+}
+
+impl BlockDev for Slice {
+    fn sectors(&self) -> u64 {
+        self.count
+    }
+    fn read(&self, lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+        if lba + (buf.len() / 512) as u64 > self.count {
+            return Err("lettura oltre la fine del file");
+        }
+        self.dev.read(self.start + lba, buf)
+    }
+    fn write(&self, _lba: u64, _buf: &[u8]) -> Result<(), &'static str> {
+        Err("sola lettura")
+    }
+}
+
 /// File sparso in piu' tratti di un altro dispositivo.
 pub struct Extents {
     dev: Arc<dyn BlockDev>,
