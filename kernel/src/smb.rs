@@ -24,7 +24,7 @@ use x86_64::instructions::interrupts::without_interrupts;
 
 type R<T> = Result<T, &'static str>;
 
-const NEED_LOGIN: &str = "servono nome utente e password (pulsante Accedi)";
+pub const NEED_LOGIN: &str = "servono nome utente e password";
 const BAD_ANSWER: &str = "risposta del computer non valida";
 
 struct Host {

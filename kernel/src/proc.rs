@@ -114,7 +114,7 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
         return SYS.iter().any(|(p, _)| p.starts_with(&pre)).then(|| dir(full));
     }
     if base == "net" {
-        return ["dev", "route", "tcp", "udp", "unix", "arp", "wireless"].contains(&name).then(|| file(full));
+        return ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp"].contains(&name).then(|| file(full));
     }
     let mut parts = base.split('/');
     let pid: u32 = parts.next()?.parse().ok()?;
@@ -197,7 +197,7 @@ pub fn list(base: &str) -> Vec<(String, u64, u32)> {
         return v;
     }
     if base == "net" {
-        for n in ["dev", "route", "tcp", "udp", "unix", "arp", "wireless"] {
+        for n in ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp"] {
             add(n, S_IFREG);
         }
         return v;
@@ -358,6 +358,16 @@ pub fn content(path: &str) -> Vec<u8> {
         "partitions" => s.push_str("major minor  #blocks  name\n\n"),
         "swaps" => s.push_str("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"),
         "devices" => s.push_str("Character devices:\n  1 mem\n  5 /dev/tty\n136 pts\n\nBlock devices:\n  8 sd\n"),
+        // Come in Linux: i server DNS avuti dalla rete, nel formato di /etc/resolv.conf.
+        "net/pnp" => {
+            let v = x86_64::instructions::interrupts::without_interrupts(|| crate::net::NET.lock().as_ref().map(|n| n.dns_servers.clone()).unwrap_or_default());
+            for a in v.iter().take(3) {
+                let _ = writeln!(s, "nameserver {a}");
+            }
+            if v.is_empty() {
+                s.push_str("nameserver 1.1.1.1\n");
+            }
+        }
         "net/dev" => s.push_str("Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n  eth0:    1000      10    0    0    0     0          0         0     1000      10    0    0    0     0       0          0\n"),
         "net/route" => s.push_str("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0202000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"),
         "net/tcp" | "net/udp" => s.push_str("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"),

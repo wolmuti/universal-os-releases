@@ -1,136 +1,85 @@
 # OS Universale
 
-Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel.
-L'obiettivo a lungo termine è un microkernel con "personalità" che eseguono app Linux, Windows,
-Android e macOS. Stato attuale: **versione 0.5, rete, Navigatore e gestore pacchetti**. Il kernel si avvia su macchine virtuali e PC
-(BIOS e UEFI), apre un desktop grafico con finestre e mouse, esegue programmi utente separati
-in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preemptive.
+Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Versione **0.6**: esegue senza modifiche programmi Linux a 64 bit e, attraverso Wine, programmi Windows a 32 e 64 bit, nelle finestre del suo desktop.
 
-## Cosa fa già
+## Cosa c'è nella 0.6
 
-- Avvio con il bootloader Limine, sia da BIOS legacy sia da UEFI
-- Console grafica sul framebuffer, con font Noto Sans Mono e lettere accentate
-- Log anche sulla porta seriale COM1
-- GDT, TSS e IDT: le eccezioni della CPU vengono intercettate invece di bloccare la macchina
-- Timer di sistema a 100 Hz e tastiera PS/2 tramite interrupt
-- Lettura della mappa della memoria, heap del kernel da 4 MiB, allocatore di frame fisici
-- Desktop grafico: barra superiore con orologio, dock, finestre trascinabili con il mouse
-  (Terminale con la shell, Sistema, Processi aggiornata ogni secondo), doppio buffer
-- Driver del mouse PS/2, driver IDE per dischi e CD, orologio reale (RTC)
-- File system: exFAT (lettura e scrittura), UFS nativo con journaling e permessi, FAT e ISO 9660
-- Installazione su disco e aggiornamenti A/B senza reinstallare
-- Rete: driver per le schede Intel PRO/1000 (e1000 ed e1000e, quelle predefinite di VirtualBox,
-  VMware e QEMU), stack TCP/IP smoltcp con DHCP, DNS, TCP e ping
-- HTTP e HTTPS (TLS 1.3, collegamento cifrato; il certificato del sito non viene ancora verificato)
-- Navigatore: browser nativo per pagine HTML semplici, con link, moduli di ricerca, cronologia,
-  rotellina del mouse. Niente JavaScript né immagini
-- Gestore pacchetti: `pacchetti` elenca, installa e rimuove programmi da depositi sul CD o in rete
-- Paginazione gestita dal kernel: ogni processo ha il proprio spazio di indirizzamento
-- Caricatore di eseguibili ELF64 (lo stesso formato di Linux)
-- Processi in ring 3, scheduler preemptive round-robin (quanto di 20 ms), sleep e yield
-- Chiamate di sistema native via `int 0x80`: write, exit, yield, sleep, getpid, uptime
-- Protezione: un programma che legge la memoria del kernel viene terminato, il sistema continua
-- Programmi di prova: `ciao`, `contatore`, `calcolo` (CPU al 100%), `intruso` (test di sicurezza)
-- Shell con i comandi `programmi`, `esegui <nome>`, `ps`, `uccidi <pid>`, `aiuto`, `info`, `cpu`, `mem`, `mappa`, `tempo`, `eco`, `alloca`, `frame`,
-  `colori`, `pulisci`, `int3`, `riavvia`, `spegni`
+- **App Linux**: il kernel offre le stesse chiamate di sistema di Linux, quindi i programmi di Ubuntu 24.04 girano così come sono.
+- **App Windows**: doppio clic su un file `.exe` o `.msi`. Se ne occupa Wine 10, già incluso, che non riesce con tutti i programmi.
+- **Applicazioni incluse**: Firefox, LibreOffice (Writer, Calc, Impress), VLC, il lettore PDF qpdfview.
+- **Basi del sistema**: la memoria dei programmi chiusi viene recuperata, si usano tutti i core, funzionano dischi e CD SATA oltre a IDE, c'è l'audio.
+- **Tastiera italiana**, che si può cambiare dalla Plancia.
+- **Navigatore**: verifica i certificati HTTPS e mostra immagini PNG, JPEG e GIF.
+- **Rete locale**: Esplora trova i computer vicini e apre le loro cartelle condivise.
 
-La tastiera usa per ora il layout americano (US): alcuni simboli sono in posizioni diverse
-rispetto alla tastiera italiana; lettere, numeri, spazio e Invio funzionano normalmente.
+## Requisiti della macchina virtuale
 
-## Avvio in Oracle VirtualBox (7.x)
+| Voce | Consigliato | Minimo |
+| --- | --- | --- |
+| Memoria | 4 GB | 2 GB, con una o due applicazioni aperte |
+| Processori | 2-4 | 1 |
+| Disco | 16 GB, SATA o IDE | 8 GB |
+| Rete | Intel e1000 o e1000e | |
+| Firmware | BIOS, oppure UEFI senza Secure Boot | |
 
-1. Nuova macchina: nome `OS Universale`, immagine ISO `os-universale.iso`.
-   Tipo **Other**, versione **Other/Unknown (64-bit)**. Spunta "Skip Unattended Installation" se compare.
-2. Hardware: memoria **512 MB**, **1 CPU**. "Enable EFI" può essere attivo o spento.
-3. Disco: crea un disco virtuale nuovo da **almeno 2 GB** (serve per installare; per la sola
-   prova dal CD puoi anche non metterlo).
-4. Prima di avviare apri Impostazioni:
-   - Sistema > Scheda madre > Dispositivo di puntamento: **Mouse PS/2**.
-   - Archiviazione: disco e CD devono stare sotto un **controller IDE** (è il predefinito per
-     "Other"). Se stanno sotto SATA, aggiungi un controller IDE e spostali lì: il driver SATA
-     (AHCI) non esiste ancora.
-5. Avvia. Clicca dentro la finestra per catturare il mouse (Ctrl destro per liberarlo).
+### VMware Workstation o Player
 
-## Avvio in VMware Workstation (17.x) o VMware Player
+1. File > New Virtual Machine > **Custom (advanced)** e scegli `os-universale.iso`.
+2. Sistema: **Other**, versione **Other 64-bit**.
+3. Memoria **4 GB**, 2 o più processori, disco **SATA** o **IDE** da 16 GB. Non usare SCSI né NVMe: non sono ancora supportati.
+4. Rete **NAT** per navigare. Per vedere tutti i computer di casa in Esplora scegli **Bridged**.
+5. Clicca dentro la finestra per usare mouse e tastiera (Ctrl+Alt per uscire).
 
-1. File > New Virtual Machine > **Custom (advanced)**.
-2. Compatibilità predefinita; "Installer disc image file (iso)": `os-universale.iso`.
-3. Sistema guest: **Other**, versione **Other 64-bit**. Firmware: BIOS o UEFI (con UEFI togli
-   la spunta a Secure Boot).
-4. Memoria **512 MB**, 1 processore. Rete: **NAT**.
-5. Tipo di disco: **IDE**, nuovo disco da almeno 2 GB. Il CD di solito è già IDE: controlla in
-   Settings che "CD/DVD" sia su IDE e non su SATA.
-6. Avvia e clicca dentro per usare mouse e tastiera (Ctrl+Alt per uscire).
+A macchina spenta, puoi aprire il file `.vmx` con un editor di testo e aggiungere o cambiare queste righe:
 
-Per la rete VMware usa la scheda **e1000** con "Other 64-bit". Se il comando `rete` dice che la
-scheda non è supportata (succede se la VM usa vmxnet3), spegni la VM, apri il file `.vmx` con un
-editor e imposta `ethernet0.virtualDev = "e1000"`.
+- se non c'è l'audio: `sound.present = "TRUE"` e `sound.virtualDev = "hdaudio"`;
+- se la scheda di rete non viene riconosciuta: `ethernet0.virtualDev = "e1000"`.
 
-## Rete, Navigatore e pacchetti
+### VirtualBox
 
-In VirtualBox la scheda predefinita (Rete > Scheda 1 > **NAT**, tipo **Intel PRO/1000 MT
-Desktop**) funziona già. All'avvio il sistema chiede un indirizzo con il DHCP.
+Tipo **Other/Unknown (64-bit)**, 4 GB di memoria, 2 o più processori (con **I/O APIC** attivo), dispositivo di puntamento **Mouse PS/2**, disco su SATA o IDE, audio **Intel HD Audio**, rete **Intel PRO/1000 MT Desktop**.
 
-- `rete` mostra scheda, indirizzo, gateway e DNS; `rete dns 1.1.1.1` usa un DNS a scelta
-- `ping <nome>`, `risolvi <nome>`, `scarica <url> <file>` (per esempio `scarica example.com /dati/pagina.html`)
-- `naviga <indirizzo>` apre il **Navigatore**, che trovi anche nel dock. Nella barra puoi
-  scrivere un indirizzo o delle parole da cercare. Doppio clic su un file `.html` in Esplora lo apre
-- `pacchetti` elenca i programmi installabili, `pacchetti installa <nome>` li installa in
-  `/sistema/app`, poi si avviano con `esegui <nome>`. `pacchetti rimuovi <nome>` li toglie.
-  Il deposito del CD viene copiato sul disco durante l'installazione; `pacchetti sorgente <url>`
-  aggiunge un deposito in rete (una cartella con `indice.txt` e i file dei programmi)
+## Installare
 
-I pacchetti sono programmi nativi di OS Universale. Le app Linux, Windows, Android e macOS
-(per esempio Firefox) arriveranno con le "personalità" della Fase 2 e successive.
-
-## Installare sul disco
-
-Dalla Plancia: sezione Disco > **Installa su questo disco** > conferma. In circa un minuto il
-sistema crea tre partizioni:
+Dalla Plancia: sezione Disco > **Installa su questo disco** > conferma. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Le partizioni sono quattro:
 
 | Partizione | Formato | A cosa serve |
 | --- | --- | --- |
-| Avvio (32 MiB) | FAT16 | bootloader e due copie del sistema (slot A e B) |
-| Sistema (1/4 del disco, max 8 GB) | UFS, nativo | impostazioni e cartelle utente, con journaling e permessi |
-| Dati (il resto) | exFAT | documenti, leggibili e scrivibili da Windows, macOS, Linux e Android |
+| Avvio | FAT16 | bootloader e due copie del sistema |
+| Sistema | UFS | impostazioni, file personali e programmi Windows installati |
+| Dati | exFAT | documenti, leggibili anche da Windows, macOS e Linux |
+| Applicazioni | compressa | Firefox, LibreOffice, VLC, Wine e il resto |
 
-Poi togli l'ISO dalla VM (o metti il disco prima del CD nell'ordine di avvio) e riavvia.
-Le impostazioni della Plancia e i file creati restano dopo lo spegnimento.
+Il sistema si può provare anche dal CD, ma allo spegnimento si perde tutto quello che hai salvato.
 
-## Aggiornare senza reinstallare
+**Se hai la 0.5**: ti conviene reinstallare, dopo aver copiato altrove i tuoi file. L'aggiornamento cambia solo il sistema, perché nel vecchio disco manca la partizione delle applicazioni: per usarle dovresti tenere sempre inserito il CD.
 
-1. Inserisci nella VM il CD di una versione più nuova, con il sistema installato già avviato.
-2. Plancia > Aggiornamenti > **Aggiorna ora** (oppure il comando `aggiorna`).
-3. Il nuovo kernel va nello slot libero (A o B) e diventa quello predefinito; partizione di
-   sistema e dati non vengono toccate. Riavvia.
-4. Se qualcosa non va: **Usa l'altro slot** (o `cambiaslot`), oppure scegli la versione
-   precedente nel menu di avvio.
+**Per gli aggiornamenti futuri**: inserisci il nuovo CD, poi Plancia > Aggiornamenti > **Aggiorna ora**. Se qualcosa non va, **Usa l'altro slot** torna alla versione precedente.
+
+Spegni sempre da Plancia > **Spegni**: i file cambiati dalle applicazioni vengono scritti sul disco ogni 15-60 secondi e allo spegnimento.
 
 ## Usare il desktop
 
-- **Esplora**: a sinistra i dischi (Dati, Sistema, Avvio, CD). Doppio clic per aprire cartelle
-  e file di testo; pulsanti per nuova cartella, nuovo file, elimina; in Sistema anche "Privato"
-  per cambiare i permessi.
-- **Plancia**: il pannello di controllo. Ogni impostazione è una frase: tocca le parole
-  colorate per cambiarle (colore, sfondo, velocità del mouse, orologio, utente o
-  amministratore). Da qui si installa e si aggiorna.
-- Trascina una finestra tenendo premuto il tasto sinistro sulla sua barra del titolo.
-- Il pallino rosso in alto a destra chiude la finestra; i pulsanti del dock la riaprono
-  (o la nascondono, se è già in primo piano).
-- La tastiera scrive nel Terminale, che si apre da solo quando premi un tasto. Se in primo piano
-  c'è il Navigatore, la tastiera va a lui: clicca il Terminale per tornare alla shell.
+- **Applicazioni** (nel dock, o tasto Windows) mostra i programmi inclusi.
+- **Alt+Tab** cambia finestra, **Alt+F4** la chiude. I pallini riducono a icona, ingrandiscono e chiudono.
+- **Esplora** apre con doppio clic PDF, video, musica, documenti Office, immagini, pagine web e programmi Windows. Le cartelle dei programmi sono in `/dati`.
+- **Rete** (in Esplora): **Cerca computer** elenca quelli che condividono cartelle, **Aggiungi computer** ne cerca uno per nome o indirizzo IP. Se servono nome utente e password, Esplora li chiede: sono quelli del computer da aprire. Restano in memoria fino allo spegnimento.
+- **Terminale**: `aiuto` elenca i comandi, `linux <comando>` esegue un comando di Ubuntu, per esempio `linux ls /usr/bin`. Per una shell completa apri xterm dal menu Applicazioni.
+- **Plancia** contiene aspetto, tastiera, disco, aggiornamenti e spegnimento.
 
-## Prova rapida della Fase 1
+La prima apertura di ogni applicazione è la più lenta.
 
-```
-esegui contatore
-esegui calcolo
-ps
-esegui intruso
-```
+## Limiti da conoscere
 
-`contatore` e `calcolo` girano insieme mentre la shell resta utilizzabile; `ps` mostra i
-processi e i cambi di contesto; `intruso` viene fermato quando tenta di leggere il kernel.
+- **Firefox gira senza la sua protezione interna (sandbox)**, perché il sistema non ha ancora le funzioni che le servono, e lo segnala con un avviso. Evita siti di cui non ti fidi e operazioni delicate come la banca. I menu sono in inglese.
+- Non c'è accelerazione grafica 3D: giochi e programmi 3D non funzionano.
+- Le app Linux non hanno l'isolamento di un vero Linux: è un sistema sperimentale, non metterci dati importanti senza una copia.
+- Non ci sono ancora driver USB, SCSI, NVMe e Wi-Fi. Android e macOS non sono supportati.
+- La ricerca in rete usa SMB 2: i dispositivi con il solo SMB 1 non si aprono. I dati viaggiano firmati ma non cifrati.
+
+## Compilare
+
+Servono Rust (la versione in `rust-toolchain.toml`), xorriso, mtools e dosfstools. `make iso` crea il sistema senza applicazioni; per includerle prepara prima `applicazioni.img` seguendo [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
 
 ## Struttura
 
@@ -162,9 +111,22 @@ kernel/src/pci.rs         bus PCI
 kernel/src/e1000.rs       driver di rete Intel PRO/1000
 kernel/src/net.rs         stack TCP/IP (smoltcp): DHCP, DNS, TCP, ping
 kernel/src/random.rs      numeri casuali (ChaCha20)
-kernel/src/http.rs        client HTTP e HTTPS (TLS 1.3 con embedded-tls)
+kernel/src/http.rs        client HTTP e HTTPS (rustls, certificati verificati)
 kernel/src/html.rs        lettore HTML del Navigatore
+kernel/src/pic.rs         immagini PNG, JPEG e GIF
+kernel/src/smb.rs         computer e cartelle condivise della rete (SMB 2)
 kernel/src/pkg.rs         gestore pacchetti
+kernel/src/smp.rs         avvio e coordinamento dei core
+kernel/src/ahci.rs        driver SATA
+kernel/src/audio.rs       schede audio HD Audio, AC97, Ensoniq
+kernel/src/syscall.rs     chiamate di sistema Linux (con signal, socket, pipe, tty, unix, proc)
+kernel/src/fs.rs          file visti dai programmi Linux: raccolta, modifiche, /dati, /rete
+kernel/src/image.rs       lettura della raccolta compressa di applicazioni
+kernel/src/store.rs       salvataggio su disco dei file cambiati dalle applicazioni
+kernel/src/ponte.rs       collegamento tra le finestre X11 e il desktop
+kernel/src/launch.rs      menu Applicazioni e apertura dei file
+tools/linux/              come si prepara la raccolta (LEGGIMI.md)
+tools/mkapp.py            comprime la raccolta in applicazioni.img
 pacchetti/indice.txt      deposito di pacchetti copiato sul CD
 tools/mkdisk.py           crea l'immagine di avvio copiata dall'installatore
 user/src/lib.rs           libreria di sistema per i programmi utente
@@ -175,12 +137,8 @@ limine.conf               menu di avvio
 
 ## Prossimi passi
 
-Verifica dei certificati HTTPS, immagini nel Navigatore; driver SATA (AHCI), NVMe e USB
-(mouse e tastiera); lettura e scrittura di NTFS ed ext4;
-cartella utente in un'immagine ext4 dentro la partizione di sistema; IPC a messaggi e
-capability, APIC e più core (SMP). Poi la Fase 2: la personalità Linux, che traduce le
-syscall Linux per eseguire programmi come busybox senza ricompilarli.
+Sandbox di Firefox, driver USB e NVMe, NTFS ed ext4, app Android.
 
-## Licenza
+## Licenze
 
-MIT oppure Apache 2.0, a scelta. Limine è distribuito con la sua licenza BSD-2-Clause.
+OS Universale: MIT oppure Apache 2.0, a scelta. Limine: BSD-2-Clause. Le applicazioni incluse mantengono le proprie licenze: Firefox e LibreOffice MPL 2.0, Wine LGPL 2.1, VLC e qpdfview GPL 2, più i pacchetti di Ubuntu (`/usr/share/doc/*/copyright`).

@@ -169,6 +169,9 @@ struct FilesState {
     preview: Option<(String, Vec<String>)>,
     message: (String, u32),
     ask: Option<Ask>,
+    scroll: usize,
+    /// Cartella a cui si riferisce lo scorrimento.
+    shown: String,
 }
 
 /// Una piccola domanda con una o due caselle, dentro Esplora.
@@ -368,7 +371,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new() },
         panel: PanelState { confirm: false, message: (String::new(), C_DIM) },
         browser: BrowserState {
             address: String::new(),
@@ -598,7 +601,7 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
 
 // ---------------- Esplora ----------------
 
-const PLACES: [(&str, &str, &str); 5] = [("Dati", "/dati", "exFAT, condivisa"), ("Sistema", "/sistema", "UFS, con permessi"), ("Avvio", "/avvio", "FAT, sola lettura"), ("CD", "/cd", "ISO, sola lettura"), ("Rete", "/rete", "cartelle condivise")];
+const PLACES: [(&str, &str, &str); 5] = [("Dati", "/dati", "exFAT, condivisa"), ("Sistema", "/sistema", "UFS, con permessi"), ("Avvio", "/avvio", "FAT, sola lettura"), ("CD", "/cd", "ISO, sola lettura"), ("Rete", "/rete", "altri computer")];
 
 fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     hits.clear();
@@ -640,8 +643,8 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     } else if vfs::parent(&st.cwd) == "/rete" {
         button(c, hits, bx, 8, "Accedi con nome e password", Action::NetLogin, false);
     } else {
-        bx += button(c, hits, bx, 8, "Nuova cartella", Action::NewFolder, false) + 8;
-        bx += button(c, hits, bx, 8, "Nuovo file", Action::NewFile, false) + 8;
+        bx += button(c, hits, bx, 8, "+ Cartella", Action::NewFolder, false) + 8;
+        bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;
         bx += button(c, hits, bx, 8, "Rinomina", Action::Rename, false) + 8;
         bx += button(c, hits, bx, 8, "Elimina", Action::Delete, false) + 8;
         if st.cwd.starts_with("/sistema") {
@@ -663,12 +666,16 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
     } else {
         let show_perm = st.cwd.starts_with("/sistema");
-        for (i, e) in st.entries.iter().enumerate() {
-            let yy = list_top + i as i32 * ROW_H;
-            if yy + ROW_H > list_bottom {
-                c.text(x0, yy, &format!("... e altri {} elementi", st.entries.len() - i), C_DIM);
-                break;
-            }
+        let rows = ((list_bottom - list_top) / ROW_H).max(1) as usize;
+        if st.entries.len() > rows {
+            // Barra di scorrimento.
+            let full = list_bottom - list_top;
+            let bh = (full * rows as i32 / st.entries.len() as i32).max(24);
+            let by = (full - bh) * st.scroll as i32 / (st.entries.len() - rows) as i32;
+            c.round_rect(w - 9, list_top + by, 5, bh, 2, C_BORDER);
+        }
+        for (i, e) in st.entries.iter().enumerate().skip(st.scroll).take(rows) {
+            let yy = list_top + (i - st.scroll) as i32 * ROW_H;
             if st.selected == Some(i) {
                 c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL, acc, 60));
             }
@@ -1004,7 +1011,23 @@ impl Gui {
         self.windows.iter().position(|w| w.kind == k).unwrap_or(0)
     }
 
+    /// Porta davanti una finestra con tutta la sua famiglia (finestra principale e dialoghi).
     fn raise(&mut self, i: usize) {
+        let mut top = i;
+        for _ in 0..16 {
+            let p = self.windows[top].parent;
+            match self.app(p) {
+                Some(k) if k != top && self.windows[k].visible => top = k,
+                _ => break,
+            }
+        }
+        self.raise_tree(top);
+        if top != i {
+            self.raise_tree(i);
+        }
+    }
+
+    fn raise_tree(&mut self, i: usize) {
         self.order.retain(|&j| j != i);
         self.order.push(i);
         // Le finestre di dialogo seguono la loro finestra; i menu stanno sempre sopra.
@@ -1013,7 +1036,7 @@ impl Gui {
             for k in self.order.clone() {
                 if k != i && self.windows[k].xid != 0 && self.windows[k].parent == id && self.windows[k].flags & F_OVERRIDE == 0 {
                     self.windows[k].visible |= self.windows[i].visible;
-                    self.raise(k);
+                    self.raise_tree(k);
                 }
             }
         }
@@ -1050,7 +1073,7 @@ impl Gui {
                 crate::smb::add(&t);
             }
             AskKind::Login => {
-                let host = String::from(self.files.cwd.trim_start_matches("/rete/"));
+                let host = String::from(self.files.cwd.trim_start_matches("/rete/").split('/').next().unwrap_or(""));
                 let r = crate::smb::login(&host, &t, &a.text[1]).map(|_| format!("Accesso riuscito come {t}"));
                 self.files_refresh();
                 self.files_msg(r);
@@ -1080,16 +1103,32 @@ impl Gui {
         self.stale(Kind::Files);
     }
 
+    fn files_rows(&self) -> usize {
+        ((self.windows[self.index_of(Kind::Files)].ch - 72 - 28) / ROW_H).max(1) as usize
+    }
+
+    fn files_scroll(&mut self, by: i32) {
+        let max = self.files.entries.len().saturating_sub(self.files_rows()) as i32;
+        self.files.scroll = (self.files.scroll as i32 + by).clamp(0, max) as usize;
+        self.stale(Kind::Files);
+    }
+
     fn files_refresh(&mut self) {
         let cwd = self.files.cwd.clone();
         match vfs::with(|v| v.list(&cwd)) {
             Ok(list) => self.files.entries = list,
             Err(e) => {
                 self.files.entries.clear();
+                if e == crate::smb::NEED_LOGIN {
+                    self.ask(AskKind::Login, "");
+                }
                 self.files.message = (format!("Impossibile aprire {cwd}: {e}"), C_ERR);
             }
         }
         self.files.selected = None;
+        let rows = self.files_rows();
+        self.files.scroll = if cwd == self.files.shown { self.files.scroll.min(self.files.entries.len().saturating_sub(rows)) } else { 0 };
+        self.files.shown = cwd;
         self.stale(Kind::Files);
     }
 
@@ -1303,6 +1342,8 @@ impl Gui {
                         } else if launch::opens(&lower) {
                             let name = e.name.clone();
                             self.open(&name, alloc::vec![String::from("osu-apri"), path]);
+                        } else if e.size > 32 << 20 {
+                            self.files.message = (format!("'{}' e' grande ({}) e di un tipo che non so aprire.", e.name, human(e.size)), C_WARN);
                         } else {
                             let name = e.name.clone();
                             match vfs::with(|v| v.read(&path)) {
@@ -1463,6 +1504,9 @@ impl Gui {
             let i = self.index_of(Kind::Browser);
             if over == Some(i) {
                 self.browser_scroll(ev.wheel * 3);
+                DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Files)) {
+                self.files_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
             }
         }
@@ -1785,8 +1829,21 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let f = g.index_of(Kind::Files);
-            if g.windows[f].visible && g.order.last() == Some(&f) && g.files.ask.is_some() {
-                g.files_key(key);
+            let front = g.windows[f].visible && g.order.last() == Some(&f);
+            let page = g.files_rows() as i32;
+            let step = match key {
+                DecodedKey::RawKey(KeyCode::ArrowDown) => 1,
+                DecodedKey::RawKey(KeyCode::ArrowUp) => -1,
+                DecodedKey::RawKey(KeyCode::PageDown) => page,
+                DecodedKey::RawKey(KeyCode::PageUp) => -page,
+                _ => 0,
+            };
+            if front && (g.files.ask.is_some() || step != 0) {
+                if g.files.ask.is_some() {
+                    g.files_key(key);
+                } else {
+                    g.files_scroll(step);
+                }
                 DIRTY.store(true, Ordering::Release);
                 return true;
             }

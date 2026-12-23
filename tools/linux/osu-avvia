@@ -2,6 +2,7 @@
 # osu-avvia <programma> [argomenti]: apre un'applicazione con finestre.
 osu-sessione
 export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+export XENVIRONMENT=$HOME/.Xresources
 cd ~ 2>/dev/null
 n=$(basename "$1")
 exec "$@" >"/tmp/registro-$n.txt" 2>&1 </dev/null

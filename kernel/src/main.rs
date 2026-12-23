@@ -98,7 +98,7 @@ static HHDM: HhdmRequest = HhdmRequest::new();
 static RSDP: RsdpRequest = RsdpRequest::new();
 
 #[used]
-#[unsafe(link_section = ".requests")]
+#[unsafe(link_section = ".limine_requests")]
 static MP: MpRequest = MpRequest::new(0);
 
 #[used]

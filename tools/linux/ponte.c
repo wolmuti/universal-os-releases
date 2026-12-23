@@ -247,7 +247,11 @@ static void fuoco(Window w) {
     attiva = f ? w : 0;
     if (v && v != f) stato(v);
     if (f) {
-        sopra(w);
+        /* Con una finestra di dialogo sale tutta la famiglia, a partire dalla finestra principale. */
+        struct fin *capo = f, *p;
+        for (int i = 0; i < 16 && capo->padre && (p = trova(capo->padre)) && p->mappata; i++) capo = p;
+        sopra(capo->w);
+        if (capo != f) sopra(w);
         XWMHints *h = XGetWMHints(dpy, w); int prende = !h || !(h->flags & InputHint) || h->input; if (h) XFree(h);
         if (prende) XSetInputFocus(dpy, w, RevertToPointerRoot, CurrentTime);
         if (ha_protocollo(w, a_takefocus)) messaggio(w, a_takefocus);

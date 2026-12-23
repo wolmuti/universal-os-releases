@@ -11,7 +11,7 @@ grep -q '^utente:' $R/etc/passwd || {
 mkdir -p $R/home/utente $R/usr/local/bin $R/opt
 echo universale > $R/etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 universale\n' > $R/etc/hosts
-rm -f $R/etc/resolv.conf; echo 'nameserver 1.1.1.1' > $R/etc/resolv.conf
+ln -sfn /proc/net/pnp $R/etc/resolv.conf   # i DNS avuti dalla rete
 ln -sfn /usr/share/zoneinfo/Europe/Rome $R/etc/localtime; echo Europe/Rome > $R/etc/timezone
 echo 'LANG=it_IT.UTF-8' > $R/etc/default/locale
 [ -d $R/usr/lib/locale/it_IT.utf8 ] || chroot $R localedef -i it_IT -f UTF-8 --no-archive it_IT.UTF-8
@@ -111,6 +111,11 @@ XTerm*saveLines: 4000
 F
 printf 'PS1="\\u@universale:\\w\\$ "\nalias ls="ls --color=auto"\n[ -f ~/.bashrc.mio ] && . ~/.bashrc.mio\n' > $R/home/utente/.bashrc
 printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > $R/home/utente/.profile
+# LibreOffice: niente suggerimento del giorno all'avvio
+cat > $R/etc/libreoffice/registry/osu.xcd <<'F'
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oor="http://openoffice.org/2001/registry"><dependency file="main"/><oor:component-data oor:package="org.openoffice.Office" oor:name="Common"><node oor:name="Misc"><prop oor:name="ShowTipOfTheDay"><value>false</value></prop><prop oor:name="FirstRun"><value>false</value></prop></node></oor:component-data></oor:data>
+F
 chroot $R fc-cache -s >/dev/null 2>&1 || true
 mkdir -p $R/home/utente/.cache
 
