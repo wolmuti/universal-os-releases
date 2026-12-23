@@ -5,8 +5,8 @@ use crate::print::set_color;
 use crate::{interrupts, kprint, kprintln, memory};
 use alloc::string::String;
 use alloc::vec::Vec;
-use pc_keyboard::{DecodedKey, HandleControl, KeyCode, Keyboard, ScancodeSet1, layouts};
-use x86_64::instructions::{hlt, interrupts as irq, port::Port};
+use pc_keyboard::{DecodedKey, HandleControl, KeyCode, Keyboard, ScancodeSet1};
+use x86_64::instructions::{interrupts as irq, port::Port};
 
 pub struct BootInfo {
     pub bootloader: &'static str,
@@ -25,17 +25,19 @@ fn prompt() {
 }
 
 pub fn run(info: BootInfo) -> ! {
-    let mut kb = Keyboard::new(ScancodeSet1::new(), layouts::Us104Key, HandleControl::Ignore);
+    let mut kb = Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::Ignore);
     let mut line = String::new();
+    let mut serial_line = String::new();
     let mut blink = 0u64;
     prompt();
     loop {
         let mut got = false;
         while let Some(sc) = interrupts::pop_scancode() {
             got = true;
+            let taken = crate::gui::on_scancode(sc);
             if let Ok(Some(ev)) = kb.add_byte(sc) {
                 if let Some(key) = kb.process_keyevent(ev) {
-                    if crate::gui::on_key(&key) {
+                    if taken || crate::gui::on_key(&key) {
                         continue;
                     }
                     cursor(false);
@@ -65,6 +67,18 @@ pub fn run(info: BootInfo) -> ! {
                 }
             }
         }
+        // Comandi dalla porta seriale: utile per le prove e la diagnosi.
+        while let Some(b) = crate::serial::read() {
+            match b {
+                b'\r' | b'\n' => {
+                    let l = core::mem::take(&mut serial_line);
+                    kprintln!("{}", l);
+                    execute(l.trim(), &info);
+                    prompt();
+                }
+                _ => serial_line.push(b as char),
+            }
+        }
         // Cursore lampeggiante (2 volte al secondo).
         let t = interrupts::uptime_ms() / 500;
         if t != blink || got {
@@ -74,7 +88,7 @@ pub fn run(info: BootInfo) -> ! {
         crate::net::poll();
         crate::gui::poll();
         crate::gui::browser_tick();
-        hlt();
+        crate::process::relax();
     }
 }
 
@@ -106,9 +120,11 @@ fn execute(cmd: &str, info: &BootInfo) {
         "eco" | "echo" => kprintln!("{}", arg),
         "alloca" => alloc_test(arg),
         "frame" => {
-            let f = memory::FRAMES.lock().alloc();
-            match f {
-                Some(p) => kprintln!("Nuovo frame fisico da 4 KiB: {:#x}", p),
+            match memory::alloc_frame() {
+                Some(p) => {
+                    kprintln!("Frame fisico da 4 KiB: {:#x} (subito restituito)", p);
+                    memory::decref(p);
+                }
                 None => kprintln!("Memoria fisica esaurita"),
             }
         }
@@ -143,6 +159,12 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         },
         "ps" => ps(),
+        "linux" | "sh" => linux(arg),
+        "traccia" => {
+            let on = !crate::syscall::TRACE.load(core::sync::atomic::Ordering::Relaxed);
+            crate::syscall::TRACE.store(on, core::sync::atomic::Ordering::Relaxed);
+            kprintln!("Traccia delle chiamate di sistema: {}", if on { "attiva" } else { "spenta" });
+        }
         "rete" | "net" => match arg.strip_prefix("dns") {
             Some(list) if !list.trim().is_empty() => {
                 let ips: Vec<core::net::Ipv4Addr> = list.split_whitespace().filter_map(|a| a.parse().ok()).collect();
@@ -341,28 +363,34 @@ fn help() {
     }
 }
 
-fn ps() {
-    use crate::process::{SCHED, State};
-    let rows = irq::without_interrupts(|| {
-        let s = SCHED.lock();
-        let mut v: Vec<(u32, String, &'static str, u64, u64)> = Vec::new();
-        for (i, p) in s.procs.iter().enumerate() {
-            let st = match p.state {
-                State::Free => continue,
-                State::Ready if i == s.current => "in esecuzione",
-                State::Ready => "pronto",
-                State::Sleeping(_) => "dorme",
-                State::Dead => "terminato",
-            };
-            v.push((p.pid, String::from(p.name()), st, p.ticks, p.syscalls));
-        }
-        (v, s.switches)
-    });
-    kprintln!("  {:>4}  {:<12} {:<14} {:>8} {:>8}", "PID", "NOME", "STATO", "TICK", "SYSCALL");
-    for (pid, name, st, t, sc) in rows.0 {
-        kprintln!("  {:>4}  {:<12} {:<14} {:>8} {:>8}", pid, name, st, t, sc);
+/// Esegue un comando nella shell Linux e aspetta che finisca.
+fn linux(cmd: &str) {
+    if cmd.is_empty() {
+        return err("uso: linux <comando>, per esempio: linux ls /usr/bin");
     }
-    kprintln!("  Cambi di contesto totali: {}", rows.1);
+    match crate::launch::start(&["/bin/bash", "-c", cmd], "/home/utente", None, None, &[], 1000) {
+        Err(e) => err(&e),
+        Ok(pid) => loop {
+            if let Some(c) = crate::launch::exit_code(pid) {
+                if c != 0 {
+                    let t = if c & 0x7F != 0 { alloc::format!("interrotto dal segnale {}", c & 0x7F) } else { alloc::format!("uscito con codice {}", c >> 8) };
+                    kprintln!("[{}]", t);
+                }
+                break;
+            }
+            crate::net::poll();
+            crate::gui::poll();
+            crate::process::relax();
+        },
+    }
+}
+
+fn ps() {
+    kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", "PID", "NOME", "STATO", "THREAD", "CPU ms", "MEM KiB");
+    for p in crate::process::list() {
+        kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", p.pid, p.name.chars().take(16).collect::<String>(), p.state, p.threads, p.cpu_ms, p.mem_kb);
+    }
+    kprintln!("  Cambi di contesto totali: {}", crate::process::SWITCHES.load(core::sync::atomic::Ordering::Relaxed));
 }
 
 fn net_status() {
@@ -537,12 +565,15 @@ fn sysinfo(info: &BootInfo) {
 }
 
 fn mem() {
-    let s = memory::STATS.lock();
-    let f = memory::FRAMES.lock();
-    let heap = alloc_free();
-    kprintln!("RAM utilizzabile: {} MiB in {} regioni", s.total_usable / 1024 / 1024, s.regions);
-    kprintln!("Heap kernel:      {} KiB a {:#x} (fisico), {} KiB liberi", s.heap_size / 1024, s.heap_phys, heap / 1024);
-    kprintln!("Frame allocati:   {} ({} KiB)", f.allocated, f.allocated * 4);
+    let (total, regions) = {
+        let s = memory::STATS.lock();
+        (s.total_usable, s.regions)
+    };
+    let free = memory::free_pages() as u64 * 4;
+    kprintln!("RAM utilizzabile: {} MiB in {} regioni", total / 1024 / 1024, regions);
+    kprintln!("Libera:           {} MiB", free / 1024);
+    kprintln!("Cache dei file:   {} MiB (si libera quando serve)", crate::fs::cached_pages() * 4 / 1024);
+    kprintln!("Usata dal kernel: {} KiB", memory::heap_used() / 1024);
 }
 
 fn alloc_free() -> usize {

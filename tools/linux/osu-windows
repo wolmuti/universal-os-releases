@@ -1,0 +1,12 @@
+#!/bin/bash
+# osu-windows <programma.exe|.msi> [argomenti]: esegue un programma Windows con Wine.
+osu-sessione
+export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
+f=$1; shift
+case ${f,,} in
+  *.msi) set -- msiexec /i "$f" "$@" ;;
+  *.bat) set -- cmd /c "$f" "$@" ;;
+  *.lnk) set -- start /unix "$f" "$@" ;;
+  *) [ -f "$f" ] && cd "$(dirname "$f")"; set -- "$f" "$@" ;;
+esac
+exec wine "$@" >/tmp/registro-wine.txt 2>&1 </dev/null

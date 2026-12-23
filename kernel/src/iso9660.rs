@@ -114,7 +114,7 @@ impl Iso {
     }
 
     /// Legge una parte di un file grande (offset e lunghezza multipli di 2048).
-    pub fn read_part(&self, e: &Entry, offset: u32, buf: &mut [u8]) -> Result<(), &'static str> {
-        ide::read_cd(&self.drive, e.lba + offset / 2048, buf)
+    pub fn read_part(&self, e: &Entry, offset: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+        ide::read_cd(&self.drive, e.lba + (offset / 2048) as u32, buf)
     }
 }

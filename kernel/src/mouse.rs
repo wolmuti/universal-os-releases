@@ -98,8 +98,8 @@ pub struct Event {
     pub dx: i32,
     pub dy: i32,
     pub left: bool,
-    #[allow(dead_code)]
     pub right: bool,
+    pub middle: bool,
     /// Rotellina: positivo = verso il basso.
     pub wheel: i32,
 }
@@ -141,7 +141,7 @@ impl Decoder {
                     dy -= 256;
                 }
                 let wheel = if self.buf.len() > 3 && PACKET.load(Ordering::Relaxed) == 4 { (self.buf[3] as i8 as i32).clamp(-8, 7) } else { 0 };
-                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0, wheel });
+                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0, middle: f & 4 != 0, wheel });
             }
         }
         None

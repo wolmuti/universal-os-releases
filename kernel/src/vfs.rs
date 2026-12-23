@@ -5,7 +5,7 @@
 //!   /sistema  partizione di sistema (UFS: journaling e permessi)
 //!   /dati     partizione dati condivisa (exFAT: leggibile da Windows, macOS, Linux, Android)
 
-use crate::block::{BlockDev, RamDisk};
+use crate::block::{BlockDev, CdFile, Extents, RamDisk};
 use crate::exfat::ExFat;
 use crate::fat::Fat;
 use crate::iso9660::Iso;
@@ -80,7 +80,10 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
         }
     }
     if installed_slot {
-        if let Some(disk) = crate::ide::first(crate::ide::Kind::Ata) {
+        // Il disco del sistema e' quello con la nostra partizione (tipo 0x7F).
+        let disks: Vec<_> = crate::ide::DRIVES.lock().iter().filter(|d| d.kind == crate::ide::Kind::Ata).cloned().collect();
+        let ours = disks.iter().find(|d| crate::block::read_mbr(d).map(|p| p[1].kind == 0x7F).unwrap_or(false)).cloned();
+        if let Some(disk) = ours.or_else(|| crate::ide::first(crate::ide::Kind::Ata)) {
             if let Some(parts) = crate::block::read_mbr(&disk) {
                 let dev = |i: usize| -> Arc<dyn BlockDev> {
                     Arc::new(crate::block::Partition { drive: disk.clone(), start: parts[i].start, count: parts[i].count })
@@ -270,6 +273,42 @@ impl Vfs {
         match m {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.chmod(&rest, perm, cred),
             "dati" => Err("exFAT non ha permessi: sono disponibili solo in /sistema"),
+            _ => Err("sola lettura"),
+        }
+    }
+
+    /// Dove si trovano i dati di un file, per leggerlo a pezzi: (dimensione, dispositivo).
+    pub fn open_extents(&self, path: &str) -> Result<(u64, Arc<dyn BlockDev>), &'static str> {
+        let (m, rest) = split_mount(path);
+        match m {
+            "cd" => {
+                let iso = self.cd.as_ref().ok_or("nessun CD")?;
+                let e = iso.find(&rest).ok_or("file non trovato")?;
+                Ok((e.size as u64, Arc::new(CdFile { drive: iso.drive.clone(), lba: e.lba, size: e.size as u64 })))
+            }
+            "sistema" => {
+                let fs = self.system.as_ref().ok_or("sistema non montato")?;
+                let (n, x) = fs.extents(&rest, self.cred)?;
+                Ok((n, Extents::new(fs.device(), &x)))
+            }
+            "dati" => {
+                let fs = self.data.as_ref().ok_or("dati non montati")?;
+                let (n, x) = fs.extents(&rest)?;
+                Ok((n, Extents::new(fs.device(), &x)))
+            }
+            _ => {
+                let d = self.read(path)?;
+                Ok((d.len() as u64, RamDisk::from(d)))
+            }
+        }
+    }
+
+    /// Data dell'ultima modifica (formato FAT).
+    pub fn stat_time(&self, path: &str) -> Result<u32, &'static str> {
+        let (m, rest) = split_mount(path);
+        match m {
+            "sistema" => Ok(self.system.as_ref().ok_or("sistema non montato")?.stat(&rest, self.cred)?.mtime),
+            "dati" => Ok(self.data.as_ref().ok_or("dati non montati")?.stat(&rest)?.modified),
             _ => Err("sola lettura"),
         }
     }

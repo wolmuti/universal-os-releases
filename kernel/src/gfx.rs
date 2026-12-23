@@ -25,25 +25,27 @@ pub struct Canvas {
     pub w: usize,
     pub h: usize,
     pub px: Vec<u32>,
+    /// Zona in cui si puo' disegnare: (x0, y0, x1, y1).
+    pub clip: (i32, i32, i32, i32),
 }
 
 impl Canvas {
     pub fn new(w: usize, h: usize, color: u32) -> Self {
-        Canvas { w, h, px: vec![color; w * h] }
+        Canvas { w, h, px: vec![color; w * h], clip: (0, 0, w as i32, h as i32) }
     }
 
     #[inline]
     pub fn put(&mut self, x: i32, y: i32, c: u32) {
-        if x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h {
+        if x >= self.clip.0 && y >= self.clip.1 && x < self.clip.2 && y < self.clip.3 {
             self.px[y as usize * self.w + x as usize] = c;
         }
     }
 
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
-        let x0 = x.max(0) as usize;
-        let y0 = y.max(0) as usize;
-        let x1 = ((x + w).max(0) as usize).min(self.w);
-        let y1 = ((y + h).max(0) as usize).min(self.h);
+        let x0 = x.max(self.clip.0) as usize;
+        let y0 = y.max(self.clip.1) as usize;
+        let x1 = (x + w).min(self.clip.2).max(0) as usize;
+        let y1 = (y + h).min(self.clip.3).max(0) as usize;
         if x0 >= x1 {
             return;
         }
@@ -54,10 +56,10 @@ impl Canvas {
 
     /// Rettangolo semitrasparente (alpha 0-255).
     pub fn fill_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, a: u32) {
-        let x0 = x.max(0) as usize;
-        let y0 = y.max(0) as usize;
-        let x1 = ((x + w).max(0) as usize).min(self.w);
-        let y1 = ((y + h).max(0) as usize).min(self.h);
+        let x0 = x.max(self.clip.0) as usize;
+        let y0 = y.max(self.clip.1) as usize;
+        let x1 = (x + w).min(self.clip.2).max(0) as usize;
+        let y1 = (y + h).min(self.clip.3).max(0) as usize;
         for yy in y0..y1 {
             for xx in x0..x1 {
                 let i = yy * self.w + xx;
@@ -95,7 +97,14 @@ impl Canvas {
     /// Scrive testo con antialiasing; restituisce la larghezza in pixel.
     pub fn text(&mut self, x: i32, y: i32, s: &str, c: u32) -> i32 {
         let mut cx = x;
+        if y >= self.clip.3 || y + FONT_H as i32 <= self.clip.1 {
+            return text_width(s);
+        }
         for ch in s.chars() {
+            if cx >= self.clip.2 || cx + FONT_W as i32 <= self.clip.0 {
+                cx += FONT_W as i32;
+                continue;
+            }
             if let Some(g) = get_raster(ch, FontWeight::Regular, RasterHeight::Size16)
                 .or_else(|| get_raster('?', FontWeight::Regular, RasterHeight::Size16))
             {
@@ -104,7 +113,7 @@ impl Canvas {
                         if v > 0 {
                             let px = cx + dx as i32;
                             let py = y + dy as i32;
-                            if px >= 0 && py >= 0 && (px as usize) < self.w && (py as usize) < self.h {
+                            if px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
                                 let i = py as usize * self.w + px as usize;
                                 self.px[i] = blend(self.px[i], c, v as u32);
                             }
@@ -119,20 +128,21 @@ impl Canvas {
 
     /// Copia un'altra tela in (x, y), con ritaglio.
     pub fn blit(&mut self, src: &Canvas, x: i32, y: i32) {
-        for sy in 0..src.h as i32 {
-            let dy = y + sy;
-            if dy < 0 || dy as usize >= self.h {
-                continue;
-            }
-            let sx0 = (-x).max(0);
-            let sx1 = (src.w as i32).min(self.w as i32 - x);
-            if sx0 >= sx1 {
-                continue;
-            }
-            let d = dy as usize * self.w + (x + sx0) as usize;
-            let s = sy as usize * src.w + sx0 as usize;
-            let n = (sx1 - sx0) as usize;
-            self.px[d..d + n].copy_from_slice(&src.px[s..s + n]);
+        self.blit_raw(src.px.as_ptr(), src.w, src.w as i32, src.h as i32, x, y);
+    }
+
+    /// Copia un'immagine `w` x `h` (righe lunghe `stride` pixel) in (x, y).
+    pub fn blit_raw(&mut self, src: *const u32, stride: usize, w: i32, h: i32, x: i32, y: i32) {
+        let (x0, x1) = (x.max(self.clip.0), (x + w).min(self.clip.2));
+        let (y0, y1) = (y.max(self.clip.1), (y + h).min(self.clip.3));
+        if x0 >= x1 {
+            return;
+        }
+        for dy in y0..y1 {
+            let d = dy as usize * self.w + x0 as usize;
+            let s = (dy - y) as usize * stride + (x0 - x) as usize;
+            let n = (x1 - x0) as usize;
+            unsafe { core::ptr::copy_nonoverlapping(src.add(s), self.px[d..d + n].as_mut_ptr(), n) };
         }
     }
 }

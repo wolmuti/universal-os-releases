@@ -1,25 +1,19 @@
-//! IDT, eccezioni della CPU, PIC 8259, timer (PIT a 100 Hz) e tastiera PS/2.
+//! IDT, PIC 8259, timer (PIT) e tastiera PS/2.
 
-use crate::{gdt, kprintln};
+use crate::gdt::KERNEL_CS;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use pic8259::ChainedPics;
-use spin::{Lazy, Mutex};
+use spin::Mutex;
 use x86_64::instructions::port::Port;
-use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
 
 pub const PIC1: u8 = 32;
 pub const PIC2: u8 = PIC1 + 8;
-pub const TIMER_HZ: u64 = 100;
-
-const TIMER: u8 = PIC1;
-const _: () = assert!(TIMER == PIC1);
-const KEYBOARD: u8 = PIC1 + 1;
-const MOUSE: u8 = PIC2 + 4;
+pub const TIMER_HZ: u64 = 500;
 
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
-/// Coda circolare degli scancode: l'interrupt scrive, la shell legge.
+/// Coda circolare degli scancode: l'interrupt scrive, il ciclo principale legge.
 const QLEN: usize = 128;
 static QUEUE: [core::sync::atomic::AtomicU8; QLEN] = [const { core::sync::atomic::AtomicU8::new(0) }; QLEN];
 static HEAD: AtomicUsize = AtomicUsize::new(0);
@@ -35,103 +29,96 @@ pub fn pop_scancode() -> Option<u8> {
     Some(v)
 }
 
-static IDT: Lazy<InterruptDescriptorTable> = Lazy::new(|| {
-    let mut idt = InterruptDescriptorTable::new();
-    idt.breakpoint.set_handler_fn(breakpoint);
-    idt.divide_error.set_handler_fn(divide_error);
-    idt.invalid_opcode.set_handler_fn(invalid_opcode);
-    idt.general_protection_fault.set_handler_fn(gpf);
-    idt.page_fault.set_handler_fn(page_fault);
-    unsafe {
-        idt.double_fault.set_handler_fn(double_fault).set_stack_index(gdt::DOUBLE_FAULT_IST);
+// Un ingresso per ogni vettore: mette sullo stack codice di errore (0 se la CPU non lo
+// fornisce) e numero, poi va al codice comune. Ogni ingresso occupa 16 byte.
+core::arch::global_asm!(
+    ".balign 16",
+    "osu_stubs:",
+    ".set v, 0",
+    ".rept 256",
+    ".balign 16",
+    ".if (v == 8) || (v >= 10 && v <= 14) || (v == 17) || (v == 21) || (v == 29) || (v == 30)",
+    ".else",
+    "push 0",
+    ".endif",
+    ".byte 0x68", ".long v", // push imm32
+    "jmp {common}",
+    ".set v, v + 1",
+    ".endr",
+    common = sym crate::process::trap_common,
+);
+unsafe extern "C" {
+    static osu_stubs: u8;
+}
+
+#[repr(C, align(16))]
+struct Idt([[u64; 2]; 256]);
+static mut IDT: Idt = Idt([[0; 2]; 256]);
+
+fn build() {
+    let base = &raw const osu_stubs as u64;
+    for v in 0..256usize {
+        let a = base + v as u64 * 16;
+        let dpl: u64 = if v == 3 || v == 4 || v == 0x80 { 3 } else { 0 };
+        let ist: u64 = if v == 8 { 1 } else { 0 };
+        let lo = a & 0xFFFF | (KERNEL_CS as u64) << 16 | ist << 32 | (0x8E | dpl << 5) << 40 | (a >> 16 & 0xFFFF) << 48;
+        unsafe { IDT.0[v] = [lo, a >> 32] };
     }
-    idt[KEYBOARD].set_handler_fn(keyboard);
-    idt[MOUSE].set_handler_fn(mouse);
-    unsafe {
-        use x86_64::{PrivilegeLevel, VirtAddr};
-        idt[TIMER].set_handler_addr(VirtAddr::new(crate::process::timer_stub as *const () as u64));
-        idt[0x80]
-            .set_handler_addr(VirtAddr::new(crate::process::syscall_stub as *const () as u64))
-            .set_privilege_level(PrivilegeLevel::Ring3);
-    }
-    idt
-});
+}
+
+/// Carica la IDT su questo core.
+pub fn load() {
+    #[repr(C, packed)]
+    struct Ptr(u16, u64);
+    let p = Ptr(4095, &raw const IDT as u64);
+    unsafe { core::arch::asm!("lidt [{}]", in(reg) &p) };
+}
 
 pub fn init() {
-    IDT.load();
+    build();
+    load();
     unsafe {
         let mut pics = PICS.lock();
         pics.initialize();
         // Abilita timer (IRQ0), tastiera (IRQ1), la cascata (IRQ2) e il mouse (IRQ12).
-        pics.write_masks(0b1111_1000, 0b1110_1111); // + IRQ12 (mouse)
+        pics.write_masks(0b1111_1000, 0b1110_1111);
     }
-    // PIT canale 0, modo 3, 100 Hz.
+    // PIT canale 0, modo 2.
     let divisor: u16 = (1_193_182 / TIMER_HZ) as u16;
     unsafe {
-        Port::<u8>::new(0x43).write(0x36);
+        Port::<u8>::new(0x43).write(0x34);
         Port::<u8>::new(0x40).write((divisor & 0xFF) as u8);
         Port::<u8>::new(0x40).write((divisor >> 8) as u8);
     }
 }
 
-extern "x86-interrupt" fn breakpoint(f: InterruptStackFrame) {
-    kprintln!("Eccezione BREAKPOINT gestita a {:?}: il kernel continua a funzionare.", f.instruction_pointer);
-}
-
-extern "x86-interrupt" fn divide_error(f: InterruptStackFrame) {
-    if from_user(&f) {
-        crate::process::fault_in_user("divisione per zero", f.instruction_pointer.as_u64());
+/// Interrupt dei dispositivi (dal PIC). Chiamata con gli interrupt spenti.
+pub fn irq(v: u8) {
+    match v - PIC1 {
+        0 => {
+            TICKS.fetch_add(1, Ordering::Relaxed);
+            crate::time::check();
+        }
+        1 => {
+            let sc: u8 = unsafe { Port::new(0x60).read() };
+            let h = HEAD.load(Ordering::Acquire);
+            let next = (h + 1) % QLEN;
+            if next != TAIL.load(Ordering::Acquire) {
+                QUEUE[h].store(sc, Ordering::Relaxed);
+                HEAD.store(next, Ordering::Release);
+            }
+            crate::process::input_event();
+        }
+        12 => {
+            let b: u8 = unsafe { Port::new(0x60).read() };
+            crate::mouse::push(b);
+            crate::process::input_event();
+        }
+        _ => {}
     }
-    panic!("Eccezione: divisione per zero a {:?}", f.instruction_pointer);
-}
-
-extern "x86-interrupt" fn invalid_opcode(f: InterruptStackFrame) {
-    if from_user(&f) {
-        crate::process::fault_in_user("istruzione non valida", f.instruction_pointer.as_u64());
-    }
-    panic!("Eccezione: istruzione non valida a {:?}", f.instruction_pointer);
-}
-
-fn from_user(f: &InterruptStackFrame) -> bool {
-    f.code_segment.0 & 3 == 3
-}
-
-extern "x86-interrupt" fn gpf(f: InterruptStackFrame, code: u64) {
-    if from_user(&f) {
-        crate::process::fault_in_user("general protection fault", f.instruction_pointer.as_u64());
-    }
-    panic!("Eccezione: general protection fault (codice {code:#x}) a {:?}", f.instruction_pointer);
-}
-
-extern "x86-interrupt" fn page_fault(f: InterruptStackFrame, code: PageFaultErrorCode) {
-    let addr = x86_64::registers::control::Cr2::read_raw();
-    if from_user(&f) {
-        crate::process::fault_in_user("accesso a memoria non permessa", addr);
-    }
-    panic!("Eccezione: page fault all'indirizzo {addr:#x} ({code:?}) a {:?}", f.instruction_pointer);
-}
-
-extern "x86-interrupt" fn double_fault(f: InterruptStackFrame, _code: u64) -> ! {
-    panic!("Eccezione: DOUBLE FAULT\n{:#?}", f);
-}
-
-extern "x86-interrupt" fn keyboard(_f: InterruptStackFrame) {
-    let sc: u8 = unsafe { Port::new(0x60).read() };
-    let h = HEAD.load(Ordering::Acquire);
-    let next = (h + 1) % QLEN;
-    if next != TAIL.load(Ordering::Acquire) {
-        QUEUE[h].store(sc, Ordering::Relaxed);
-        HEAD.store(next, Ordering::Release);
-    }
-    unsafe { PICS.lock().notify_end_of_interrupt(KEYBOARD) };
+    unsafe { PICS.lock().notify_end_of_interrupt(v) };
 }
 
 pub fn uptime_ms() -> u64 {
-    TICKS.load(Ordering::Relaxed) * (1000 / TIMER_HZ)
-}
-
-extern "x86-interrupt" fn mouse(_f: InterruptStackFrame) {
-    let b: u8 = unsafe { Port::new(0x60).read() };
-    crate::mouse::push(b);
-    unsafe { PICS.lock().notify_end_of_interrupt(MOUSE) };
+    crate::time::mono_ns() / 1_000_000
 }

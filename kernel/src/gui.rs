@@ -4,7 +4,8 @@
 use crate::console::{self, Console};
 use crate::gfx::{Canvas, FONT_H, blend, rgb, text_width};
 use crate::settings::{self, SETTINGS};
-use crate::{html, http, install, interrupts, mouse, net, process, rtc, vfs};
+use crate::ponte::{self, Ev, F_FIXED, F_FULL, F_NOFRAME, F_OVERRIDE, Msg};
+use crate::{html, http, install, interrupts, launch, mouse, net, process, rtc, vfs};
 use pc_keyboard::{DecodedKey, KeyCode};
 use alloc::format;
 use alloc::string::String;
@@ -42,6 +43,9 @@ enum Kind {
     Panel,
     Processes,
     Browser,
+    Apps,
+    /// Finestra di un'applicazione Linux o Windows.
+    App,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +54,8 @@ enum Action {
     Wallpaper,
     MouseSpeed,
     Clock,
+    Keyboard,
+    Launch(usize),
     InstallAsk,
     InstallYes,
     InstallNo,
@@ -87,21 +93,45 @@ struct Hit {
 
 struct Window {
     kind: Kind,
-    title: &'static str,
+    title: String,
     x: i32,
     y: i32,
+    /// Dimensioni del contenuto.
+    cw: i32,
+    ch: i32,
+    /// Vuoto per le applicazioni: i loro pixel stanno nella memoria del server X.
     content: Canvas,
+    xid: u32,
+    flags: u32,
+    parent: u32,
     visible: bool,
     hits: Vec<Hit>,
     stale: bool,
 }
 
 impl Window {
+    fn frame(&self) -> bool {
+        self.flags & (F_NOFRAME | F_FULL | F_OVERRIDE) == 0
+    }
     fn w(&self) -> i32 {
-        self.content.w as i32 + 2
+        if self.frame() { self.cw + 2 } else { self.cw }
     }
     fn h(&self) -> i32 {
-        self.content.h as i32 + TITLE + 1
+        if self.frame() { self.ch + TITLE + 1 } else { self.ch }
+    }
+    /// Angolo in alto a sinistra del contenuto.
+    fn origin(&self) -> (i32, i32) {
+        if self.frame() { (self.x + 1, self.y + TITLE) } else { (self.x, self.y) }
+    }
+    fn is_app(&self) -> bool {
+        self.kind == Kind::App
+    }
+    /// Centri dei pulsanti "riduci" e "ingrandisci" (solo applicazioni).
+    fn min_center(&self) -> (i32, i32) {
+        (self.x + self.w() - 64, self.y + TITLE / 2)
+    }
+    fn max_center(&self) -> (i32, i32) {
+        (self.x + self.w() - 42, self.y + TITLE / 2)
     }
     fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w() && y < self.y + self.h()
@@ -155,6 +185,27 @@ struct BrowserState {
     secure: bool,
 }
 
+/// Spostamento o ridimensionamento di un'applicazione.
+#[derive(Clone, Copy)]
+struct AppDrag {
+    xid: u32,
+    /// 0 = sposta; altrimenti i lati che si muovono: 1 sinistra, 2 destra, 4 alto, 8 basso.
+    edges: u8,
+    mx: i32,
+    my: i32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+struct DockItem {
+    x: i32,
+    w: i32,
+    win: usize,
+    label: String,
+}
+
 pub struct Gui {
     fb: Fb,
     back: Canvas,
@@ -164,8 +215,21 @@ pub struct Gui {
     order: Vec<usize>,
     mx: i32,
     my: i32,
-    left: bool,
+    buttons: (bool, bool, bool),
     drag: Option<(usize, i32, i32)>,
+    app_drag: Option<AppDrag>,
+    /// Un tasto del mouse e' stato premuto dentro un'applicazione: tutto va a lei fino al rilascio.
+    app_grab: bool,
+    /// Il puntatore dell'applicazione e' "parcheggiato" fuori.
+    parked: bool,
+    xfocus: u32,
+    title_click: (usize, u64),
+    keys: crate::keyboard::Raw,
+    damage: Option<(i32, i32, i32, i32)>,
+    cursor_at: (i32, i32),
+    hover: usize,
+    todo: Vec<Vec<String>>,
+    toast: (String, u64),
     decoder: mouse::Decoder,
     last_second: u64,
     last_render: u64,
@@ -216,22 +280,28 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let avail_h = hi - TOPBAR - DOCK_H - TITLE - 24;
     let fw = (wi / 2 - 40).clamp(520, 660);
     let pw = (wi - fw - 3 * 24).clamp(480, 600);
-    let mk = |kind, title, x, y, cw: i32, ch: i32, visible| Window {
+    let mk = |kind, title: &str, x, y, cw: i32, ch: i32, visible| Window {
         kind,
-        title,
+        title: String::from(title),
         x,
         y,
+        cw,
+        ch,
+        xid: 0,
+        flags: 0,
+        parent: 0,
         content: Canvas::new(cw as usize, ch as usize, C_PANEL),
         visible,
         hits: Vec::new(),
         stale: true,
     };
     let windows = alloc::vec![
-        mk(Kind::Processes, "Processi", wi - 520, TOPBAR + 60, 460, 220, false),
+        mk(Kind::Processes, "Processi", wi - 600, TOPBAR + 60, 540, 330, false),
         mk(Kind::Terminal, "Terminale", 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
         mk(Kind::Files, "Esplora", 24, TOPBAR + 16, fw, avail_h.min(470), true),
         mk(Kind::Panel, "Plancia", wi - pw - 26, TOPBAR + 16, pw, avail_h.min(600), true),
         mk(Kind::Browser, "Navigatore", 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
+        mk(Kind::Apps, "Applicazioni", (wi - 620) / 2, TOPBAR + 50, 620, avail_h.min(430), false),
     ];
     let style = SETTINGS.lock().wallpaper;
     let mut g = Gui {
@@ -247,11 +317,22 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         wallpaper: wallpaper(w, h, style),
         wallpaper_style: style,
         windows,
-        order: alloc::vec![4, 0, 1, 2, 3],
+        order: alloc::vec![5, 4, 0, 1, 2, 3],
         mx: wi / 2,
         my: hi / 2,
-        left: false,
+        buttons: (false, false, false),
         drag: None,
+        app_drag: None,
+        app_grab: false,
+        parked: true,
+        xfocus: 0,
+        title_click: (usize::MAX, 0),
+        keys: crate::keyboard::Raw::new(),
+        damage: None,
+        cursor_at: (0, 0),
+        hover: usize::MAX,
+        todo: Vec::new(),
+        toast: (String::new(), 0),
         decoder: mouse::Decoder::new(),
         last_second: u64::MAX,
         last_render: 0,
@@ -280,6 +361,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         *GUI.lock() = Some(g);
     });
     DIRTY.store(true, Ordering::Release);
+    launch::set_screen(w, h);
     true
 }
 
@@ -374,10 +456,11 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
     let mut y = 44;
     let s = SETTINGS.lock();
     let (acc, wall, speed, clock) = (settings::ACCENTS[s.accent].0, settings::WALLPAPERS[s.wallpaper], settings::SPEEDS[s.mouse_speed].0, s.real_clock);
+    let kbd = settings::KEYBOARDS[s.keyboard];
     drop(s);
     y = heading(c, x, y, "Aspetto");
     y = sentence(c, hits, x, y, maxw, &[("Il colore principale e'", None), (acc, Some(Action::Accent)), ("e lo sfondo e'", None), (wall, Some(Action::Wallpaper)), (".", None)], C_TEXT);
-    y = sentence(c, hits, x, y, maxw, &[("Il puntatore si muove a velocita'", None), (speed, Some(Action::MouseSpeed)), ("e in alto vedo", None), (if clock { "l'ora esatta" } else { "da quanto e' acceso" }, Some(Action::Clock)), (".", None)], C_TEXT);
+    y = sentence(c, hits, x, y, maxw, &[("Il puntatore si muove a velocita'", None), (speed, Some(Action::MouseSpeed)), ("e in alto vedo", None), (if clock { "l'ora esatta" } else { "da quanto e' acceso" }, Some(Action::Clock)), (". La tastiera e'", None), (kbd, Some(Action::Keyboard)), (".", None)], C_TEXT);
     y += 6;
 
     let (installed, cred, sys_use, data_use) = vfs::with(|v| {
@@ -412,12 +495,12 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
                     button(c, hits, x + bw + 10, y, "Annulla", Action::InstallNo, false);
                     y += 34;
                 } else {
-                    y = sentence(c, hits, x, y, maxw, &[("Ho trovato il disco", None), (&d.model, None), ("da", None), (&size, None), (": tre partizioni, avvio, sistema (con journaling e permessi) e dati exFAT da usare anche con gli altri sistemi.", None)], C_TEXT);
+                    y = sentence(c, hits, x, y, maxw, &[("Ho trovato il disco", None), (&d.model, None), ("da", None), (&size, None), (": avvio, sistema (con journaling e permessi), dati exFAT da usare anche con gli altri sistemi e applicazioni.", None)], C_TEXT);
                     button(c, hits, x, y, "Installa su questo disco", Action::InstallAsk, true);
                     y += 34;
                 }
             }
-            None => y = sentence(c, hits, x, y, maxw, &[("Non vedo dischi su cui installare. Aggiungi alla VM un disco IDE di almeno 1 GB.", None)], C_DIM),
+            None => y = sentence(c, hits, x, y, maxw, &[("Non vedo dischi su cui installare. Aggiungi alla VM un disco SATA o IDE di almeno 8 GB.", None)], C_DIM),
         }
     }
     if let Some((t, u)) = sys_use {
@@ -568,26 +651,17 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
 }
 
 fn draw_processes(c: &mut Canvas) {
-    use process::{SCHED, State};
     c.fill(0, 0, c.w as i32, c.h as i32, C_PANEL);
-    c.text(16, 10, "PID  NOME         STATO          TICK", settings::accent());
+    c.text(16, 10, "PID   NOME             STATO          CPU s   MEMORIA", settings::accent());
     c.fill(16, 30, c.w as i32 - 32, 1, C_BORDER);
-    let (rows, switches) = without_interrupts(|| {
-        let s = SCHED.lock();
-        let mut v: Vec<String> = Vec::new();
-        for (i, p) in s.procs.iter().enumerate() {
-            let st = match p.state {
-                State::Free => continue,
-                State::Ready if i == s.current => "in esecuzione",
-                State::Ready => "pronto",
-                State::Sleeping(_) => "dorme",
-                State::Dead => "terminato",
-            };
-            v.push(format!("{:>3}  {:<12} {:<14} {}", p.pid, p.name(), st, p.ticks));
-        }
-        (v, s.switches)
-    });
-    for (i, r) in rows.iter().take(8).enumerate() {
+    let mut l = process::list();
+    l.sort_by(|a, b| b.cpu_ms.cmp(&a.cpu_ms));
+    let rows: Vec<String> = l
+        .iter()
+        .map(|p| format!("{:<5} {:<16} {:<13} {:>4}.{} {:>6} MiB", p.pid, p.name.chars().take(16).collect::<String>(), p.state, p.cpu_ms / 1000, p.cpu_ms / 100 % 10, p.mem_kb / 1024))
+        .collect();
+    let switches = process::SWITCHES.load(Ordering::Relaxed);
+    for (i, r) in rows.iter().take(((c.h as i32 - 70) / 19).max(1) as usize).enumerate() {
         c.text(16, 38 + i as i32 * 19, r, C_TEXT);
     }
     let foot = format!("Cambi di contesto: {}   Acceso da {} s", switches, interrupts::uptime_ms() / 1000);
@@ -600,17 +674,251 @@ const CURSOR: [&str; 19] = [
 ];
 
 impl Gui {
-    fn dock_buttons(&self) -> [(i32, i32, Kind, &'static str); 5] {
-        let total = 5 * BTN_W + 4 * 8;
-        let x0 = (self.fb.w as i32 - total) / 2;
-        let y = self.fb.h as i32 - DOCK_H + 8;
-        [
-            (x0, y, Kind::Files, "Esplora"),
-            (x0 + BTN_W + 8, y, Kind::Panel, "Plancia"),
-            (x0 + 2 * (BTN_W + 8), y, Kind::Terminal, "Terminale"),
-            (x0 + 3 * (BTN_W + 8), y, Kind::Browser, "Navigatore"),
-            (x0 + 4 * (BTN_W + 8), y, Kind::Processes, "Processi"),
-        ]
+    fn dock_items(&self) -> Vec<DockItem> {
+        let native = [(Kind::Apps, "Applicazioni"), (Kind::Files, "Esplora"), (Kind::Panel, "Plancia"), (Kind::Terminal, "Terminale"), (Kind::Browser, "Navigatore"), (Kind::Processes, "Processi")];
+        let mut v: Vec<DockItem> = native.iter().map(|(k, l)| DockItem { x: 0, w: 0, win: self.index_of(*k), label: String::from(*l) }).collect();
+        for (i, w) in self.windows.iter().enumerate() {
+            if w.is_app() && w.xid != 0 && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent) {
+                v.push(DockItem { x: 0, w: 0, win: i, label: w.title.clone() });
+            }
+        }
+        let n = v.len() as i32;
+        let bw = BTN_W.min((self.fb.w as i32 - 40) / n - 6).max(30);
+        let mut x = (self.fb.w as i32 - n * (bw + 6) + 6) / 2;
+        for d in v.iter_mut() {
+            (d.x, d.w) = (x, bw);
+            x += bw + 6;
+        }
+        v
+    }
+
+    /// Chiede di aprire un'applicazione (parte appena il desktop e' libero).
+    fn open(&mut self, name: &str, cmd: Vec<String>) {
+        if launch::apps_version().is_none() {
+            self.toast = (String::from("Le applicazioni non sono installate: servono il CD completo o l'installazione su disco."), interrupts::uptime_ms() + 7000);
+        } else {
+            self.toast = (format!("Avvio {name}..."), interrupts::uptime_ms() + 9000);
+            self.todo.push(cmd);
+        }
+        DIRTY.store(true, Ordering::Release);
+    }
+
+    fn app(&self, xid: u32) -> Option<usize> {
+        self.windows.iter().position(|w| w.xid == xid && xid != 0)
+    }
+
+    /// La finestra in primo piano (menu e suggerimenti esclusi).
+    fn top(&self) -> Option<usize> {
+        self.order.iter().rev().copied().find(|&i| self.windows[i].visible && self.windows[i].flags & F_OVERRIDE == 0)
+    }
+
+    fn fullscreen(&self) -> bool {
+        self.top().map(|i| self.windows[i].flags & F_FULL != 0).unwrap_or(false)
+    }
+
+    fn window_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.order.iter().rev().copied().find(|&i| self.windows[i].visible && self.windows[i].contains(x, y))
+    }
+
+    /// Comunica alle applicazioni quale finestra ha la tastiera.
+    fn sync_focus(&mut self) {
+        let id = self.top().map(|i| self.windows[i].xid).unwrap_or(0);
+        if id != self.xfocus {
+            self.xfocus = id;
+            ponte::send(Ev::Focus(id));
+        }
+    }
+
+    fn app_messages(&mut self) {
+        for m in ponte::take() {
+            match m {
+                Msg::Ready => {
+                    self.xfocus = 0;
+                    ponte::send(Ev::Keyboard(SETTINGS.lock().keyboard as i32));
+                }
+                Msg::Closed => {
+                    for i in 0..self.windows.len() {
+                        if self.windows[i].is_app() {
+                            self.forget(i);
+                        }
+                    }
+                    (self.xfocus, self.app_grab, self.app_drag, self.parked) = (0, false, None, true);
+                }
+                Msg::Win { id, x, y, w, h, flags, parent } => {
+                    let i = match self.app(id) {
+                        Some(i) => i,
+                        None => {
+                            let nw = Window {
+                                kind: Kind::App, title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
+                                visible: true, hits: Vec::new(), stale: false,
+                            };
+                            let i = match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
+                                Some(i) => {
+                                    self.windows[i] = nw;
+                                    i
+                                }
+                                None => {
+                                    self.windows.push(nw);
+                                    self.windows.len() - 1
+                                }
+                            };
+                            self.toast.1 = 0;
+                            self.raise(i);
+                            i
+                        }
+                    };
+                    let win = &mut self.windows[i];
+                    (win.flags, win.parent, win.cw, win.ch) = (flags, parent, w, h);
+                    (win.x, win.y) = if win.frame() { (x - 1, y - TITLE) } else { (x, y) };
+                }
+                Msg::Gone(id) => {
+                    if let Some(i) = self.app(id) {
+                        self.forget(i);
+                    }
+                }
+                Msg::Title(id, t) => {
+                    if let Some(i) = self.app(id) {
+                        self.windows[i].title = t;
+                    }
+                }
+                Msg::Activate(id) => {
+                    if let Some(i) = self.app(id) {
+                        self.windows[i].visible = true;
+                        self.raise(i);
+                    }
+                }
+                Msg::Damage(x, y, w, h) => {
+                    let r = (x, y, x + w, y + h);
+                    self.damage = Some(match self.damage {
+                        Some(d) => (d.0.min(r.0), d.1.min(r.1), d.2.max(r.2), d.3.max(r.3)),
+                        None => r,
+                    });
+                }
+                Msg::Drag(id, dir) => {
+                    if self.buttons.0 && dir <= 8 {
+                        let edges = [5u8, 4, 6, 2, 10, 8, 9, 1, 0][dir as usize];
+                        self.start_drag(id, edges);
+                        self.app_grab = false;
+                    }
+                }
+            }
+        }
+    }
+
+    fn forget(&mut self, i: usize) {
+        self.windows[i].xid = 0;
+        self.windows[i].visible = false;
+        self.order.retain(|&j| j != i);
+    }
+
+    fn start_drag(&mut self, xid: u32, edges: u8) {
+        let Some(i) = self.app(xid) else { return };
+        let w = &self.windows[i];
+        if w.flags & F_FULL != 0 || edges != 0 && w.flags & F_FIXED != 0 {
+            return;
+        }
+        let (x, y) = w.origin();
+        self.app_drag = Some(AppDrag { xid, edges, mx: self.mx, my: self.my, x, y, w: w.cw, h: w.ch });
+    }
+
+    fn drag_app(&mut self, d: AppDrag) {
+        let (dx, dy) = (self.mx - d.mx, self.my - d.my);
+        if d.edges == 0 {
+            let top = TOPBAR + self.app(d.xid).map(|i| if self.windows[i].frame() { TITLE } else { 0 }).unwrap_or(0);
+            ponte::send(Ev::Move(d.xid, d.x + dx, (d.y + dy).max(top)));
+            return;
+        }
+        let (mut x, mut y, mut w, mut h) = (d.x, d.y, d.w, d.h);
+        if d.edges & 2 != 0 {
+            w += dx;
+        }
+        if d.edges & 8 != 0 {
+            h += dy;
+        }
+        if d.edges & 1 != 0 {
+            let k = dx.min(d.w - 80);
+            x += k;
+            w -= k;
+        }
+        if d.edges & 4 != 0 {
+            let k = dy.min(d.h - 40);
+            y += k;
+            h -= k;
+        }
+        ponte::send(Ev::Geometry(d.xid, x, y, w.max(80), h.max(40)));
+    }
+
+    /// Lato della cornice di un'applicazione sotto il puntatore (0 = nessuno).
+    fn edge_at(&self, i: usize) -> u8 {
+        let w = &self.windows[i];
+        if !w.is_app() || !w.frame() || w.flags & (F_FIXED | ponte::F_MAX) != 0 {
+            return 0;
+        }
+        let (r, b) = (w.x + w.w(), w.y + w.h());
+        let corner = self.mx >= r - 14 && self.my >= b - 14;
+        (if self.mx <= w.x + 2 { 1 } else { 0 }) | (if self.mx >= r - 4 || corner { 2 } else { 0 }) | (if self.my <= w.y + 2 { 4 } else { 0 }) | if self.my >= b - 4 || corner { 8 } else { 0 }
+    }
+
+    /// Tasto per l'applicazione in primo piano; false se in primo piano c'e' altro.
+    fn scancode(&mut self, sc: u8) -> bool {
+        let Some((code, press, _repeat)) = self.keys.add(sc) else {
+            return self.xfocus != 0;
+        };
+        let alt = self.keys.held(64);
+        // Tasto Windows: applicazioni. Alt+Tab: finestra successiva. Alt+F4: chiudi.
+        if press && (code == 133 || code == 134) {
+            let i = self.index_of(Kind::Apps);
+            self.windows[i].visible = !self.windows[i].visible;
+            self.windows[i].stale = true;
+            self.raise(i);
+            DIRTY.store(true, Ordering::Release);
+            return true;
+        }
+        if press && alt && code == 23 {
+            if let Some(i) = self.order.iter().copied().find(|&i| self.windows[i].visible && self.windows[i].flags & F_OVERRIDE == 0) {
+                self.raise(i);
+                self.sync_focus();
+                DIRTY.store(true, Ordering::Release);
+            }
+            return true;
+        }
+        if press && alt && code == 70 {
+            if let Some(i) = self.top() {
+                self.close(i);
+            }
+            return true;
+        }
+        if self.xfocus == 0 {
+            if !press {
+                ponte::send(Ev::Key(code, false));
+            }
+            return false;
+        }
+        if !_repeat {
+            ponte::send(Ev::Key(code, press));
+        }
+        true
+    }
+
+    fn close(&mut self, i: usize) {
+        if self.windows[i].is_app() {
+            ponte::send(Ev::Close(self.windows[i].xid));
+        } else {
+            self.windows[i].visible = false;
+        }
+        DIRTY.store(true, Ordering::Release);
+    }
+
+    fn minimize(&mut self, i: usize) {
+        self.windows[i].visible = false;
+        if self.windows[i].is_app() {
+            let id = self.windows[i].xid;
+            ponte::send(Ev::Lower(id));
+            for w in self.windows.iter_mut().filter(|w| w.is_app() && w.xid != 0 && w.parent == id) {
+                w.visible = false;
+                ponte::send(Ev::Lower(w.xid));
+            }
+        }
     }
 
     fn index_of(&self, k: Kind) -> usize {
@@ -620,6 +928,18 @@ impl Gui {
     fn raise(&mut self, i: usize) {
         self.order.retain(|&j| j != i);
         self.order.push(i);
+        // Le finestre di dialogo seguono la loro finestra; i menu stanno sempre sopra.
+        let id = self.windows[i].xid;
+        if id != 0 {
+            for k in self.order.clone() {
+                if k != i && self.windows[k].xid != 0 && self.windows[k].parent == id && self.windows[k].flags & F_OVERRIDE == 0 {
+                    self.windows[k].visible |= self.windows[i].visible;
+                    self.raise(k);
+                }
+            }
+        }
+        let w = &self.windows;
+        self.order.sort_by_key(|&k| w[k].flags & F_OVERRIDE);
     }
 
     fn stale(&mut self, k: Kind) {
@@ -660,13 +980,17 @@ impl Gui {
     fn act(&mut self, a: Action) {
         let now = interrupts::uptime_ms();
         match a {
-            Action::Accent | Action::Wallpaper | Action::MouseSpeed | Action::Clock => {
+            Action::Accent | Action::Wallpaper | Action::MouseSpeed | Action::Clock | Action::Keyboard => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
                         Action::Accent => s.accent = (s.accent + 1) % settings::ACCENTS.len(),
                         Action::Wallpaper => s.wallpaper = (s.wallpaper + 1) % settings::WALLPAPERS.len(),
                         Action::MouseSpeed => s.mouse_speed = (s.mouse_speed + 1) % settings::SPEEDS.len(),
+                        Action::Keyboard => {
+                            s.keyboard = (s.keyboard + 1) % settings::KEYBOARDS.len();
+                            ponte::send(Ev::Keyboard(s.keyboard as i32));
+                        }
                         _ => s.real_clock = !s.real_clock,
                     }
                 }
@@ -679,6 +1003,12 @@ impl Gui {
                 for k in [Kind::Panel, Kind::Files, Kind::Processes] {
                     self.stale(k);
                 }
+            }
+            Action::Launch(i) => {
+                let a = &launch::APPS[i];
+                self.open(a.name, a.cmd.iter().map(|s| String::from(*s)).collect());
+                let w = self.index_of(Kind::Apps);
+                self.windows[w].visible = false;
             }
             Action::InstallAsk => self.panel.confirm = true,
             Action::InstallNo => self.panel.confirm = false,
@@ -812,9 +1142,15 @@ impl Gui {
                             let bi = self.index_of(Kind::Browser);
                             self.windows[bi].visible = true;
                             self.raise(bi);
+                        } else if launch::opens(&lower) {
+                            let name = e.name.clone();
+                            self.open(&name, alloc::vec![String::from("osu-apri"), path]);
                         } else {
                             let name = e.name.clone();
                             match vfs::with(|v| v.read(&path)) {
+                                Ok(data) if data.starts_with(b"\x7fELF") && launch::apps_version().is_some() => {
+                                    self.open(&name, alloc::vec![String::from("osu-apri"), path]);
+                                }
                                 Ok(data) => {
                                     let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
                                         alloc::vec![format!("File binario di {}.", human(data.len() as u64))]
@@ -903,61 +1239,164 @@ impl Gui {
         let k = settings::SPEEDS[SETTINGS.lock().mouse_speed].1;
         self.mx = (self.mx + ev.dx * k / 2).clamp(0, w - 1);
         self.my = (self.my + ev.dy * k / 2).clamp(0, h - 1);
-        let pressed = ev.left && !self.left;
-        let released = !ev.left && self.left;
-        self.left = ev.left;
+        let old = self.buttons;
+        self.buttons = (ev.left, ev.middle, ev.right);
+        let pressed = ev.left && !old.0;
+        let released = !ev.left && old.0;
+        let hover = self.dock_items().iter().position(|d| self.in_dock(d)).unwrap_or(usize::MAX);
+        if hover != self.hover {
+            self.hover = hover;
+            DIRTY.store(true, Ordering::Release);
+        }
 
-        if ev.wheel != 0 {
-            let i = self.index_of(Kind::Browser);
-            if self.windows[i].visible && self.windows[i].contains(self.mx, self.my) {
-                self.browser_scroll(ev.wheel * 3);
+        // Un'applicazione tiene il mouse finche' non si rilasciano i tasti.
+        if self.app_grab {
+            ponte::send(Ev::Motion(self.mx, self.my));
+            self.app_buttons(old, ev.wheel);
+            if self.buttons == (false, false, false) {
+                self.app_grab = false;
             }
+            return;
+        }
+        if let Some(d) = self.app_drag {
+            self.drag_app(d);
+            if released {
+                self.app_drag = None;
+            }
+            return;
         }
         if let Some((i, ox, oy)) = self.drag {
             let win = &mut self.windows[i];
             win.x = (self.mx - ox).clamp(-win.w() + 60, w - 60);
             win.y = (self.my - oy).clamp(TOPBAR, h - DOCK_H - TITLE);
+            DIRTY.store(true, Ordering::Release);
         }
         if released {
             self.drag = None;
         }
+
+        let bars = !self.fullscreen() && (self.my < TOPBAR || self.my >= h - DOCK_H && self.hover != usize::MAX);
+        let over = if bars && self.window_at(self.mx, self.my).map(|i| self.windows[i].flags & F_OVERRIDE == 0).unwrap_or(true) { None } else { self.window_at(self.mx, self.my) };
+        let inside = over.filter(|&i| {
+            let win = &self.windows[i];
+            let (cx, cy) = win.origin();
+            win.is_app() && self.mx >= cx && self.my >= cy && self.mx < cx + win.cw && self.my < cy + win.ch
+        });
+        if let Some(i) = inside {
+            ponte::send(Ev::Motion(self.mx, self.my));
+            self.parked = false;
+            let any = self.buttons != old && (pressed || ev.middle && !old.1 || ev.right && !old.2);
+            if any {
+                if self.windows[i].flags & F_OVERRIDE == 0 {
+                    self.raise(i);
+                    self.sync_focus();
+                    DIRTY.store(true, Ordering::Release);
+                }
+                self.app_grab = true;
+            }
+            self.app_buttons(old, ev.wheel);
+            return;
+        }
+        if !self.parked {
+            self.parked = true;
+            ponte::send(Ev::Motion(0, 0));
+        }
+        if ev.wheel != 0 {
+            let i = self.index_of(Kind::Browser);
+            if over == Some(i) {
+                self.browser_scroll(ev.wheel * 3);
+                DIRTY.store(true, Ordering::Release);
+            }
+        }
         if !pressed {
             return;
         }
-        for (bx, by, kind, _) in self.dock_buttons() {
-            if self.mx >= bx && self.mx < bx + BTN_W && self.my >= by && self.my < by + DOCK_H - 16 {
-                let i = self.index_of(kind);
-                let top = self.order.last() == Some(&i);
-                if self.windows[i].visible && top {
-                    self.windows[i].visible = false;
+        DIRTY.store(true, Ordering::Release);
+        if bars {
+            // Un clic fuori chiude i menu aperti delle applicazioni.
+            self.dismiss();
+            if let Some(d) = self.dock_items().into_iter().find(|d| self.in_dock(d)) {
+                let i = d.win;
+                if self.windows[i].visible && self.top() == Some(i) {
+                    self.minimize(i);
                 } else {
                     self.windows[i].visible = true;
                     self.windows[i].stale = true;
                     self.raise(i);
                 }
-                return;
-            }
-        }
-        for &i in self.order.clone().iter().rev() {
-            let win = &self.windows[i];
-            if !win.visible || !win.contains(self.mx, self.my) {
-                continue;
-            }
-            let (cx, cy) = win.close_center();
-            let (wx, wy) = (win.x, win.y);
-            self.raise(i);
-            if (self.mx - cx).pow(2) + (self.my - cy).pow(2) <= 64 {
-                self.windows[i].visible = false;
-            } else if self.my < wy + TITLE {
-                self.drag = Some((i, self.mx - wx, self.my - wy));
-            } else {
-                let (lx, ly) = (self.mx - wx - 1, self.my - wy - TITLE);
-                let hit = self.windows[i].hits.iter().find(|h| lx >= h.x && lx < h.x + h.w && ly >= h.y && ly < h.y + h.h).map(|h| h.a);
-                if let Some(a) = hit {
-                    self.act(a);
-                }
+                self.sync_focus();
             }
             return;
+        }
+        let Some(i) = over else {
+            self.dismiss();
+            return;
+        };
+        let win = &self.windows[i];
+        let near = |(cx, cy): (i32, i32)| (self.mx - cx).pow(2) + (self.my - cy).pow(2) <= 81;
+        let (wx, wy, xid, app) = (win.x, win.y, win.xid, win.is_app());
+        let (c, m, r) = (near(win.close_center()), app && near(win.min_center()), app && near(win.max_center()));
+        self.dismiss();
+        self.raise(i);
+        self.sync_focus();
+        let now = interrupts::uptime_ms();
+        let edge = self.edge_at(i);
+        if c {
+            self.close(i);
+        } else if m {
+            self.minimize(i);
+            self.sync_focus();
+        } else if r {
+            ponte::send(Ev::ToggleMax(xid));
+        } else if edge != 0 {
+            self.start_drag(xid, edge);
+        } else if self.my < wy + TITLE {
+            if app {
+                if self.title_click.0 == i && now - self.title_click.1 < 400 {
+                    ponte::send(Ev::ToggleMax(xid));
+                    self.title_click = (usize::MAX, 0);
+                } else {
+                    self.title_click = (i, now);
+                    self.start_drag(xid, 0);
+                }
+            } else {
+                self.drag = Some((i, self.mx - wx, self.my - wy));
+            }
+        } else {
+            let (lx, ly) = (self.mx - wx - 1, self.my - wy - TITLE);
+            let hit = self.windows[i].hits.iter().find(|h| lx >= h.x && lx < h.x + h.w && ly >= h.y && ly < h.y + h.h).map(|h| h.a);
+            if let Some(a) = hit {
+                self.act(a);
+            }
+        }
+    }
+
+    fn in_dock(&self, d: &DockItem) -> bool {
+        let y = self.fb.h as i32 - DOCK_H + 8;
+        self.mx >= d.x && self.mx < d.x + d.w && self.my >= y && self.my < y + DOCK_H - 16
+    }
+
+    /// Se un'applicazione ha un menu aperto, un clic altrove deve chiuderlo.
+    fn dismiss(&mut self) {
+        if self.windows.iter().any(|w| w.xid != 0 && w.visible && w.flags & F_OVERRIDE != 0) {
+            for (x, y, p) in [(1, 1, true), (1, 1, false)] {
+                ponte::send(Ev::Motion(x, y));
+                ponte::send(Ev::Button(1, p));
+            }
+        }
+    }
+
+    fn app_buttons(&self, old: (bool, bool, bool), wheel: i32) {
+        let b = self.buttons;
+        for (n, was, is) in [(1, old.0, b.0), (2, old.1, b.1), (3, old.2, b.2)] {
+            if was != is {
+                ponte::send(Ev::Button(n, is));
+            }
+        }
+        for _ in 0..wheel.abs() {
+            let n = if wheel > 0 { 5 } else { 4 };
+            ponte::send(Ev::Button(n, true));
+            ponte::send(Ev::Button(n, false));
         }
     }
 
@@ -973,7 +1412,8 @@ impl Gui {
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
                 Kind::Processes => draw_processes(&mut self.windows[i].content),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
-                Kind::Terminal => {}
+                Kind::Apps => draw_apps(&mut self.windows[i].content, &mut hits),
+                Kind::Terminal | Kind::App => {}
             }
             self.windows[i].hits = hits;
         }
@@ -981,96 +1421,153 @@ impl Gui {
 
     fn draw_window(back: &mut Canvas, win: &Window, focused: bool) {
         let (x, y, w, h) = (win.x, win.y, win.w(), win.h());
-        back.fill_alpha(x + 6, y + 8, w, h, 0, 70);
-        back.round_rect(x, y, w, h, 8, C_BORDER);
-        let tc = if focused { C_TITLE_ON } else { C_TITLE_OFF };
-        back.round_rect(x + 1, y + 1, w - 2, TITLE, 7, tc);
-        back.fill(x + 1, y + TITLE - 6, w - 2, 6, tc);
-        if focused {
-            back.fill(x + 12, y + TITLE - 2, 28, 2, settings::accent());
-        }
-        let tw = text_width(win.title);
-        back.text(x + (w - tw) / 2, y + (TITLE - FONT_H as i32) / 2, win.title, if focused { C_TEXT } else { C_DIM });
-        let (cx, cy) = win.close_center();
-        for yy in -6..=6 {
-            for xx in -6..=6 {
-                if xx * xx + yy * yy <= 36 {
-                    back.put(cx + xx, cy + yy, if focused { C_CLOSE } else { C_BORDER });
+        if win.frame() {
+            back.fill_alpha(x + 6, y + 8, w, h, 0, 70);
+            back.round_rect(x, y, w, h, 8, C_BORDER);
+            let tc = if focused { C_TITLE_ON } else { C_TITLE_OFF };
+            back.round_rect(x + 1, y + 1, w - 2, TITLE, 7, tc);
+            back.fill(x + 1, y + TITLE - 6, w - 2, 6, tc);
+            if focused {
+                back.fill(x + 12, y + TITLE - 2, 28, 2, settings::accent());
+            }
+            let room = ((w - if win.is_app() { 170 } else { 70 }) / crate::gfx::FONT_W as i32).max(3) as usize;
+            let title = head(&win.title, room);
+            back.text(x + (w - text_width(&title)) / 2, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT } else { C_DIM });
+            let mut dot = |(cx, cy): (i32, i32), col: u32| {
+                for yy in -6..=6 {
+                    for xx in -6..=6 {
+                        if xx * xx + yy * yy <= 36 {
+                            back.put(cx + xx, cy + yy, if focused { col } else { C_BORDER });
+                        }
+                    }
+                }
+            };
+            dot(win.close_center(), C_CLOSE);
+            if win.is_app() {
+                dot(win.min_center(), C_WARN);
+                if win.flags & F_FIXED == 0 {
+                    dot(win.max_center(), C_OK);
                 }
             }
         }
-        back.blit(&win.content, x + 1, y + TITLE);
+        let (cx, cy) = win.origin();
+        if !win.is_app() {
+            back.blit(&win.content, cx, cy);
+            return;
+        }
+        // I pixel dell'applicazione stanno nello schermo del server X, alla stessa posizione.
+        if let Some(s) = ponte::SCREEN.lock().as_ref() {
+            let (x0, y0) = (cx.max(0), cy.max(0));
+            let (x1, y1) = ((cx + win.cw).min(s.w), (cy + win.ch).min(s.h));
+            if x0 < x1 && y0 < y1 {
+                back.blit_raw(unsafe { s.px.add(y0 as usize * s.stride + x0 as usize) }, s.stride, x1 - x0, y1 - y0, x0, y0);
+            }
+        }
     }
 
-    fn render(&mut self) {
+    /// Ridisegna la zona `r` dello schermo.
+    fn render(&mut self, r: (i32, i32, i32, i32)) {
         let (w, h) = (self.fb.w as i32, self.fb.h as i32);
+        let r = (r.0.clamp(0, w), r.1.clamp(0, h), r.2.clamp(0, w), r.3.clamp(0, h));
+        if r.0 >= r.2 || r.1 >= r.3 {
+            return;
+        }
         let style = SETTINGS.lock().wallpaper;
         if style != self.wallpaper_style {
             self.wallpaper = wallpaper(self.fb.w, self.fb.h, style);
             self.wallpaper_style = style;
         }
         self.redraw_stale();
-        self.back.px.copy_from_slice(&self.wallpaper.px);
-        let top = self.order.last().copied();
+        self.back.clip = r;
+        let top = self.top();
+        let full = self.fullscreen();
+        if !full {
+            self.back.blit(&self.wallpaper, 0, 0);
+        }
         for &i in &self.order {
-            if self.windows[i].visible {
-                Self::draw_window(&mut self.back, &self.windows[i], Some(i) == top);
+            let win = &self.windows[i];
+            let hit = win.x < r.2 && win.y < r.3 && win.x + win.w() + 6 > r.0 && win.y + win.h() + 8 > r.1;
+            if win.visible && hit && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
+                Self::draw_window(&mut self.back, win, Some(i) == top);
             }
         }
-        let acc = settings::accent();
-        self.back.fill_alpha(0, 0, w, TOPBAR, C_TOP, 220);
-        self.back.text(12, 6, "OS Universale", acc);
-        let clock = if SETTINGS.lock().real_clock {
-            let t = rtc::now();
-            format!("{:02}/{:02}/{}  {:02}:{:02}", t.day, t.month, t.year, t.hour, t.minute)
-        } else {
-            let ms = interrupts::uptime_ms();
-            format!("acceso da {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
-        };
-        let cw = text_width(&clock);
-        self.back.text(w - cw - 12, 6, &clock, C_TEXT);
-        let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
-        let info = format!("{}{}", if installed { "installato su disco" } else { "dal CD" }, if admin { "  -  amministratore" } else { "" });
-        self.back.text(w / 2 - text_width(&info) / 2, 6, &info, if admin { C_WARN } else { C_DIM });
-        let buttons = self.dock_buttons();
-        let dx = buttons[0].0 - 10;
-        let dw = 5 * BTN_W + 32 + 20;
-        self.back.fill_alpha(dx, h - DOCK_H, dw, DOCK_H - 4, C_TOP, 200);
-        for (bx, by, kind, label) in buttons {
-            let i = self.index_of(kind);
-            let on = self.windows[i].visible;
-            let hover = self.mx >= bx && self.mx < bx + BTN_W && self.my >= by && self.my < by + DOCK_H - 16;
-            self.back.round_rect(bx, by, BTN_W, DOCK_H - 16, 6, if hover { C_TITLE_ON } else { C_TITLE_OFF });
-            let lw = text_width(label);
-            self.back.text(bx + (BTN_W - lw) / 2, by + 6, label, if on { C_TEXT } else { C_DIM });
-            if on {
-                self.back.fill(bx + BTN_W / 2 - 8, by + DOCK_H - 19, 16, 2, acc);
+        if !full {
+            self.draw_bars(r);
+            // I menu delle applicazioni possono coprire le barre.
+            for &i in &self.order {
+                if self.windows[i].visible && self.windows[i].flags & F_OVERRIDE != 0 {
+                    Self::draw_window(&mut self.back, &self.windows[i], false);
+                }
             }
         }
         if self.mouse_ok {
             for (dy, row) in CURSOR.iter().enumerate() {
-                for (dx, ch) in row.chars().enumerate() {
+                for (dx, ch) in row.bytes().enumerate() {
                     let c = match ch {
-                        'X' => 0x000000,
-                        '.' => 0xFFFFFF,
+                        b'X' => 0x000000,
+                        b'.' => 0xFFFFFF,
                         _ => continue,
                     };
                     self.back.put(self.mx + dx as i32, self.my + dy as i32, c);
                 }
             }
+            self.cursor_at = (self.mx, self.my);
         }
-        self.present();
+        self.back.clip = (0, 0, w, h);
+        self.present(r);
     }
 
-    fn present(&mut self) {
+    fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
+        let (w, h) = (self.fb.w as i32, self.fb.h as i32);
+        let acc = settings::accent();
+        if r.1 < TOPBAR {
+            self.back.fill_alpha(0, 0, w, TOPBAR, C_TOP, 220);
+            self.back.text(12, 6, "OS Universale", acc);
+            let clock = if SETTINGS.lock().real_clock {
+                let t = crate::time::civil(crate::time::real_s());
+                format!("{:02}/{:02}/{}  {:02}:{:02}", t.day, t.month, t.year, t.hour, t.minute)
+            } else {
+                let ms = interrupts::uptime_ms();
+                format!("acceso da {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
+            };
+            let cw = text_width(&clock);
+            self.back.text(w - cw - 12, 6, &clock, C_TEXT);
+            let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
+            let (info, col) = if self.toast.1 > interrupts::uptime_ms() {
+                (self.toast.0.clone(), C_WARN)
+            } else {
+                (format!("{}{}", if installed { "installato su disco" } else { "dal CD" }, if admin { "  -  amministratore" } else { "" }), if admin { C_WARN } else { C_DIM })
+            };
+            self.back.text(w / 2 - text_width(&info) / 2, 6, &info, col);
+        }
+        if r.3 > h - DOCK_H {
+            let items = self.dock_items();
+            let dx = items[0].x - 10;
+            let dw = items.last().map(|d| d.x + d.w).unwrap_or(0) + 10 - dx;
+            self.back.fill_alpha(dx, h - DOCK_H, dw, DOCK_H - 4, C_TOP, 200);
+            let by = h - DOCK_H + 8;
+            for (k, d) in items.iter().enumerate() {
+                let win = &self.windows[d.win];
+                self.back.round_rect(d.x, by, d.w, DOCK_H - 16, 6, if self.hover == k { C_TITLE_ON } else { C_TITLE_OFF });
+                let label = head(&d.label, ((d.w - 8) / crate::gfx::FONT_W as i32).max(1) as usize);
+                self.back.text(d.x + (d.w - text_width(&label)) / 2, by + 6, &label, if win.is_app() { acc } else if win.visible { C_TEXT } else { C_DIM });
+                if win.visible {
+                    self.back.fill(d.x + d.w / 2 - 8, by + DOCK_H - 19, 16, 2, acc);
+                }
+            }
+        }
+    }
+
+    fn present(&mut self, r: (i32, i32, i32, i32)) {
         let fb = &self.fb;
         let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0);
-        for y in 0..fb.h {
-            let src = &self.back.px[y * fb.w..(y + 1) * fb.w];
+        let (x0, x1) = (r.0 as usize, r.2 as usize);
+        for y in r.1 as usize..r.3 as usize {
+            let src = &self.back.px[y * fb.w + x0..y * fb.w + x1];
             unsafe {
-                let row = fb.base.add(y * fb.pitch);
+                let row = fb.base.add(y * fb.pitch + x0 * fb.bpp);
                 if fast {
-                    core::ptr::copy_nonoverlapping(src.as_ptr() as *const u8, row, fb.w * 4);
+                    core::ptr::copy_nonoverlapping(src.as_ptr() as *const u8, row, src.len() * 4);
                 } else {
                     for (x, &p) in src.iter().enumerate() {
                         let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
@@ -1084,6 +1581,38 @@ impl Gui {
             }
         }
     }
+}
+
+/// Un byte dalla tastiera: true se lo riceve un'applicazione o e' una scorciatoia del desktop.
+pub fn on_scancode(sc: u8) -> bool {
+    let r = without_interrupts(|| GUI.lock().as_mut().map(|g| g.scancode(sc)).unwrap_or(false));
+    ponte::flush();
+    r
+}
+
+// ---------------- Applicazioni ----------------
+
+fn draw_apps(c: &mut Canvas, hits: &mut Vec<Hit>) {
+    hits.clear();
+    c.fill(0, 0, c.w as i32, c.h as i32, C_PANEL);
+    let (tw, th) = ((c.w as i32 - 40) / 4, 92);
+    let mut y = 12;
+    for group in ["Applicazioni", "Programmi Windows"] {
+        y = heading(c, 20, y, group);
+        let mut n = 0;
+        for (i, a) in launch::APPS.iter().enumerate().filter(|(_, a)| a.group == group) {
+            let (x, yy) = (20 + n % 4 * tw, y + n / 4 * th);
+            c.round_rect(x + (tw - 44) / 2, yy + 4, 44, 44, 10, a.color);
+            let l = text_width(a.letter);
+            c.text(x + (tw - l) / 2, yy + 18, a.letter, 0xFFFFFF);
+            c.text(x + (tw - l) / 2 + 1, yy + 18, a.letter, 0xFFFFFF);
+            c.text(x + (tw - text_width(a.name)) / 2, yy + 54, a.name, C_TEXT);
+            hits.push(Hit { x: x + 4, y: yy, w: tw - 8, h: th - 14, a: Action::Launch(i) });
+            n += 1;
+        }
+        y += (n + 3) / 4 * th + 4;
+    }
+    c.text(20, c.h as i32 - 26, "I file .exe, .msi, .pdf, i video e i documenti si aprono con doppio clic in Esplora.", C_DIM);
 }
 
 /// Un tasto premuto. Se in primo piano c'e' il Navigatore lo riceve lui (true);
@@ -1113,10 +1642,11 @@ pub fn poll() {
     without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
+        g.app_messages();
         while let Some(ev) = g.decoder.next() {
             g.handle_mouse(ev);
-            DIRTY.store(true, Ordering::Release);
         }
+        g.sync_focus();
         let now = interrupts::uptime_ms();
         if busy {
             g.stale(Kind::Panel);
@@ -1128,12 +1658,51 @@ pub fn poll() {
             g.stale(Kind::Panel);
             DIRTY.store(true, Ordering::Release);
         }
-        if DIRTY.load(Ordering::Acquire) && now >= g.last_render + 20 {
-            DIRTY.store(false, Ordering::Release);
+        if now < g.last_render + 16 {
+            return;
+        }
+        let (w, h) = (g.fb.w as i32, g.fb.h as i32);
+        if DIRTY.swap(false, Ordering::AcqRel) {
+            g.damage = None;
             g.last_render = now;
-            g.render();
+            g.render((0, 0, w, h));
+            return;
+        }
+        if let Some(d) = g.damage.take() {
+            g.last_render = now;
+            g.render(d);
+        }
+        let (cx, cy) = g.cursor_at;
+        if (cx, cy) != (g.mx, g.my) {
+            g.last_render = now;
+            // Vecchia e nuova posizione del puntatore: insieme se vicine, altrimenti separate.
+            if (cx - g.mx).abs() < 60 && (cy - g.my).abs() < 60 {
+                g.render((cx.min(g.mx), cy.min(g.my), cx.max(g.mx) + 13, cy.max(g.my) + 19));
+            } else {
+                g.render((cx, cy, cx + 13, cy + 19));
+                g.render((g.mx, g.my, g.mx + 13, g.my + 19));
+            }
         }
     });
+    ponte::flush();
+    // Avvio delle applicazioni, fuori dal blocco del desktop.
+    let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
+    for cmd in todo {
+        let v: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
+        if let Err(e) = launch::start(&v, "/home/utente", None, None, &[], 1000) {
+            message(&format!("Non riuscito: {e}"));
+        }
+    }
+}
+
+/// Avviso temporaneo nella barra in alto.
+pub fn message(t: &str) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            g.toast = (String::from(t), interrupts::uptime_ms() + 7000);
+        }
+    });
+    DIRTY.store(true, Ordering::Release);
 }
 
 // ---------------- Navigatore ----------------

@@ -2,7 +2,6 @@
 //! Sono le schede virtuali predefinite di VirtualBox (82540EM), VMware (82545EM,
 //! 82574L) e QEMU (82540EM). Funziona a polling, con anelli di descrittori in DMA.
 
-use crate::memory::FRAMES;
 use crate::paging::{map_mmio, phys_to_virt};
 use crate::pci;
 use alloc::string::String;
@@ -31,8 +30,8 @@ const MTA: usize = 0x5200;
 const RAL: usize = 0x5400;
 const RAH: usize = 0x5404;
 
-const NRX: usize = 64;
-const NTX: usize = 64;
+const NRX: usize = 256;
+const NTX: usize = 256;
 const BUF: usize = 2048;
 
 #[repr(C)]
@@ -95,9 +94,7 @@ pub fn supported(d: &pci::Device) -> Option<&'static str> {
 }
 
 fn dma_page() -> Option<u64> {
-    let p = FRAMES.lock().alloc()?;
-    unsafe { core::ptr::write_bytes(phys_to_virt(p), 0, 4096) };
-    Some(p)
+    crate::memory::alloc_zeroed()
 }
 
 impl E1000 {

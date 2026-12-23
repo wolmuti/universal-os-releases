@@ -1,0 +1,2649 @@
+//! Chiamate di sistema con numeri e convenzioni di Linux x86_64.
+
+use crate::errno::*;
+use crate::file::{self, *};
+use crate::fs::{self, Dev, Kind, Node, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK};
+use crate::mm::{self, PROT_WRITE, Vma, get, put, read_cstr, read_vec};
+use crate::pipe::Pipe;
+use crate::process::{self, NO_DEADLINE, PosixTimer, Process, Regs, WaitQueue, Wake, begin_wait, block, cur_proc, current, proc};
+use crate::signal::{self, SigInfo};
+use crate::smp::Bkl;
+use crate::time::{mono_ns, real_ns};
+use crate::{elf, futex, gdt, memory, paging, socket};
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
+use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+type R = Result<u64, i32>;
+const AT_FDCWD: i32 = -100;
+const AT_EMPTY_PATH: u32 = 0x1000;
+const NS: u64 = 1_000_000_000;
+
+/// Registro delle chiamate sulla seriale (comando `traccia`).
+pub static TRACE: AtomicBool = AtomicBool::new(false);
+static UNKNOWN: Bkl<[u64; 8]> = Bkl::new([0; 8]);
+
+pub fn dispatch(regs: &mut Regs) {
+    let nr = regs.orig;
+    let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
+    if TRACE.load(Ordering::Relaxed) {
+        crate::serial_log(format_args!("[{}] {} {:x} {:x} {:x} {:x} {:x} {:x}", current().tid, nr, a[0], a[1], a[2], a[3], a[4], a[5]));
+    }
+    let r = match nr {
+        15 => {
+            if signal::sigreturn(regs).is_err() {
+                process::exit_group(11);
+            }
+            regs.vector = 0;
+            return;
+        }
+        56 => clone(regs, a[0], a[1], a[2], a[3], a[4]),
+        57 => clone(regs, 17, 0, 0, 0, 0),
+        58 => clone(regs, 0x4111, 0, 0, 0, 0),
+        59 => return exec(regs, AT_FDCWD, a[0], a[1], a[2], 0),
+        322 => return exec(regs, a[0] as i32, a[1], a[2], a[3], a[4] as u32),
+        _ => call(nr, a),
+    };
+    regs.rax = match r {
+        Ok(v) => v,
+        Err(e) => -(e as i64) as u64,
+    };
+    if TRACE.load(Ordering::Relaxed) {
+        crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.rax));
+    }
+}
+
+/// int 0x80 dai programmi a 64 bit: Wine lo usa solo per set_thread_area.
+pub fn int80(regs: &mut Regs) {
+    regs.rax = match regs.rax as u32 {
+        243 => match set_thread_area(regs.rbx & 0xFFFF_FFFF) {
+            Ok(_) => 0,
+            Err(e) => -(e as i64) as u64,
+        },
+        _ => -(ENOSYS as i64) as u64,
+    };
+}
+
+fn set_thread_area(p: u64) -> R {
+    let mut d: [u32; 4] = get(p)?;
+    let t = current();
+    if d[0] == u32::MAX {
+        let i = (0..3).find(|&i| t.tls[i] == 0).ok_or(ESRCH)?;
+        d[0] = (gdt::TLS_FIRST + i) as u32;
+        put(p, d[0])?;
+    }
+    let i = (d[0] as usize).wrapping_sub(gdt::TLS_FIRST);
+    if i >= 3 {
+        return Err(EINVAL);
+    }
+    let (base, limit, f) = (d[1] as u64, d[2] as u64, d[3] as u64);
+    // f: bit0 32 bit, 1-2 tipo, 3 sola lettura, 4 limite in pagine, 5 assente, 6 utilizzabile
+    let empty = f & 0x28 == 0x28 && base == 0 && limit == 0;
+    t.tls[i] = if empty {
+        0
+    } else {
+        let ty = 0x10 | (f >> 1 & 3) << 2 | (!f >> 3 & 1) << 1 | 1;
+        limit & 0xFFFF | (base & 0xFF_FFFF) << 16 | ty << 40 | 3 << 45 | (!f >> 5 & 1) << 47 | (limit >> 16 & 0xF) << 48 | (f >> 6 & 1) << 52 | (f & 1) << 54 | (f >> 4 & 1) << 55 | (base >> 24 & 0xFF) << 56
+    };
+    gdt::load_tls(&t.tls);
+    Ok(0)
+}
+
+/// Piccola area del processo, una per thread, per ricomporre dati prima di spedirli.
+pub fn scratch(len: usize) -> Result<u64, i32> {
+    let size = 0x11000u64;
+    if len as u64 > size {
+        return Err(EMSGSIZE);
+    }
+    let a = mm::MMAP_TOP + current().slot as u64 * size;
+    let m = proc().mm.as_ref().ok_or(EFAULT)?.g();
+    if m.find(a).is_none() {
+        m.insert(a, Vma { end: a + size, prot: 3, shared: false, node: None, grows: false });
+    }
+    Ok(a)
+}
+
+fn path(a: u64) -> Result<String, i32> {
+    let v = read_cstr(a, 4096)?;
+    Ok(match String::from_utf8(v) {
+        Ok(s) => s,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    })
+}
+fn base(fd: i32, p: &str) -> Result<Arc<Node>, i32> {
+    if p.starts_with('/') || fd == AT_FDCWD {
+        return Ok(proc().cwd.clone());
+    }
+    file::get(fd)?.node().cloned().ok_or(ENOTDIR)
+}
+fn find(fd: i32, p: &str, follow: bool) -> Result<Arc<Node>, i32> {
+    fs::walk(&base(fd, p)?, p, follow)?.node.ok_or(ENOENT)
+}
+fn secs(ts: [i64; 2]) -> Result<u64, i32> {
+    if ts[0] < 0 || ts[1] < 0 || ts[1] >= NS as i64 {
+        return Err(EINVAL);
+    }
+    Ok((ts[0] as u64).saturating_mul(NS).saturating_add(ts[1] as u64))
+}
+fn rel(a: u64) -> Result<u64, i32> {
+    if a == 0 {
+        return Ok(NO_DEADLINE);
+    }
+    let t = secs(get(a)?)?;
+    Ok(if t == 0 { 0 } else { mono_ns().saturating_add(t) })
+}
+fn ts(v: u64) -> [u64; 2] {
+    [v / NS, v % NS]
+}
+
+fn call(nr: u64, a: [u64; 6]) -> R {
+    let (fd, fd2) = (a[0] as i32, a[1] as i32);
+    let ok = Ok(0);
+    match nr {
+        0 => rw(fd, a[1], a[2] as usize, None, false),
+        1 => rw(fd, a[1], a[2] as usize, None, true),
+        2 => open(AT_FDCWD, a[0], a[1] as u32, a[2] as u32),
+        3 => {
+            if let Ok(f) = file::get(fd) {
+                if let Some(n) = f.node() {
+                    unlock_pid(n.ino);
+                }
+            }
+            file::close(fd).map(|_| 0)
+        }
+        4 => stat_out(&find(AT_FDCWD, &path(a[0])?, true)?, a[1]),
+        5 => fstat(fd, a[1]),
+        6 => stat_out(&find(AT_FDCWD, &path(a[0])?, false)?, a[1]),
+        7 => poll(a[0], a[1] as usize, if (a[2] as i32) < 0 { NO_DEADLINE } else if a[2] == 0 { 0 } else { mono_ns() + a[2] * 1_000_000 }),
+        8 => lseek(fd, a[1] as i64, a[2] as u32),
+        9 => mmap(a[0], a[1], a[2] as u32, a[3] as u32, a[4] as i32, a[5]),
+        10 => {
+            let (s, e) = range(a[0], a[1])?;
+            if s == e {
+                return ok;
+            }
+            let m = proc().mm.as_ref().unwrap().g();
+            let mut prot = a[2] as u32 & 7;
+            let mut s = s;
+            if a[2] & 0x0100_0000 != 0 {
+                s = m.find(s).ok_or(ENOMEM)?.0; // PROT_GROWSDOWN
+            }
+            if prot != 0 {
+                prot |= 1;
+            }
+            if m.protect(s, e, prot) { ok } else { Err(ENOMEM) }
+        }
+        11 => {
+            let (s, e) = range(a[0], a[1])?;
+            if s == e {
+                return Err(EINVAL);
+            }
+            proc().mm.as_ref().unwrap().g().unmap(s, e);
+            ok
+        }
+        12 => brk(a[0]),
+        13 => {
+            let s = a[0] as i32;
+            if !(1..=64).contains(&s) || a[1] != 0 && (s == 9 || s == 19) {
+                return Err(EINVAL);
+            }
+            let act = &mut proc().actions.g()[s as usize];
+            let old = *act;
+            if a[1] != 0 {
+                let n: [u64; 4] = get(a[1])?;
+                *act = signal::Action { handler: n[0], flags: n[1], restorer: n[2], mask: n[3] };
+            }
+            if a[2] != 0 {
+                put(a[2], [old.handler, old.flags, old.restorer, old.mask])?;
+            }
+            ok
+        }
+        14 => {
+            let t = current();
+            let old = t.sigmask;
+            if a[1] != 0 {
+                let s: u64 = get(a[1])?;
+                t.sigmask = match a[0] {
+                    0 => old | s,
+                    1 => old & !s,
+                    2 => s,
+                    _ => return Err(EINVAL),
+                } & !(1 << 8 | 1 << 18);
+            }
+            if a[2] != 0 {
+                put(a[2], old)?;
+            }
+            ok
+        }
+        16 => ioctl(fd, a[1] as u32, a[2]),
+        17 => rw(fd, a[1], a[2] as usize, Some(a[3]), false),
+        18 => rw(fd, a[1], a[2] as usize, Some(a[3]), true),
+        19 => vec(fd, a[1], a[2] as usize, None, false),
+        20 => vec(fd, a[1], a[2] as usize, None, true),
+        295 | 327 => vec(fd, a[1], a[2] as usize, if a[3] as i64 == -1 { None } else { Some(a[3]) }, false),
+        296 | 328 => vec(fd, a[1], a[2] as usize, if a[3] as i64 == -1 { None } else { Some(a[3]) }, true),
+        21 => access(AT_FDCWD, a[0], a[1] as u32, 0),
+        269 => access(fd, a[1], a[2] as u32, 0),
+        439 => access(fd, a[1], a[2] as u32, a[3] as u32),
+        22 => pipe(a[0], 0),
+        293 => pipe(a[0], a[1] as u32),
+        23 => {
+            let dl = if a[4] == 0 {
+                NO_DEADLINE
+            } else {
+                let t: [u64; 2] = get(a[4])?;
+                let v = t[0] * NS + t[1] * 1000;
+                if v == 0 { 0 } else { mono_ns().saturating_add(v) }
+            };
+            select(a[0] as usize, a[1], a[2], a[3], dl)
+        }
+        270 => {
+            if a[5] != 0 {
+                let m: [u64; 2] = get(a[5])?;
+                if m[0] != 0 {
+                    temp_mask(get(m[0])?);
+                }
+            }
+            select(a[0] as usize, a[1], a[2], a[3], rel(a[4])?)
+        }
+        271 => {
+            if a[3] != 0 {
+                temp_mask(get(a[3])?);
+            }
+            poll(a[0], a[1] as usize, rel(a[2])?)
+        }
+        24 => {
+            process::yield_now();
+            ok
+        }
+        25 => mremap(a[0], a[1], a[2], a[3] as u32, a[4]),
+        26 => ok, // msync: le pagine condivise sono quelle della cache
+        27 => {
+            let n = a[1].div_ceil(4096);
+            for i in 0..n {
+                let m = proc().mm.as_ref().unwrap().g();
+                if m.find(a[0] + i * 4096).is_none() {
+                    return Err(ENOMEM);
+                }
+                let p = paging::pte(m.pml4, a[0] + i * 4096, false, true).map(|e| *e & paging::P != 0).unwrap_or(false);
+                put(a[2] + i, p as u8)?;
+            }
+            ok
+        }
+        28 => {
+            let (s, e) = range(a[0], a[1])?;
+            let m = proc().mm.as_ref().unwrap().g();
+            match a[2] {
+                4 | 8 => {
+                    let l: Vec<(u64, u64)> = m.vmas.range(..e).filter(|(_, v)| v.end > s && !(v.shared && v.node.is_none())).map(|(k, v)| (s.max(*k), e.min(v.end))).collect();
+                    if a[2] == 8 && l.iter().any(|&(k, _)| m.find(k).map(|x| x.1.node.is_some()).unwrap_or(false)) {
+                        return Err(EINVAL);
+                    }
+                    for (x, y) in l {
+                        m.discard(x, y);
+                    }
+                    ok
+                }
+                0..=3 | 10..=21 => ok,
+                _ => Err(EINVAL),
+            }
+        }
+        29 => shmget(a[0] as i32, a[1], a[2] as u32),
+        30 => shmat(a[0] as u32, a[1], a[2] as u32),
+        31 => shmctl(a[0] as u32, a[1] as u32, a[2]),
+        67 => shmdt(a[0]),
+        32 => file::install(file::get(fd)?, false, 0).map(|x| x as u64),
+        33 | 292 => {
+            let f = file::get(fd)?;
+            if fd == fd2 {
+                return if nr == 33 { Ok(a[1]) } else { Err(EINVAL) };
+            }
+            if a[1] >= proc().rlimit[7].0 {
+                return Err(EBADF);
+            }
+            file::install_at(f, a[1] as usize, nr == 292 && a[2] as u32 & O_CLOEXEC != 0);
+            Ok(a[1])
+        }
+        34 => {
+            begin_wait();
+            block(NO_DEADLINE);
+            Err(EINTR)
+        }
+        35 => sleep(secs(get(a[0])?)?, a[1]),
+        230 => {
+            let t = secs(get(a[2])?)?;
+            if a[1] & 1 == 0 {
+                return sleep(t, a[3]);
+            }
+            let now = clock(a[0] as i32)?;
+            if t <= now {
+                return ok;
+            }
+            begin_wait();
+            while {
+                match block(mono_ns() + (t - now)) {
+                    Wake::Signal => return Err(ERESTART),
+                    Wake::Timeout => false,
+                    Wake::Event => clock(a[0] as i32)? < t,
+                }
+            } {
+                begin_wait();
+            }
+            ok
+        }
+        36 => {
+            put(a[1], itimer(None))?;
+            ok
+        }
+        37 => {
+            let o = itimer(Some([0, 0, a[0], 0]));
+            Ok(o[2] + (o[3] > 0) as u64)
+        }
+        38 => {
+            let v = if a[1] != 0 { get(a[1])? } else { [0; 4] };
+            if a[0] != 0 {
+                return ok; // ITIMER_VIRTUAL e PROF: accettati, mai scattati
+            }
+            let o = itimer(Some(v));
+            if a[2] != 0 {
+                put(a[2], o)?;
+            }
+            ok
+        }
+        39 => Ok(cur_proc().pid as u64),
+        40 => sendfile(fd, fd2, a[2], a[3] as usize),
+        326 => copy_range(fd, a[1], a[2] as i32, a[3], a[4] as usize),
+        41 => socket::socket(a[0] as u32, a[1] as u32, a[2] as u32),
+        42 => socket::connect(fd, a[1], a[2] as u32),
+        43 => socket::accept(fd, a[1], a[2], 0),
+        288 => socket::accept(fd, a[1], a[2], a[3] as u32),
+        44 => socket::sendto(fd, a[1], a[2] as usize, a[3] as u32, a[4], a[5] as u32),
+        45 => socket::recvfrom(fd, a[1], a[2] as usize, a[3] as u32, a[4], a[5]),
+        46 => socket::sendmsg(fd, a[1], a[2] as u32),
+        47 => socket::recvmsg(fd, a[1], a[2] as u32),
+        307 => {
+            let mut n = 0;
+            for i in 0..a[2].min(1024) {
+                match socket::sendmsg(fd, a[1] + i * 64, a[3] as u32) {
+                    Ok(k) => put(a[1] + i * 64 + 56, k as u32)?,
+                    Err(e) => return if n > 0 { Ok(n) } else { Err(e) },
+                }
+                n += 1;
+            }
+            Ok(n)
+        }
+        299 => {
+            let mut n = 0;
+            for i in 0..a[2].min(1024) {
+                // Dopo il primo messaggio non aspetta piu'.
+                match socket::recvmsg(fd, a[1] + i * 64, a[3] as u32 | if n > 0 { 0x40 } else { 0 }) {
+                    Ok(k) => put(a[1] + i * 64 + 56, k as u32)?,
+                    Err(e) => return if n > 0 { Ok(n) } else { Err(e) },
+                }
+                n += 1;
+            }
+            Ok(n)
+        }
+        48 => socket::shutdown(fd, a[1] as u32),
+        49 => socket::bind(fd, a[1], a[2] as u32),
+        50 => socket::listen(fd),
+        51 => socket::getname(fd, a[1], a[2], false),
+        52 => socket::getname(fd, a[1], a[2], true),
+        53 => socket::socketpair(a[0] as u32, a[1] as u32, a[3]),
+        54 => socket::setsockopt(fd, a[1] as u32, a[2] as u32, a[3], a[4] as u32),
+        55 => socket::getsockopt(fd, a[1] as u32, a[2] as u32, a[3], a[4]),
+        60 => process::exit_thread(a[0] as i32),
+        231 => process::exit_group((a[0] as i32 & 0xFF) << 8),
+        61 => wait4(a[0] as i32, a[1], a[2] as u32, a[3]),
+        247 => waitid(a[0] as u32, a[1] as i32, a[2], a[3] as u32),
+        62 => kill(a[0] as i32, a[1] as i32),
+        200 => tkill(None, a[0] as u32, a[1] as i32),
+        234 => tkill(Some(a[0] as u32), a[1] as u32, a[2] as i32),
+        129 | 297 => {
+            let (tid, s, p) = if nr == 129 { (None, a[1] as i32, a[2]) } else { (Some(a[1] as u32), a[2] as i32, a[3]) };
+            let raw: [u8; 128] = get(p)?;
+            let mut si = SigInfo::from_user(s);
+            si.code = i32::from_le_bytes(raw[8..12].try_into().unwrap());
+            si.value = u64::from_le_bytes(raw[24..32].try_into().unwrap());
+            if !(1..=64).contains(&s) {
+                return Err(EINVAL);
+            }
+            match tid {
+                Some(t) => signal::send_thread(process::by_tid(t).ok_or(ESRCH)?, si),
+                None => signal::send_process(&process::by_pid(a[0] as u32).ok_or(ESRCH)?, si),
+            }
+            ok
+        }
+        63 => {
+            let mut b = [0u8; 390];
+            for (i, s) in ["Linux", "universale", "6.8.0-osu", "#1 SMP PREEMPT OS Universale", "x86_64", "(none)"].iter().enumerate() {
+                b[i * 65..i * 65 + s.len()].copy_from_slice(s.as_bytes());
+            }
+            put(a[0], b)?;
+            ok
+        }
+        72 => fcntl(fd, a[1] as u32, a[2]),
+        73 => flock(fd, a[1] as u32),
+        74 | 75 => {
+            if let Some(n) = file::get(fd)?.node() {
+                n.flush_host()?;
+            }
+            ok
+        }
+        162 | 306 | 277 => ok,
+        76 => {
+            let n = find(AT_FDCWD, &path(a[0])?, true)?;
+            writable(&n)?;
+            n.prepare()?;
+            n.truncate(a[1]);
+            n.flush_host()?;
+            ok
+        }
+        77 => {
+            let f = file::get(fd)?;
+            let n = f.node().ok_or(EINVAL)?;
+            if !f.writable() {
+                return Err(EINVAL);
+            }
+            n.truncate(a[1]);
+            ok
+        }
+        285 => {
+            let f = file::get(fd)?;
+            let n = f.node().ok_or(ENODEV)?;
+            let end = a[2].checked_add(a[3]).ok_or(EFBIG)?;
+            match a[1] {
+                0 => {
+                    if end > n.size() {
+                        n.truncate(end);
+                    }
+                    ok
+                }
+                1 => ok,
+                3 => {
+                    let z = [0u8; 4096];
+                    let e = end.min(n.size());
+                    let mut o = a[2];
+                    while o < e {
+                        let k = (e - o).min(4096);
+                        n.write_at(o, &z[..k as usize])?;
+                        o += k;
+                    }
+                    ok
+                }
+                _ => Err(EOPNOTSUPP),
+            }
+        }
+        78 | 217 => getdents(fd, a[1], a[2] as usize, nr == 217),
+        79 => {
+            let p = proc().cwd.path();
+            if p.len() + 1 > a[1] as usize {
+                return Err(ERANGE);
+            }
+            mm::copy_out(a[0], p.as_bytes())?;
+            put(a[0] + p.len() as u64, 0u8)?;
+            Ok(p.len() as u64 + 1)
+        }
+        80 | 81 => {
+            let n = if nr == 80 { find(AT_FDCWD, &path(a[0])?, true)? } else { file::get(fd)?.node().cloned().ok_or(ENOTDIR)? };
+            if !n.is_dir() {
+                return Err(ENOTDIR);
+            }
+            if !fs::may(&n, proc().uid, 1) {
+                return Err(EACCES);
+            }
+            proc().cwd = n;
+            ok
+        }
+        82 => rename(AT_FDCWD, a[0], AT_FDCWD, a[1], 0),
+        264 => rename(fd, a[1], a[2] as i32, a[3], 0),
+        316 => rename(fd, a[1], a[2] as i32, a[3], a[4] as u32),
+        83 => mkdir(AT_FDCWD, a[0], a[1] as u32),
+        258 => mkdir(fd, a[1], a[2] as u32),
+        84 => unlink(AT_FDCWD, a[0], true),
+        87 => unlink(AT_FDCWD, a[0], false),
+        263 => unlink(fd, a[1], a[2] & 0x200 != 0),
+        85 => open(AT_FDCWD, a[0], O_CREAT | O_WRONLY | O_TRUNC, a[1] as u32),
+        257 => open(fd, a[1], a[2] as u32, a[3] as u32),
+        437 => {
+            let h: [u64; 3] = get(a[2])?;
+            open(fd, a[1], h[0] as u32, h[1] as u32)
+        }
+        86 => link(AT_FDCWD, a[0], AT_FDCWD, a[1], 0),
+        265 => link(fd, a[1], a[2] as i32, a[3], a[4] as u32),
+        88 => symlink(a[0], AT_FDCWD, a[1]),
+        266 => symlink(a[0], a[1] as i32, a[2]),
+        89 => readlink(AT_FDCWD, a[0], a[1], a[2] as usize),
+        267 => readlink(fd, a[1], a[2], a[3] as usize),
+        90 => chmod(&find(AT_FDCWD, &path(a[0])?, true)?, a[1] as u32),
+        91 => match file::get(fd)?.node() {
+            Some(n) => chmod(n, a[1] as u32),
+            None => ok,
+        },
+        268 | 452 => chmod(&find(fd, &path(a[1])?, true)?, a[2] as u32),
+        92 | 94 => chown(&find(AT_FDCWD, &path(a[0])?, nr == 92)?, a[1] as u32, a[2] as u32),
+        93 => match file::get(fd)?.node() {
+            Some(n) => chown(n, a[1] as u32, a[2] as u32),
+            None => ok,
+        },
+        260 => {
+            let p = path(a[1])?;
+            if p.is_empty() {
+                return ok;
+            }
+            chown(&find(fd, &p, a[4] & 0x100 == 0)?, a[2] as u32, a[3] as u32)
+        }
+        95 => {
+            let o = proc().umask;
+            proc().umask = a[0] as u32 & 0o777;
+            Ok(o as u64)
+        }
+        96 => {
+            if a[0] != 0 {
+                let t = real_ns();
+                put(a[0], [t / NS, t % NS / 1000])?;
+            }
+            if a[1] != 0 {
+                put(a[1], 0u64)?;
+            }
+            ok
+        }
+        97 => {
+            let l = proc().rlimit.get(a[0] as usize).ok_or(EINVAL)?;
+            put(a[1], [l.0, l.1])?;
+            ok
+        }
+        160 => {
+            *proc().rlimit.get_mut(a[0] as usize).ok_or(EINVAL)? = get(a[1])?;
+            ok
+        }
+        302 => {
+            let p = if a[0] == 0 { cur_proc().clone() } else { process::by_pid(a[0] as u32).ok_or(ESRCH)? };
+            let l = p.p.g().rlimit.get_mut(a[1] as usize).ok_or(EINVAL)?;
+            let old = *l;
+            if a[2] != 0 {
+                let n: [u64; 2] = get(a[2])?;
+                *l = (n[0], n[1]);
+            }
+            if a[3] != 0 {
+                put(a[3], [old.0, old.1])?;
+            }
+            ok
+        }
+        98 => {
+            let mut v = [0u64; 18];
+            let t: u64 = proc().threads.iter().filter_map(|&s| process::thread(s)).map(|t| t.cpu_ns).sum();
+            if a[0] as i32 != -1 {
+                v[0] = t / NS;
+                v[1] = t % NS / 1000;
+                v[4] = proc().mm.as_ref().map(|m| m.g().rss * 4).unwrap_or(0);
+            }
+            put(a[1], v)?;
+            ok
+        }
+        99 => {
+            let mut v = [0u64; 14];
+            v[0] = mono_ns() / NS;
+            v[4] = memory::total_pages() as u64 * 4096;
+            v[5] = memory::free_pages() as u64 * 4096 + fs::cached_pages() * 2048;
+            v[10] = process::PROCS.g().len() as u64;
+            v[13] = 1;
+            put(a[0], v)?;
+            ok
+        }
+        100 => {
+            if a[0] != 0 {
+                put(a[0], [current().cpu_ns / 10_000_000, 0, 0, 0])?;
+            }
+            Ok(mono_ns() / 10_000_000)
+        }
+        102 | 107 => Ok(proc().uid as u64),
+        104 | 108 => Ok(proc().gid as u64),
+        105 | 106 => if a[0] as u32 == proc().uid || proc().uid == 0 { proc().uid = a[0] as u32; ok } else { Err(EPERM) },
+        113 | 117 | 114 | 119 => {
+            let want = a[0] as u32;
+            if want != u32::MAX && proc().uid != 0 && want != if matches!(nr, 113 | 117) { proc().uid } else { proc().gid } {
+                return Err(EPERM);
+            }
+            ok
+        }
+        118 | 120 => {
+            let v = if nr == 118 { proc().uid } else { proc().gid };
+            for p in &a[..3] {
+                put(*p, v)?;
+            }
+            ok
+        }
+        115 => {
+            if a[0] > 0 {
+                put(a[1], proc().gid)?;
+            }
+            Ok(1)
+        }
+        116 => ok,
+        122 => Ok(proc().uid as u64),
+        123 => Ok(proc().gid as u64),
+        109 => {
+            let p = if a[0] == 0 { cur_proc().clone() } else { process::by_pid(a[0] as u32).ok_or(ESRCH)? };
+            p.p.g().pgid = if a[1] == 0 { p.pid } else { a[1] as u32 };
+            ok
+        }
+        110 => Ok(proc().ppid as u64),
+        111 => Ok(proc().pgid as u64),
+        121 => Ok(if a[0] == 0 { proc().pgid } else { process::by_pid(a[0] as u32).ok_or(ESRCH)?.p.g().pgid } as u64),
+        112 => {
+            let pid = cur_proc().pid;
+            (proc().sid, proc().pgid, proc().tty) = (pid, pid, None);
+            Ok(pid as u64)
+        }
+        124 => Ok(if a[0] == 0 { proc().sid } else { process::by_pid(a[0] as u32).ok_or(ESRCH)?.p.g().sid } as u64),
+        125 => {
+            let h: [u32; 2] = get(a[0])?;
+            if h[0] != 0x2008_0522 {
+                put(a[0], 0x2008_0522u32)?;
+                return if a[1] == 0 { ok } else { Err(EINVAL) };
+            }
+            if a[1] != 0 {
+                put(a[1], [0u32; 6])?;
+            }
+            ok
+        }
+        126 => ok,
+        127 => {
+            put(a[0], current().sig.set | proc().sig.set)?;
+            ok
+        }
+        128 => {
+            let set: u64 = get(a[0])?;
+            let dl = rel(a[2])?;
+            loop {
+                if let Some(s) = signal::dequeue(set) {
+                    if a[1] != 0 {
+                        mm::copy_out(a[1], &s.encode())?;
+                    }
+                    return Ok(s.signo as u64);
+                }
+                if dl == 0 {
+                    return Err(EAGAIN);
+                }
+                // Mentre aspetta, i segnali attesi devono poterlo svegliare.
+                let t = current();
+                let old = t.sigmask;
+                t.sigmask &= !set;
+                begin_wait();
+                let r = block(dl);
+                t.sigmask = old;
+                match r {
+                    Wake::Timeout => return Err(EAGAIN),
+                    Wake::Signal if (t.sig.set | proc().sig.set) & set == 0 => return Err(EINTR),
+                    _ => {}
+                }
+            }
+        }
+        130 => {
+            temp_mask(get(a[0])?);
+            begin_wait();
+            block(NO_DEADLINE);
+            Err(EINTR)
+        }
+        131 => {
+            let t = current();
+            let old = t.altstack;
+            let on = 0;
+            if a[0] != 0 {
+                let n: [u64; 3] = get(a[0])?;
+                t.altstack = if n[1] as u32 & 2 != 0 { (0, 0, 2) } else { (n[0], n[2], 0) };
+            }
+            if a[1] != 0 {
+                put(a[1], [old.0, if old.2 & 2 != 0 { 2 } else { on }, old.1])?;
+            }
+            ok
+        }
+        132 | 235 | 261 | 280 => utimes(nr, a),
+        133 => mknod(AT_FDCWD, a[0], a[1] as u32),
+        259 => mknod(fd, a[1], a[2] as u32),
+        135 => ok,
+        137 | 138 => {
+            if nr == 137 {
+                find(AT_FDCWD, &path(a[0])?, true)?;
+            } else {
+                file::get(fd)?;
+            }
+            let t = memory::total_pages() as u64;
+            put(a[1], [0xEF53u64, 4096, 8 << 20, 6 << 20, 6 << 20, 1 << 20, 1 << 19, t, 255, 4096, 0x20, 0, 0, 0, 0])?;
+            ok
+        }
+        140 => Ok(20),
+        141 | 142 | 144 | 251 | 314 => ok,
+        143 => {
+            put(a[1], 0u32)?;
+            ok
+        }
+        145 | 252 => ok,
+        146 => Ok(99),
+        147 => Ok(1),
+        148 => {
+            put(a[1], ts(4_000_000))?;
+            ok
+        }
+        315 => {
+            let mut v = [0u8; 48];
+            v[0] = 48;
+            mm::copy_out(a[1], &v)?;
+            ok
+        }
+        149 | 150 | 151 | 152 | 325 => ok, // mlock: non c'e' swap
+        157 => prctl(a),
+        158 => {
+            match a[0] {
+                0x1002 => {
+                    if a[1] >> 47 != 0 {
+                        return Err(EPERM);
+                    }
+                    current().fs_base = a[1];
+                    gdt::wrmsr(gdt::FS_BASE, a[1]);
+                }
+                0x1001 => {
+                    if a[1] >> 47 != 0 {
+                        return Err(EPERM);
+                    }
+                    current().gs_base = a[1];
+                    gdt::wrmsr(gdt::KERNEL_GS_BASE, a[1]);
+                }
+                0x1003 => put(a[1], gdt::rdmsr(gdt::FS_BASE))?,
+                0x1004 => put(a[1], gdt::rdmsr(gdt::KERNEL_GS_BASE))?,
+                _ => return Err(EINVAL),
+            }
+            ok
+        }
+        186 => Ok(current().tid as u64),
+        187 | 221 => ok,
+        188..=190 => Err(EOPNOTSUPP),
+        191..=193 => Err(ENODATA),
+        194..=196 => ok,
+        197..=199 => Err(ENODATA),
+        201 => {
+            let t = real_ns() / NS;
+            if a[0] != 0 {
+                put(a[0], t)?;
+            }
+            Ok(t)
+        }
+        202 => futex::futex(a[0], a[1] as u32, a[2] as u32, a[3], a[4], a[5] as u32),
+        203 => ok,
+        204 => {
+            let n = (a[1] as usize).min(128) & !7;
+            if n == 0 {
+                return Err(EINVAL);
+            }
+            let mut v = [0u8; 128];
+            let m = if gdt::NCPU.load(Ordering::Relaxed) >= 64 { u64::MAX } else { (1u64 << gdt::NCPU.load(Ordering::Relaxed)) - 1 };
+            v[..8].copy_from_slice(&m.to_le_bytes());
+            mm::copy_out(a[2], &v[..n])?;
+            Ok(n as u64)
+        }
+        205 => set_thread_area(a[0]),
+        213 | 291 => {
+            let fl = if nr == 291 { a[0] as u32 & O_CLOEXEC != 0 } else { false };
+            file::install(File::new(FileKind::Epoll(Epoll::new()), 2), fl, 0).map(|x| x as u64)
+        }
+        232 | 281 | 441 => {
+            let f = file::get(fd)?;
+            let FileKind::Epoll(e) = &f.kind else { return Err(EINVAL) };
+            if nr != 232 && a[4] != 0 {
+                temp_mask(get(a[4])?);
+            }
+            let dl = if nr == 441 {
+                rel(a[3])?
+            } else if (a[3] as i32) < 0 {
+                NO_DEADLINE
+            } else if a[3] == 0 {
+                0
+            } else {
+                mono_ns() + a[3] * 1_000_000
+            };
+            if a[2] as i32 <= 0 {
+                return Err(EINVAL);
+            }
+            e.wait(a[1], a[2] as usize, dl).map(|x| x as u64)
+        }
+        233 => {
+            let f = file::get(fd)?;
+            let FileKind::Epoll(e) = &f.kind else { return Err(EINVAL) };
+            let t = file::get(a[2] as i32)?;
+            let (ev, d) = if a[1] != 2 { (get::<u32>(a[3])?, get::<u64>(a[3] + 4)?) } else { (0, 0) };
+            e.ctl(a[1] as i32, a[2] as i32, &t, ev, d).map(|_| 0)
+        }
+        218 => {
+            current().clear_tid = a[0];
+            Ok(current().tid as u64)
+        }
+        222 => timer_create(a[0] as i32, a[1], a[2]),
+        223 => {
+            let v: [u64; 4] = get(a[2])?;
+            let clk_real = false;
+            let _ = clk_real;
+            let old = timer_get(a[0] as usize)?;
+            if a[3] != 0 {
+                put(a[3], old)?;
+            }
+            let t = proc().timers[a[0] as usize].as_mut().unwrap();
+            t.interval = v[0] * NS + v[1];
+            let val = v[2] * NS + v[3];
+            t.next = if val == 0 { 0 } else if a[1] & 1 != 0 { val } else { mono_ns() + val };
+            if t.next != 0 {
+                process::add_alarm(t.next, cur_proc().pid);
+            }
+            ok
+        }
+        224 => {
+            put(a[1], timer_get(a[0] as usize)?)?;
+            ok
+        }
+        225 => ok,
+        226 => {
+            *proc().timers.get_mut(a[0] as usize).ok_or(EINVAL)? = None;
+            ok
+        }
+        227 => Err(EPERM),
+        228 => {
+            put(a[1], ts(clock(a[0] as i32)?))?;
+            ok
+        }
+        229 => {
+            clock(a[0] as i32)?;
+            if a[1] != 0 {
+                put(a[1], ts(1))?;
+            }
+            ok
+        }
+        237 | 238 | 256 | 279 => ok, // NUMA: un solo nodo
+        239 => {
+            if a[0] != 0 {
+                put(a[0], 0u32)?;
+            }
+            if a[1] != 0 && a[2] > 0 {
+                for i in 0..(a[2].div_ceil(64)).min(16) {
+                    put(a[1] + i * 8, (i == 0) as u64)?;
+                }
+            }
+            ok
+        }
+        253 => file::install(File::new(FileKind::Inotify, 0), false, 0).map(|x| x as u64),
+        294 => file::install(File::new(FileKind::Inotify, a[0] as u32 & O_NONBLOCK), a[0] as u32 & O_CLOEXEC != 0, 0).map(|x| x as u64),
+        254 => {
+            static WD: AtomicU32 = AtomicU32::new(1);
+            find(AT_FDCWD, &path(a[1])?, true)?;
+            Ok(WD.fetch_add(1, Ordering::Relaxed) as u64)
+        }
+        255 => ok,
+        262 => {
+            let p = path(a[1])?;
+            if p.is_empty() && a[3] as u32 & AT_EMPTY_PATH != 0 {
+                return if fd == AT_FDCWD { stat_out(&proc().cwd.clone(), a[2]) } else { fstat(fd, a[2]) };
+            }
+            stat_out(&find(fd, &p, a[3] & 0x100 == 0)?, a[2])
+        }
+        332 => statx(fd, a[1], a[2] as u32, a[4]),
+        273 => {
+            current().robust = a[0];
+            ok
+        }
+        274 => {
+            put(a[1], current().robust)?;
+            put(a[2], 24u64)?;
+            ok
+        }
+        275 | 276 | 278 => Err(EINVAL), // splice, tee, vmsplice
+        284 | 290 => {
+            let fl = if nr == 290 { a[1] as u32 } else { 0 };
+            let e = Arc::new(EventFd { v: Bkl::new(a[0] as u32 as u64), sem: fl & 1 != 0, q: WaitQueue::new() });
+            file::install(File::new(FileKind::Event(e), 2 | fl & O_NONBLOCK), fl & O_CLOEXEC != 0, 0).map(|x| x as u64)
+        }
+        282 | 289 => {
+            let fl = if nr == 289 { a[3] as u32 } else { 0 };
+            let m: u64 = get(a[1])?;
+            if fd >= 0 {
+                let f = file::get(fd)?;
+                let FileKind::Signal(s) = &f.kind else { return Err(EINVAL) };
+                *s.g() = m;
+                return Ok(a[0]);
+            }
+            file::install(File::new(FileKind::Signal(Bkl::new(m)), fl & O_NONBLOCK), fl & O_CLOEXEC != 0, 0).map(|x| x as u64)
+        }
+        283 => {
+            let fl = a[1] as u32;
+            clock(a[0] as i32)?;
+            file::install(File::new(FileKind::Timer(TimerFd::new(a[0] == 0)), 2 | fl & O_NONBLOCK), fl & O_CLOEXEC != 0, 0).map(|x| x as u64)
+        }
+        286 => {
+            let f = file::get(fd)?;
+            let FileKind::Timer(t) = &f.kind else { return Err(EINVAL) };
+            let v = get(a[2])?;
+            if a[3] != 0 {
+                put(a[3], t.get())?;
+            }
+            t.set(a[1] & 1 != 0, v);
+            ok
+        }
+        287 => {
+            let f = file::get(fd)?;
+            let FileKind::Timer(t) = &f.kind else { return Err(EINVAL) };
+            put(a[1], t.get())?;
+            ok
+        }
+        309 => {
+            if a[0] != 0 {
+                put(a[0], gdt::this().id as u32)?;
+            }
+            if a[1] != 0 {
+                put(a[1], 0u32)?;
+            }
+            ok
+        }
+        310 | 311 => vm_rw(a[0] as u32, a[1], a[2] as usize, a[3], a[4] as usize, nr == 311),
+        318 => {
+            let mut b = [0u8; 256];
+            let mut n = 0;
+            while n < a[1] {
+                let k = (a[1] - n).min(256) as usize;
+                crate::random::fill(&mut b[..k]);
+                mm::copy_out(a[0] + n, &b[..k])?;
+                n += k as u64;
+            }
+            Ok(n)
+        }
+        319 => {
+            let name = path(a[0])?;
+            let n = Node::anon(&format!("/memfd:{name}"));
+            n.i.g().mode = S_IFREG | 0o777;
+            n.i.g().uid = proc().uid;
+            n.i.g().gid = proc().gid;
+            n.i.g().nlink = 0;
+            if a[1] & 2 == 0 {
+                n.i.g().seals = 1;
+            }
+            file::install(File::named(FileKind::Node(n), 2, format!("/memfd:{name} (deleted)")), a[1] & 1 != 0, 0).map(|x| x as u64)
+        }
+        324 => if a[0] == 0 { ok } else { Err(EINVAL) },
+        424 => {
+            let f = file::get(fd)?;
+            let FileKind::PidFd(p) = &f.kind else { return Err(EBADF) };
+            if p.p.g().zombie {
+                return Err(ESRCH);
+            }
+            if a[1] != 0 {
+                signal::send_process(p, SigInfo::from_user(a[1] as i32));
+            }
+            ok
+        }
+        434 => {
+            let p = process::by_pid(a[0] as u32).ok_or(ESRCH)?;
+            file::install(File::new(FileKind::PidFd(p), a[1] as u32 & O_NONBLOCK), true, 0).map(|x| x as u64)
+        }
+        436 => {
+            let fds = &mut proc().files.g().fds;
+            let mut dead = Vec::new();
+            for i in a[0] as usize..=(a[1] as usize).min(fds.len().wrapping_sub(1)) {
+                if fds.is_empty() {
+                    break;
+                }
+                if a[2] & 4 != 0 {
+                    if let Some(x) = fds.get_mut(i).and_then(|x| x.as_mut()) {
+                        x.1 = true;
+                    }
+                } else if let Some(x) = fds.get_mut(i) {
+                    dead.push(x.take());
+                }
+            }
+            drop(dead);
+            ok
+        }
+        101 | 155 | 161 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 298..=298 | 317 | 321 => Err(EPERM),
+        _ => {
+            // Ogni numero sconosciuto viene segnalato una volta sola.
+            let w = &mut UNKNOWN.g()[(nr as usize / 64) & 7];
+            if *w >> (nr & 63) & 1 == 0 {
+                *w |= 1 << (nr & 63);
+                if !matches!(nr, 334 | 435 | 425 | 444 | 449 | 64..=66 | 219) {
+                    crate::serial_log(format_args!("[linux] chiamata {nr} non prevista ({})", proc().name));
+                }
+            }
+            Err(ENOSYS)
+        }
+    }
+}
+
+fn temp_mask(m: u64) {
+    let t = current();
+    t.saved_mask = Some(t.sigmask);
+    t.sigmask = m & !(1 << 8 | 1 << 18);
+}
+
+pub fn clock(id: i32) -> Result<u64, i32> {
+    Ok(match id {
+        0 | 5 | 8 | 11 => real_ns(),
+        1 | 4 | 6 | 7 | 9 => mono_ns(),
+        2 => proc().threads.iter().filter_map(|&s| process::thread(s)).map(|t| t.running_ns()).sum(),
+        3 => current().running_ns(),
+        x if x < 0 => {
+            // Orologio di un altro thread o processo.
+            let pid = !(x >> 3) as u32;
+            if x & 4 != 0 {
+                process::by_tid(pid).ok_or(EINVAL)?.running_ns()
+            } else {
+                let p = if pid == 0 { cur_proc().clone() } else { process::by_pid(pid).ok_or(EINVAL)? };
+                p.p.g().threads.iter().filter_map(|&s| process::thread(s)).map(|t| t.running_ns()).sum()
+            }
+        }
+        _ => return Err(EINVAL),
+    })
+}
+
+fn sleep(ns: u64, rem: u64) -> R {
+    if ns == 0 {
+        process::yield_now();
+        return Ok(0);
+    }
+    let end = mono_ns().saturating_add(ns);
+    loop {
+        begin_wait();
+        match block(end) {
+            Wake::Timeout => return Ok(0),
+            Wake::Signal => {
+                if rem != 0 {
+                    put(rem, ts(end.saturating_sub(mono_ns())))?;
+                }
+                return Err(EINTR);
+            }
+            Wake::Event => {}
+        }
+    }
+}
+
+// ---------------- file ----------------
+
+fn rw(fd: i32, a: u64, n: usize, at: Option<u64>, w: bool) -> R {
+    let f = file::get(fd)?;
+    let n = n.min(0x7FFF_F000);
+    if at.map(|x| x >> 63 != 0).unwrap_or(false) {
+        return Err(EINVAL);
+    }
+    let r = if w { f.write(a, n, at) } else { f.read(a, n, at) };
+    match r {
+        Ok(k) => {
+            let io = &mut proc().io;
+            if w { io.1 += k as u64 } else { io.0 += k as u64 }
+            Ok(k as u64)
+        }
+        Err(EPIPE) => {
+            signal::send_thread(current(), SigInfo::from_user(13));
+            Err(EPIPE)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn vec(fd: i32, iov: u64, n: usize, at: Option<u64>, w: bool) -> R {
+    let v = socket::iovec(iov, n)?;
+    let mut done = 0u64;
+    // Un datagramma o un messaggio va scritto intero.
+    if w && v.len() > 1 && matches!(file::get(fd)?.kind, FileKind::Unix(_)) {
+        let m = [0u64, 0, iov, n as u64, 0, 0, 0];
+        let s = scratch(56)?;
+        put(s, m)?;
+        return socket::sendmsg(fd, s, 0);
+    }
+    for (a, l) in v {
+        if l == 0 {
+            continue;
+        }
+        match rw(fd, a, l, at.map(|x| x + done), w) {
+            Ok(k) => {
+                done += k;
+                if (k as usize) < l {
+                    break;
+                }
+                if !w && !matches!(file::get(fd)?.kind, FileKind::Node(_)) && file::get(fd)?.poll(None) & IN == 0 {
+                    break;
+                }
+            }
+            Err(_) if done > 0 => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(done)
+}
+
+fn writable(n: &Node) -> Result<(), i32> {
+    if fs::may(n, proc().uid, 2) { Ok(()) } else { Err(EACCES) }
+}
+
+/// Percorsi come /dev/stdin o /proc/self/fd/3: riaprono un descrittore esistente.
+fn fd_alias(p: &str) -> Option<i32> {
+    match p {
+        "/dev/stdin" => return Some(0),
+        "/dev/stdout" => return Some(1),
+        "/dev/stderr" => return Some(2),
+        _ => {}
+    }
+    let me = format!("/proc/{}/fd/", cur_proc().pid);
+    p.strip_prefix("/proc/self/fd/").or_else(|| p.strip_prefix("/dev/fd/")).or_else(|| p.strip_prefix(me.as_str()))?.parse().ok()
+}
+
+fn open(dir: i32, pa: u64, flags: u32, mode: u32) -> R {
+    let p = path(pa)?;
+    if TRACE.load(Ordering::Relaxed) {
+        crate::serial_log(format_args!("    apre '{p}'"));
+    }
+    let cloexec = flags & O_CLOEXEC != 0;
+    if let Some(n) = fd_alias(&p) {
+        let f = file::get(n)?;
+        if f.node().is_none() {
+            return file::install(f, cloexec, 0).map(|x| x as u64);
+        }
+    }
+    if flags & O_TMPFILE == O_TMPFILE {
+        return Err(EOPNOTSUPP);
+    }
+    let w = fs::walk(&base(dir, &p)?, &p, flags & O_NOFOLLOW == 0 && flags & (O_CREAT | O_EXCL) != O_CREAT | O_EXCL)?;
+    let uid = proc().uid;
+    let n = match w.node {
+        Some(n) => {
+            if flags & O_CREAT != 0 && flags & O_EXCL != 0 {
+                return Err(EEXIST);
+            }
+            n
+        }
+        None => {
+            if flags & O_CREAT == 0 {
+                return Err(ENOENT);
+            }
+            if w.slash {
+                return Err(EISDIR);
+            }
+            if !fs::may(&w.parent, uid, 3) {
+                return Err(EACCES);
+            }
+            let n = Node::file(mode & 0o7777 & !proc().umask);
+            w.parent.create(&w.name, n.clone(), uid, proc().gid)?;
+            return finish_open(n, flags & !O_TRUNC, p, cloexec);
+        }
+    };
+    if w.slash && !n.is_dir() {
+        return Err(ENOTDIR);
+    }
+    if flags & O_PATH == 0 {
+        if matches!(n.i.g().kind, Kind::Link(_)) {
+            return Err(ELOOP);
+        }
+        let want = match flags & 3 {
+            0 => 4,
+            1 => 2,
+            _ => 6,
+        };
+        if !fs::may(&n, uid, want) {
+            return Err(EACCES);
+        }
+        if n.is_dir() && (flags & 3 != 0 || flags & O_CREAT != 0) {
+            return Err(EISDIR);
+        }
+    }
+    if flags & O_DIRECTORY != 0 && !n.is_dir() {
+        return Err(ENOTDIR);
+    }
+    finish_open(n, flags, p, cloexec)
+}
+
+fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
+    let mut n = n;
+    if flags & O_PATH == 0 {
+        let kind = match &n.i.g().kind {
+            Kind::Dev(Dev::Ptmx) => Some(FileKind::PtyM(crate::tty::new())),
+            Kind::Dev(Dev::Pts(k)) => {
+                let t = crate::tty::find(*k).ok_or(EIO)?;
+                Some(slave(t, flags))
+            }
+            Kind::Dev(Dev::Tty) => Some(slave(proc().tty.clone().ok_or(ENXIO)?, flags)),
+            Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
+            Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
+            Kind::Fifo(q) => Some(if flags & 3 == 0 { FileKind::PipeR(q.clone()) } else { FileKind::PipeW(q.clone()) }),
+            Kind::Sock(_) => return Err(ENXIO),
+            Kind::ProcFile(c) => {
+                let t = crate::proc::content(c);
+                let name = n.i.g().name.clone();
+                let m = Node::from_bytes(&name, &t);
+                m.i.g().parent = n.i.g().parent.clone();
+                n = m;
+                None
+            }
+            _ => None,
+        };
+        if let Some(k) = kind {
+            return file::install(File::named(k, flags, p), cloexec, 0).map(|x| x as u64);
+        }
+        n.prepare()?;
+        if flags & O_TRUNC != 0 && flags & 3 != 0 && matches!(n.i.g().kind, Kind::File) {
+            n.truncate(0);
+        }
+    }
+    let full = n.path();
+    file::install(File::named(FileKind::Node(n), flags, full), cloexec, 0).map(|x| x as u64)
+}
+
+fn slave(t: Arc<crate::tty::Pty>, flags: u32) -> FileKind {
+    t.open_slave();
+    let p = proc();
+    if flags & 0o400 == 0 && p.tty.is_none() && p.sid == cur_proc().pid && t.i.g().sid == 0 {
+        t.i.g().sid = p.sid;
+        t.i.g().pgrp = p.pgid;
+        p.tty = Some(t.clone());
+    }
+    FileKind::PtyS(t)
+}
+
+fn lseek(fd: i32, o: i64, wh: u32) -> R {
+    let f = file::get(fd)?;
+    let Some(n) = f.node() else { return Err(ESPIPE) };
+    let size = n.size() as i64;
+    let v = match wh {
+        0 => o,
+        1 => *f.pos.g() as i64 + o,
+        2 => size + o,
+        3 => if o >= size { return Err(ENXIO) } else { o },
+        4 => if o >= size { return Err(ENXIO) } else { size },
+        _ => return Err(EINVAL),
+    };
+    if v < 0 {
+        return Err(EINVAL);
+    }
+    *f.pos.g() = v as u64;
+    Ok(v as u64)
+}
+
+fn dev_of(n: &Node) -> u64 {
+    let i = n.i.g();
+    match i.kind {
+        Kind::ProcDir(_) | Kind::ProcFile(_) | Kind::Magic(..) => 0x15,
+        _ if i.host => 0x802,
+        _ if i.volatile => 0x16,
+        _ => 0x801,
+    }
+}
+fn rdev(k: &Kind) -> u64 {
+    let (a, b) = match k {
+        Kind::Dev(Dev::Null) => (1, 3),
+        Kind::Dev(Dev::Zero) => (1, 5),
+        Kind::Dev(Dev::Full) => (1, 7),
+        Kind::Dev(Dev::Random) => (1, 9),
+        Kind::Dev(Dev::Tty) => (5, 0),
+        Kind::Dev(Dev::Ptmx) => (5, 2),
+        Kind::Dev(Dev::Pts(n)) => (136, *n as u64),
+        Kind::Dev(_) => (10, 200),
+        _ => return 0,
+    };
+    a << 8 | b
+}
+fn node_size(n: &Node) -> u64 {
+    match &n.i.g().kind {
+        Kind::Link(t) => t.len() as u64,
+        Kind::Magic(..) => 64,
+        Kind::Dir(_) | Kind::ProcDir(_) => 4096,
+        _ => n.size(),
+    }
+}
+
+fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u64, size: u64, t: [u64; 3]) -> [u64; 18] {
+    let mut s = [0u64; 18];
+    s[0] = dev;
+    s[1] = ino;
+    s[2] = nlink;
+    s[3] = mode as u64 | (uid as u64) << 32;
+    s[4] = gid as u64;
+    s[5] = rd;
+    s[6] = size;
+    s[7] = 4096;
+    s[8] = size.div_ceil(512);
+    for i in 0..3 {
+        s[9 + i * 2] = t[i] / NS;
+        s[10 + i * 2] = t[i] % NS;
+    }
+    s
+}
+fn node_stat(n: &Arc<Node>) -> [u64; 18] {
+    let i = n.i.g();
+    stat_buf(dev_of(n), n.ino, i.nlink.max(if n.is_dir() { 2 } else { 0 }) as u64, i.mode, i.uid, i.gid, rdev(&i.kind), node_size(n), [i.atime, i.mtime, i.ctime])
+}
+fn stat_out(n: &Arc<Node>, a: u64) -> R {
+    put(a, node_stat(n))?;
+    Ok(0)
+}
+fn file_stat(f: &Arc<File>) -> [u64; 18] {
+    if let Some(n) = f.node() {
+        return node_stat(n);
+    }
+    let (mode, rd) = match &f.kind {
+        FileKind::PipeR(_) | FileKind::PipeW(_) => (S_IFIFO | 0o600, 0),
+        FileKind::Audio => (S_IFIFO | 0o666, 0),
+        FileKind::Unix(_) | FileKind::Inet(_) | FileKind::Netlink(_) => (S_IFSOCK | 0o777, 0),
+        FileKind::PtyM(_) => (S_IFCHR | 0o666, 5 << 8 | 2),
+        FileKind::PtyS(p) => (S_IFCHR | 0o620, 136 << 8 | p.n as u64),
+        FileKind::Console | FileKind::Ponte => (S_IFCHR | 0o666, 5 << 8 | 1),
+        _ => (0o600, 0),
+    };
+    let ino = match &f.kind {
+        FileKind::PipeR(p) | FileKind::PipeW(p) => Arc::as_ptr(p) as usize as u64,
+        FileKind::PtyS(p) => 0x1000 + p.n as u64,
+        _ => Arc::as_ptr(f) as usize as u64,
+    } >> 4 & 0xFFFF_FFFF;
+    stat_buf(0xD, ino, 1, mode, proc().uid, if rd >> 8 == 136 { 5 } else { proc().gid }, rd, 0, [real_ns(); 3])
+}
+fn fstat(fd: i32, a: u64) -> R {
+    put(a, file_stat(&file::get(fd)?))?;
+    Ok(0)
+}
+
+fn statx(fd: i32, pa: u64, flags: u32, out: u64) -> R {
+    let p = if pa == 0 { String::new() } else { path(pa)? };
+    let s = if p.is_empty() {
+        if flags & AT_EMPTY_PATH == 0 {
+            return Err(ENOENT);
+        }
+        if fd == AT_FDCWD { node_stat(&proc().cwd) } else { file_stat(&file::get(fd)?) }
+    } else {
+        node_stat(&find(fd, &p, flags & 0x100 == 0)?)
+    };
+    let mut b = [0u8; 256];
+    let mut w = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
+    w(0, &0x17FFu32.to_le_bytes()); // campi validi, compreso il mount id
+    w(4, &4096u32.to_le_bytes());
+    w(16, &(s[2] as u32).to_le_bytes());
+    w(20, &((s[3] >> 32) as u32).to_le_bytes());
+    w(24, &(s[4] as u32).to_le_bytes());
+    w(28, &(s[3] as u16).to_le_bytes());
+    w(32, &s[1].to_le_bytes());
+    w(40, &s[6].to_le_bytes());
+    w(48, &s[8].to_le_bytes());
+    for (o, i) in [(64, 9), (80, 13), (96, 13), (112, 11)] {
+        w(o, &s[i].to_le_bytes());
+        w(o + 8, &(s[i + 1] as u32).to_le_bytes());
+    }
+    w(128, &((s[5] >> 8) as u32).to_le_bytes());
+    w(132, &((s[5] & 0xFF) as u32).to_le_bytes());
+    w(136, &((s[0] >> 8) as u32).to_le_bytes());
+    w(140, &((s[0] & 0xFF) as u32).to_le_bytes());
+    w(144, &1u64.to_le_bytes());
+    mm::copy_out(out, &b)?;
+    Ok(0)
+}
+
+fn access(fd: i32, pa: u64, mode: u32, flags: u32) -> R {
+    let p = path(pa)?;
+    if p.is_empty() && flags & AT_EMPTY_PATH != 0 {
+        return Ok(0);
+    }
+    let n = find(fd, &p, flags & 0x100 == 0)?;
+    if fs::may(&n, proc().uid, mode & 7) { Ok(0) } else { Err(EACCES) }
+}
+
+fn pipe(out: u64, flags: u32) -> R {
+    let p = Pipe::new();
+    let fl = flags & O_NONBLOCK;
+    let ce = flags & O_CLOEXEC != 0;
+    let r = file::install(File::new(FileKind::PipeR(p.clone()), fl), ce, 0)?;
+    let w = file::install(File::new(FileKind::PipeW(p), 1 | fl), ce, 0)?;
+    put(out, [r, w])?;
+    Ok(0)
+}
+
+fn poll_files(v: &mut [(Option<Arc<File>>, u32, u32)], dl: u64) -> R {
+    let mut last = false;
+    loop {
+        let w = begin_wait();
+        let mut n = 0;
+        for (f, ev, r) in v.iter_mut() {
+            *r = match f {
+                Some(f) => f.poll(Some(w)) & (*ev | ERR | HUP),
+                None => 0x20,
+            };
+            // Per i file normali e per chi usa RDNORM/WRNORM.
+            if *r & IN != 0 {
+                *r |= *ev & 0x40;
+            }
+            if *r & OUT != 0 {
+                *r |= *ev & 0x100;
+            }
+            n += (*r != 0) as u64;
+        }
+        if n > 0 || last || dl == 0 {
+            return Ok(n);
+        }
+        match block(dl) {
+            Wake::Signal => return Err(EINTR),
+            Wake::Timeout => last = true,
+            Wake::Event => {}
+        }
+    }
+}
+
+fn poll(a: u64, n: usize, dl: u64) -> R {
+    if n > 65536 {
+        return Err(EINVAL);
+    }
+    let raw = read_vec(a, n * 8)?;
+    let mut v = Vec::with_capacity(n);
+    let mut idx = Vec::with_capacity(n);
+    for (i, c) in raw.chunks_exact(8).enumerate() {
+        let fd = i32::from_le_bytes(c[..4].try_into().unwrap());
+        if fd < 0 {
+            put(a + i as u64 * 8 + 6, 0u16)?;
+            continue;
+        }
+        let ev = u16::from_le_bytes([c[4], c[5]]) as u32;
+        // RDNORM equivale a IN, WRNORM a OUT.
+        let e = ev | if ev & 0x40 != 0 { IN } else { 0 } | if ev & 0x100 != 0 { OUT } else { 0 };
+        v.push((file::get(fd).ok(), e, 0));
+        idx.push((i as u64, ev));
+    }
+    let r = poll_files(&mut v, dl)?;
+    for ((i, ev), x) in idx.iter().zip(&v) {
+        put(a + i * 8 + 6, (x.2 & (ev | 0x38)) as u16)?;
+    }
+    Ok(r)
+}
+
+fn select(n: usize, rp: u64, wp: u64, ep: u64, dl: u64) -> R {
+    let n = n.min(1024);
+    let words = n.div_ceil(64);
+    let rd = |p: u64| -> Result<[u64; 16], i32> {
+        let mut s = [0u64; 16];
+        if p != 0 {
+            for (i, w) in s[..words].iter_mut().enumerate() {
+                *w = get(p + i as u64 * 8)?;
+            }
+        }
+        Ok(s)
+    };
+    let (r, w, e) = (rd(rp)?, rd(wp)?, rd(ep)?);
+    let mut v = Vec::new();
+    let mut fds = Vec::new();
+    for i in 0..n {
+        let b = |s: &[u64; 16]| s[i / 64] >> (i % 64) & 1 != 0;
+        let ev = if b(&r) { IN } else { 0 } | if b(&w) { OUT } else { 0 } | if b(&e) { 2 } else { 0 };
+        if ev != 0 {
+            v.push((Some(file::get(i as i32)?), ev, 0));
+            fds.push(i);
+        }
+    }
+    // HUP conta come "leggibile", ERR come entrambi; un fd chiesto solo in scrittura ignora HUP.
+    poll_files(&mut v, dl)?;
+    let mut out = [[0u64; 16]; 3];
+    let mut c = 0;
+    for (&i, (_, ev, got)) in fds.iter().zip(&v) {
+        for (k, (m, hit)) in [(IN, IN | HUP | ERR), (OUT, OUT | ERR), (2, 2)].iter().enumerate() {
+            if ev & m != 0 && got & hit != 0 {
+                out[k][i / 64] |= 1 << (i % 64);
+                c += 1;
+            }
+        }
+    }
+    for (p, s) in [rp, wp, ep].iter().zip(&out) {
+        if *p != 0 {
+            for (i, w) in s[..words].iter().enumerate() {
+                put(p + i as u64 * 8, *w)?;
+            }
+        }
+    }
+    Ok(c)
+}
+
+fn getdents(fd: i32, a: u64, len: usize, new: bool) -> R {
+    let f = file::get(fd)?;
+    let n = f.node().filter(|n| n.is_dir()).ok_or(ENOTDIR)?;
+    let mut l: Vec<(String, u64, u32)> = alloc::vec![(".".into(), n.ino, S_IFDIR), ("..".into(), n.ino, S_IFDIR)];
+    l.extend(n.names());
+    let mut i = *f.pos.g() as usize;
+    let mut o = 0;
+    while i < l.len() {
+        let (name, ino, mode) = &l[i];
+        let r = (if new { 19 } else { 18 } + name.len() + 1 + if new { 0 } else { 1 } + 7) & !7;
+        if o + r > len {
+            if o == 0 {
+                return Err(EINVAL);
+            }
+            break;
+        }
+        let mut b = alloc::vec![0u8; r];
+        b[..8].copy_from_slice(&ino.to_le_bytes());
+        b[8..16].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+        b[16..18].copy_from_slice(&(r as u16).to_le_bytes());
+        let ty = (mode >> 12 & 15) as u8;
+        if new {
+            b[18] = ty;
+            b[19..19 + name.len()].copy_from_slice(name.as_bytes());
+        } else {
+            b[18..18 + name.len()].copy_from_slice(name.as_bytes());
+            b[r - 1] = ty;
+        }
+        mm::copy_out(a + o as u64, &b)?;
+        o += r;
+        i += 1;
+    }
+    *f.pos.g() = i as u64;
+    Ok(o as u64)
+}
+
+fn mkdir(fd: i32, pa: u64, mode: u32) -> R {
+    let p = path(pa)?;
+    let w = fs::walk(&base(fd, &p)?, p.trim_end_matches('/').max("/"), false)?;
+    if w.node.is_some() {
+        return Err(EEXIST);
+    }
+    if !fs::may(&w.parent, proc().uid, 3) {
+        return Err(EACCES);
+    }
+    w.parent.create(&w.name, Node::dir(mode & 0o1777 & !proc().umask), proc().uid, proc().gid)?;
+    Ok(0)
+}
+
+fn mknod(fd: i32, pa: u64, mode: u32) -> R {
+    let p = path(pa)?;
+    let w = fs::walk(&base(fd, &p)?, &p, false)?;
+    if w.node.is_some() {
+        return Err(EEXIST);
+    }
+    let perm = mode & 0o777 & !proc().umask;
+    let n = match mode & S_IFMT {
+        // Il "tubo" in cui PulseAudio scrive i suoni porta diritto alla scheda audio.
+        S_IFIFO if w.name == "audio-osu" => Node::new(Kind::Dev(Dev::Audio), S_IFIFO | perm),
+        S_IFIFO => Node::new(Kind::Fifo(Pipe::new()), S_IFIFO | perm),
+        0 | S_IFREG => Node::file(perm),
+        _ => return Err(EPERM),
+    };
+    if !fs::may(&w.parent, proc().uid, 3) {
+        return Err(EACCES);
+    }
+    w.parent.create(&w.name, n, proc().uid, proc().gid)?;
+    Ok(0)
+}
+
+fn unlink(fd: i32, pa: u64, dir: bool) -> R {
+    let p = path(pa)?;
+    let w = fs::walk(&base(fd, &p)?, p.trim_end_matches('/').max("/"), false)?;
+    let n = w.node.ok_or(ENOENT)?;
+    if !fs::may(&w.parent, proc().uid, 3) || w.parent.i.g().mode & 0o1000 != 0 && proc().uid != 0 && n.i.g().uid != proc().uid {
+        return Err(EACCES);
+    }
+    drop(n);
+    w.parent.remove(&w.name, dir)?;
+    Ok(0)
+}
+
+fn rename(f1: i32, p1: u64, f2: i32, p2: u64, flags: u32) -> R {
+    let (a, b) = (path(p1)?, path(p2)?);
+    let x = fs::walk(&base(f1, &a)?, a.trim_end_matches('/'), false)?;
+    let y = fs::walk(&base(f2, &b)?, b.trim_end_matches('/'), false)?;
+    x.node.as_ref().ok_or(ENOENT)?;
+    if !fs::may(&x.parent, proc().uid, 3) || !fs::may(&y.parent, proc().uid, 3) {
+        return Err(EACCES);
+    }
+    drop((x.node, y.node));
+    fs::rename(&x.parent, &x.name, &y.parent, &y.name, flags)?;
+    Ok(0)
+}
+
+fn link(f1: i32, p1: u64, f2: i32, p2: u64, flags: u32) -> R {
+    let (a, b) = (path(p1)?, path(p2)?);
+    let n = if a.is_empty() && flags & AT_EMPTY_PATH != 0 { file::get(f1)?.node().cloned().ok_or(ENOENT)? } else { find(f1, &a, flags & 0x400 != 0)? };
+    let w = fs::walk(&base(f2, &b)?, &b, false)?;
+    if w.node.is_some() {
+        return Err(EEXIST);
+    }
+    if n.is_dir() || n.i.g().host || w.parent.i.g().host {
+        return Err(EPERM);
+    }
+    if !fs::may(&w.parent, proc().uid, 3) {
+        return Err(EACCES);
+    }
+    let (u, g) = (n.i.g().uid, n.i.g().gid);
+    n.i.g().nlink += 1;
+    w.parent.create(&w.name, n, u, g)?;
+    Ok(0)
+}
+
+fn symlink(t: u64, fd: i32, pa: u64) -> R {
+    let (t, p) = (path(t)?, path(pa)?);
+    let w = fs::walk(&base(fd, &p)?, &p, false)?;
+    if w.node.is_some() {
+        return Err(EEXIST);
+    }
+    if !fs::may(&w.parent, proc().uid, 3) {
+        return Err(EACCES);
+    }
+    w.parent.create(&w.name, Node::new(Kind::Link(t), S_IFLNK | 0o777), proc().uid, proc().gid)?;
+    Ok(0)
+}
+
+fn readlink(fd: i32, pa: u64, out: u64, len: usize) -> R {
+    let p = path(pa)?;
+    let n = if p.is_empty() { file::get(fd)?.node().cloned().ok_or(ENOENT)? } else { find(fd, &p, false)? };
+    let i = n.i.g();
+    let t = match &i.kind {
+        Kind::Link(t) | Kind::Magic(_, t) => t.as_bytes(),
+        _ => return Err(EINVAL),
+    };
+    let k = t.len().min(len);
+    mm::copy_out(out, &t[..k])?;
+    Ok(k as u64)
+}
+
+fn chmod(n: &Arc<Node>, mode: u32) -> R {
+    let i = n.i.g();
+    if proc().uid != 0 && i.uid != proc().uid {
+        return Err(EPERM);
+    }
+    i.mode = i.mode & S_IFMT | mode & 0o7777;
+    i.ctime = fs::now();
+    if !i.host {
+        n.touch();
+    }
+    Ok(0)
+}
+fn chown(n: &Arc<Node>, u: u32, g: u32) -> R {
+    let i = n.i.g();
+    let me = proc();
+    if me.uid != 0 && (u != u32::MAX && u != i.uid || g != u32::MAX && g != i.gid) {
+        return Err(EPERM);
+    }
+    if u != u32::MAX {
+        i.uid = u;
+    }
+    if g != u32::MAX {
+        i.gid = g;
+    }
+    Ok(0)
+}
+
+fn utimes(nr: u64, a: [u64; 6]) -> R {
+    let now = real_ns();
+    let (n, tp, unit) = match nr {
+        132 => (find(AT_FDCWD, &path(a[0])?, true)?, a[1], 0),
+        235 => (find(AT_FDCWD, &path(a[0])?, true)?, a[1], 1000),
+        261 => (find(a[0] as i32, &path(a[1])?, true)?, a[2], 1000),
+        _ => {
+            let n = if a[1] == 0 {
+                match file::get(a[0] as i32)?.node() {
+                    Some(n) => n.clone(),
+                    None => return Ok(0),
+                }
+            } else {
+                find(a[0] as i32, &path(a[1])?, a[3] & 0x100 == 0)?
+            };
+            (n, a[2], 1)
+        }
+    };
+    let i = n.i.g();
+    let mut v = [Some(now), Some(now)];
+    if tp != 0 {
+        if unit == 0 {
+            let t: [u64; 2] = get(tp)?;
+            v = [Some(t[0] * NS), Some(t[1] * NS)];
+        } else {
+            let t: [u64; 4] = get(tp)?;
+            for k in 0..2 {
+                v[k] = match t[k * 2 + 1] {
+                    0x3FFF_FFFF => Some(now),
+                    0x3FFF_FFFE => None,
+                    f => Some(t[k * 2].wrapping_mul(NS) + f * unit),
+                };
+            }
+        }
+    }
+    if let Some(t) = v[0] {
+        i.atime = t;
+    }
+    if let Some(t) = v[1] {
+        if i.mtime != t {
+            i.mtime = t;
+            if !i.host {
+                n.touch();
+                i.mtime = t;
+            }
+        }
+    }
+    i.ctime = now;
+    Ok(0)
+}
+
+fn sendfile(out: i32, inp: i32, offp: u64, n: usize) -> R {
+    let f = file::get(inp)?;
+    let node = f.node().ok_or(EINVAL)?.clone();
+    let o = file::get(out)?;
+    let mut off = if offp != 0 { get::<u64>(offp)? } else { *f.pos.g() };
+    let mut done = 0;
+    let mut b = alloc::vec![0u8; 65536];
+    let s = scratch(65536)?;
+    while done < n {
+        let k = node.read_at(off, &mut b[..(n - done).min(65536)])?;
+        if k == 0 {
+            break;
+        }
+        mm::copy_out(s, &b[..k])?;
+        match o.write(s, k, None) {
+            Ok(w) => {
+                done += w;
+                off += w as u64;
+                if w < k {
+                    break;
+                }
+            }
+            Err(e) => {
+                if done == 0 {
+                    return Err(e);
+                }
+                break;
+            }
+        }
+    }
+    if offp != 0 { put(offp, off)? } else { *f.pos.g() = off }
+    Ok(done as u64)
+}
+
+fn copy_range(i: i32, ip: u64, o: i32, op: u64, n: usize) -> R {
+    let (f, g) = (file::get(i)?, file::get(o)?);
+    let (a, b) = (f.node().ok_or(EINVAL)?, g.node().ok_or(EINVAL)?);
+    let mut x = if ip != 0 { get::<u64>(ip)? } else { *f.pos.g() };
+    let mut y = if op != 0 { get::<u64>(op)? } else { *g.pos.g() };
+    let mut buf = alloc::vec![0u8; 65536];
+    let mut done = 0;
+    while done < n.min(16 << 20) {
+        let k = a.read_at(x, &mut buf[..(n - done).min(65536)])?;
+        if k == 0 {
+            break;
+        }
+        b.write_at(y, &buf[..k])?;
+        x += k as u64;
+        y += k as u64;
+        done += k;
+    }
+    if ip != 0 { put(ip, x)? } else { *f.pos.g() = x }
+    if op != 0 { put(op, y)? } else { *g.pos.g() = y }
+    Ok(done as u64)
+}
+
+fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
+    let f = file::get(fd)?;
+    match cmd {
+        0x5421 => {
+            let v: i32 = get(a)?;
+            if v != 0 { *f.flags.g() |= O_NONBLOCK } else { *f.flags.g() &= !O_NONBLOCK }
+            return Ok(0);
+        }
+        0x5450 | 0x5451 => {
+            if let Some(Some(x)) = proc().files.g().fds.get_mut(fd as usize) {
+                x.1 = cmd == 0x5451;
+            }
+            return Ok(0);
+        }
+        _ => {}
+    }
+    match &f.kind {
+        FileKind::PtyM(p) => {
+            if cmd == 0x5441 {
+                p.open_slave();
+                return file::install(File::new(FileKind::PtyS(p.clone()), a as u32), a as u32 & O_CLOEXEC != 0, 0).map(|x| x as u64);
+            }
+            p.ioctl(cmd, a, true)
+        }
+        FileKind::PtyS(p) => p.ioctl(cmd, a, false),
+        _ if cmd == 0x541B => {
+            let n = match &f.kind {
+                FileKind::PipeR(p) => p.buf.g().len(),
+                FileKind::Unix(u) => u.i.g().rx_bytes,
+                FileKind::Inet(i) => i.available(),
+                FileKind::Node(n) => n.size().saturating_sub(*f.pos.g()) as usize,
+                FileKind::Inotify => 0,
+                _ => return Err(ENOTTY),
+            };
+            put(a, n as u32)?;
+            Ok(0)
+        }
+        FileKind::Inet(_) | FileKind::Unix(_) | FileKind::Netlink(_) => ifconf(cmd, a),
+        _ => Err(ENOTTY),
+    }
+}
+
+/// SIOCGIFCONF e simili: due interfacce, lo ed eth0.
+fn ifconf(cmd: u32, a: u64) -> R {
+    let ip = crate::inet::my_ip().map(|i| i.octets()).unwrap_or([0; 4]);
+    let sa = |ip: [u8; 4]| {
+        let mut s = [0u8; 24];
+        s[0] = 2;
+        s[4..8].copy_from_slice(&ip);
+        s
+    };
+    if cmd == 0x8912 {
+        let l: i32 = get(a)?;
+        let p: u64 = get(a + 8)?;
+        let mut o = 0;
+        for (n, i) in [("lo", [127, 0, 0, 1]), ("eth0", ip)] {
+            if i == [0; 4] {
+                continue;
+            }
+            if p != 0 && o + 40 <= l {
+                let mut b = [0u8; 40];
+                b[..n.len()].copy_from_slice(n.as_bytes());
+                b[16..].copy_from_slice(&sa(i));
+                mm::copy_out(p + o as u64, &b)?;
+            }
+            o += 40;
+        }
+        put(a, o)?;
+        return Ok(0);
+    }
+    let nb: [u8; 16] = get(a)?;
+    let n = nb.iter().position(|&c| c == 0).unwrap_or(16);
+    let lo = match &nb[..n] {
+        b"lo" => true,
+        b"eth0" => false,
+        _ if cmd == 0x8910 => {
+            let i: i32 = get(a + 16)?;
+            let n = match i { 1 => *b"lo\0\0\0", 2 => *b"eth0\0", _ => return Err(ENODEV) };
+            put(a, n)?;
+            return Ok(0);
+        }
+        _ => return Err(if matches!(cmd, 0x8910..=0x8970) { ENODEV } else { ENOTTY }),
+    };
+    match cmd {
+        0x8913 => put(a + 16, if lo { 0x49u16 } else { 0x1043 })?,
+        0x8915 | 0x8917 => put(a + 16, sa(if lo { [127, 0, 0, 1] } else { ip }))?,
+        0x8919 => put(a + 16, sa(if lo { [127, 255, 255, 255] } else { [ip[0], ip[1], ip[2], 255] }))?,
+        0x891B => put(a + 16, sa(if lo { [255, 0, 0, 0] } else { [255, 255, 255, 0] }))?,
+        0x891D => put(a + 16, 0i32)?,
+        0x8921 => put(a + 16, if lo { 65536i32 } else { 1500 })?,
+        0x8927 => {
+            let mut b = [0u8; 24];
+            b[0] = if lo { 4 } else { 1 };
+            b[1] = 3;
+            if !lo {
+                b[2..8].copy_from_slice(&crate::net::mac());
+            }
+            mm::copy_out(a + 16, &b[..16])?
+        }
+        0x8933 => put(a + 16, if lo { 1i32 } else { 2 })?,
+        _ => return Err(ENOTTY),
+    }
+    Ok(0)
+}
+
+// ---------------- blocchi sui file ----------------
+
+struct Lock {
+    pid: u32,
+    file: Weak<File>, // per i blocchi "della descrizione" (OFD e flock)
+    s: u64,
+    e: u64,
+    excl: bool,
+}
+static LOCKS: Bkl<BTreeMap<(u64, bool), Vec<Lock>>> = Bkl::new(BTreeMap::new());
+static LOCKQ: WaitQueue = WaitQueue::new();
+
+fn unlock_pid(ino: u64) {
+    if let Some(l) = LOCKS.g().get_mut(&(ino, false)) {
+        let pid = cur_proc().pid;
+        l.retain(|x| x.pid != pid);
+        LOCKQ.wake_all();
+    }
+}
+
+/// `pid` = 0: il blocco appartiene al file aperto. `ty`: 0 lettura, 1 scrittura, 2 rilascio.
+fn lock(f: &Arc<File>, flk: bool, pid: u32, s: u64, e: u64, ty: u32, wait: bool, test: bool) -> Result<Option<(u64, u64, bool, u32)>, i32> {
+    let Some(n) = f.node() else { return if flk { Ok(None) } else { Err(EBADF) } };
+    let key = (n.ino, flk);
+    loop {
+        let l = LOCKS.g().entry(key).or_default();
+        l.retain(|x| if x.pid == 0 { x.file.strong_count() > 0 } else { process::by_pid(x.pid).map(|p| !p.p.g().zombie).unwrap_or(false) });
+        let mine = |x: &Lock| if pid == 0 { x.pid == 0 && x.file.as_ptr() == Arc::as_ptr(f) } else { x.pid == pid };
+        let hit = l.iter().find(|x| ty != 2 && !mine(x) && x.s < e && s < x.e && (x.excl || ty == 1)).map(|x| (x.s, x.e, x.excl, x.pid));
+        if test {
+            return Ok(hit);
+        }
+        if hit.is_none() {
+            let mut keep = Vec::new();
+            for x in core::mem::take(l) {
+                if !mine(&x) || x.e <= s || x.s >= e {
+                    keep.push(x);
+                    continue;
+                }
+                if x.s < s {
+                    keep.push(Lock { pid, file: x.file.clone(), s: x.s, e: s, excl: x.excl });
+                }
+                if x.e > e {
+                    keep.push(Lock { pid, file: x.file.clone(), s: e, e: x.e, excl: x.excl });
+                }
+            }
+            if ty != 2 {
+                keep.push(Lock { pid, file: Arc::downgrade(f), s, e, excl: ty == 1 });
+            }
+            if keep.is_empty() { LOCKS.g().remove(&key); } else { *l = keep }
+            LOCKQ.wake_all();
+            return Ok(None);
+        }
+        if !wait {
+            return Err(EAGAIN);
+        }
+        let w = begin_wait();
+        LOCKQ.add(w);
+        // Il proprietario puo' anche chiudere il file senza sbloccarlo: si ricontrolla spesso.
+        if block(mono_ns() + 20_000_000) == Wake::Signal {
+            return Err(ERESTART);
+        }
+    }
+}
+
+fn flock(fd: i32, op: u32) -> R {
+    let f = file::get(fd)?;
+    let ty = match op & !4 {
+        1 => 0,
+        2 => 1,
+        8 => 2,
+        _ => return Err(EINVAL),
+    };
+    lock(&f, true, 0, 0, u64::MAX, ty, op & 4 == 0, false).map(|_| 0)
+}
+
+fn fcntl(fd: i32, cmd: u32, a: u64) -> R {
+    let f = file::get(fd)?;
+    match cmd {
+        0 | 1030 => file::install(f, cmd == 1030, a as usize).map(|x| x as u64),
+        1 => Ok(proc().files.g().fds[fd as usize].as_ref().map(|x| x.1).unwrap_or(false) as u64),
+        2 => {
+            if let Some(x) = proc().files.g().fds[fd as usize].as_mut() {
+                x.1 = a & 1 != 0;
+            }
+            Ok(0)
+        }
+        3 => Ok(*f.flags.g() as u64 | 0o100000),
+        4 => {
+            let m = O_APPEND | O_NONBLOCK | 0o20000 | 0o40000;
+            *f.flags.g() = *f.flags.g() & !m | a as u32 & m;
+            Ok(0)
+        }
+        5..=7 | 36..=38 => {
+            let l: [u64; 4] = get(a)?;
+            let ty = l[0] as u32 & 0xFFFF;
+            let wh = l[0] >> 16 & 0xFFFF;
+            let (st, len) = (l[1] as i64, l[2] as i64);
+            let b = match wh {
+                0 => 0,
+                1 => *f.pos.g() as i64,
+                _ => f.node().map(|n| n.size()).unwrap_or(0) as i64,
+            } + st;
+            let (s, e) = if len == 0 { (b, i64::MAX) } else if len > 0 { (b, b + len) } else { (b + len, b) };
+            if s < 0 {
+                return Err(EINVAL);
+            }
+            let pid = if cmd >= 36 { 0 } else { cur_proc().pid };
+            if cmd == 5 || cmd == 36 {
+                match lock(&f, false, pid, s as u64, e as u64, ty, false, true)? {
+                    None => put(a, 2u16)?,
+                    Some((s, e, x, p)) => {
+                        put(a, [x as u64, s, if e >= i64::MAX as u64 { 0 } else { e - s }, if p == 0 { u32::MAX as u64 } else { p as u64 }])?;
+                    }
+                }
+                return Ok(0);
+            }
+            lock(&f, false, pid, s as u64, e as u64, ty, cmd == 7 || cmd == 38, false).map(|_| 0)
+        }
+        8 => {
+            *f.owner.g() = a as i32;
+            Ok(0)
+        }
+        9 => Ok(*f.owner.g() as u64),
+        10 | 11 | 15 | 16 | 1026 | 1024 => Ok(0),
+        1031 => {
+            let (FileKind::PipeR(p) | FileKind::PipeW(p)) = &f.kind else { return Err(EBADF) };
+            *p.cap.g() = (a as usize).clamp(4096, 1 << 20);
+            Ok(*p.cap.g() as u64)
+        }
+        1032 => {
+            let (FileKind::PipeR(p) | FileKind::PipeW(p)) = &f.kind else { return Err(EBADF) };
+            Ok(*p.cap.g() as u64)
+        }
+        1033 => {
+            let n = f.node().ok_or(EINVAL)?;
+            if n.i.g().seals & 1 != 0 {
+                return Err(EPERM);
+            }
+            n.i.g().seals |= a as u32;
+            Ok(0)
+        }
+        1034 => Ok(f.node().ok_or(EINVAL)?.i.g().seals as u64),
+        _ => Err(EINVAL),
+    }
+}
+
+// ---------------- memoria ----------------
+
+fn range(a: u64, len: u64) -> Result<(u64, u64), i32> {
+    if a & 4095 != 0 {
+        return Err(EINVAL);
+    }
+    let e = a.checked_add(len).and_then(|x| x.checked_add(4095)).ok_or(EINVAL)? & !4095;
+    if e > mm::USER_TOP {
+        return Err(ENOMEM);
+    }
+    Ok((a, e))
+}
+
+fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
+    if len == 0 || off & 4095 != 0 {
+        return Err(EINVAL);
+    }
+    let len = len.checked_add(4095).ok_or(ENOMEM)? & !4095;
+    let m = proc().mm.as_ref().ok_or(ENOMEM)?.clone();
+    let m = m.g();
+    let shared = flags & 0xF == 1 || flags & 0xF == 3;
+    let mut prot = prot & 7;
+    if prot & 6 != 0 {
+        prot |= 1;
+    }
+    let mut node = None;
+    if flags & 0x20 == 0 {
+        let f = file::get(fd)?;
+        let n = f.node().ok_or(ENODEV)?;
+        if !f.readable() {
+            return Err(EACCES);
+        }
+        match &n.i.g().kind {
+            Kind::File => {}
+            Kind::Dev(Dev::Zero) => {}
+            _ => return Err(ENODEV),
+        }
+        if shared && prot & PROT_WRITE != 0 {
+            if !f.writable() {
+                return Err(EACCES);
+            }
+            n.i.g().mmap_w = true;
+        }
+        if matches!(n.i.g().kind, Kind::File) {
+            n.prepare()?;
+            node = Some((n.clone(), off));
+        }
+    }
+    if node.is_none() && shared {
+        let n = Node::anon("/dev/zero (deleted)");
+        n.truncate(len);
+        node = Some((n, 0));
+    }
+    let a = if flags & 0x10_0010 != 0 {
+        if hint & 4095 != 0 || hint < mm::MIN_ADDR && proc().uid != 0 {
+            return Err(if hint & 4095 != 0 { EINVAL } else { EPERM });
+        }
+        if hint.checked_add(len).map(|e| e > mm::USER_TOP).unwrap_or(true) {
+            return Err(ENOMEM);
+        }
+        if flags & 0x10_0000 != 0 {
+            if m.vmas.range(..hint + len).next_back().map(|(_, v)| v.end > hint).unwrap_or(false) {
+                return Err(EEXIST);
+            }
+        } else {
+            m.unmap(hint, hint + len);
+        }
+        hint
+    } else {
+        let h = hint & !4095;
+        let free = h >= 0x1_0000 && h.checked_add(len).map(|e| e <= mm::MMAP_TOP).unwrap_or(false) && m.vmas.range(..h + len).next_back().map(|(_, v)| v.end <= h).unwrap_or(true);
+        if free {
+            h
+        } else {
+            let top = if flags & 0x40 != 0 { 0x8000_0000 } else { mm::MMAP_TOP };
+            // Le mappe grandi si allineano a 2 MiB, cosi' le tabelle restano compatte.
+            let al = if len >= 0x20_0000 && node.is_none() { 0x20_0000 } else { 4096 };
+            m.find_hole(len, top, al).or_else(|| m.find_hole(len, top, 4096)).ok_or(ENOMEM)?
+        }
+    };
+    m.insert(a, Vma { end: a + len, prot, shared, node, grows: flags & 0x100 != 0 });
+    Ok(a)
+}
+
+fn mremap(a: u64, old: u64, new: u64, flags: u32, to: u64) -> R {
+    if a & 4095 != 0 || new == 0 {
+        return Err(EINVAL);
+    }
+    let old = (old + 4095) & !4095;
+    let new = (new + 4095) & !4095;
+    let m = proc().mm.as_ref().unwrap().clone();
+    let m = m.g();
+    let (s, v) = m.find(a).map(|(s, v)| (s, v.clone())).ok_or(EFAULT)?;
+    if a + old > v.end {
+        return Err(EFAULT);
+    }
+    if new <= old && flags & 2 == 0 {
+        if new < old {
+            m.unmap(a + new, a + old);
+        }
+        return Ok(a);
+    }
+    let node = v.node.as_ref().map(|(n, o)| (n.clone(), o + (a - s)));
+    if flags & 2 == 0 {
+        // Prova ad allargare sul posto.
+        let e = a + old;
+        let free = m.vmas.range(e..).next().map(|(k, _)| *k >= a + new).unwrap_or(true) && a + new <= mm::MMAP_TOP;
+        if e == v.end && free {
+            m.insert(e, Vma { end: a + new, node: node.map(|(n, o)| (n, o + old)), ..v });
+            return Ok(a);
+        }
+        if flags & 1 == 0 {
+            return Err(ENOMEM);
+        }
+    }
+    let dst = if flags & 2 != 0 {
+        if to & 4095 != 0 {
+            return Err(EINVAL);
+        }
+        m.unmap(to, to + new);
+        to
+    } else {
+        m.find_hole(new, mm::MMAP_TOP, if new >= 0x20_0000 { 0x20_0000 } else { 4096 }).ok_or(ENOMEM)?
+    };
+    m.insert(dst, Vma { end: dst + new, node, ..v });
+    m.move_pages(a, dst, old.min(new));
+    if flags & 4 == 0 {
+        m.unmap(a, a + old);
+    }
+    Ok(dst)
+}
+
+fn brk(a: u64) -> R {
+    let m = proc().mm.as_ref().unwrap().g();
+    if a < m.brk_start {
+        return Ok(m.brk);
+    }
+    let (o, n) = ((m.brk + 4095) & !4095, (a + 4095) & !4095);
+    if n > o {
+        if m.vmas.range(..n).next_back().map(|(_, v)| v.end > o).unwrap_or(false) || n > mm::MMAP_TOP {
+            return Ok(m.brk);
+        }
+        m.insert(o, Vma { end: n, prot: 3, shared: false, node: None, grows: false });
+    } else if n < o {
+        m.unmap(n, o);
+    }
+    m.brk = a;
+    Ok(a)
+}
+
+struct Shm {
+    key: i32,
+    node: Arc<Node>,
+    size: u64,
+    removed: bool,
+    cpid: u32,
+}
+static SHMS: Bkl<BTreeMap<u32, Shm>> = Bkl::new(BTreeMap::new());
+
+fn shmget(key: i32, size: u64, flags: u32) -> R {
+    let t = SHMS.g();
+    if key != 0 {
+        if let Some((id, _)) = t.iter().find(|x| x.1.key == key && !x.1.removed) {
+            return if flags & 0o3000 == 0o3000 { Err(EEXIST) } else { Ok(*id as u64) };
+        }
+        if flags & 0o1000 == 0 {
+            return Err(ENOENT);
+        }
+    }
+    if size == 0 {
+        return Err(EINVAL);
+    }
+    let id = t.keys().next_back().map(|x| x + 1).unwrap_or(1);
+    let node = Node::anon("/SYSV00000000 (deleted)");
+    let size4 = (size + 4095) & !4095;
+    node.truncate(size4);
+    t.insert(id, Shm { key, node, size, removed: false, cpid: cur_proc().pid });
+    Ok(id as u64)
+}
+fn shm_gc() {
+    SHMS.g().retain(|_, s| !s.removed || Arc::strong_count(&s.node) > 1);
+}
+fn shmat(id: u32, a: u64, flags: u32) -> R {
+    let s = SHMS.g().get(&id).ok_or(EINVAL)?;
+    let len = (s.size + 4095) & !4095;
+    let m = proc().mm.as_ref().unwrap().g();
+    let at = if a != 0 { a & !4095 } else { m.find_hole(len, mm::MMAP_TOP, 4096).ok_or(ENOMEM)? };
+    if a != 0 {
+        if m.vmas.range(..at + len).next_back().map(|(_, v)| v.end > at).unwrap_or(false) {
+            return Err(EINVAL);
+        }
+    }
+    s.node.i.g().mmap_w = true;
+    m.insert(at, Vma { end: at + len, prot: if flags & 0o10000 != 0 { 1 } else { 3 }, shared: true, node: Some((s.node.clone(), 0)), grows: false });
+    Ok(at)
+}
+fn shmdt(a: u64) -> R {
+    let m = proc().mm.as_ref().unwrap().g();
+    let v = m.vmas.get(&a).ok_or(EINVAL)?.clone();
+    if !v.node.as_ref().map(|n| n.0.i.g().name.starts_with("/SYSV")).unwrap_or(false) {
+        return Err(EINVAL);
+    }
+    m.unmap(a, v.end);
+    drop(v);
+    shm_gc();
+    Ok(0)
+}
+fn shmctl(id: u32, cmd: u32, a: u64) -> R {
+    shm_gc();
+    match cmd & 0xFF {
+        0 => {
+            SHMS.g().get_mut(&id).ok_or(EINVAL)?.removed = true;
+            shm_gc();
+            Ok(0)
+        }
+        1 => Ok(0),
+        2 => {
+            let s = SHMS.g().get(&id).ok_or(EINVAL)?;
+            let mut b = [0u32; 28];
+            (b[0], b[1], b[2], b[3], b[4], b[5]) = (s.key as u32, proc().uid, proc().gid, proc().uid, proc().gid, 0o666 | if s.removed { 0o1000 } else { 0 });
+            b[12] = s.size as u32;
+            b[13] = (s.size >> 32) as u32;
+            b[20] = s.cpid;
+            b[22] = Arc::strong_count(&s.node) as u32 - 1;
+            put(a, b)?;
+            Ok(0)
+        }
+        3 | 14 => Err(EINVAL),
+        _ => Err(EINVAL),
+    }
+}
+
+/// process_vm_readv / writev.
+fn vm_rw(pid: u32, l: u64, ln: usize, r: u64, rn: usize, w: bool) -> R {
+    let p = process::by_pid(pid).ok_or(ESRCH)?;
+    let m = p.p.g().mm.clone().ok_or(ESRCH)?;
+    let mut lv = socket::iovec(l, ln)?.into_iter();
+    let mut cur = lv.next().unwrap_or((0, 0));
+    let mut done = 0;
+    for (mut ra, mut n) in socket::iovec(r, rn)? {
+        while n > 0 {
+            while cur.1 == 0 {
+                match lv.next() {
+                    Some(x) => cur = x,
+                    None => return Ok(done),
+                }
+            }
+            let k = n.min(cur.1).min(65536);
+            let got = if w {
+                let v = read_vec(cur.0, k)?;
+                if elf::poke(m.g(), ra, &v).is_ok() { k } else { 0 }
+            } else {
+                let v = crate::proc::peek(m.g(), ra, k);
+                mm::copy_out(cur.0, &v)?;
+                v.len()
+            };
+            done += got as u64;
+            if got < k {
+                return if done > 0 { Ok(done) } else { Err(EFAULT) };
+            }
+            ra += k as u64;
+            n -= k;
+            cur = (cur.0 + k as u64, cur.1 - k);
+        }
+    }
+    Ok(done)
+}
+
+// ---------------- processi ----------------
+
+fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R {
+    if flags & 0x7E02_0000 != 0 {
+        return Err(EPERM); // spazi dei nomi separati
+    }
+    let me = current();
+    let p = cur_proc().clone();
+    let pp = p.p.g();
+    let mut r = *regs;
+    r.rax = 0;
+    r.vector = 0;
+    if sp != 0 {
+        r.rsp = sp;
+    }
+    let settle = |t: &mut process::Thread| {
+        process::inherit(t);
+        if flags & 0x80000 != 0 {
+            t.fs_base = tls;
+        }
+        if flags & 0x20_0000 != 0 {
+            t.clear_tid = ctid;
+        }
+    };
+    if flags & 0x10000 != 0 {
+        if pp.exiting {
+            return Err(EAGAIN);
+        }
+        let t = process::add_thread(&p, &me.name).ok_or(EAGAIN)?;
+        settle(t);
+        let tid = t.tid;
+        if flags & 0x10_0000 != 0 {
+            put(ptid, tid)?;
+        }
+        if flags & 0x100_0000 != 0 {
+            put(ctid, tid)?;
+        }
+        process::launch(t, &r);
+        return Ok(tid as u64);
+    }
+    let mm = if flags & 0x100 != 0 { pp.mm.clone().unwrap() } else { pp.mm.as_ref().unwrap().g().fork().ok_or(ENOMEM)? };
+    let files = if flags & 0x400 != 0 { pp.files.clone() } else { Arc::new(Bkl::new(process::Files { fds: pp.files.g().fds.clone() })) };
+    let (c, t) = process::new_process(cur_proc().pid, &pp.name, Some(mm.clone()), files, pp.cwd.clone()).ok_or(EAGAIN)?;
+    let cp = c.p.g();
+    (cp.pgid, cp.sid, cp.umask, cp.uid, cp.gid) = (pp.pgid, pp.sid, pp.umask, pp.uid, pp.gid);
+    cp.exe = pp.exe.clone();
+    cp.cmdline = pp.cmdline.clone();
+    cp.tty = pp.tty.clone();
+    cp.rlimit = pp.rlimit;
+    cp.dumpable = pp.dumpable;
+    cp.exit_signal = (flags & 0xFF) as i32;
+    cp.actions = if flags & 0x800 != 0 { pp.actions.clone() } else { Arc::new(Bkl::new(*pp.actions.g())) };
+    if flags & 0x8000 != 0 {
+        cp.ppid = pp.ppid;
+    }
+    t.name = me.name;
+    settle(t);
+    t.altstack = if flags & 0x100 != 0 && flags & 0x4000 == 0 { (0, 0, 2) } else { me.altstack };
+    if flags & 0x10_0000 != 0 {
+        put(ptid, c.pid)?;
+    }
+    if flags & 0x1000 != 0 {
+        let fd = file::install(File::new(FileKind::PidFd(c.clone()), 2), true, 0)?;
+        put(ptid, fd)?;
+    }
+    if flags & 0x100_0000 != 0 {
+        let _ = elf::poke(mm.g(), ctid, &c.pid.to_le_bytes());
+    }
+    let done = if flags & 0x4000 != 0 {
+        let q = Arc::new(WaitQueue::new());
+        t.vfork_done = Some(q.clone());
+        Some((q, t.slot, t.tid))
+    } else {
+        None
+    };
+    process::launch(t, &r);
+    if let Some((q, slot, tid)) = done {
+        // Il padre resta fermo finche' il figlio non esegue un programma o termina.
+        loop {
+            let w = begin_wait();
+            q.add(w);
+            if !process::thread(slot).map(|t| t.tid == tid && t.vfork_done.is_some()).unwrap_or(false) || me.killed {
+                break;
+            }
+            block(mono_ns() + 50_000_000);
+        }
+    }
+    Ok(c.pid as u64)
+}
+
+fn strings(mut a: u64) -> Result<Vec<Vec<u8>>, i32> {
+    let mut v = Vec::new();
+    if a == 0 {
+        return Ok(v);
+    }
+    loop {
+        let p: u64 = get(a)?;
+        if p == 0 {
+            return Ok(v);
+        }
+        v.push(read_cstr(p, 1 << 20)?);
+        a += 8;
+        if v.len() > 100_000 {
+            return Err(E2BIG);
+        }
+    }
+}
+
+fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
+    let r = (|| {
+        let p = path(pa)?;
+        let (argv, envp) = (strings(av)?, strings(ev)?);
+        let node = if p.is_empty() && flags & AT_EMPTY_PATH != 0 {
+            Some(file::get(fd)?.node().cloned().ok_or(EACCES)?)
+        } else if fd != AT_FDCWD && !p.starts_with('/') {
+            Some(find(fd, &p, true)?)
+        } else {
+            None
+        };
+        if TRACE.load(Ordering::Relaxed) {
+            crate::serial_log(format_args!("    esegue '{p}'"));
+        }
+        elf::exec(regs, &p, node, argv, envp)
+    })();
+    match r {
+        Ok(()) => {}
+        Err(e) => regs.rax = -(e as i64) as u64,
+    }
+}
+
+fn matches_child(c: &Process, kind: u32, id: u32) -> bool {
+    match kind {
+        0 => true,
+        1 => c.pid == id,
+        2 => c.p.g().pgid == id,
+        _ => false,
+    }
+}
+
+/// Cerca (e aspetta) un figlio terminato.
+fn wait_child(kind: u32, id: u32, nohang: bool, keep: bool) -> Result<Option<(u32, i32, u32)>, i32> {
+    let me = cur_proc().clone();
+    loop {
+        let w = begin_wait();
+        me.child_wq.add(w);
+        let mut any = false;
+        let mut hit = None;
+        for c in process::PROCS.g().values() {
+            if c.p.g().ppid == me.pid && matches_child(c, kind, id) {
+                any = true;
+                if c.p.g().zombie {
+                    hit = Some((c.pid, c.p.g().code, c.p.g().uid));
+                    break;
+                }
+            }
+        }
+        if let Some(h) = hit {
+            if !keep {
+                process::PROCS.g().remove(&h.0);
+            }
+            return Ok(Some(h));
+        }
+        if !any {
+            return Err(ECHILD);
+        }
+        if nohang {
+            return Ok(None);
+        }
+        if block(NO_DEADLINE) == Wake::Signal {
+            return Err(ERESTART);
+        }
+    }
+}
+
+fn wait4(pid: i32, st: u64, opt: u32, ru: u64) -> R {
+    let (k, id) = match pid {
+        -1 => (0, 0),
+        0 => (2, proc().pgid),
+        p if p > 0 => (1, p as u32),
+        p => (2, -p as u32),
+    };
+    match wait_child(k, id, opt & 1 != 0, false)? {
+        None => Ok(0),
+        Some((p, code, _)) => {
+            if st != 0 {
+                put(st, code)?;
+            }
+            if ru != 0 {
+                put(ru, [0u64; 18])?;
+            }
+            Ok(p as u64)
+        }
+    }
+}
+
+fn waitid(kind: u32, id: i32, info: u64, opt: u32) -> R {
+    let (k, id) = if kind == 3 {
+        let f = file::get(id)?;
+        let FileKind::PidFd(p) = &f.kind else { return Err(EBADF) };
+        (1, p.pid)
+    } else {
+        (kind, id as u32)
+    };
+    let r = wait_child(k, id, opt & 1 != 0, opt & 0x0100_0000 != 0)?;
+    if info != 0 {
+        let mut b = [0u8; 128];
+        if let Some((pid, code, uid)) = r {
+            let mut si = SigInfo::new(17, if code & 0x7F != 0 { 2 } else { 1 });
+            (si.pid, si.uid) = (pid, uid);
+            si.status = if code & 0x7F != 0 { code & 0x7F } else { code >> 8 };
+            b = si.encode();
+        }
+        put(info, b)?;
+    }
+    Ok(0)
+}
+
+fn kill(pid: i32, s: i32) -> R {
+    if !(0..=64).contains(&s) {
+        return Err(EINVAL);
+    }
+    let me = proc().pgid;
+    let l: Vec<Arc<Process>> = process::PROCS
+        .g()
+        .values()
+        .filter(|p| match pid {
+            0 => p.p.g().pgid == me,
+            -1 => p.pid != cur_proc().pid && !p.p.g().native,
+            x if x > 0 => p.pid == x as u32,
+            x => p.p.g().pgid == -x as u32,
+        })
+        .cloned()
+        .collect();
+    if l.is_empty() {
+        // Un thread si puo' raggiungere anche col suo numero.
+        let t = if pid > 0 { process::by_tid(pid as u32) } else { None };
+        let p = t.and_then(|t| t.proc.clone()).ok_or(ESRCH)?;
+        if s != 0 {
+            signal::send_process(&p, SigInfo::from_user(s));
+        }
+        return Ok(0);
+    }
+    if s != 0 {
+        for p in l {
+            signal::send_process(&p, SigInfo::from_user(s));
+        }
+    }
+    Ok(0)
+}
+
+fn tkill(tgid: Option<u32>, tid: u32, s: i32) -> R {
+    if !(0..=64).contains(&s) {
+        return Err(EINVAL);
+    }
+    let t = process::by_tid(tid).ok_or(ESRCH)?;
+    let p = t.proc.as_ref().ok_or(ESRCH)?;
+    if tgid.map(|g| g != p.pid).unwrap_or(false) {
+        return Err(ESRCH);
+    }
+    if s != 0 {
+        let mut si = SigInfo::from_user(s);
+        si.code = -6;
+        signal::send_thread(t, si);
+    }
+    Ok(0)
+}
+
+/// setitimer(ITIMER_REAL): valori in secondi e microsecondi.
+fn itimer(new: Option<[u64; 4]>) -> [u64; 4] {
+    let p = proc();
+    let left = p.itimer.0.saturating_sub(mono_ns());
+    let old = [p.itimer.1 / NS, p.itimer.1 % NS / 1000, left / NS, left % NS / 1000];
+    if let Some(v) = new {
+        let val = v[2] * NS + v[3] * 1000;
+        p.itimer = (if val == 0 { 0 } else { mono_ns() + val }, v[0] * NS + v[1] * 1000);
+        if val != 0 {
+            process::add_alarm(p.itimer.0, cur_proc().pid);
+        }
+    }
+    old
+}
+
+fn timer_create(clk: i32, sev: u64, out: u64) -> R {
+    clock(clk)?;
+    let mut t = PosixTimer { sig: 14, value: 0, tid: 0, next: 0, interval: 0 };
+    let v = &mut proc().timers;
+    let id = v.iter().position(|x| x.is_none()).unwrap_or(v.len());
+    t.value = id as u64;
+    if sev != 0 {
+        let e: [u64; 3] = get(sev)?;
+        t.value = e[0];
+        t.sig = e[1] as i32;
+        match e[1] >> 32 {
+            0 => {}
+            1 => t.sig = 0,
+            4 => t.tid = e[2] as u32,
+            _ => return Err(EINVAL),
+        }
+    }
+    if id == v.len() {
+        v.push(None);
+    }
+    v[id] = Some(t);
+    put(out, id as u32)?;
+    Ok(0)
+}
+fn timer_get(i: usize) -> Result<[u64; 4], i32> {
+    let t = proc().timers.get(i).and_then(|x| x.as_ref()).ok_or(EINVAL)?;
+    let l = t.next.saturating_sub(mono_ns());
+    Ok([t.interval / NS, t.interval % NS, l / NS, l % NS])
+}
+
+fn prctl(a: [u64; 6]) -> R {
+    match a[0] {
+        15 => {
+            let mut n = [0u8; 16];
+            let s = read_cstr(a[1], 16).or_else(|e| if e == ENAMETOOLONG { read_vec(a[1], 15) } else { Err(e) })?;
+            let k = s.len().min(15);
+            n[..k].copy_from_slice(&s[..k]);
+            current().name = n;
+            if current().tid == cur_proc().pid {
+                proc().name = crate::proc::thread_name(current());
+            }
+            Ok(0)
+        }
+        16 => {
+            put(a[1], current().name)?;
+            Ok(0)
+        }
+        1 | 38 | 29 | 0x5961_6D61 | 41 | 33 => Ok(0),
+        2 => {
+            put(a[1], 0u32)?;
+            Ok(0)
+        }
+        3 => Ok(proc().dumpable as u64),
+        4 => {
+            proc().dumpable = a[1] as u32;
+            Ok(0)
+        }
+        21 | 39 => Ok(0),
+        23 => Ok(0),
+        30 => Ok(50_000),
+        36 => {
+            proc().subreaper = a[1] != 0;
+            Ok(0)
+        }
+        37 => {
+            put(a[1], proc().subreaper as u32)?;
+            Ok(0)
+        }
+        _ => Err(EINVAL),
+    }
+}

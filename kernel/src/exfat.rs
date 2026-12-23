@@ -509,6 +509,27 @@ impl ExFat {
         self.read_chain(e.first_cluster, e.contiguous, e.size)
     }
 
+    /// Dove stanno sul disco i dati di un file: (dimensione, [(primo settore, settori)]).
+    pub fn extents(&self, path: &str) -> Result<(u64, Vec<(u64, u64)>), &'static str> {
+        let e = self.stat(path)?;
+        let spc = 1u64 << self.spc_shift;
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        if e.size > 0 {
+            for c in self.clusters_of(e.first_cluster, e.contiguous, e.size)? {
+                let l = self.cl_lba(c);
+                match out.last_mut() {
+                    Some(x) if x.0 + x.1 == l => x.1 += spc,
+                    _ => out.push((l, spc)),
+                }
+            }
+        }
+        Ok((e.size, out))
+    }
+
+    pub fn device(&self) -> Arc<dyn BlockDev> {
+        self.dev.clone()
+    }
+
     // ---- allocazione ----
 
     fn is_used(&self, c: u32) -> bool {

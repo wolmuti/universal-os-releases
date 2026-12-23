@@ -133,6 +133,8 @@ pub struct Ufs {
     /// Blocchi modificati nella transazione in corso.
     txn: BTreeMap<u64, Vec<u8>>,
     pub replayed: usize,
+    /// Da dove cominciare a cercare un blocco libero.
+    hint: u64,
 }
 
 const R: u16 = 4;
@@ -203,7 +205,7 @@ impl Ufs {
             data_start: v(7),
             seq: v(8),
         };
-        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0 };
+        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0 };
         fs.replay()?;
         Ok(fs)
     }
@@ -287,38 +289,71 @@ impl Ufs {
 
     fn set_bit(&mut self, b: u64, used: bool) -> Result<(), &'static str> {
         let blk = self.sb.bitmap_start + b / (BS as u64 * 8);
-        let mut d = self.rb(blk)?;
+        if !self.txn.contains_key(&blk) {
+            let d = Self::raw_read(&*self.dev, blk)?;
+            self.wb(blk, d);
+        }
+        let d = self.txn.get_mut(&blk).unwrap();
         let i = (b % (BS as u64 * 8)) as usize;
         if used {
             d[i / 8] |= 1 << (i % 8);
         } else {
             d[i / 8] &= !(1 << (i % 8));
         }
-        self.wb(blk, d);
         Ok(())
     }
 
     fn alloc_block(&mut self) -> Result<u64, &'static str> {
-        for k in 0..self.sb.bitmap_len {
+        let per = BS as u64 * 8;
+        let start = self.hint / per;
+        for i in 0..=self.sb.bitmap_len {
+            let k = (start + i) % self.sb.bitmap_len;
             let blk = self.sb.bitmap_start + k;
-            let d = self.rb(blk)?;
-            for (byte_i, &byte) in d.iter().enumerate() {
-                if byte != 0xFF {
-                    for bit in 0..8 {
-                        if byte & (1 << bit) == 0 {
-                            let b = k * BS as u64 * 8 + byte_i as u64 * 8 + bit as u64;
-                            if b >= self.sb.blocks {
-                                return Err("spazio esaurito");
-                            }
-                            self.set_bit(b, true)?;
-                            self.wb(b, vec![0u8; BS]);
-                            return Ok(b);
-                        }
+            let from = if i == 0 { (self.hint % per) as usize / 8 } else { 0 };
+            let found = {
+                let tmp;
+                let d: &[u8] = match self.txn.get(&blk) {
+                    Some(d) => d,
+                    None => {
+                        tmp = Self::raw_read(&*self.dev, blk)?;
+                        &tmp
                     }
+                };
+                d[from..].iter().position(|&x| x != 0xFF).map(|j| (from + j, d[from + j].trailing_ones() as u64))
+            };
+            if let Some((byte, bit)) = found {
+                let b = k * per + byte as u64 * 8 + bit;
+                if b >= self.sb.blocks {
+                    continue;
                 }
+                self.set_bit(b, true)?;
+                self.wb(b, vec![0u8; BS]);
+                self.hint = b + 1;
+                return Ok(b);
             }
         }
         Err("spazio esaurito")
+    }
+
+    /// Dove stanno sul disco i dati di un file: (dimensione, [(primo settore, settori)]).
+    pub fn extents(&self, path: &str, who: Cred) -> Result<(u64, Vec<(u64, u64)>), &'static str> {
+        let (_, n) = self.lookup(path, who)?;
+        if !Self::allowed(&n, who, R) {
+            return Err("permesso negato");
+        }
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        for b in self.file_blocks(&n)? {
+            let l = b * SPB;
+            match out.last_mut() {
+                Some(x) if x.0 + x.1 == l => x.1 += SPB,
+                _ => out.push((l, SPB)),
+            }
+        }
+        Ok((n.size, out))
+    }
+
+    pub fn device(&self) -> Arc<dyn BlockDev> {
+        self.dev.clone()
     }
 
     pub fn get_inode(&self, ino: u32) -> Result<Inode, &'static str> {

@@ -1,0 +1,18 @@
+#!/bin/bash
+# osu-apri <file>: apre un file con l'applicazione adatta.
+f=$1; e=${f##*.}
+case ${e,,} in
+  exe|msi|bat|lnk) exec osu-windows "$f" ;;
+  pdf|ps|djvu) exec osu-avvia qpdfview --unique "$f" ;;
+  mp4|mkv|avi|mov|webm|mpg|mpeg|wmv|flv|m4v|ts|ogv|mp3|ogg|oga|opus|flac|wav|m4a|aac|wma|mid|m3u|m3u8|pls) exec osu-avvia vlc "$f" ;;
+  doc|docx|odt|rtf|xls|xlsx|ods|csv|ppt|pptx|odp|odg|dot|dotx|xlsm) exec osu-avvia soffice "$f" ;;
+  html|htm|svg|xhtml|url) exec osu-avvia firefox "$f" ;;
+  sh) exec osu-avvia xterm -e bash "$f" ;;
+  *)
+    if [ "$(head -c4 "$f" | tail -c3)" = ELF ]; then
+      # Gli esecutivi si copiano dove i permessi di esecuzione esistono.
+      mkdir -p ~/.cache/esegui; c=~/.cache/esegui/$(basename "$f"); cp "$f" "$c" && chmod 755 "$c"
+      exec osu-avvia xterm -hold -e "$c"
+    fi
+    exec osu-avvia xterm -e less "$f" ;;
+esac

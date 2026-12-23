@@ -1,7 +1,7 @@
-//! OS Universale: kernel della Fase 0.
+//! OS Universale: kernel.
 //!
-//! Avvio tramite Limine (BIOS e UEFI), console grafica, seriale, GDT/IDT,
-//! interrupt, timer, tastiera, memoria fisica, heap e una shell minima.
+//! Avvio tramite Limine (BIOS e UEFI), piu' core, memoria virtuale, processi nativi e
+//! programmi Linux, dischi IDE e SATA, rete, desktop grafico.
 
 #![no_std]
 #![no_main]
@@ -10,7 +10,29 @@
 
 extern crate alloc;
 
+mod ahci;
+mod audio;
 mod console;
+mod errno;
+mod file;
+mod fs;
+mod futex;
+mod image;
+mod inet;
+mod keyboard;
+mod launch;
+mod mm;
+mod pipe;
+mod ponte;
+mod proc;
+mod signal;
+mod smp;
+mod socket;
+mod store;
+mod syscall;
+mod time;
+mod tty;
+mod unix;
 mod e1000;
 mod net;
 mod pci;
@@ -47,7 +69,8 @@ use core::fmt::Write;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{
-    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest,
+    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest,
+    StackSizeRequest,
 };
 use print::{set_color, status};
 
@@ -66,6 +89,14 @@ static MEMMAP: MemmapRequest = MemmapRequest::new();
 #[used]
 #[unsafe(link_section = ".limine_requests")]
 static HHDM: HhdmRequest = HhdmRequest::new();
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static MP: MpRequest = MpRequest::new(0);
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static STACK: StackSizeRequest = StackSizeRequest::new(512 * 1024);
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -110,34 +141,31 @@ extern "C" fn kmain() -> ! {
     status(resolution.0 > 0, format_args!("Schermo grafico {} x {}", resolution.0, resolution.1));
     status(true, format_args!("Porta seriale COM1 a 115200 baud"));
 
-    gdt::init();
-    status(true, format_args!("GDT e TSS caricati (stack dedicato per il double fault)"));
-
-    interrupts::init();
-    status(true, format_args!("IDT, eccezioni della CPU e PIC 8259 configurati"));
-
     let hhdm = HHDM.response().map(|r| r.offset).unwrap_or(0);
     let entries = MEMMAP.response().map(|r| r.entries()).unwrap_or(&[]);
+    paging::set_hhdm(hhdm);
     let heap_ok = memory::init(entries, hhdm);
-    {
-        let s = memory::STATS.lock();
-        status(heap_ok, format_args!("Memoria: {} MiB liberi, heap del kernel da {} MiB", s.total_usable / 1024 / 1024, s.heap_size / 1024 / 1024));
-    }
     if !heap_ok {
-        panic!("RAM insufficiente: servono almeno 16 MiB");
+        panic!("RAM insufficiente: servono almeno 64 MiB");
     }
-
-    paging::init(hhdm);
+    paging::init();
+    gdt::init(0, 0);
+    interrupts::init();
+    time::init();
+    status(true, format_args!("Memoria: {} MiB, recuperata alla chiusura dei programmi", memory::STATS.lock().total_usable / 1024 / 1024));
+    status(true, format_args!("Processore a {} MHz, eccezioni e interrupt configurati", time::mhz()));
     process::init();
-    status(true, format_args!("Processi: scheduler round-robin, {} slot, syscall native via int 0x80", process::MAX_PROCS));
+    smp::init_bsp();
+    let cores = MP.response().map(|r| smp::start_aps(r)).unwrap_or(1);
+    status(true, format_args!("Processore: {} core in uso", cores));
 
     let ndrives = ide::init();
     for d in ide::DRIVES.lock().iter() {
         let what = if d.kind == ide::Kind::Ata { alloc::format!("disco {} MiB", d.sectors / 2048) } else { alloc::string::String::from("lettore CD") };
-        status(true, format_args!("IDE: {} ({})", d.model, what));
+        status(true, format_args!("{}: {} ({})", if matches!(d.bus, ide::Bus::Ahci(_)) { "SATA" } else { "IDE" }, d.model, what));
     }
     if ndrives == 0 {
-        status(false, format_args!("Nessun dispositivo IDE trovato"));
+        status(false, format_args!("Nessun disco trovato (sono supportati IDE e SATA)"));
     }
     for (ok, line) in net::init() {
         status(ok, format_args!("{}", line));
@@ -151,9 +179,17 @@ extern "C" fn kmain() -> ! {
     let installed = vfs::with(|v| v.installed);
     status(true, format_args!("Avvio {}", if installed { alloc::format!("dal disco, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from("dal CD (modalita' prova)") }));
 
+    launch::mount_apps();
+    if let Some(v) = launch::apps_version() {
+        status(true, format_args!("Applicazioni Linux e Windows: raccolta {}", v));
+    } else {
+        status(false, format_args!("Raccolta di applicazioni assente: niente app Linux e Windows"));
+    }
+
     let mouse_ok = mouse::init();
     status(mouse_ok, format_args!("Mouse PS/2"));
 
+    process::start_scheduling();
     x86_64::instructions::interrupts::enable();
     status(true, format_args!("Interrupt attivi: timer a {} Hz, tastiera PS/2", interrupts::TIMER_HZ));
 
@@ -173,8 +209,8 @@ extern "C" fn kmain() -> ! {
     let gui_on = match FRAMEBUFFER.response().and_then(|r| r.framebuffers().first().copied()) {
         Some(fb) => {
             let t0 = interrupts::uptime_ms();
-            while interrupts::uptime_ms() < t0 + 1500 {
-                x86_64::instructions::hlt();
+            while interrupts::uptime_ms() < t0 + 800 {
+                process::relax();
             }
             gui::start(fb, mouse_ok)
         }
@@ -208,7 +244,7 @@ fn banner() {
     kprintln!("| |_| |___) | | |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | |  __/");
     kprintln!(" \\___/|____/   \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|\\___|");
     set_color(FG);
-    kprintln!("Versione {} - desktop, file system, rete e Navigatore", env!("CARGO_PKG_VERSION"));
+    kprintln!("Versione {} - app Linux e Windows, rete, desktop", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 

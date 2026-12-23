@@ -1,0 +1,927 @@
+//! Albero dei file visto dai programmi Linux e Windows.
+//!
+//! I nodi stanno in memoria; il contenuto arriva su richiesta da:
+//!  - l'immagine delle applicazioni (compressa, sola lettura, dal CD o dal disco);
+//!  - i dischi del sistema (/dati, /sistema, /cd...), tramite il VFS del kernel;
+//!  - i dati salvati in /sistema/linux, che conservano le modifiche tra un avvio e l'altro.
+//!
+//! Le pagine lette restano in memoria come cache e vengono mappate direttamente nei processi.
+
+use crate::block::BlockDev;
+use crate::errno::*;
+use crate::image::Image;
+use crate::memory;
+use crate::paging::phys_to_virt;
+use crate::smp::Bkl;
+use crate::vfs;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::{Arc, Weak};
+use alloc::vec;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+pub const S_IFMT: u32 = 0o170000;
+pub const S_IFDIR: u32 = 0o040000;
+pub const S_IFREG: u32 = 0o100000;
+pub const S_IFLNK: u32 = 0o120000;
+pub const S_IFCHR: u32 = 0o020000;
+pub const S_IFIFO: u32 = 0o010000;
+pub const S_IFSOCK: u32 = 0o140000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dev {
+    Null,
+    Zero,
+    Full,
+    Random,
+    Tty,
+    Ptmx,
+    Pts(u32),
+    Ponte,
+    Audio,
+}
+
+pub enum Kind {
+    Dir(BTreeMap<String, Arc<Node>>),
+    File,
+    Link(String),
+    /// Collegamento di /proc che porta direttamente a un nodo.
+    Magic(Arc<Node>, String),
+    Dev(Dev),
+    Fifo(Arc<crate::pipe::Pipe>),
+    Sock(Weak<crate::unix::Unix>),
+    ProcDir(String),
+    ProcFile(String),
+}
+
+pub enum Back {
+    None,
+    Image(&'static Image, u32),
+    Ext(Arc<dyn BlockDev>),
+}
+
+pub struct NodeIn {
+    pub kind: Kind,
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
+    pub nlink: u32,
+    pub size: u64,
+    pub atime: u64,
+    pub mtime: u64,
+    pub ctime: u64,
+    pub parent: Weak<Node>,
+    pub name: String,
+    pages: BTreeMap<u64, u64>,
+    back: Back,
+    back_len: u64,
+    /// Contenuto cambiato rispetto a `back`: le pagine non si possono scartare.
+    pub modified: bool,
+    pub mmap_w: bool,
+    /// Da salvare in modo permanente (creato o cambiato rispetto all'immagine).
+    pub upper: bool,
+    pub dirty: bool,
+    pub store_id: u32,
+    /// Cartella (o file) di un disco del sistema, gestita dal VFS.
+    pub host: bool,
+    listed: u64,
+    /// Non va salvato (/tmp, /run, cache...).
+    pub volatile: bool,
+    pub removed: Vec<String>,
+    in_cache_list: bool,
+    /// Scritture negate/lette per memfd sigillati.
+    pub seals: u32,
+}
+
+pub struct Node {
+    pub ino: u64,
+    pub i: Bkl<NodeIn>,
+}
+
+static NEXT_INO: AtomicU64 = AtomicU64::new(2);
+static NEXT_STORE: AtomicU32 = AtomicU32::new(1);
+pub static TREE_DIRTY: AtomicBool = AtomicBool::new(false);
+static ROOT: Bkl<Option<Arc<Node>>> = Bkl::new(None);
+static CACHED: Bkl<Vec<Weak<Node>>> = Bkl::new(Vec::new());
+
+pub const NAME_MAX: usize = 255;
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        for (_, f) in core::mem::take(&mut self.i.g().pages) {
+            memory::decref(f);
+        }
+    }
+}
+
+pub fn now() -> u64 {
+    crate::time::real_ns()
+}
+
+impl Node {
+    pub fn new(kind: Kind, mode: u32) -> Arc<Node> {
+        let t = now();
+        Arc::new(Node {
+            ino: NEXT_INO.fetch_add(1, Ordering::Relaxed),
+            i: Bkl::new(NodeIn {
+                kind, mode, uid: 0, gid: 0, nlink: 1, size: 0, atime: t, mtime: t, ctime: t,
+                parent: Weak::new(), name: String::new(), pages: BTreeMap::new(), back: Back::None, back_len: 0,
+                modified: false, mmap_w: false, upper: false, dirty: false, store_id: 0, host: false, listed: 0,
+                volatile: false, removed: Vec::new(), in_cache_list: false, seals: 0,
+            }),
+        })
+    }
+    pub fn dir(mode: u32) -> Arc<Node> {
+        Node::new(Kind::Dir(BTreeMap::new()), S_IFDIR | mode)
+    }
+    pub fn file(mode: u32) -> Arc<Node> {
+        Node::new(Kind::File, S_IFREG | mode)
+    }
+    /// File anonimo in memoria (memfd, memoria condivisa, contenuti di /proc).
+    pub fn anon(name: &str) -> Arc<Node> {
+        let n = Node::file(0o600);
+        n.i.g().name = name.to_string();
+        n.i.g().volatile = true;
+        n.i.g().modified = true;
+        n
+    }
+    pub fn from_bytes(name: &str, data: &[u8]) -> Arc<Node> {
+        let n = Node::anon(name);
+        let _ = n.write_at(0, data);
+        n.i.g().mode = S_IFREG | 0o444;
+        n
+    }
+    pub fn from_image(kind: Kind, mode: u32, img: &'static Image, first: u32, size: u64) -> Arc<Node> {
+        let n = Node::new(kind, mode);
+        let i = n.i.g();
+        if size > 0 {
+            i.back = Back::Image(img, first);
+        }
+        i.back_len = size;
+        i.size = size;
+        n
+    }
+
+    pub fn is_dir(&self) -> bool {
+        matches!(self.i.g().kind, Kind::Dir(_) | Kind::ProcDir(_))
+    }
+    pub fn size(&self) -> u64 {
+        self.i.g().size
+    }
+
+    pub fn path(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let mut name = self.i.g().name.clone();
+        let mut p = self.i.g().parent.upgrade();
+        while let Some(n) = p {
+            parts.push(name);
+            name = n.i.g().name.clone();
+            p = n.i.g().parent.upgrade();
+        }
+        if parts.is_empty() {
+            return if self.is_dir() { String::from("/") } else { name };
+        }
+        let mut s = String::new();
+        for x in parts.iter().rev() {
+            s.push('/');
+            s.push_str(x);
+        }
+        s
+    }
+
+    /// Segna il nodo come cambiato (per il salvataggio).
+    pub fn touch(&self) {
+        let i = self.i.g();
+        if !i.volatile && !i.host {
+            i.upper = true;
+            TREE_DIRTY.store(true, Ordering::Release);
+        }
+    }
+
+    // ---- contenuto ----
+
+    pub fn device_page(&self, _off: u64) -> Option<u64> {
+        None
+    }
+    pub fn cached(&self, idx: u64) -> Option<u64> {
+        self.i.g().pages.get(&idx).copied()
+    }
+
+    pub fn mark_dirty(&self, _idx: u64) {
+        let i = self.i.g();
+        i.modified = true;
+        i.mmap_w = true;
+        i.dirty = true;
+        self.touch();
+    }
+
+    fn list_cached(self: &Node) {
+        // Registrazione pigra per il recupero di memoria: fatta da `page`.
+        let _ = self;
+    }
+
+    /// Pagina `idx` del file, caricandola se serve. Il riferimento resta alla cache.
+    pub fn page(&self, idx: u64, _map: bool) -> Option<u64> {
+        let i = self.i.g();
+        if let Some(f) = i.pages.get(&idx) {
+            return Some(*f);
+        }
+        let off = idx << 12;
+        if off >= i.size {
+            return None;
+        }
+        if off < i.back_len {
+            match &i.back {
+                Back::Image(img, first) => {
+                    const PER: u64 = (crate::image::CHUNK / 4096) as u64;
+                    let c = idx / PER;
+                    let mut buf = crate::image::BUF.lock();
+                    let n = img.chunk(first + c as u32, &mut buf)?;
+                    let base = c * PER;
+                    for k in 0..(n as u64).div_ceil(4096) {
+                        if i.pages.contains_key(&(base + k)) || (base + k) << 12 >= i.back_len {
+                            continue;
+                        }
+                        let f = crate::mm::alloc_user(false)?;
+                        let s = (k as usize) << 12;
+                        let e = (s + 4096).min(n);
+                        let d = unsafe { core::slice::from_raw_parts_mut(phys_to_virt(f), 4096) };
+                        d[..e - s].copy_from_slice(&buf.data[s..e]);
+                        d[e - s..].fill(0);
+                        i.pages.insert(base + k, f);
+                    }
+                }
+                Back::Ext(dev) => {
+                    let base = idx & !31;
+                    let end = (base + 32).min(i.back_len.div_ceil(4096));
+                    let mut buf = vec![0u8; ((end - base) as usize) << 12];
+                    let avail = (dev.sectors() * 512).saturating_sub(base << 12).min(buf.len() as u64) as usize & !511;
+                    if dev.read(base * 8, &mut buf[..avail]).is_err() {
+                        crate::serial_log(format_args!("[file] errore di lettura di {}", self.path()));
+                        return None;
+                    }
+                    let valid = (i.back_len - (base << 12)).min(buf.len() as u64) as usize;
+                    buf[valid..].fill(0);
+                    for k in 0..end - base {
+                        if i.pages.contains_key(&(base + k)) {
+                            continue;
+                        }
+                        let f = crate::mm::alloc_user(false)?;
+                        let s = (k as usize) << 12;
+                        unsafe { core::ptr::copy_nonoverlapping(buf[s..].as_ptr(), phys_to_virt(f), 4096) };
+                        i.pages.insert(base + k, f);
+                    }
+                }
+                Back::None => {}
+            }
+            if let Some(f) = i.pages.get(&idx) {
+                return Some(*f);
+            }
+        }
+        let f = crate::mm::alloc_user(true)?;
+        i.pages.insert(idx, f);
+        i.modified |= matches!(i.back, Back::None);
+        Some(f)
+    }
+
+    fn enlist(self: &Arc<Node>) {
+        let i = self.i.g();
+        if !i.in_cache_list && !matches!(i.back, Back::None) {
+            i.in_cache_list = true;
+            CACHED.g().push(Arc::downgrade(self));
+        }
+    }
+
+    pub fn read_at(&self, off: u64, out: &mut [u8]) -> Result<usize, i32> {
+        let size = self.size();
+        if off >= size {
+            return Ok(0);
+        }
+        let n = (out.len() as u64).min(size - off) as usize;
+        let mut done = 0;
+        while done < n {
+            let p = off + done as u64;
+            let o = (p & 4095) as usize;
+            let k = (4096 - o).min(n - done);
+            let f = self.page(p >> 12, false).ok_or(EIO)?;
+            unsafe { core::ptr::copy_nonoverlapping(phys_to_virt(f).add(o), out[done..].as_mut_ptr(), k) };
+            done += k;
+        }
+        Ok(n)
+    }
+
+    /// Legge direttamente nella memoria del processo.
+    pub fn read_user(&self, off: u64, a: u64, len: usize) -> Result<usize, i32> {
+        let size = self.size();
+        if off >= size {
+            return Ok(0);
+        }
+        let n = (len as u64).min(size - off) as usize;
+        let mut done = 0;
+        while done < n {
+            let p = off + done as u64;
+            let o = (p & 4095) as usize;
+            let k = (4096 - o).min(n - done);
+            let f = self.page(p >> 12, false).ok_or(EIO)?;
+            // Tiene la pagina: la copia puo' provocare un fault che svuota la cache.
+            memory::incref(f);
+            let r = crate::mm::copy_out(a + done as u64, unsafe { core::slice::from_raw_parts(phys_to_virt(f).add(o), k) });
+            memory::decref(f);
+            r?;
+            done += k;
+        }
+        Ok(n)
+    }
+
+    fn wpage(&self, idx: u64, whole: bool) -> Result<u64, i32> {
+        let i = self.i.g();
+        if let Some(f) = i.pages.get(&idx) {
+            return Ok(*f);
+        }
+        if !whole && (idx << 12) < i.back_len {
+            return self.page(idx, false).ok_or(ENOSPC);
+        }
+        let f = crate::mm::alloc_user(true).ok_or(ENOSPC)?;
+        i.pages.insert(idx, f);
+        Ok(f)
+    }
+
+    pub fn write_at(&self, off: u64, data: &[u8]) -> Result<usize, i32> {
+        if !matches!(self.i.g().kind, Kind::File) {
+            return Err(EINVAL);
+        }
+        let mut done = 0;
+        self.i.g().modified = true;
+        while done < data.len() {
+            let p = off + done as u64;
+            let o = (p & 4095) as usize;
+            let k = (4096 - o).min(data.len() - done);
+            let f = self.wpage(p >> 12, k == 4096)?;
+            unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), phys_to_virt(f).add(o), k) };
+            done += k;
+        }
+        self.wrote(off + done as u64);
+        Ok(done)
+    }
+
+    pub fn write_user(&self, off: u64, a: u64, len: usize) -> Result<usize, i32> {
+        let mut done = 0;
+        self.i.g().modified = true;
+        while done < len {
+            let p = off + done as u64;
+            let o = (p & 4095) as usize;
+            let k = (4096 - o).min(len - done);
+            let f = self.wpage(p >> 12, false)?;
+            crate::mm::copy_in(unsafe { core::slice::from_raw_parts_mut(phys_to_virt(f).add(o), k) }, a + done as u64)?;
+            done += k;
+            self.i.g().size = self.i.g().size.max(off + done as u64);
+        }
+        self.wrote(off + done as u64);
+        Ok(done)
+    }
+
+    fn wrote(&self, end: u64) {
+        let i = self.i.g();
+        i.size = i.size.max(end);
+        i.mtime = now();
+        i.ctime = i.mtime;
+        i.dirty = true;
+        self.touch();
+    }
+
+    pub fn truncate(&self, n: u64) {
+        let i = self.i.g();
+        if n < i.size {
+            let first = n.div_ceil(4096);
+            let gone: Vec<u64> = i.pages.range(first..).map(|x| *x.0).collect();
+            for k in gone {
+                memory::decref(i.pages.remove(&k).unwrap());
+            }
+            if n & 4095 != 0 && ((n >> 12) << 12) < i.back_len.max(i.size) {
+                if let Some(f) = self.page(n >> 12, false) {
+                    unsafe { core::ptr::write_bytes(phys_to_virt(f).add((n & 4095) as usize), 0, 4096 - (n & 4095) as usize) };
+                }
+            }
+            i.back_len = i.back_len.min(n);
+        }
+        i.modified = true;
+        i.size = n;
+        self.wrote(n.min(i.size));
+    }
+
+    pub fn bytes(&self) -> Result<Vec<u8>, i32> {
+        let mut v = vec![0u8; self.size() as usize];
+        self.read_at(0, &mut v)?;
+        Ok(v)
+    }
+
+    // ---- cartelle ----
+
+    pub fn entries(&self) -> Option<&mut BTreeMap<String, Arc<Node>>> {
+        match &mut self.i.g().kind {
+            Kind::Dir(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    fn host_path(&self) -> String {
+        self.path()
+    }
+
+    /// Aggiorna l'elenco di una cartella dei dischi del sistema.
+    fn refresh(self: &Arc<Node>) {
+        let i = self.i.g();
+        if !i.host || !self.is_dir() {
+            return;
+        }
+        let t = crate::time::mono_ns();
+        if i.listed != 0 && t - i.listed < 1_000_000_000 {
+            return;
+        }
+        i.listed = t.max(1);
+        let path = self.host_path();
+        let Ok(list) = vfs::with(|v| v.list(&path)) else { return };
+        let Kind::Dir(map) = &mut i.kind else { return };
+        map.retain(|n, c| c.i.g().dirty || list.iter().any(|e| &e.name == n));
+        for e in list {
+            let t = if e.modified > 0 { crate::time::unix(&crate::rtc::DateTime::from_fat(e.modified)) * 1_000_000_000 } else { now() };
+            if let Some(c) = map.get(&e.name) {
+                let ci = c.i.g();
+                if !ci.dirty && !e.is_dir && (ci.size != e.size || ci.mtime != t) && Arc::strong_count(c) == 1 {
+                    map.remove(&e.name);
+                } else {
+                    continue;
+                }
+            }
+            let c = if e.is_dir { Node::dir(0o755) } else { Node::file(0o644) };
+            let ci = c.i.g();
+            ci.host = true;
+            ci.name = e.name.clone();
+            ci.parent = Arc::downgrade(self);
+            (ci.uid, ci.gid) = (1000, 1000);
+            (ci.atime, ci.mtime, ci.ctime) = (t, t, t);
+            ci.size = e.size;
+            ci.back_len = e.size;
+            map.insert(e.name, c);
+        }
+    }
+
+    /// Prepara la lettura di un file dei dischi del sistema.
+    pub fn prepare(self: &Arc<Node>) -> Result<(), i32> {
+        let i = self.i.g();
+        if i.host && !i.modified && i.back_len > 0 && matches!(i.back, Back::None) && matches!(i.kind, Kind::File) {
+            let p = self.host_path();
+            let (len, dev) = vfs::with(|v| v.open_extents(&p)).map_err(|_| EACCES)?;
+            i.back_len = len;
+            i.size = len;
+            i.back = Back::Ext(dev);
+        }
+        self.enlist();
+        Ok(())
+    }
+
+    /// Scrive su disco un file di /dati o /sistema.
+    pub fn flush_host(self: &Arc<Node>) -> Result<(), i32> {
+        let i = self.i.g();
+        if !i.host || !i.dirty || !matches!(i.kind, Kind::File) || i.nlink == 0 {
+            return Ok(());
+        }
+        let data = self.bytes()?;
+        let p = self.host_path();
+        i.dirty = i.mmap_w;
+        vfs::with(|v| v.write(&p, &data)).map_err(|e| {
+            crate::serial_log(format_args!("[file] {p}: {e}"));
+            if e.contains("permesso") { EACCES } else if e.contains("nome") { EINVAL } else { ENOSPC }
+        })?;
+        if let Ok(mut t) = vfs::with(|v| v.stat_time(&p)).map(|t| crate::time::unix(&crate::rtc::DateTime::from_fat(t)) * 1_000_000_000) {
+            core::mem::swap(&mut i.mtime, &mut t);
+        }
+        Ok(())
+    }
+
+    pub fn lookup(self: &Arc<Node>, name: &str) -> Option<Arc<Node>> {
+        if name == "." {
+            return Some(self.clone());
+        }
+        if name == ".." {
+            return Some(self.i.g().parent.upgrade().unwrap_or_else(|| self.clone()));
+        }
+        self.refresh();
+        match &self.i.g().kind {
+            Kind::Dir(m) => m.get(name).cloned(),
+            Kind::ProcDir(p) => {
+                let n = crate::proc::child(p, name)?;
+                n.i.g().parent = Arc::downgrade(self);
+                n.i.g().name = name.to_string();
+                Some(n)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn names(self: &Arc<Node>) -> Vec<(String, u64, u32)> {
+        self.refresh();
+        match &self.i.g().kind {
+            Kind::Dir(m) => m.iter().map(|(n, c)| (n.clone(), c.ino, c.i.g().mode)).collect(),
+            Kind::ProcDir(p) => crate::proc::list(p),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn attach(self: &Arc<Node>, name: &str, n: Arc<Node>) {
+        let i = n.i.g();
+        i.parent = Arc::downgrade(self);
+        i.name = name.to_string();
+        if self.i.g().volatile {
+            i.volatile = true;
+        }
+        if let Some(m) = self.entries() {
+            m.insert(name.to_string(), n);
+        }
+    }
+
+    /// Aggiunge un nodo nuovo creato da un programma.
+    pub fn create(self: &Arc<Node>, name: &str, n: Arc<Node>, uid: u32, gid: u32) -> Result<(), i32> {
+        let me = self.i.g();
+        if me.nlink == 0 || self.entries().is_none() {
+            return Err(if self.is_dir() { ENOENT } else { ENOTDIR });
+        }
+        if name.len() > NAME_MAX {
+            return Err(ENAMETOOLONG);
+        }
+        let i = n.i.g();
+        (i.uid, i.gid) = (uid, gid);
+        i.host = me.host;
+        self.attach(name, n.clone());
+        if me.host {
+            let p = n.path();
+            let r = match &i.kind {
+                Kind::Dir(_) => vfs::with(|v| v.mkdir(&p)),
+                Kind::File => {
+                    i.dirty = true;
+                    i.modified = true;
+                    vfs::with(|v| v.write(&p, &[]))
+                }
+                _ => Err("non supportato"),
+            };
+            if r.is_err() {
+                self.entries().unwrap().remove(name);
+                return Err(if matches!(i.kind, Kind::Dir(_) | Kind::File) { EACCES } else { EPERM });
+            }
+        } else {
+            i.dirty = matches!(i.kind, Kind::File);
+            n.touch();
+        }
+        me.mtime = now();
+        me.ctime = me.mtime;
+        Ok(())
+    }
+
+    pub fn remove(self: &Arc<Node>, name: &str, dir: bool) -> Result<(), i32> {
+        self.refresh();
+        let Some(m) = self.entries() else { return Err(ENOTDIR) };
+        let n = m.get(name).cloned().ok_or(ENOENT)?;
+        if n.is_dir() != dir {
+            return Err(if dir { ENOTDIR } else { EISDIR });
+        }
+        if dir && !n.names().is_empty() {
+            return Err(ENOTEMPTY);
+        }
+        if self.i.g().host {
+            // Chi ha il file aperto continua a leggerlo: serve averlo tutto in memoria.
+            if Arc::strong_count(&n) > 2 && !dir {
+                let _ = n.prepare();
+                for k in 0..n.size().div_ceil(4096) {
+                    n.page(k, false);
+                }
+                n.i.g().modified = true;
+            }
+            let p = n.path();
+            vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
+        }
+        m.remove(name);
+        let i = n.i.g();
+        i.nlink = if dir { 0 } else { i.nlink.saturating_sub(1) };
+        self.whiteout(name, &n);
+        self.i.g().mtime = now();
+        Ok(())
+    }
+
+    fn whiteout(&self, name: &str, _n: &Arc<Node>) {
+        let i = self.i.g();
+        if !i.volatile && !i.host {
+            if !i.removed.iter().any(|x| x == name) {
+                i.removed.push(name.to_string());
+            }
+            TREE_DIRTY.store(true, Ordering::Release);
+        }
+    }
+}
+
+pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) -> Result<(), i32> {
+    let n = od.lookup(on).ok_or(ENOENT)?;
+    let target = nd.lookup(nn);
+    if let Some(t) = &target {
+        if Arc::ptr_eq(t, &n) {
+            return Ok(());
+        }
+        if flags & 1 != 0 {
+            return Err(EEXIST);
+        }
+        if flags & 2 != 0 {
+            return Err(EINVAL);
+        }
+        if t.is_dir() != n.is_dir() {
+            return Err(if t.is_dir() { EISDIR } else { ENOTDIR });
+        }
+        if t.is_dir() && !t.names().is_empty() {
+            return Err(ENOTEMPTY);
+        }
+    }
+    // Una cartella non puo' finire dentro se stessa.
+    if n.is_dir() {
+        let mut p = Some(nd.clone());
+        while let Some(x) = p {
+            if Arc::ptr_eq(&x, &n) {
+                return Err(EINVAL);
+            }
+            p = x.i.g().parent.upgrade();
+        }
+    }
+    let (oh, nh) = (od.i.g().host, nd.i.g().host);
+    if (oh || nh) && n.is_dir() {
+        if !(oh && nh && Arc::ptr_eq(od, nd)) {
+            return Err(EXDEV);
+        }
+        let p = n.path();
+        vfs::with(|v| v.rename(&p, nn)).map_err(|_| EACCES)?;
+        od.entries().unwrap().remove(on);
+        nd.attach(nn, n);
+        return Ok(());
+    }
+    if oh || nh {
+        // Tra dischi diversi: porta il contenuto in memoria e riscrivilo a destinazione.
+        n.prepare()?;
+        for k in 0..n.size().div_ceil(4096) {
+            n.page(k, false).ok_or(EIO)?;
+        }
+    }
+    if target.is_some() {
+        nd.remove(nn, n.is_dir())?;
+    }
+    if oh {
+        let p = n.path();
+        vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
+    }
+    od.entries().ok_or(ENOTDIR)?.remove(on);
+    od.whiteout(on, &n);
+    nd.attach(nn, n.clone());
+    let i = n.i.g();
+    i.host = nh;
+    i.volatile = nd.i.g().volatile;
+    i.ctime = now();
+    if oh || nh {
+        i.modified = true;
+        i.dirty = true;
+        i.back = Back::None;
+        i.back_len = 0;
+        n.flush_host()?;
+    }
+    mark_tree(&n);
+    od.i.g().mtime = i.ctime;
+    nd.i.g().mtime = i.ctime;
+    Ok(())
+}
+
+/// Dopo uno spostamento tutto il ramo va salvato al nuovo posto.
+fn mark_tree(n: &Arc<Node>) {
+    n.touch();
+    let i = n.i.g();
+    if matches!(i.kind, Kind::File) && i.upper && i.store_id == 0 {
+        i.dirty = true;
+    }
+    if let Some(m) = n.entries() {
+        for c in m.values() {
+            c.i.g().volatile = i.volatile;
+            mark_tree(c);
+        }
+    }
+}
+
+/// Libera pagine di file non modificati e non mappati.
+pub fn shrink_cache(want: u64) {
+    static CURSOR: AtomicU64 = AtomicU64::new(0);
+    let list = CACHED.g();
+    list.retain(|w| w.strong_count() > 0);
+    let n = list.len();
+    let mut freed = 0;
+    for k in 0..n {
+        let i = (CURSOR.load(Ordering::Relaxed) as usize + k) % n;
+        if let Some(node) = list[i].upgrade() {
+            let ni = node.i.g();
+            if ni.modified {
+                continue;
+            }
+            let drop: Vec<u64> = ni.pages.iter().filter(|p| memory::refcount(*p.1) == 1).map(|p| *p.0).collect();
+            for d in drop {
+                memory::decref(ni.pages.remove(&d).unwrap());
+                freed += 1;
+            }
+        }
+        if freed >= want {
+            CURSOR.store(i as u64 + 1, Ordering::Relaxed);
+            break;
+        }
+    }
+}
+
+pub fn cached_pages() -> u64 {
+    CACHED.g().iter().filter_map(|w| w.upgrade()).map(|n| n.i.g().pages.len() as u64).sum()
+}
+
+// ---------------- percorsi ----------------
+
+pub fn root() -> Arc<Node> {
+    ROOT.g().as_ref().expect("radice").clone()
+}
+pub fn ready() -> bool {
+    ROOT.g().is_some()
+}
+
+pub struct Walk {
+    pub parent: Arc<Node>,
+    pub name: String,
+    pub node: Option<Arc<Node>>,
+    /// Il percorso finiva con '/'.
+    pub slash: bool,
+}
+
+pub fn walk(start: &Arc<Node>, path: &str, follow: bool) -> Result<Walk, i32> {
+    walk_d(start, path, follow, 0)
+}
+
+fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32) -> Result<Walk, i32> {
+    if depth > 40 {
+        return Err(ELOOP);
+    }
+    if path.is_empty() {
+        return Err(ENOENT);
+    }
+    let mut cur = if path.starts_with('/') { root() } else { start.clone() };
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let slash = path.ends_with('/');
+    if parts.is_empty() {
+        return Ok(Walk { parent: cur.clone(), name: String::from("."), node: Some(cur), slash });
+    }
+    for (k, part) in parts.iter().enumerate() {
+        let last = k + 1 == parts.len();
+        if !cur.is_dir() {
+            return Err(ENOTDIR);
+        }
+        let mut next = cur.lookup(part);
+        if let Some(n) = &next {
+            if !last || follow || slash {
+                match &n.i.g().kind {
+                    Kind::Link(t) => {
+                        let w = walk_d(&cur, t, true, depth + 1)?;
+                        if last {
+                            return Ok(Walk { slash, ..w });
+                        }
+                        next = w.node;
+                    }
+                    Kind::Magic(t, _) => next = Some(t.clone()),
+                    _ => {}
+                }
+            }
+        }
+        if last {
+            return Ok(Walk { parent: cur, name: part.to_string(), node: next, slash });
+        }
+        cur = next.ok_or(ENOENT)?;
+    }
+    Err(ENOENT)
+}
+
+pub fn lookup(path: &str) -> Option<Arc<Node>> {
+    if !ready() {
+        return None;
+    }
+    walk(&root(), path, true).ok()?.node
+}
+
+/// Crea le cartelle mancanti e restituisce l'ultima.
+pub fn mkdirs(path: &str, mode: u32, uid: u32) -> Arc<Node> {
+    let mut cur = root();
+    for p in path.split('/').filter(|p| !p.is_empty()) {
+        cur = match walk(&cur, p, true).ok().and_then(|w| w.node) {
+            Some(n) => n,
+            None => {
+                let d = Node::dir(mode);
+                (d.i.g().uid, d.i.g().gid) = (uid, uid);
+                cur.attach(p, d.clone());
+                d
+            }
+        };
+    }
+    cur
+}
+
+pub fn put_file(path: &str, data: &[u8], mode: u32) {
+    let (d, n) = path.rsplit_once('/').unwrap_or(("", path));
+    let dir = mkdirs(d, 0o755, 0);
+    let f = Node::file(mode);
+    dir.attach(n, f.clone());
+    let _ = f.write_at(0, data);
+}
+
+// ---------------- montaggio ----------------
+
+/// Prepara l'albero: immagine delle applicazioni, dispositivi, /proc, dischi del sistema.
+pub fn init(img: Option<&'static Image>) {
+    let root = match img {
+        Some(i) => i.build_tree(),
+        None => Node::dir(0o755),
+    };
+    *ROOT.g() = Some(root.clone());
+    let volatile = |p: &str, mode: u32, uid: u32| {
+        let d = mkdirs(p, mode, uid);
+        let i = d.i.g();
+        i.volatile = true;
+        i.mode = S_IFDIR | mode;
+        (i.uid, i.gid) = (uid, uid);
+        d
+    };
+    volatile("/tmp", 0o1777, 0);
+    volatile("/tmp/.X11-unix", 0o1777, 0);
+    volatile("/tmp/.ICE-unix", 0o1777, 0);
+    volatile("/run", 0o755, 0);
+    volatile("/run/user/1000", 0o700, 1000);
+    volatile("/var/tmp", 0o1777, 0);
+    let dev = volatile("/dev", 0o755, 0);
+    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("audio-osu", Dev::Audio)] {
+        dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
+    }
+    volatile("/dev/shm", 0o1777, 0);
+    volatile("/dev/pts", 0o755, 0);
+    for (n, t) in [("fd", "/proc/self/fd"), ("stdin", "/proc/self/fd/0"), ("stdout", "/proc/self/fd/1"), ("stderr", "/proc/self/fd/2")] {
+        dev.attach(n, Node::new(Kind::Link(t.to_string()), S_IFLNK | 0o777));
+    }
+    let proc = Node::new(Kind::ProcDir(String::new()), S_IFDIR | 0o555);
+    proc.i.g().volatile = true;
+    root.attach("proc", proc);
+    let sys = volatile("/sys", 0o555, 0);
+    let _ = sys;
+    let cpus = crate::gdt::NCPU.load(Ordering::Relaxed);
+    let range = if cpus > 1 { format!("0-{}\n", cpus - 1) } else { String::from("0\n") };
+    for n in ["online", "possible", "present"] {
+        put_file(&format!("/sys/devices/system/cpu/{n}"), range.as_bytes(), 0o444);
+    }
+    for c in 0..cpus {
+        mkdirs(&format!("/sys/devices/system/cpu/cpu{c}"), 0o755, 0);
+    }
+    for m in ["dati", "sistema", "cd", "avvio", "rete"] {
+        let d = Node::dir(0o755);
+        let i = d.i.g();
+        i.host = true;
+        (i.uid, i.gid) = (1000, 1000);
+        root.attach(m, d);
+    }
+    let home = mkdirs("/home/utente", 0o700, 1000);
+    (home.i.g().uid, home.i.g().gid) = (1000, 1000);
+    for (l, t) in [("Documenti", "/dati/Documenti"), ("Immagini", "/dati/Immagini"), ("Musica", "/dati/Musica"), ("Scaricati", "/dati/Scaricati")] {
+        if home.lookup(l).is_none() {
+            home.attach(l, Node::new(Kind::Link(t.to_string()), S_IFLNK | 0o777));
+        }
+    }
+    let cache = volatile("/home/utente/.cache", 0o700, 1000);
+    let _ = cache;
+    crate::store::load();
+    TREE_DIRTY.store(false, Ordering::Release);
+}
+
+/// Controllo dei permessi in stile Unix (il proprietario "sistema" puo' tutto).
+pub fn may(n: &Node, uid: u32, want: u32) -> bool {
+    if uid == 0 {
+        return true;
+    }
+    let i = n.i.g();
+    let m = i.mode;
+    let bits = if i.uid == uid { m >> 6 } else if i.gid == uid { m >> 3 } else { m };
+    bits & want == want
+}
+
+impl NodeIn {
+    pub fn set_back(&mut self, dev: Arc<dyn BlockDev>, len: u64) {
+        self.back = Back::Ext(dev);
+        self.back_len = len;
+        self.size = len;
+    }
+    pub fn new_store_id() -> u32 {
+        NEXT_STORE.fetch_add(1, Ordering::Relaxed)
+    }
+    pub fn bump_store(id: u32) {
+        NEXT_STORE.fetch_max(id + 1, Ordering::Relaxed);
+    }
+}

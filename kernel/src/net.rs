@@ -27,6 +27,7 @@ pub struct Net {
     pub dns_servers: Vec<Ipv4Addr>,
     next_port: u16,
     pub dhcp_since: u64,
+    closing: Vec<(SocketHandle, u64)>,
 }
 
 pub static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -118,8 +119,13 @@ pub fn init() -> Vec<(bool, String)> {
         dns_servers: Vec::new(),
         next_port: 49152 + (crate::random::u64() % 10000) as u16,
         dhcp_since: interrupts::uptime_ms(),
+        closing: Vec::new(),
     });
     out
+}
+
+pub fn mac() -> [u8; 6] {
+    NET.try_lock().and_then(|n| n.as_ref().map(|n| n.nic.mac)).unwrap_or([0; 6])
 }
 
 pub fn mac_str(m: &[u8; 6]) -> String {
@@ -127,9 +133,45 @@ pub fn mac_str(m: &[u8; 6]) -> String {
 }
 
 impl Net {
-    fn poll(&mut self) {
+    pub fn socks(&mut self) -> &mut SocketSet<'static> {
+        &mut self.sockets
+    }
+    pub fn context(&mut self) -> (&mut smoltcp::iface::Context, &mut SocketSet<'static>) {
+        (self.iface.context(), &mut self.sockets)
+    }
+    pub fn port(&mut self) -> u16 {
+        self.next_port = if self.next_port >= 65000 { 49152 } else { self.next_port + 1 };
+        self.next_port
+    }
+    /// Chiude un socket TCP lasciando partire i dati gia' accodati.
+    pub fn linger(&mut self, h: SocketHandle) {
+        self.closing.push((h, interrupts::uptime_ms() + 20_000));
+    }
+
+    /// Fa avanzare la rete; true se qualche socket ha cambiato stato.
+    pub fn poll(&mut self) -> bool {
         let t = now();
-        self.iface.poll(t, &mut self.nic, &mut self.sockets);
+        let mut changed = false;
+        // Finche' arrivano pacchetti si continua, ma senza esagerare.
+        for _ in 0..8 {
+            if self.iface.poll(t, &mut self.nic, &mut self.sockets) != smoltcp::iface::PollResult::SocketStateChanged {
+                break;
+            }
+            changed = true;
+        }
+        if !self.closing.is_empty() {
+            let ms = interrupts::uptime_ms();
+            let l = core::mem::take(&mut self.closing);
+            for (h, until) in l {
+                let st = self.sockets.get_mut::<tcp::Socket>(h).state();
+                if matches!(st, tcp::State::Closed | tcp::State::TimeWait) || ms > until {
+                    self.sockets.remove(h);
+                } else {
+                    self.closing.push((h, until));
+                }
+            }
+        }
+
         let ev = self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).poll().map(|e| match e {
             dhcpv4::Event::Configured(c) => Some((c.address, c.router, c.dns_servers.iter().copied().collect::<Vec<_>>())),
             dhcpv4::Event::Deconfigured => None,
@@ -163,6 +205,7 @@ impl Net {
                 self.iface.routes_mut().remove_default_ipv4_route();
             }
         }
+        changed
     }
 
     pub fn nic(&self) -> &E1000 {
@@ -172,9 +215,23 @@ impl Net {
 
 /// Da chiamare spesso dal ciclo principale.
 pub fn poll() {
-    if let Some(n) = NET.try_lock().as_mut().and_then(|g| g.as_mut()) {
-        n.poll();
+    let changed = NET.try_lock().as_mut().and_then(|g| g.as_mut()).map(|n| n.poll()).unwrap_or(false);
+    if changed {
+        crate::smp::with_bkl(|| crate::inet::NETWQ.wake_all());
     }
+}
+
+/// Usa la rete da una chiamata di sistema e spedisce subito cio' che e' pronto.
+pub fn with<T>(f: impl FnOnce(&mut Net) -> T) -> Option<T> {
+    let mut g = NET.lock();
+    let n = g.as_mut()?;
+    let r = f(n);
+    let changed = n.poll();
+    drop(g);
+    if changed {
+        crate::inet::NETWQ.wake_all();
+    }
+    Some(r)
 }
 
 pub fn available() -> bool {
@@ -202,7 +259,7 @@ pub fn wait<T>(timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Res
             return Err("tempo scaduto");
         }
         crate::gui::poll();
-        x86_64::instructions::hlt();
+        crate::process::relax();
     }
 }
 

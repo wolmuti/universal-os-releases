@@ -1,0 +1,17 @@
+#!/bin/bash
+# Avvia (una volta sola) cio' che serve alle applicazioni con finestre.
+exec 9>/run/user/1000/sessione.lock
+flock 9
+if [ -S /tmp/.X11-unix/X0 ] && [ -f /run/user/1000/pronta ] && kill -0 "$(cat /run/user/1000/pronta)" 2>/dev/null; then exit 0; fi
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /run/user/1000/pronta
+mkdir -p /run/user/1000/x /run/user/1000/pulse
+read -r W H T < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; T=it; }
+export DISPLAY=:0
+Xvfb :0 -screen 0 ${W}x${H}x24 -fbdir /run/user/1000/x -nocursor -nolisten tcp -noreset -ac -dpi 96 +extension MIT-SHM >/tmp/registro-xvfb.txt 2>&1 9>&- &
+X=$!
+for i in $(seq 200); do [ -S /tmp/.X11-unix/X0 ] && break; sleep 0.05; done
+setxkbmap -rules evdev -model pc105 "$T" 2>/tmp/registro-tastiera.txt
+ponte >/tmp/registro-ponte.txt 2>&1 9>&- &
+dbus-daemon --session --nofork --nopidfile --address=unix:path=/run/user/1000/bus >/tmp/registro-dbus.txt 2>&1 9>&- &
+pulseaudio -n --daemonize=no --exit-idle-time=-1 --disable-shm=yes --use-pid-file=no --high-priority=no --realtime=no --file=/etc/pulse/osu.pa >/tmp/registro-suono.txt 2>&1 9>&- &
+echo $X > /run/user/1000/pronta

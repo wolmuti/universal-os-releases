@@ -91,7 +91,7 @@ pub fn tick() -> bool {
                 let n = chunk.min(total - done);
                 let mut buf = vec![0u8; (n as usize).div_ceil(2048) * 2048];
                 let img = ins.image.clone().ok_or("immagine assente")?;
-                vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(&img, done as u32, &mut buf))?;
+                vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(&img, done, &mut buf))?;
                 buf.resize((n as usize).div_ceil(512) * 512, 0);
                 ide::write(&disk, done / 512, &buf)?;
                 let done = done + n;

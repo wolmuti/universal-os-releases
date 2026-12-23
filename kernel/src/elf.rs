@@ -1,18 +1,17 @@
-//! Caricatore ELF64 minimo: il primo passo verso la personalita' Linux.
+//! Caricatore ELF64 ed exec: prepara memoria, stack iniziale e interprete dinamico.
 
-use crate::paging::{AddressSpace, phys_to_virt};
+use crate::errno::*;
+use crate::fs::{self, Node};
+use crate::gdt;
+use crate::mm::{self, Mm, MmRef, PROT_EXEC, PROT_READ, PROT_WRITE, USER_TOP, Vma};
+use crate::process::{self, Regs, cur_proc, current, proc};
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 
 const PT_LOAD: u32 = 1;
-const PF_W: u32 = 2;
-pub const USER_LIMIT: u64 = 0x0000_8000_0000_0000;
-
-#[derive(Debug)]
-pub enum ElfError {
-    NotElf,
-    NotX86_64,
-    BadSegment,
-    OutOfMemory,
-}
+const PT_INTERP: u32 = 3;
 
 fn u16_at(b: &[u8], o: usize) -> u16 {
     u16::from_le_bytes([b[o], b[o + 1]])
@@ -24,56 +23,325 @@ fn u64_at(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
 
-/// Carica i segmenti PT_LOAD nello spazio del processo e restituisce l'entry point.
-pub fn load(image: &[u8], space: &AddressSpace) -> Result<u64, ElfError> {
-    if image.len() < 64 || &image[0..4] != b"\x7fELF" {
-        return Err(ElfError::NotElf);
-    }
-    if image[4] != 2 || image[5] != 1 || u16_at(image, 18) != 0x3E {
-        return Err(ElfError::NotX86_64);
-    }
-    let entry = u64_at(image, 24);
-    let phoff = u64_at(image, 32) as usize;
-    let phentsize = u16_at(image, 54) as usize;
-    let phnum = u16_at(image, 56) as usize;
+struct Ph {
+    ty: u32,
+    flags: u32,
+    off: u64,
+    va: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+}
+struct Head {
+    entry: u64,
+    phoff: u64,
+    phnum: u64,
+    dynamic: bool,
+    ph: Vec<Ph>,
+}
 
-    for i in 0..phnum {
-        let h = phoff + i * phentsize;
-        if h + 56 > image.len() {
-            return Err(ElfError::BadSegment);
+fn parse(h: &[u8], ph: impl Fn(u64, usize) -> Result<Vec<u8>, i32>) -> Result<Head, i32> {
+    if h.len() < 64 || &h[..4] != b"\x7fELF" || h[4] != 2 || u16_at(h, 18) != 0x3E {
+        return Err(ENOEXEC);
+    }
+    let ty = u16_at(h, 16);
+    if ty != 2 && ty != 3 {
+        return Err(ENOEXEC);
+    }
+    let (phoff, sz, n) = (u64_at(h, 32), u16_at(h, 54) as usize, u16_at(h, 56) as usize);
+    if sz != 56 || n == 0 || n > 128 {
+        return Err(ENOEXEC);
+    }
+    let raw = ph(phoff, sz * n)?;
+    let ph = raw
+        .chunks_exact(56)
+        .map(|p| Ph { ty: u32_at(p, 0), flags: u32_at(p, 4), off: u64_at(p, 8), va: u64_at(p, 16), filesz: u64_at(p, 32), memsz: u64_at(p, 40), align: u64_at(p, 48) })
+        .collect();
+    Ok(Head { entry: u64_at(h, 24), phoff, phnum: n as u64, dynamic: ty == 3, ph })
+}
+
+fn prot(f: u32) -> u32 {
+    (if f & 4 != 0 { PROT_READ } else { 0 }) | (if f & 2 != 0 { PROT_WRITE } else { 0 }) | if f & 1 != 0 { PROT_EXEC } else { 0 }
+}
+
+/// Mappa i segmenti di un file ELF a partire da `base`.
+fn map_image(m: &mut Mm, n: &Arc<Node>, h: &Head, base: u64) -> Result<u64, i32> {
+    let mut end = 0;
+    for p in h.ph.iter().filter(|p| p.ty == PT_LOAD && p.memsz > 0) {
+        let va = base + p.va;
+        let s = va & !0xFFF;
+        let fend = va + p.filesz;
+        let mend = (va + p.memsz + 0xFFF) & !0xFFF;
+        if mend > USER_TOP || mend < s || p.off & 0xFFF != p.va & 0xFFF {
+            return Err(ENOEXEC);
         }
-        if u32_at(image, h) != PT_LOAD {
-            continue;
+        let fpages = (fend + 0xFFF) & !0xFFF;
+        if p.filesz > 0 {
+            m.unmap(s, fpages);
+            m.insert(s, Vma { end: fpages, prot: prot(p.flags), shared: false, node: Some((n.clone(), p.off & !0xFFF)), grows: false });
         }
-        let flags = u32_at(image, h + 4);
-        let offset = u64_at(image, h + 8) as usize;
-        let vaddr = u64_at(image, h + 16);
-        let filesz = u64_at(image, h + 32) as usize;
-        let memsz = u64_at(image, h + 40);
-        if vaddr.checked_add(memsz).map_or(true, |e| e > USER_LIMIT) || offset + filesz > image.len() {
-            return Err(ElfError::BadSegment);
+        let zs = if p.filesz > 0 { fpages } else { s };
+        if mend > zs {
+            m.unmap(zs, mend);
+            m.insert(zs, Vma { end: mend, prot: prot(p.flags), shared: false, node: None, grows: false });
         }
-        let start = vaddr & !0xFFF;
-        let end = (vaddr + memsz + 0xFFF) & !0xFFF;
-        let mut page = start;
-        while page < end {
-            let phys = space.map_user_page(page, flags & PF_W != 0).ok_or(ElfError::OutOfMemory)?;
-            // Copia la parte di file che cade in questa pagina (il resto resta a zero = .bss).
-            let seg_lo = vaddr.max(page);
-            let seg_hi = (vaddr + filesz as u64).min(page + 4096);
-            if seg_lo < seg_hi {
-                let src = offset + (seg_lo - vaddr) as usize;
-                let len = (seg_hi - seg_lo) as usize;
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        image.as_ptr().add(src),
-                        phys_to_virt(phys).add((seg_lo - page) as usize),
-                        len,
-                    );
+        if p.memsz > p.filesz && fend & 0xFFF != 0 && p.filesz > 0 {
+            // Azzera la coda dell'ultima pagina di file (.bss).
+            if p.flags & 2 != 0 {
+                if m.fault(fend, true, false) != mm::Fault::Ok {
+                    return Err(ENOMEM);
                 }
+                let e = crate::paging::pte(m.pml4, fend, false, true).ok_or(ENOMEM)?;
+                let pa = *e & crate::paging::ADDR;
+                unsafe { core::ptr::write_bytes(crate::paging::phys_to_virt(pa).add((fend & 0xFFF) as usize), 0, 4096 - (fend & 0xFFF) as usize) };
             }
-            page += 4096;
+        }
+        end = end.max(mend);
+    }
+    Ok(end)
+}
+
+/// Programma nativo gia' in memoria.
+pub fn load_bytes(img: &[u8], m: &mut Mm) -> Result<u64, i32> {
+    let n = Node::from_bytes("programma", img);
+    let h = parse(img, |o, l| img.get(o as usize..o as usize + l).map(|x| x.to_vec()).ok_or(ENOEXEC))?;
+    map_image(m, &n, &h, if h.dynamic { 0x40_0000 } else { 0 })?;
+    Ok(h.entry)
+}
+
+fn header(n: &Arc<Node>) -> Result<Head, i32> {
+    let mut h = [0u8; 64];
+    let k = n.read_at(0, &mut h)?;
+    parse(&h[..k], |o, l| {
+        let mut v = alloc::vec![0u8; l];
+        if n.read_at(o, &mut v)? != l {
+            return Err(ENOEXEC);
+        }
+        Ok(v)
+    })
+}
+
+pub struct Loaded {
+    pub mm: MmRef,
+    pub entry: u64,
+    pub sp: u64,
+    pub exe: String,
+    pub name: String,
+    pub cmdline: Vec<u8>,
+}
+
+/// Prepara un programma in un nuovo spazio di indirizzamento.
+pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<Vec<u8>>, envp: Vec<Vec<u8>>, uid: u32, depth: u32) -> Result<Loaded, i32> {
+    let n = match node {
+        Some(n) => n,
+        None => fs::walk(cwd, path, true)?.node.ok_or(ENOENT)?,
+    };
+    if n.is_dir() || !matches!(n.i.g().kind, fs::Kind::File) {
+        return Err(EACCES);
+    }
+    if n.i.g().mode & 0o111 == 0 && !n.i.g().host {
+        return Err(EACCES);
+    }
+    n.prepare()?;
+    let mut first = [0u8; 256];
+    let k = n.read_at(0, &mut first)?;
+    if k > 2 && &first[..2] == b"#!" {
+        if depth > 4 {
+            return Err(ELOOP);
+        }
+        let line = first[2..k].split(|&c| c == b'\n').next().unwrap_or(&[]);
+        let line = String::from_utf8_lossy(line).trim().to_string();
+        let (interp, arg) = match line.split_once([' ', '\t']) {
+            Some((a, b)) => (a.to_string(), Some(b.trim().to_string())),
+            None => (line, None),
+        };
+        let mut v = alloc::vec![interp.clone().into_bytes()];
+        if let Some(a) = arg {
+            v.push(a.into_bytes());
+        }
+        v.push(path.as_bytes().to_vec());
+        v.extend(argv.drain(..).skip(1));
+        let mut l = load(cwd, &interp, None, v, envp, uid, depth + 1)?;
+        l.name = path.rsplit('/').next().unwrap_or(path).to_string();
+        return Ok(l);
+    }
+    let h = header(&n)?;
+    let mm = Mm::new().ok_or(ENOMEM)?;
+    let m = mm.g();
+    let base = if h.dynamic { 0x5555_5555_0000 + (crate::random::u64() & 0xFFFF) * 4096 } else { 0 };
+    let base = if h.dynamic {
+        let al = h.ph.iter().filter(|p| p.ty == PT_LOAD).map(|p| p.align).max().unwrap_or(4096).max(4096);
+        base & !(al - 1)
+    } else {
+        base
+    };
+    let end = map_image(m, &n, &h, base)?;
+    let mut entry = base + h.entry;
+    let mut ibase = 0;
+    if let Some(p) = h.ph.iter().find(|p| p.ty == PT_INTERP) {
+        let mut v = alloc::vec![0u8; p.filesz as usize];
+        n.read_at(p.off, &mut v)?;
+        while v.last() == Some(&0) {
+            v.pop();
+        }
+        let ip = String::from_utf8_lossy(&v).into_owned();
+        let inode = fs::walk(&fs::root(), &ip, true)?.node.ok_or(ENOENT)?;
+        inode.prepare()?;
+        let ih = header(&inode)?;
+        let span = ih.ph.iter().filter(|p| p.ty == PT_LOAD).map(|p| p.va + p.memsz).max().unwrap_or(0);
+        ibase = m.find_hole((span + 0xFFF) & !0xFFF, mm::MMAP_TOP, 4096).ok_or(ENOMEM)?;
+        map_image(m, &inode, &ih, ibase)?;
+        entry = ibase + ih.entry;
+    }
+    m.brk_start = end + 0x1000 * (16 + (crate::random::u64() & 0xFF));
+    m.brk = m.brk_start;
+
+    // Stack: cresce fino a 8 MiB.
+    let top = USER_TOP - (crate::random::u64() & 0xFFF) * 4096;
+    m.stack_top = top;
+    m.insert(top - 0x21000, Vma { end: top, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: true });
+    let mut st: Vec<u8> = Vec::new(); // contenuto dal fondo verso l'alto
+    let put = |st: &mut Vec<u8>, d: &[u8]| {
+        // Le stringhe si accumulano in ordine inverso: qui si tiene conto solo della posizione.
+        st.splice(0..0, d.iter().copied());
+        top - st.len() as u64
+    };
+    let total: usize = argv.iter().chain(envp.iter()).map(|x| x.len() + 1).sum();
+    if total > 6 << 20 {
+        return Err(E2BIG);
+    }
+    let mut strings: Vec<u8> = Vec::with_capacity(total + 256);
+    let mut arg_off = Vec::new();
+    let mut env_off = Vec::new();
+    for a in &argv {
+        arg_off.push(strings.len());
+        strings.extend_from_slice(a);
+        strings.push(0);
+    }
+    let env_start = strings.len();
+    for e in &envp {
+        env_off.push(strings.len());
+        strings.extend_from_slice(e);
+        strings.push(0);
+    }
+    let env_end = strings.len();
+    let exe = n.path();
+    let exe_off = strings.len();
+    strings.extend_from_slice(exe.as_bytes());
+    strings.push(0);
+    let plat_off = strings.len();
+    strings.extend_from_slice(b"x86_64\0");
+    let rnd_off = strings.len();
+    let mut rnd = [0u8; 16];
+    crate::random::fill(&mut rnd);
+    strings.extend_from_slice(&rnd);
+    while strings.len() % 16 != 0 {
+        strings.push(0);
+    }
+    let sbase = put(&mut st, &strings);
+    let cpuid = unsafe { core::arch::x86_64::__cpuid(1) }.edx as u64;
+    let mut aux: Vec<(u64, u64)> = alloc::vec![
+        (3, base + h.ph.iter().find(|p| p.ty == PT_LOAD && p.off <= h.phoff && h.phoff < p.off + p.filesz).map(|p| p.va + h.phoff - p.off).unwrap_or(h.phoff)),
+        (4, 56), (5, h.phnum), (6, 4096), (7, ibase), (8, 0), (9, base + h.entry),
+        (11, uid as u64), (12, uid as u64), (13, uid as u64), (14, uid as u64), (16, cpuid), (17, 100), (23, 0),
+        (15, sbase + plat_off as u64), (25, sbase + rnd_off as u64), (31, sbase + exe_off as u64),
+        (26, if gdt::FSGSBASE.load(Ordering::Relaxed) { 2 } else { 0 }),
+        (51, 3632),
+    ];
+    aux.push((0, 0));
+    let words = 1 + argv.len() + 1 + envp.len() + 1 + aux.len() * 2;
+    let sp = (sbase - words as u64 * 8) & !15;
+    let mut w: Vec<u64> = Vec::with_capacity(words);
+    w.push(argv.len() as u64);
+    w.extend(arg_off.iter().map(|o| sbase + *o as u64));
+    w.push(0);
+    w.extend(env_off.iter().map(|o| sbase + *o as u64));
+    w.push(0);
+    for (a, b) in &aux {
+        w.push(*a);
+        w.push(*b);
+    }
+    let wb: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+    poke(m, sbase, &strings)?;
+    poke(m, sp, &wb)?;
+    m.arg = (sbase, sbase + env_start as u64);
+    m.env = (sbase + env_start as u64, sbase + env_end as u64);
+    m.auxv = aux.iter().flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect();
+    let cmdline = strings[..env_start].to_vec();
+    Ok(Loaded { mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
+}
+
+/// Scrive in uno spazio di indirizzamento non attivo.
+pub fn poke(m: &mut Mm, a: u64, d: &[u8]) -> Result<(), i32> {
+    let mut o = 0;
+    while o < d.len() {
+        let va = a + o as u64;
+        if m.fault(va, true, false) != mm::Fault::Ok {
+            return Err(EFAULT);
+        }
+        let pa = *crate::paging::pte(m.pml4, va, false, true).ok_or(EFAULT)? & crate::paging::ADDR;
+        let po = (va & 0xFFF) as usize;
+        let k = (4096 - po).min(d.len() - o);
+        unsafe { core::ptr::copy_nonoverlapping(d[o..].as_ptr(), crate::paging::phys_to_virt(pa).add(po), k) };
+        o += k;
+    }
+    Ok(())
+}
+
+pub fn user_regs(l: &Loaded) -> Regs {
+    Regs { rip: l.entry, rsp: l.sp, cs: gdt::USER_CS as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
+}
+
+/// execve: sostituisce il programma del processo corrente.
+pub fn exec(regs: &mut Regs, path: &str, node: Option<Arc<Node>>, argv: Vec<Vec<u8>>, envp: Vec<Vec<u8>>) -> Result<(), i32> {
+    let p = cur_proc().clone();
+    let pp = proc();
+    let l = load(&pp.cwd, path, node, argv, envp, pp.uid, 0)?;
+    // Da qui non si torna indietro: gli altri thread devono finire.
+    let me = current().slot;
+    process::kill_threads(&p, Some(me));
+    while pp.threads.len() > 1 {
+        process::begin_wait();
+        process::block(crate::time::mono_ns() + 1_000_000);
+        if current().killed {
+            process::exit_thread(0);
         }
     }
-    Ok(entry)
+    *regs = user_regs(&l);
+    process::switch_mm(l.mm);
+    process::reset_cpu_state();
+    pp.exe = l.exe;
+    pp.cmdline = l.cmdline;
+    let nb = l.name.as_bytes();
+    let k = nb.len().min(15);
+    current().name = [0; 16];
+    current().name[..k].copy_from_slice(&nb[..k]);
+    pp.name = l.name;
+    pp.dumpable = 1;
+    pp.timers.clear();
+    let t = current();
+    t.clear_tid = 0;
+    t.robust = 0;
+    t.altstack = (0, 0, 2);
+    // I gestori dei segnali tornano predefiniti; "ignora" resta.
+    let mut acts = *pp.actions.g();
+    for a in acts.iter_mut() {
+        if a.handler > 1 {
+            *a = Default::default();
+        }
+    }
+    pp.actions = Arc::new(crate::smp::Bkl::new(acts));
+    // Tabella dei file propria, chiudendo quelli segnati close-on-exec.
+    let mut fds = Vec::new();
+    for f in pp.files.g().fds.iter() {
+        fds.push(match f {
+            Some((f, false)) => Some((f.clone(), false)),
+            _ => None,
+        });
+    }
+    pp.files = Arc::new(crate::smp::Bkl::new(process::Files { fds }));
+    if let Some(v) = t.vfork_done.take() {
+        v.wake_all();
+    }
+    Ok(())
 }
