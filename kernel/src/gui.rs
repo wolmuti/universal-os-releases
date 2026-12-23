@@ -4,6 +4,7 @@
 use crate::console::{self, Console};
 use crate::gfx::{Canvas, FONT_H, blend, rgb, text_width};
 use crate::settings::{self, SETTINGS};
+use crate::pic::{self, Pic};
 use crate::ponte::{self, Ev, F_FIXED, F_FULL, F_NOFRAME, F_OVERRIDE, Msg};
 use crate::{html, http, install, interrupts, launch, mouse, net, process, rtc, vfs};
 use pc_keyboard::{DecodedKey, KeyCode};
@@ -72,6 +73,13 @@ enum Action {
     Private,
     Row(usize),
     ClosePreview,
+    NetSearch,
+    NetAdd,
+    NetLogin,
+    Rename,
+    AskField(usize),
+    AskOk,
+    AskCancel,
     BrBack,
     BrReload,
     BrHome,
@@ -160,6 +168,21 @@ struct FilesState {
     last_click: (usize, u64),
     preview: Option<(String, Vec<String>)>,
     message: (String, u32),
+    ask: Option<Ask>,
+}
+
+/// Una piccola domanda con una o due caselle, dentro Esplora.
+struct Ask {
+    what: AskKind,
+    text: [String; 2],
+    field: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AskKind {
+    Rename,
+    AddHost,
+    Login,
 }
 
 struct PanelState {
@@ -184,6 +207,10 @@ struct BrowserState {
     pending: Option<(String, bool)>,
     loading: bool,
     secure: bool,
+    /// Testo della pagina e indirizzo di base, per ridisegnarla quando arrivano le immagini.
+    source: Option<(String, http::Url)>,
+    pics: Vec<(String, Pic)>,
+    want_pics: bool,
 }
 
 /// Spostamento o ridimensionamento di un'applicazione.
@@ -341,7 +368,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM) },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None },
         panel: PanelState { confirm: false, message: (String::new(), C_DIM) },
         browser: BrowserState {
             address: String::new(),
@@ -354,6 +381,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             pending: Some((String::from(HOME), false)),
             loading: false,
             secure: false,
+            source: None,
+            pics: Vec::new(),
+            want_pics: false,
         },
     };
     g.files_refresh();
@@ -568,7 +598,7 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
 
 // ---------------- Esplora ----------------
 
-const PLACES: [(&str, &str, &str); 4] = [("Dati", "/dati", "exFAT, condivisa"), ("Sistema", "/sistema", "UFS, con permessi"), ("Avvio", "/avvio", "FAT, sola lettura"), ("CD", "/cd", "ISO, sola lettura")];
+const PLACES: [(&str, &str, &str); 5] = [("Dati", "/dati", "exFAT, condivisa"), ("Sistema", "/sistema", "UFS, con permessi"), ("Avvio", "/avvio", "FAT, sola lettura"), ("CD", "/cd", "ISO, sola lettura"), ("Rete", "/rete", "cartelle condivise")];
 
 fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     hits.clear();
@@ -583,7 +613,8 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             0 => v.data.is_some(),
             1 => v.system.is_some(),
             2 => v.boot.is_some(),
-            _ => v.cd.is_some(),
+            3 => v.cd.is_some(),
+            _ => true,
         });
         if !mounted {
             continue;
@@ -603,9 +634,15 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     bx += button(c, hits, bx, 8, "Su", Action::Up, false) + 8;
     if st.preview.is_some() {
         button(c, hits, bx, 8, "Chiudi", Action::ClosePreview, false);
+    } else if st.cwd == "/rete" {
+        bx += button(c, hits, bx, 8, "Cerca computer", Action::NetSearch, false) + 8;
+        button(c, hits, bx, 8, "Aggiungi computer", Action::NetAdd, false);
+    } else if vfs::parent(&st.cwd) == "/rete" {
+        button(c, hits, bx, 8, "Accedi con nome e password", Action::NetLogin, false);
     } else {
         bx += button(c, hits, bx, 8, "Nuova cartella", Action::NewFolder, false) + 8;
         bx += button(c, hits, bx, 8, "Nuovo file", Action::NewFile, false) + 8;
+        bx += button(c, hits, bx, 8, "Rinomina", Action::Rename, false) + 8;
         bx += button(c, hits, bx, 8, "Elimina", Action::Delete, false) + 8;
         if st.cwd.starts_with("/sistema") {
             button(c, hits, bx, 8, "Privato", Action::Private, false);
@@ -657,8 +694,35 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             hits.push(Hit { x: x0 - 4, y: yy - 2, w: w - x0 - 8, h: ROW_H, a: Action::Row(i) });
         }
         if st.entries.is_empty() {
-            c.text(x0, list_top, "Questa cartella e' vuota.", C_DIM);
+            c.text(x0, list_top, if st.cwd == "/rete" { "Nessun computer: premi Cerca, oppure Aggiungi per scriverne il nome o l'indirizzo." } else { "Questa cartella e' vuota." }, C_DIM);
         }
+    }
+    if let Some(a) = &st.ask {
+        let (title, labels): (&str, &[&str]) = match a.what {
+            AskKind::Rename => ("Nuovo nome", &["Nome"]),
+            AskKind::AddHost => ("Aggiungi un computer", &["Nome o indirizzo IP"]),
+            AskKind::Login => ("Accedi al computer", &["Nome utente", "Password"]),
+        };
+        let bh = 84 + labels.len() as i32 * 34;
+        let (bw, bx, by) = ((w - x0 - 40).min(460), x0 + 8, list_top + 16);
+        hits.clear();
+        hits.push(Hit { x: 0, y: 0, w, h, a: Action::AskField(a.field) });
+        c.round_rect(bx - 1, by - 1, bw + 2, bh + 2, 8, C_BORDER);
+        c.round_rect(bx, by, bw, bh, 8, C_SIDE);
+        c.text(bx + 14, by + 10, title, acc);
+        for (i, l) in labels.iter().enumerate() {
+            let fy = by + 36 + i as i32 * 34;
+            c.text(bx + 14, fy + 5, l, C_DIM);
+            let fx = bx + 178;
+            c.round_rect(fx, fy, bw - 192, 28, 4, if a.field == i { acc } else { C_BORDER });
+            c.round_rect(fx + 1, fy + 1, bw - 194, 26, 4, C_PANEL);
+            let t: String = if a.what == AskKind::Login && i == 1 { a.text[1].chars().map(|_| '*').collect() } else { a.text[i].clone() };
+            let t = tail(&t, ((bw - 210) / crate::gfx::FONT_W as i32) as usize);
+            c.text(fx + 7, fy + 5, &if a.field == i { format!("{t}_") } else { t }, C_TEXT);
+            hits.push(Hit { x: fx, y: fy, w: bw - 192, h: 28, a: Action::AskField(i) });
+        }
+        let bw2 = button(c, hits, bx + 14, by + bh - 38, "Conferma", Action::AskOk, true);
+        button(c, hits, bx + 22 + bw2, by + bh - 38, "Annulla", Action::AskCancel, false);
     }
     c.fill(150, h - 26, w - 150, 1, C_BORDER);
     let status = if st.message.0.is_empty() { format!("{} elementi. Doppio clic per aprire.", st.entries.len()) } else { st.message.0.clone() };
@@ -962,6 +1026,60 @@ impl Gui {
         self.windows[i].stale = true;
     }
 
+    fn ask(&mut self, what: AskKind, start: &str) {
+        self.files.ask = Some(Ask { what, text: [String::from(start), String::new()], field: 0 });
+    }
+
+    fn ask_done(&mut self) {
+        let Some(a) = self.files.ask.take() else { return };
+        let t = String::from(a.text[0].trim());
+        if t.is_empty() {
+            return;
+        }
+        match a.what {
+            AskKind::Rename => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
+                    let path = vfs::join(&self.files.cwd, &e.name);
+                    let r = if t.contains('/') { Err("il nome non puo' contenere /") } else { vfs::with(|v| v.rename(&path, &t)).map(|_| format!("Ora si chiama '{t}'")) };
+                    self.files_refresh();
+                    self.files_msg(r);
+                }
+            }
+            AskKind::AddHost => {
+                self.files.message = (format!("Cerco {t}..."), C_DIM);
+                crate::smb::add(&t);
+            }
+            AskKind::Login => {
+                let host = String::from(self.files.cwd.trim_start_matches("/rete/"));
+                let r = crate::smb::login(&host, &t, &a.text[1]).map(|_| format!("Accesso riuscito come {t}"));
+                self.files_refresh();
+                self.files_msg(r);
+            }
+        }
+    }
+
+    fn files_key(&mut self, key: &DecodedKey) {
+        let Some(a) = &mut self.files.ask else { return };
+        let two = a.what == AskKind::Login;
+        match key {
+            DecodedKey::Unicode('\u{1b}') => self.files.ask = None,
+            DecodedKey::Unicode('\t') => a.field = if two { 1 - a.field } else { 0 },
+            DecodedKey::Unicode('\n' | '\r') => {
+                if two && a.field == 0 {
+                    a.field = 1;
+                } else {
+                    self.ask_done();
+                }
+            }
+            DecodedKey::Unicode('\u{8}' | '\u{7f}') => {
+                a.text[a.field].pop();
+            }
+            DecodedKey::Unicode(c) if !c.is_control() && a.text[a.field].chars().count() < 120 => a.text[a.field].push(*c),
+            _ => {}
+        }
+        self.stale(Kind::Files);
+    }
+
     fn files_refresh(&mut self) {
         let cwd = self.files.cwd.clone();
         match vfs::with(|v| v.list(&cwd)) {
@@ -1051,6 +1169,7 @@ impl Gui {
             }
             Action::Place(i) => {
                 self.files.cwd = String::from(PLACES[i as usize].1);
+                self.files.ask = None;
                 self.files.preview = None;
                 self.files.message = (String::new(), C_DIM);
                 self.files_refresh();
@@ -1059,12 +1178,30 @@ impl Gui {
                 self.files.preview = None;
                 let p = vfs::parent(&self.files.cwd);
                 if p != "/" {
+                    self.files.ask = None;
                     self.files.cwd = p;
                 }
                 self.files.message = (String::new(), C_DIM);
                 self.files_refresh();
             }
             Action::ClosePreview => self.files.preview = None,
+            Action::NetSearch => {
+                self.files.message = (String::from("Cerco i computer della rete..."), C_DIM);
+                crate::smb::search();
+            }
+            Action::NetAdd => self.ask(AskKind::AddHost, ""),
+            Action::NetLogin => self.ask(AskKind::Login, ""),
+            Action::Rename => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
+                Some(n) => self.ask(AskKind::Rename, &n),
+                None => self.files.message = (String::from("Seleziona prima un elemento."), C_WARN),
+            },
+            Action::AskField(i) => {
+                if let Some(a) = &mut self.files.ask {
+                    a.field = i;
+                }
+            }
+            Action::AskOk => self.ask_done(),
+            Action::AskCancel => self.files.ask = None,
             Action::BrBack => {
                 if let Some(u) = self.browser.history.pop() {
                     self.browser.pending = Some((u, false));
@@ -1158,6 +1295,11 @@ impl Gui {
                             let bi = self.index_of(Kind::Browser);
                             self.windows[bi].visible = true;
                             self.raise(bi);
+                        } else if pic::is_image(&lower) {
+                            self.browser.pending = Some((format!("file:{path}"), true));
+                            let b = self.index_of(Kind::Browser);
+                            self.windows[b].visible = true;
+                            self.raise(b);
                         } else if launch::opens(&lower) {
                             let name = e.name.clone();
                             self.open(&name, alloc::vec![String::from("osu-apri"), path]);
@@ -1642,6 +1784,12 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 DIRTY.store(true, Ordering::Release);
                 return true;
             }
+            let f = g.index_of(Kind::Files);
+            if g.windows[f].visible && g.order.last() == Some(&f) && g.files.ask.is_some() {
+                g.files_key(key);
+                DIRTY.store(true, Ordering::Release);
+                return true;
+            }
             let i = g.index_of(Kind::Terminal);
             if !g.windows[i].visible || g.order.last() != Some(&i) {
                 g.windows[i].visible = true;
@@ -1716,6 +1864,20 @@ pub fn poll() {
     }
 }
 
+/// La ricerca dei computer in rete ha qualcosa di nuovo da mostrare in Esplora.
+pub fn network_changed(msg: String) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            if g.files.cwd == "/rete" {
+                g.files_refresh();
+                g.files.message = (msg, C_DIM);
+                g.stale(Kind::Files);
+            }
+        }
+    });
+    DIRTY.store(true, Ordering::Release);
+}
+
 /// Avviso temporaneo nella barra in alto.
 pub fn message(t: &str) {
     without_interrupts(|| {
@@ -1753,8 +1915,9 @@ const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
 <h2>Cosa sa fare</h2>
 <ul>
 <li>Pagine HTML: testo, titoli, elenchi, tabelle semplici, link e moduli di ricerca.</li>
-<li>Non esegue JavaScript e non mostra immagini: i siti moderni possono apparire incompleti.</li>
-<li>HTTPS con TLS 1.3: il collegamento e' cifrato, ma il certificato del sito non viene ancora verificato.</li>
+<li>Immagini PNG, JPEG e GIF.</li>
+<li>HTTPS con TLS 1.2 e 1.3: il certificato del sito viene verificato, e se non e' valido la pagina non si apre.</li>
+<li>Non esegue JavaScript: per i siti moderni usa Firefox, nel menu Applicazioni.</li>
 <li>Apre anche i file .html che fai doppio clic in Esplora.</li>
 </ul>
 <h2>Tasti</h2>
@@ -1796,7 +1959,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     c.round_rect(x + 1, 9, bw - 2, 24, 5, C_PANEL);
     let mut tx = x + 8;
     if !focused && st.secure {
-        tx += c.text(tx, 13, "cifrato", C_OK) + 8;
+        tx += c.text(tx, 13, "sicuro", C_OK) + 8;
     }
     let room = ((x + bw - 10 - tx) / fw).max(4) as usize;
     if focused {
@@ -1863,8 +2026,33 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
         }
     }
 
-    // Barra di stato.
+    // Immagini: possono cominciare sopra la parte visibile.
     let sy = h - STATUS_H;
+    if let Some(p) = &st.page {
+        c.clip = (0, TOOL_H, w, sy);
+        for b in &p.blocks {
+            let y = y0 + (b.line as i32 - st.scroll as i32) * LINE_H;
+            if y >= sy || y + b.h as i32 <= TOOL_H {
+                continue;
+            }
+            let x = 14 + b.col as i32 * fw;
+            if let Some((_, pic)) = st.pics.iter().find(|i| p.images.get(b.image) == Some(&i.0)) {
+                if (pic.w, pic.h) == (b.w, b.h) {
+                    c.blit_raw(pic.px.as_ptr(), pic.w, b.w as i32, b.h as i32, x, y);
+                } else {
+                    let px = pic.scaled(b.w, b.h, C_SIDE);
+                    c.blit_raw(px.as_ptr(), b.w, b.w as i32, b.h as i32, x, y);
+                }
+            }
+            if let Some(l) = b.link {
+                let top = y.max(TOOL_H);
+                hits.push(Hit { x, y: top, w: b.w as i32, h: (y + b.h as i32).min(sy) - top, a: Action::BrLink(l) });
+            }
+        }
+        c.clip = (0, 0, w, h);
+    }
+
+    // Barra di stato.
     c.fill(0, sy, w, STATUS_H, C_TITLE_OFF);
     let total = st.page.as_ref().map(|p| p.lines.len()).unwrap_or(0);
     let pos = if total > rows { format!("{}%", ((st.scroll + rows).min(total) * 100 / total.max(1))) } else { String::new() };
@@ -1940,31 +2128,40 @@ fn normalize(input: &str) -> String {
 }
 
 /// Carica una pagina: (pagina, indirizzo finale, cifrata).
-fn load(input: &str, cols: usize) -> (html::Page, String, bool) {
+fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, http::Url)>, Vec<(String, Pic)>) {
+    let none = |_: &str| None;
     let url = normalize(input);
     let err_page = |title: &str, msg: &str, url: &str| -> html::Page {
         let src = format!(
             "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>Indirizzo: {url}</p><p>Se il sito usa HTTPS, puoi provare la versione semplificata: <a href=\"http://frogfind.com/read.php?a={u}\">apri con FrogFind</a>.</p><p><a href=\"{HOME}\">Torna alla pagina iniziale</a></p>",
             u = html::urlencode(url)
         );
-        html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols)
+        html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols, &none)
     };
     if url == HOME {
-        return (html::render(HOME_HTML, &http::Url::parse("https://localhost/").unwrap(), cols), String::from(HOME), false);
+        return (html::render(HOME_HTML, &http::Url::parse("https://localhost/").unwrap(), cols, &none), String::from(HOME), false, None, Vec::new());
     }
     if let Some(path) = url.strip_prefix("file:") {
-        let base = http::Url::parse("http://localhost/").unwrap();
+        let mut base = http::Url::parse("http://localhost/").unwrap();
+        base.path = html::urlpath(path);
+        if pic::is_image(path) {
+            let name = path.rsplit('/').next().unwrap_or("");
+            let src = format!("<title>{name}</title><img src=\"{}\"><p>{name}</p>", base.path);
+            return (html::render(&src, &base, cols, &none), url.clone(), false, Some((src, base)), Vec::new());
+        }
         return match vfs::with(|v| v.read(path)) {
             Ok(d) => {
                 let s = decode_body(&d, "");
-                let p = if path.ends_with(".txt") { html::plain(&s, cols) } else { html::render(&s, &base, cols) };
-                (p, url.clone(), false)
+                if path.ends_with(".txt") {
+                    return (html::plain(&s, cols), url.clone(), false, None, Vec::new());
+                }
+                (html::render(&s, &base, cols, &none), url.clone(), false, Some((s, base)), Vec::new())
             }
-            Err(e) => (err_page("File non trovato", e, path), url.clone(), false),
+            Err(e) => (err_page("File non trovato", e, path), url.clone(), false, None, Vec::new()),
         };
     }
     if !net::available() {
-        return (err_page("Nessuna rete", "Non ho trovato una scheda di rete compatibile. Nelle impostazioni della VM scegli una scheda Intel PRO/1000 (e1000) collegata in NAT.", &url), url.clone(), false);
+        return (err_page("Nessuna rete", "Non ho trovato una scheda di rete compatibile. Nelle impostazioni della VM scegli una scheda Intel PRO/1000 (e1000) collegata in NAT.", &url), url.clone(), false, None, Vec::new());
     }
     let mut last = 0usize;
     let r = http::get(&url, &mut |n| {
@@ -1977,8 +2174,19 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool) {
         Ok(resp) => {
             let ctype = String::from(resp.header("content-type").unwrap_or("text/html"));
             let base = http::Url::parse(&resp.url).unwrap_or_else(|_| http::Url::parse("http://localhost/").unwrap());
+            let mut source = None;
+            let mut pics = Vec::new();
             let mut page = if ctype.contains("html") || ctype.contains("xml") {
-                html::render(&decode_body(&resp.body, &ctype), &base, cols)
+                let s = decode_body(&resp.body, &ctype);
+                let p = html::render(&s, &base, cols, &none);
+                source = Some((s, base));
+                p
+            } else if let (true, Ok(p)) = (ctype.starts_with("image/"), pic::decode(&resp.body)) {
+                let src = format!("<title>Immagine</title><img src=\"{0}\"><p>{0}</p>", resp.url);
+                pics.push((resp.url.clone(), shrink(p, cols)));
+                let p = render_with(&src, &base, cols, &pics);
+                source = Some((src, base));
+                p
             } else if ctype.starts_with("text/") || ctype.contains("json") {
                 html::plain(&decode_body(&resp.body, &ctype), cols)
             } else {
@@ -1986,11 +2194,88 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool) {
                 err_page("File da scaricare", &msg, &resp.url)
             };
             if resp.status >= 400 && page.lines.len() < 3 {
+                source = None;
                 page = err_page(&format!("Errore {}", resp.status), http::status_text(resp.status), &resp.url);
             }
-            (page, resp.url.clone(), resp.secure)
+            (page, resp.url.clone(), resp.secure, source, pics)
         }
-        Err(e) => (err_page("Pagina non raggiungibile", &e, &url), url.clone(), false),
+        Err(e) => (err_page("Pagina non raggiungibile", &e, &url), url.clone(), false, None, Vec::new()),
+    }
+}
+
+fn render_with(src: &str, base: &http::Url, cols: usize, pics: &[(String, Pic)]) -> html::Page {
+    html::render(src, base, cols, &|u| pics.iter().find(|p| p.0 == u).map(|p| (p.1.w, p.1.h)))
+}
+
+/// Le foto grandi si riducono subito alla larghezza della pagina, per non tenere in memoria pixel inutili.
+fn shrink(p: Pic, cols: usize) -> Pic {
+    let max = cols * crate::gfx::FONT_W;
+    let (w, h) = if p.w > max { (max, (p.h * max / p.w).max(1)) } else { (p.w, p.h) };
+    Pic { w, h, px: p.scaled(w, h, C_SIDE).into_iter().map(|c| c | 0xFF00_0000).collect() }
+}
+
+/// Carica le immagini della pagina aperta, una alla volta, finche' non se ne chiede un'altra.
+fn load_pictures() {
+    const LIMIT: usize = 40;
+    let req = without_interrupts(|| {
+        let mut g = GUI.lock();
+        let g = g.as_mut()?;
+        if !core::mem::take(&mut g.browser.want_pics) {
+            return None;
+        }
+        let i = g.index_of(Kind::Browser);
+        let cols = browser_cols(&g.windows[i].content);
+        let have: Vec<&String> = g.browser.pics.iter().map(|p| &p.0).collect();
+        let list: Vec<String> = g.browser.page.as_ref()?.images.iter().filter(|u| !have.contains(u)).take(LIMIT).cloned().collect();
+        Some((list, g.browser.current.clone(), cols))
+    });
+    let Some((list, page, cols)) = req else { return };
+    let total = list.len();
+    let mut ready = 0;
+    for (k, u) in list.into_iter().enumerate() {
+        set_browser_status(format!("Immagini: {} di {}", k + 1, total), C_WARN);
+        let data = if page.starts_with("file:") {
+            http::Url::parse(&u).ok().and_then(|u| vfs::with(|v| v.read(&html::unescape(&u.path))).ok())
+        } else {
+            http::get(&u, &mut |_| {}).ok().filter(|r| r.status == 200).map(|r| r.body)
+        };
+        let p = data.and_then(|d| pic::decode(&d).ok()).map(|p| shrink(p, cols));
+        // Se intanto e' stata chiesta un'altra pagina si smette.
+        let go = without_interrupts(|| {
+            let mut g = GUI.lock();
+            let Some(g) = g.as_mut() else { return false };
+            let b = &mut g.browser;
+            if b.pending.is_some() || b.current != page {
+                return false;
+            }
+            if let Some(p) = p {
+                b.pics.push((u, p));
+                ready += 1;
+            }
+            true
+        });
+        if !go {
+            return;
+        }
+        if (ready > 0 && ready % 6 == 0) || k + 1 == total {
+            without_interrupts(|| {
+                if let Some(g) = GUI.lock().as_mut() {
+                    let b = &mut g.browser;
+                    if let Some((src, base)) = &b.source {
+                        let mut p = render_with(src, base, cols, &b.pics);
+                        if let Some(old) = b.page.take() {
+                            p.forms = old.forms;
+                        }
+                        b.page = Some(p);
+                    }
+                    g.stale(Kind::Browser);
+                    DIRTY.store(true, Ordering::Release);
+                }
+            });
+        }
+    }
+    if total > 0 {
+        set_browser_status(format!("Pronto, {ready} immagini su {total}"), C_DIM);
     }
 }
 
@@ -2013,10 +2298,15 @@ pub fn browser_tick() {
         DIRTY.store(true, Ordering::Release);
         Some((url, push, cols))
     });
-    let Some((url, push, cols)) = req else { return };
+    let Some((url, push, cols)) = req else {
+        BUSY.store(true, Ordering::Release);
+        load_pictures();
+        BUSY.store(false, Ordering::Release);
+        return;
+    };
     BUSY.store(true, Ordering::Release);
     let t0 = interrupts::uptime_ms();
-    let (page, final_url, secure) = load(&url, cols);
+    let (page, final_url, secure, source, pics) = load(&url, cols);
     let ms = interrupts::uptime_ms() - t0;
     BUSY.store(false, Ordering::Release);
     without_interrupts(|| {
@@ -2036,6 +2326,9 @@ pub fn browser_tick() {
             b.current = final_url.clone();
             b.address = final_url;
             b.secure = secure;
+            b.want_pics = source.is_some();
+            b.source = source;
+            b.pics = pics;
             b.page = Some(page);
             b.scroll = 0;
             b.focus = None;

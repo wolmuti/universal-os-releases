@@ -88,6 +88,7 @@ pub fn run(info: BootInfo) -> ! {
         crate::net::poll();
         crate::audio::tick();
         crate::store::tick();
+        crate::smb::tick();
         crate::gui::poll();
         crate::gui::browser_tick();
         crate::process::relax();
@@ -166,6 +167,26 @@ fn execute(cmd: &str, info: &BootInfo) {
             let on = !crate::syscall::TRACE.load(core::sync::atomic::Ordering::Relaxed);
             crate::syscall::TRACE.store(on, core::sync::atomic::Ordering::Relaxed);
             kprintln!("Traccia delle chiamate di sistema: {}", if on { "attiva" } else { "spenta" });
+        }
+        "rete" if arg.starts_with("cerca") => {
+            crate::smb::search();
+            crate::smb::tick();
+            match crate::smb::list("") {
+                Ok(l) if !l.is_empty() => l.iter().for_each(|e| kprintln!("  /rete/{}", e.name)),
+                _ => kprintln!("Nessun computer condivide cartelle in questa rete."),
+            }
+        }
+        "rete" if arg.starts_with("aggiungi ") => match crate::smb::add_now(arg[9..].trim()) {
+            Ok(n) => kprintln!("Trovato: /rete/{n}"),
+            Err(e) => kprintln!("Non riuscito: {e}"),
+        },
+        "rete" if arg.starts_with("accedi ") => {
+            let v: Vec<&str> = arg.split_whitespace().skip(1).collect();
+            match v[..] {
+                [pc, utente] => kprintln!("{}", crate::smb::login(pc, utente, "").map(|_| "Accesso riuscito.").unwrap_or_else(|e| e)),
+                [pc, utente, pass] => kprintln!("{}", crate::smb::login(pc, utente, pass).map(|_| "Accesso riuscito.").unwrap_or_else(|e| e)),
+                _ => kprintln!("Uso: rete accedi <computer> <utente> <password>"),
+            }
         }
         "rete" | "net" => match arg.strip_prefix("dns") {
             Some(list) if !list.trim().is_empty() => {

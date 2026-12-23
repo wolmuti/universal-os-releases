@@ -1,15 +1,21 @@
-//! Client HTTP/1.1 e HTTPS (TLS 1.3) con redirect e "chunked".
+//! Client HTTP/1.1 e HTTPS (TLS 1.2 e 1.3, certificati verificati) con redirect e "chunked".
 
 use crate::net::{self, TcpStream};
-use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use embedded_tls::blocking::{Aes128GcmSha256, TlsConfig, TlsConnection, TlsContext, TlsError, UnsecureProvider};
+use rustls::client::UnbufferedClientConnection;
+use rustls::pki_types::{ServerName, UnixTime};
+use rustls::time_provider::TimeProvider;
+use rustls::unbuffered::{ConnectionState, EncodeError, UnbufferedStatus};
+use rustls::{ClientConfig, RootCertStore};
+use spin::Mutex;
 
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
-pub const USER_AGENT: &str = "OSUniversale/0.5 (Navigatore)";
+pub const USER_AGENT: &str = "OSUniversale/0.6 (Navigatore)";
 
 #[derive(Clone, Debug)]
 pub struct Url {
@@ -128,31 +134,160 @@ impl Conn for TcpStream {
     }
 }
 
-fn tls_err(e: TlsError) -> String {
-    match e {
-        TlsError::HandshakeAborted(_, d) | TlsError::AbortHandshake(_, d) => format!("il server ha rifiutato la connessione sicura ({d:?})"),
-        TlsError::Io(_) | TlsError::IoError => String::from("connessione interrotta"),
-        e => format!("errore TLS: {e:?}"),
+fn tls_err(e: rustls::Error) -> String {
+    use rustls::CertificateError as C;
+    use rustls::Error as E;
+    String::from(match e {
+        E::InvalidCertificate(c) => match c {
+            C::Expired | C::ExpiredContext { .. } => "certificato del sito scaduto: non mi fido. Controlla anche che data e ora del computer siano giuste",
+            C::NotValidYet | C::NotValidYetContext { .. } => "certificato del sito non ancora valido. Controlla che data e ora del computer siano giuste",
+            C::UnknownIssuer => "certificato del sito firmato da un'autorita' sconosciuta: potrebbe non essere il sito vero",
+            C::NotValidForName | C::NotValidForNameContext { .. } => "il certificato appartiene a un altro sito: potrebbe non essere il sito vero",
+            C::Revoked => "certificato del sito revocato",
+            c => return format!("certificato del sito non valido ({c:?})"),
+        },
+        E::AlertReceived(a) => return format!("il server ha rifiutato la connessione sicura ({a:?})"),
+        E::PeerIncompatible(_) => "il server usa solo una sicurezza troppo vecchia",
+        e => return format!("errore TLS: {e:?}"),
+    })
+}
+
+/// Connessione sicura (TLS 1.2 e 1.3) con verifica del certificato del server.
+struct Tls {
+    tcp: TcpStream,
+    conn: UnbufferedClientConnection,
+    /// Dati cifrati ricevuti e non ancora elaborati.
+    inp: Vec<u8>,
+    used: usize,
+    plain: VecDeque<u8>,
+    closed: bool,
+}
+
+#[derive(Debug)]
+struct Clock;
+impl TimeProvider for Clock {
+    fn current_time(&self) -> Option<UnixTime> {
+        Some(UnixTime::since_unix_epoch(core::time::Duration::from_secs(crate::time::real_s())))
     }
 }
 
-struct Tls<'a>(TlsConnection<'a, TcpStream, Aes128GcmSha256>);
+/// Le autorita' di certificazione riconosciute: quelle di Mozilla.
+fn tls_config() -> Result<Arc<ClientConfig>, String> {
+    static CONFIG: Mutex<Option<Arc<ClientConfig>>> = Mutex::new(None);
+    if let Some(c) = CONFIG.lock().as_ref() {
+        return Ok(c.clone());
+    }
+    let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let c = ClientConfig::builder_with_details(Arc::new(rustls_rustcrypto::provider()), Arc::new(Clock))
+        .with_safe_default_protocol_versions()
+        .map_err(tls_err)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let c = Arc::new(c);
+    *CONFIG.lock() = Some(c.clone());
+    Ok(c)
+}
 
-impl Conn for Tls<'_> {
-    fn send(&mut self, d: &[u8]) -> Result<(), String> {
-        let mut d = d;
-        while !d.is_empty() {
-            let n = self.0.write(d).map_err(tls_err)?;
-            d = &d[n..];
+impl Tls {
+    fn open(tcp: TcpStream, host: &str) -> Result<Tls, String> {
+        let name = ServerName::try_from(String::from(host)).map_err(|_| String::from("nome del sito non valido"))?;
+        let conn = UnbufferedClientConnection::new(tls_config()?, name).map_err(tls_err)?;
+        let mut t = Tls { tcp, conn, inp: Vec::new(), used: 0, plain: VecDeque::new(), closed: false };
+        t.pump(None, false)?;
+        Ok(t)
+    }
+
+    /// Fa avanzare la conversazione: fino a quando si puo' scrivere (e scrive `data`), oppure
+    /// fino ad avere dati da leggere.
+    fn pump(&mut self, mut data: Option<&[u8]>, read: bool) -> Result<(), String> {
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let UnbufferedStatus { mut discard, state } = self.conn.process_tls_records(&mut self.inp[self.used..]);
+            let mut need = false;
+            let mut done = false;
+            match state.map_err(tls_err)? {
+                ConnectionState::EncodeTlsData(mut e) => {
+                    let mut b = vec![0u8; 18000];
+                    let n = match e.encode(&mut b) {
+                        Ok(n) => n,
+                        Err(EncodeError::InsufficientSize(i)) => {
+                            b.resize(i.required_size, 0);
+                            e.encode(&mut b).map_err(|_| String::from("errore TLS"))?
+                        }
+                        Err(_) => return Err(String::from("errore TLS")),
+                    };
+                    out.extend_from_slice(&b[..n]);
+                }
+                ConnectionState::TransmitTlsData(t) => {
+                    self.tcp.write_all(&out).map_err(String::from)?;
+                    out.clear();
+                    t.done();
+                }
+                ConnectionState::BlockedHandshake => need = true,
+                ConnectionState::ReadTraffic(mut r) => {
+                    while let Some(rec) = r.next_record() {
+                        let rec = rec.map_err(tls_err)?;
+                        discard += rec.discard;
+                        self.plain.extend(rec.payload);
+                    }
+                    done = read;
+                }
+                ConnectionState::WriteTraffic(mut w) => {
+                    if let Some(d) = data.take() {
+                        let mut b = vec![0u8; d.len() + 1024];
+                        let n = w.encrypt(d, &mut b).map_err(|_| String::from("errore TLS"))?;
+                        self.tcp.write_all(&b[..n]).map_err(String::from)?;
+                        done = true;
+                    } else if read && self.plain.is_empty() {
+                        need = true;
+                    } else {
+                        done = true;
+                    }
+                }
+                ConnectionState::PeerClosed | ConnectionState::Closed => {
+                    self.closed = true;
+                    done = true;
+                }
+                _ => return Err(String::from("errore TLS")),
+            }
+            self.used += discard;
+            if done {
+                return Ok(());
+            }
+            if need {
+                self.inp.drain(..self.used);
+                self.used = 0;
+                let mut b = vec![0u8; 16384];
+                let n = self.tcp.read(&mut b).map_err(String::from)?;
+                if n == 0 {
+                    if read {
+                        self.closed = true;
+                        return Ok(());
+                    }
+                    return Err(String::from("il server ha chiuso la connessione"));
+                }
+                self.inp.extend_from_slice(&b[..n]);
+            }
         }
-        self.0.flush().map_err(tls_err)
+    }
+}
+
+impl Conn for Tls {
+    fn send(&mut self, d: &[u8]) -> Result<(), String> {
+        for c in d.chunks(16000) {
+            self.pump(Some(c), false)?;
+        }
+        Ok(())
     }
     fn recv(&mut self, b: &mut [u8]) -> Result<usize, String> {
-        match self.0.read(b) {
-            Ok(n) => Ok(n),
-            Err(TlsError::ConnectionClosed) => Ok(0),
-            Err(e) => Err(tls_err(e)),
+        while self.plain.is_empty() && !self.closed {
+            self.pump(None, true)?;
         }
+        let n = b.len().min(self.plain.len());
+        for (d, s) in b.iter_mut().zip(self.plain.drain(..n)) {
+            *d = s;
+        }
+        Ok(n)
     }
 }
 
@@ -181,11 +316,7 @@ fn fetch(u: &Url, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
         u.path, u.host, USER_AGENT
     );
     let raw = if u.https {
-        let mut rb: Box<[u8]> = vec![0u8; 16640].into_boxed_slice();
-        let mut wb: Box<[u8]> = vec![0u8; 16640].into_boxed_slice();
-        let config = TlsConfig::new().with_server_name(&u.host);
-        let mut conn = Tls(TlsConnection::new(tcp, &mut rb, &mut wb));
-        conn.0.open(TlsContext::new(&config, UnsecureProvider::new::<Aes128GcmSha256>(crate::random::rng()))).map_err(tls_err)?;
+        let mut conn = Tls::open(tcp, &u.host)?;
         exchange(&mut conn, req.as_bytes(), progress)?
     } else {
         let mut tcp = tcp;

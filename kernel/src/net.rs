@@ -58,6 +58,9 @@ impl Device for E1000 {
     fn receive(&mut self, _t: Instant) -> Option<(RxTok, TxTok<'_>)> {
         loop {
             let p = self.recv()?;
+            if let (Some(l), true) = (self.seen.as_mut(), p.len() >= 42 && p[12..14] == [8, 6] && p[21] == 2) {
+                l.push(Ipv4Addr::new(p[28], p[29], p[30], p[31]));
+            }
             if !p.is_empty() {
                 return Some((RxTok(p), TxTok(self)));
             }
@@ -216,7 +219,7 @@ impl Net {
 /// Da chiamare spesso dal ciclo principale.
 pub fn poll() {
     let changed = NET.try_lock().as_mut().and_then(|g| g.as_mut()).map(|n| n.poll()).unwrap_or(false);
-    if changed {
+    if WAKE.swap(false, core::sync::atomic::Ordering::AcqRel) || changed {
         crate::smp::with_bkl(|| crate::inet::NETWQ.wake_all());
     }
 }
@@ -244,19 +247,35 @@ pub fn configured() -> bool {
 
 /// Esegue `f` sulla rete finche' restituisce Some, oppure fino al timeout.
 /// Nel frattempo fa girare il desktop.
-pub fn wait<T>(timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
+pub fn wait<T>(timeout_ms: u64, f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
+    wait_in(false, timeout_ms, f)
+}
+
+/// Qualche socket dei programmi e' cambiato mentre aspettavamo senza poterli svegliare.
+static WAKE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// `fast`: aspetta senza cedere il processore (chi chiama tiene bloccato il file system).
+fn wait_in<T>(fast: bool, timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
     let t0 = interrupts::uptime_ms();
     loop {
         {
             let mut g = NET.lock();
             let n = g.as_mut().ok_or("nessuna scheda di rete")?;
-            n.poll();
+            if n.poll() {
+                WAKE.store(true, core::sync::atomic::Ordering::Release);
+            }
             if let Some(r) = f(n) {
                 return Ok(r);
             }
         }
         if interrupts::uptime_ms() > t0 + timeout_ms {
             return Err("tempo scaduto");
+        }
+        if fast {
+            for _ in 0..50 {
+                core::hint::spin_loop();
+            }
+            continue;
         }
         crate::gui::poll();
         crate::process::relax();
@@ -308,11 +327,24 @@ pub fn resolve(host: &str) -> Result<Ipv4Addr, &'static str> {
 pub struct TcpStream {
     h: SocketHandle,
     pub timeout_ms: u64,
+    fast: bool,
 }
 
 impl TcpStream {
     pub fn connect(ip: Ipv4Addr, port: u16) -> Result<TcpStream, &'static str> {
         ensure_up()?;
+        Self::open(ip, port, 10_000, false)
+    }
+
+    /// Per la rete locale, da dentro il file system: attese brevi e senza cedere il processore.
+    pub fn connect_fast(ip: Ipv4Addr, port: u16, ms: u64) -> Result<TcpStream, &'static str> {
+        if !configured() {
+            return Err("la rete non e' ancora pronta");
+        }
+        Self::open(ip, port, ms, true)
+    }
+
+    fn open(ip: Ipv4Addr, port: u16, ms: u64, fast: bool) -> Result<TcpStream, &'static str> {
         let h = {
             let mut g = NET.lock();
             let n = g.as_mut().ok_or("nessuna rete")?;
@@ -327,8 +359,8 @@ impl TcpStream {
             }
             h
         };
-        let s = TcpStream { h, timeout_ms: 15_000 };
-        let r = wait(10_000, |n| {
+        let s = TcpStream { h, timeout_ms: if fast { 6000 } else { 15_000 }, fast };
+        let r = wait_in(fast, ms, |n| {
             let sock = n.sockets.get_mut::<tcp::Socket>(h);
             if sock.may_send() {
                 Some(Ok(()))
@@ -348,7 +380,7 @@ impl TcpStream {
     pub fn write_all(&mut self, mut data: &[u8]) -> Result<(), &'static str> {
         let h = self.h;
         while !data.is_empty() {
-            let n = wait(self.timeout_ms, |n| {
+            let n = wait_in(self.fast, self.timeout_ms, |n| {
                 let s = n.sockets.get_mut::<tcp::Socket>(h);
                 if !s.may_send() {
                     return Some(Err("connessione chiusa"));
@@ -363,7 +395,7 @@ impl TcpStream {
     /// Legge almeno un byte; 0 = fine della connessione.
     pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, &'static str> {
         let h = self.h;
-        wait(self.timeout_ms, |n| {
+        wait_in(self.fast, self.timeout_ms, |n| {
             let s = n.sockets.get_mut::<tcp::Socket>(h);
             if s.can_recv() {
                 Some(s.recv_slice(buf).map_err(|_| "errore di ricezione"))
@@ -387,41 +419,47 @@ impl Drop for TcpStream {
     }
 }
 
-#[derive(Debug)]
-pub struct IoErr(pub &'static str);
-
-impl core::fmt::Display for IoErr {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        f.write_str(self.0)
+/// Chi c'e' nella rete locale: una domanda ARP a ogni indirizzo della propria sottorete (/24).
+pub fn neighbours(ms: u64) -> Result<Vec<Ipv4Addr>, &'static str> {
+    ensure_up()?;
+    let me = {
+        let mut g = NET.lock();
+        let n = g.as_mut().ok_or("nessuna rete")?;
+        n.nic.seen = Some(Vec::new());
+        n.ip.ok_or("nessun indirizzo")?.address()
+    };
+    let o = me.octets();
+    for k in 1..255u8 {
+        if k == o[3] {
+            continue;
+        }
+        wait(200, |n| {
+            if !n.nic.can_send() {
+                return None;
+            }
+            let mac = n.nic.mac;
+            let mut f = [0u8; 60];
+            f[..6].fill(0xFF);
+            f[6..12].copy_from_slice(&mac);
+            f[12..22].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
+            f[22..28].copy_from_slice(&mac);
+            f[28..32].copy_from_slice(&o);
+            f[38..42].copy_from_slice(&[o[0], o[1], o[2], k]);
+            n.nic.send(f.len(), |b| b.copy_from_slice(&f));
+            Some(())
+        })?;
     }
+    let _ = wait(ms, |_| None::<()>);
+    let mut v = NET.lock().as_mut().and_then(|n| n.nic.seen.take()).unwrap_or_default();
+    v.retain(|a| *a != me);
+    v.sort();
+    v.dedup();
+    Ok(v)
 }
 
-impl core::error::Error for IoErr {}
-
-impl embedded_io::Error for IoErr {
-    fn kind(&self) -> embedded_io::ErrorKind {
-        embedded_io::ErrorKind::Other
-    }
-}
-
-impl embedded_io::ErrorType for TcpStream {
-    type Error = IoErr;
-}
-
-impl embedded_io::Read for TcpStream {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, IoErr> {
-        TcpStream::read(self, buf).map_err(IoErr)
-    }
-}
-
-impl embedded_io::Write for TcpStream {
-    fn write(&mut self, buf: &[u8]) -> Result<usize, IoErr> {
-        self.write_all(buf).map_err(IoErr)?;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> Result<(), IoErr> {
-        Ok(())
-    }
+/// Prova veloce di una porta TCP, senza bloccare il desktop.
+pub fn port_open(ip: Ipv4Addr, port: u16) -> bool {
+    TcpStream::open(ip, port, 700, false).is_ok()
 }
 
 /// Un ping: tempo di andata e ritorno in ms, o None se non risponde.

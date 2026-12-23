@@ -69,6 +69,8 @@ pub struct E1000 {
     pub name: String,
     pub rx_packets: u64,
     pub tx_packets: u64,
+    /// Durante la ricerca in rete: chi ha risposto alle domande ARP.
+    pub seen: Option<alloc::vec::Vec<core::net::Ipv4Addr>>,
 }
 
 unsafe impl Send for E1000 {}
@@ -124,6 +126,7 @@ impl E1000 {
             name: String::from(name),
             rx_packets: 0,
             tx_packets: 0,
+            seen: None,
         };
         // Reset della scheda.
         nic.w(IMC, 0xFFFF_FFFF);
