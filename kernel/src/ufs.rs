@@ -135,6 +135,8 @@ pub struct Ufs {
     pub replayed: usize,
     /// Da dove cominciare a cercare un blocco libero.
     hint: u64,
+    /// Da dove cercare un inode libero.
+    ihint: u32,
 }
 
 const R: u16 = 4;
@@ -205,7 +207,7 @@ impl Ufs {
             data_start: v(7),
             seq: v(8),
         };
-        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0 };
+        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0, ihint: 2 };
         fs.replay()?;
         Ok(fs)
     }
@@ -249,21 +251,29 @@ impl Ufs {
         for chunk in blocks.chunks(max) {
             self.sb.seq += 1;
             let js = self.sb.journal_start;
+            let mut all: Vec<u8> = Vec::with_capacity(chunk.len() * BS);
             let mut desc = vec![0u8; BS];
             desc[0..4].copy_from_slice(&J_DESC.to_le_bytes());
             desc[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
             desc[12..16].copy_from_slice(&(chunk.len() as u32).to_le_bytes());
             for (i, (b, data)) in chunk.iter().enumerate() {
                 desc[16 + i * 8..24 + i * 8].copy_from_slice(&b.to_le_bytes());
-                Self::raw_write(&*self.dev, js + 1 + i as u64, data)?;
+                all.extend_from_slice(data);
             }
+            Self::raw_write(&*self.dev, js + 1, &all)?;
             Self::raw_write(&*self.dev, js, &desc)?;
             let mut commit = vec![0u8; BS];
             commit[0..4].copy_from_slice(&J_COMMIT.to_le_bytes());
             commit[4..12].copy_from_slice(&self.sb.seq.to_le_bytes());
             Self::raw_write(&*self.dev, js + 1 + chunk.len() as u64, &commit)?;
-            for (b, data) in chunk {
-                Self::raw_write(&*self.dev, *b, data)?;
+            let mut i = 0;
+            while i < chunk.len() {
+                let mut k = 1;
+                while i + k < chunk.len() && chunk[i + k].0 == chunk[i].0 + k as u64 {
+                    k += 1;
+                }
+                Self::raw_write(&*self.dev, chunk[i].0, &all[i * BS..(i + k) * BS])?;
+                i += k;
             }
             Self::raw_write(&*self.dev, js, &vec![0u8; BS])?;
         }
@@ -376,8 +386,9 @@ impl Ufs {
     }
 
     fn alloc_inode(&mut self) -> Result<u32, &'static str> {
-        for ino in 2..self.sb.inodes {
+        for ino in (self.ihint.max(2)..self.sb.inodes).chain(2..self.ihint.max(2)) {
             if self.get_inode(ino)?.mode == 0 {
+                self.ihint = ino + 1;
                 return Ok(ino);
             }
         }
@@ -437,13 +448,42 @@ impl Ufs {
     }
 
     fn set_content(&mut self, n: &mut Inode, data: &[u8]) -> Result<(), &'static str> {
-        self.free_blocks(n)?;
         let count = data.len().div_ceil(BS);
         if count > DIRECT + PTRS + PTRS * PTRS {
             return Err("file troppo grande");
         }
+        // I blocchi vecchi si liberano solo dopo avere occupato i nuovi.
+        let mut old = *n;
+        n.direct = [0; DIRECT];
+        (n.indirect, n.dindirect) = (0, 0);
         let mut blocks = Vec::with_capacity(count);
-        for i in 0..count {
+        // Contenuti lunghi: prima i dati in blocchi nuovi (scritti direttamente, a tratti), poi i
+        // metadati con il giornale. Se la corrente salta il file resta quello di prima.
+        let direct = data.len() > 65536;
+        if direct {
+            for _ in 0..count {
+                let b = self.alloc_block()?;
+                self.txn.remove(&b);
+                blocks.push(b);
+            }
+            let mut i = 0;
+            while i < count {
+                let mut k = 1;
+                while i + k < count && k < 256 && blocks[i + k] == blocks[i] + k as u64 {
+                    k += 1;
+                }
+                let part = &data[i * BS..((i + k) * BS).min(data.len())];
+                if part.len() == k * BS {
+                    Self::raw_write(&*self.dev, blocks[i], part)?;
+                } else {
+                    let mut t = part.to_vec();
+                    t.resize(k * BS, 0);
+                    Self::raw_write(&*self.dev, blocks[i], &t)?;
+                }
+                i += k;
+            }
+        }
+        for i in 0..if direct { 0 } else { count } {
             let b = self.alloc_block()?;
             let mut buf = vec![0u8; BS];
             let s = i * BS;
@@ -479,15 +519,28 @@ impl Ufs {
             }
             self.wb(n.dindirect, dd);
         }
+        self.free_blocks(&mut old)?;
         n.size = data.len() as u64;
         n.mtime = rtc::now().to_fat();
         Ok(())
     }
 
     fn content(&self, n: &Inode) -> Result<Vec<u8>, &'static str> {
-        let mut out = Vec::with_capacity(n.size as usize);
-        for b in self.file_blocks(n)? {
-            out.extend_from_slice(&self.rb(b)?);
+        let blocks = self.file_blocks(n)?;
+        let mut out = vec![0u8; blocks.len() * BS];
+        let mut i = 0;
+        while i < blocks.len() {
+            if let Some(d) = self.txn.get(&blocks[i]) {
+                out[i * BS..(i + 1) * BS].copy_from_slice(d);
+                i += 1;
+                continue;
+            }
+            let mut k = 1;
+            while i + k < blocks.len() && k < 256 && blocks[i + k] == blocks[i] + k as u64 && !self.txn.contains_key(&blocks[i + k]) {
+                k += 1;
+            }
+            self.dev.read(blocks[i] * SPB, &mut out[i * BS..(i + k) * BS])?;
+            i += k;
         }
         out.truncate(n.size as usize);
         Ok(out)

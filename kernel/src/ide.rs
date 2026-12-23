@@ -164,6 +164,9 @@ pub fn init() -> usize {
             }
         }
     }
+    if !list.is_empty() {
+        dma_init();
+    }
     crate::ahci::init(&mut list);
     let n = list.len();
     *DRIVES.lock() = list;
@@ -192,6 +195,77 @@ fn use_lba48(d: &Drive, lba: u64, count: u16) -> Result<bool, &'static str> {
 
 /// Blocco del canale IDE: due core non devono parlargli insieme.
 static CHANNEL: Mutex<()> = Mutex::new(());
+
+// ---------------- DMA (bus master) ----------------
+
+const DMA_MAX: usize = 65536;
+static DMA: Mutex<Option<(u16, u64, u64)>> = Mutex::new(None); // porte, tabella, buffer
+/// Se un trasferimento DMA fallisce si torna al modo lento per sempre.
+static DMA_OK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn dma_init() {
+    use crate::pci;
+    let Some(d) = pci::scan().into_iter().find(|d| d.class == 1 && d.subclass == 1) else { return };
+    let b = pci::read32(&d, 0x20);
+    let io = (b & 0xFFF0) as u16;
+    if b & 1 == 0 || io == 0 {
+        return;
+    }
+    let c = pci::read32(&d, 4);
+    pci::write32(&d, 4, c & 0xFFFF | 5);
+    if let (Some(t), Some(m)) = (crate::audio::low(0), crate::audio::low(4)) {
+        *DMA.lock() = Some((io, t, m));
+        DMA_OK.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Un trasferimento DMA: `cmd` manda il comando al disco. Il canale e' gia' bloccato.
+fn dma(base: u16, n: usize, write: bool, cmd: impl FnOnce() -> Result<(), &'static str>) -> Result<(), &'static str> {
+    let g = DMA.lock();
+    let (io, table, buf) = g.ok_or("niente DMA")?;
+    let bm = io + if base == 0x170 { 8 } else { 0 };
+    let t = crate::paging::phys_to_virt(table) as *mut u32;
+    unsafe {
+        t.write_volatile(buf as u32);
+        t.add(1).write_volatile((n as u32 & 0xFFFF) | 1 << 31);
+        Port::<u32>::new(bm + 4).write(table as u32);
+    }
+    let dir = if write { 0 } else { 8 };
+    outb(bm, dir);
+    outb(bm + 2, inb(bm + 2) | 6);
+    cmd()?;
+    outb(bm, dir | 1);
+    let t0 = crate::time::mono_ns();
+    let r = loop {
+        let s = inb(bm + 2);
+        let st = inb(base + STATUS);
+        if s & 2 != 0 || st & (ERR | DF) != 0 && st & BSY == 0 {
+            break Err("errore DMA");
+        }
+        if s & 1 == 0 && st & (BSY | DRQ) == 0 {
+            break Ok(());
+        }
+        if crate::time::mono_ns() - t0 > 8_000_000_000 {
+            break Err("DMA scaduto");
+        }
+        core::hint::spin_loop();
+    };
+    outb(bm, 0);
+    outb(bm + 2, inb(bm + 2) | 6);
+    r
+}
+
+fn dma_on() -> bool {
+    DMA_OK.load(core::sync::atomic::Ordering::Relaxed)
+}
+fn dma_fail(e: &str) {
+    crate::serial_log(format_args!("[ide] {e}: continuo in modo lento"));
+    DMA_OK.store(false, core::sync::atomic::Ordering::Relaxed);
+}
+fn dma_buf(n: usize) -> &'static mut [u8] {
+    let b = DMA.lock().map(|d| d.2).unwrap_or(0);
+    unsafe { core::slice::from_raw_parts_mut(crate::paging::phys_to_virt(b), n) }
+}
 
 struct Ide {
     base: u16,
@@ -244,6 +318,27 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
         Bus::Ahci(i) => return crate::ahci::read(d, i, lba, buf),
     };
     let _g = CHANNEL.lock();
+    let mut buf = buf;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = (k / 512) as u16;
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
+            wait_not_busy(io.base)?;
+            dma(io.base, k, false, || {
+                let ext = use_lba48(d, lba, n)?;
+                if ext { select_lba(&io, lba, n) } else { select_lba28(&io, lba, n) }
+                outb(io.base + STATUS, if ext { 0x25 } else { 0xC8 });
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e);
+            break;
+        }
+        buf[..k].copy_from_slice(dma_buf(k));
+        buf = &mut buf[k..];
+        lba += n as u64;
+    }
     for chunk in buf.chunks_mut(64 * 512) {
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
@@ -275,6 +370,33 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
         Bus::Ahci(i) => return crate::ahci::write(d, i, lba, buf),
     };
     let _g = CHANNEL.lock();
+    let mut buf = buf;
+    let mut fast = false;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = (k / 512) as u16;
+        dma_buf(k).copy_from_slice(&buf[..k]);
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
+            wait_not_busy(io.base)?;
+            dma(io.base, k, true, || {
+                let ext = use_lba48(d, lba, n)?;
+                if ext { select_lba(&io, lba, n) } else { select_lba28(&io, lba, n) }
+                outb(io.base + STATUS, if ext { 0x35 } else { 0xCA });
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e);
+            break;
+        }
+        buf = &buf[k..];
+        lba += n as u64;
+        fast = true;
+    }
+    if fast {
+        outb(io.base + STATUS, if d.lba48 { 0xEA } else { 0xE7 });
+        wait_not_busy(io.base)?;
+    }
     for chunk in buf.chunks(64 * 512) {
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
@@ -316,6 +438,33 @@ pub fn read_cd(d: &Drive, lba: u32, buf: &mut [u8]) -> Result<(), &'static str> 
     };
     let _g = CHANNEL.lock();
     let mut l = lba;
+    let mut buf = buf;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = k.div_ceil(2048);
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
+            wait_not_busy(base)?;
+            dma(base, n * 2048, false, || {
+                outb(base + DEVSEL, if slave { 0xB0 } else { 0xA0 });
+                delay400(ctrl);
+                outb(base + ERROR, 1); // DMA
+                outb(base + LBA1, 0);
+                outb(base + LBA2, 0x08);
+                outb(base + STATUS, 0xA0);
+                wait_drq(base)?;
+                let (a, c) = (l.to_be_bytes(), (n as u32).to_be_bytes());
+                outsw(base + DATA, &[0xA8, 0, a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3], 0, 0]);
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e);
+            break;
+        }
+        buf[..k].copy_from_slice(dma_buf(k));
+        buf = &mut buf[k..];
+        l += n as u32;
+    }
     for chunk in buf.chunks_mut(32 * 2048) {
         let n = chunk.len().div_ceil(2048) as u32;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {

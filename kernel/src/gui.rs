@@ -56,6 +56,7 @@ enum Action {
     Clock,
     Keyboard,
     Launch(usize),
+    PowerOff,
     InstallAsk,
     InstallYes,
     InstallNo,
@@ -229,6 +230,8 @@ pub struct Gui {
     cursor_at: (i32, i32),
     hover: usize,
     todo: Vec<Vec<String>>,
+    /// 1 = spegnere, 2 = riavviare (fuori dal blocco del desktop).
+    power: u8,
     toast: (String, u64),
     decoder: mouse::Decoder,
     last_second: u64,
@@ -332,6 +335,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor_at: (0, 0),
         hover: usize::MAX,
         todo: Vec::new(),
+        power: 0,
         toast: (String::new(), 0),
         decoder: mouse::Decoder::new(),
         last_second: u64::MAX,
@@ -471,6 +475,13 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         let d = install::target_disk();
         let name = d.as_ref().map(|d| d.model.clone()).unwrap_or_default();
         y = sentence(c, hits, x, y, maxw, &[("Il sistema e' installato sul disco", None), (&name, None), (".", None)], C_TEXT);
+        if let Some((text, pct)) = install::progress_text() {
+            c.text(x, y, &text, if pct == 0 { C_ERR } else { C_TEXT });
+            y += 22;
+            c.round_rect(x, y, maxw, 10, 5, C_BORDER);
+            c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
+            y += 22;
+        }
     } else {
         y = sentence(c, hits, x, y, maxw, &[("Il sistema sta girando dal CD: cio' che salvi resta in memoria e si perde allo spegnimento.", None)], C_WARN);
         match install::target_disk() {
@@ -527,7 +538,7 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
                 _ => y = sentence(c, hits, x, y, maxw, &[("Inserisci un CD con una nuova versione per aggiornare.", None)], C_DIM),
             }
             bx += button(c, hits, bx, y, "Usa l'altro slot", Action::Rollback, false) + 10;
-            button(c, hits, bx, y, "Riavvia", Action::Reboot, false);
+            let _ = bx;
             y += 34;
         }
         _ => y = sentence(c, hits, x, y, maxw, &[("Gli aggiornamenti senza reinstallare funzionano dopo l'installazione: ogni versione nuova va nello slot libero e puoi sempre tornare indietro.", None)], C_DIM),
@@ -546,6 +557,10 @@ fn draw_panel(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
     y = heading(c, x, y, "Sicurezza");
     let who = if cred.uid == 0 { "amministratore" } else { "utente" };
     y = sentence(c, hits, x, y, maxw, &[("Stai lavorando come", None), (who, Some(Action::Admin)), (if cred.uid == 0 { ": puoi modificare tutto, anche i file di sistema." } else { ": i file di sistema sono protetti." }, None)], if cred.uid == 0 { C_WARN } else { C_TEXT });
+    y += 6;
+    let bw = button(c, hits, x, y, "Spegni", Action::PowerOff, false);
+    button(c, hits, x + bw + 10, y, "Riavvia", Action::Reboot, false);
+    y += 34;
     if !st.message.0.is_empty() {
         sentence(c, hits, x, y + 4, maxw, &[(&st.message.0, None)], st.message.1);
     }
@@ -778,7 +793,7 @@ impl Gui {
                 }
                 Msg::Title(id, t) => {
                     if let Some(i) = self.app(id) {
-                        self.windows[i].title = t;
+                        self.windows[i].title = t.replace(['\u{2013}', '\u{2014}'], "-").replace('\u{2019}', "'");
                     }
                 }
                 Msg::Activate(id) => {
@@ -1010,6 +1025,7 @@ impl Gui {
                 let w = self.index_of(Kind::Apps);
                 self.windows[w].visible = false;
             }
+            Action::PowerOff => self.power = 1,
             Action::InstallAsk => self.panel.confirm = true,
             Action::InstallNo => self.panel.confirm = false,
             Action::InstallYes => {
@@ -1028,7 +1044,7 @@ impl Gui {
                     Err(e) => (format!("Non riuscito: {e}"), C_ERR),
                 }
             }
-            Action::Reboot => crate::reboot(),
+            Action::Reboot => self.power = 2,
             Action::Admin => {
                 vfs::with(|v| v.cred = if v.cred.uid == 0 { vfs::USER } else { crate::ufs::ROOT_CRED });
                 self.files_refresh();
@@ -1687,6 +1703,11 @@ pub fn poll() {
     ponte::flush();
     // Avvio delle applicazioni, fuori dal blocco del desktop.
     let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
+    match without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.power)).unwrap_or(0)) {
+        1 => crate::shell::shutdown(),
+        2 => crate::reboot(),
+        _ => {}
+    }
     for cmd in todo {
         let v: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
         if let Err(e) = launch::start(&v, "/home/utente", None, None, &[], 1000) {

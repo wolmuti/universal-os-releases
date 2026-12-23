@@ -15,3 +15,4 @@ ponte >/tmp/registro-ponte.txt 2>&1 9>&- &
 dbus-daemon --session --nofork --nopidfile --address=unix:path=/run/user/1000/bus >/tmp/registro-dbus.txt 2>&1 9>&- &
 pulseaudio -n --daemonize=no --exit-idle-time=-1 --disable-shm=yes --use-pid-file=no --high-priority=no --realtime=no --file=/etc/pulse/osu.pa >/tmp/registro-suono.txt 2>&1 9>&- &
 echo $X > /run/user/1000/pronta
+for i in $(seq 100); do [ -S /run/user/1000/pulse/native ] && break; sleep 0.05; done

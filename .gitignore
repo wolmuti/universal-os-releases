@@ -5,3 +5,4 @@
 *.iso
 /user/target
 /disk.qcow2
+*.img

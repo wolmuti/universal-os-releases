@@ -2,6 +2,8 @@
 
 LIMINE_BRANCH := v11.x-binary
 ISO := os-universale.iso
+# Immagine delle applicazioni (vedi tools/linux/LEGGIMI.md); senza, la ISO contiene solo il sistema.
+APP ?= applicazioni.img
 KERNEL := kernel/target/x86_64-unknown-none/release/kernel
 
 .PHONY: all user kernel iso run run-uefi clean distclean
@@ -34,7 +36,8 @@ iso: limine/limine kernel
 	cp limine.conf iso_root/boot/limine/
 	cp limine/limine-bios.sys limine/limine-bios-cd.bin limine/limine-uefi-cd.bin iso_root/boot/limine/
 	cp limine/BOOTX64.EFI limine/BOOTIA32.EFI iso_root/EFI/BOOT/
-	xorriso -as mkisofs -R -r -J -b boot/limine/limine-bios-cd.bin \
+	if [ -f $(APP) ]; then ln -f $(APP) iso_root/applicazioni.img 2>/dev/null || cp $(APP) iso_root/applicazioni.img; fi
+	xorriso -as mkisofs -R -r -J -iso-level 3 -b boot/limine/limine-bios-cd.bin \
 		-no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus \
 		-apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label \
@@ -43,14 +46,14 @@ iso: limine/limine kernel
 	@echo "Creata $(ISO)"
 
 disk.qcow2:
-	qemu-img create -f qcow2 disk.qcow2 4G
+	qemu-img create -f qcow2 disk.qcow2 16G
 
 # QEMU con chipset "pc": controller IDE come VirtualBox. Avvia dal CD se il disco e' vuoto.
 run: iso disk.qcow2
-	qemu-system-x86_64 -M pc -m 512M -hda disk.qcow2 -cdrom $(ISO) -boot order=dc -serial stdio
+	qemu-system-x86_64 -M pc -smp 4 -m 4G -hda disk.qcow2 -cdrom $(ISO) -boot order=dc -serial stdio
 
 run-uefi: iso disk.qcow2 ovmf/OVMF.fd
-	qemu-system-x86_64 -M pc -m 512M -bios ovmf/OVMF.fd -hda disk.qcow2 -cdrom $(ISO) -serial stdio
+	qemu-system-x86_64 -M pc -smp 4 -m 4G -bios ovmf/OVMF.fd -hda disk.qcow2 -cdrom $(ISO) -serial stdio
 
 clean:
 	cd kernel && cargo clean

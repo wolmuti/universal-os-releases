@@ -1,1 +1,374 @@
-pub fn load() {}
+//! Salvataggio di cio' che i programmi creano o cambiano (/home, /etc, programmi Windows...).
+//!
+//! Le applicazioni vivono in un'immagine di sola lettura; le differenze stanno in memoria e, sul
+//! sistema installato, vengono copiate nella partizione di sistema:
+//!   /sistema/linux/f/XX/N     contenuto del file numero N
+//!   /sistema/linux/albero-0|1 elenco (nomi, permessi, cancellazioni), scritto a turno: se la
+//!                             corrente salta resta valido quello precedente.
+
+use crate::fs::{self, Kind, Node};
+use crate::smp::Bkl;
+use crate::ufs::ROOT_CRED;
+use crate::vfs;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
+
+const MAGIC: &[u8; 8] = b"OSUALB01";
+const EVERY: u64 = 15_000;
+
+struct State {
+    seq: u64,
+    todo: Vec<Arc<Node>>,
+    /// Si sta salvando: finiti i file va scritto l'elenco.
+    busy: bool,
+    tree: bool,
+    last: u64,
+    ids: BTreeSet<u32>,
+    /// Impronta dell'ultimo contenuto salvato, per i file che i programmi tengono in memoria.
+    sums: BTreeMap<u32, u64>,
+    error: bool,
+}
+
+static ST: Bkl<State> = Bkl::new(State { seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), sums: BTreeMap::new(), error: false });
+
+fn sum(d: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64 ^ d.len() as u64;
+    let mut it = d.chunks_exact(8);
+    for c in &mut it {
+        h = (h ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x0000_0100_0000_01B3).rotate_left(23);
+    }
+    for b in it.remainder() {
+        h = (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h
+}
+
+fn sys_write(p: &str, d: &[u8]) -> Result<(), &'static str> {
+    vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(p, ROOT_CRED, d))
+}
+fn sys_read(p: &str) -> Option<Vec<u8>> {
+    vfs::with(|v| v.system.as_ref()?.read(p, ROOT_CRED).ok())
+}
+pub fn file_path(id: u32) -> String {
+    format!("/linux/f/{:02x}/{}", id & 0xFF, id)
+}
+
+fn installed() -> bool {
+    vfs::with(|v| v.installed)
+}
+
+// ---------------- elenco ----------------
+
+struct Out(Vec<u8>);
+impl Out {
+    fn s(&mut self, s: &str) {
+        self.0.extend((s.len() as u16).to_le_bytes());
+        self.0.extend(s.as_bytes());
+    }
+    fn n(&mut self, v: u64) {
+        self.0.extend(v.to_le_bytes());
+    }
+}
+struct In<'a>(&'a [u8]);
+impl In<'_> {
+    fn n(&mut self) -> Option<u64> {
+        let (a, b) = self.0.split_at_checked(8)?;
+        self.0 = b;
+        Some(u64::from_le_bytes(a.try_into().unwrap()))
+    }
+    fn s(&mut self) -> Option<String> {
+        let (a, b) = self.0.split_at_checked(2)?;
+        let (s, r) = b.split_at_checked(u16::from_le_bytes([a[0], a[1]]) as usize)?;
+        self.0 = r;
+        Some(String::from_utf8_lossy(s).into_owned())
+    }
+    fn b(&mut self) -> Option<u8> {
+        let (a, b) = self.0.split_first()?;
+        self.0 = b;
+        Some(*a)
+    }
+}
+
+fn walk(n: &Arc<Node>, path: &str, f: &mut dyn FnMut(&Arc<Node>, &str)) {
+    let i = n.i.g();
+    if i.volatile || i.host {
+        return;
+    }
+    f(n, path);
+    if let Kind::Dir(m) = &i.kind {
+        for (name, c) in m {
+            walk(c, &format!("{}/{}", path, name), f);
+        }
+    }
+}
+
+fn dump(ids: &mut BTreeSet<u32>) -> Vec<u8> {
+    let mut o = Out(MAGIC.to_vec());
+    o.n(ST.g().seq + 1);
+    walk(&fs::root(), "", &mut |n, p| {
+        let i = n.i.g();
+        for r in &i.removed {
+            o.0.push(b'R');
+            o.s(&format!("{p}/{r}"));
+        }
+        if !i.upper {
+            return;
+        }
+        let link = match &i.kind {
+            Kind::Dir(_) => {
+                o.0.push(b'D');
+                None
+            }
+            Kind::File if i.store_id != 0 => {
+                o.0.push(b'F');
+                ids.insert(i.store_id);
+                None
+            }
+            Kind::Link(t) => {
+                o.0.push(b'L');
+                Some(t.clone())
+            }
+            _ => return,
+        };
+        o.s(p);
+        o.n(i.mode as u64 | (i.uid as u64) << 32);
+        o.n(i.gid as u64 | (i.store_id as u64) << 32);
+        o.n(i.mtime);
+        if let Some(t) = link {
+            o.s(&t);
+        }
+    });
+    let s = sum(&o.0);
+    o.n(s);
+    o.0
+}
+
+pub fn load() {
+    if !installed() {
+        return;
+    }
+    let mut best: Option<(u64, Vec<u8>)> = None;
+    for k in 0..2 {
+        if let Some(d) = sys_read(&format!("/linux/albero-{k}")) {
+            if d.len() < 24 || &d[..8] != MAGIC || sum(&d[..d.len() - 8]).to_le_bytes() != d[d.len() - 8..] {
+                continue;
+            }
+            let seq = u64::from_le_bytes(d[8..16].try_into().unwrap());
+            if best.as_ref().map(|b| seq > b.0).unwrap_or(true) {
+                best = Some((seq, d));
+            }
+        }
+    }
+    let st = ST.g();
+    // Dimensioni dei file salvati.
+    let mut sizes: BTreeMap<u32, u64> = BTreeMap::new();
+    vfs::with(|v| {
+        if let Some(s) = v.system.as_ref() {
+            for (d, _) in s.list("/linux/f", ROOT_CRED).unwrap_or_default() {
+                for (e, n) in s.list(&format!("/linux/f/{}", d.name), ROOT_CRED).unwrap_or_default() {
+                    if let Ok(id) = e.name.parse() {
+                        sizes.insert(id, n.size);
+                    }
+                }
+            }
+        }
+    });
+    st.ids = sizes.keys().copied().collect();
+    if let Some(m) = st.ids.last() {
+        fs::NodeIn::bump_store(*m);
+    }
+    let Some((seq, d)) = best else { return };
+    st.seq = seq;
+    let mut r = In(&d[16..d.len() - 8]);
+    let mut links: BTreeMap<u32, Arc<Node>> = BTreeMap::new();
+    let mut count = 0;
+    while let Some(k) = r.b() {
+        let Some(p) = r.s() else { break };
+        let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
+        if k == b'R' {
+            if let Some(parent) = fs::lookup(if dir.is_empty() { "/" } else { dir }) {
+                if let Some(m) = parent.entries() {
+                    if m.remove(name).is_some() {
+                        parent.i.g().removed.push(name.to_string());
+                    }
+                }
+            }
+            continue;
+        }
+        let (Some(a), Some(b), Some(t)) = (r.n(), r.n(), r.n()) else { break };
+        let id = (b >> 32) as u32;
+        let node = match k {
+            b'D' => {
+                if p.is_empty() {
+                    fs::root()
+                } else {
+                    fs::mkdirs(&p, 0o755, 0)
+                }
+            }
+            b'F' => {
+                let Some(size) = sizes.get(&id) else { continue };
+                let parent = fs::mkdirs(dir, 0o755, 0);
+                let n = links.entry(id).or_insert_with(|| {
+                    let n = Node::file(0o644);
+                    n.i.g().set_saved(id, *size);
+                    n.i.g().nlink = 0;
+                    n
+                });
+                n.i.g().nlink += 1;
+                parent.attach(name, n.clone());
+                n.clone()
+            }
+            b'L' => {
+                let Some(t) = r.s() else { break };
+                let n = Node::new(Kind::Link(t), fs::S_IFLNK | 0o777);
+                fs::mkdirs(dir, 0o755, 0).attach(name, n.clone());
+                n
+            }
+            _ => break,
+        };
+        let i = node.i.g();
+        (i.mode, i.uid, i.gid, i.mtime, i.ctime, i.upper) = (a as u32, (a >> 32) as u32, b as u32, t, t, true);
+        count += 1;
+    }
+    crate::serial_log(format_args!("[salvataggio] ripresi {count} file e cartelle cambiati dai programmi"));
+}
+
+// ---------------- scrittura ----------------
+
+fn collect() {
+    let st = ST.g();
+    st.todo.clear();
+    walk(&fs::root(), "", &mut |n, _| {
+        let i = n.i.g();
+        if matches!(i.kind, Kind::File) && i.upper && (i.dirty || i.mmap_w || i.store_id == 0) {
+            st.todo.push(n.clone());
+        }
+    });
+    st.tree = fs::TREE_DIRTY.swap(false, Ordering::AcqRel);
+    st.busy = true;
+}
+
+fn save(n: &Arc<Node>) -> Result<(), &'static str> {
+    let st = ST.g();
+    let i = n.i.g();
+    if i.nlink == 0 {
+        return Ok(());
+    }
+    let fresh = i.store_id == 0;
+    if fresh {
+        i.store_id = fs::NodeIn::new_store_id();
+        st.tree = true;
+    }
+    let id = i.store_id;
+    let data = n.bytes().map_err(|_| "memoria esaurita")?;
+    i.dirty = false;
+    let h = sum(&data);
+    if !fresh && st.sums.get(&id) == Some(&h) {
+        return Ok(());
+    }
+    let p = file_path(id);
+    if let Err(e) = sys_write(&p, &data) {
+        // La prima volta mancano le cartelle.
+        vfs::with(|v| {
+            if let Some(s) = v.system.as_mut() {
+                for d in ["/linux", "/linux/f", &p[..p.rfind('/').unwrap()]] {
+                    let _ = s.mkdir(d, ROOT_CRED, 0o700);
+                }
+            }
+        });
+        if e == "spazio esaurito" || sys_write(&p, &data).is_err() {
+            i.dirty = true;
+            return Err(e);
+        }
+    }
+    st.sums.insert(id, h);
+    st.ids.insert(id);
+    // Ora il contenuto sta su disco: le pagine in memoria si possono liberare.
+    if let Ok((len, x)) = vfs::with(|v| v.system.as_ref().ok_or("")?.extents(&p, ROOT_CRED)) {
+        let dev = vfs::with(|v| v.system.as_ref().map(|s| s.device()));
+        if let Some(dev) = dev {
+            i.set_back(crate::block::Extents::new(dev, &x), len);
+            i.modified = i.mmap_w;
+        }
+    }
+    Ok(())
+}
+
+fn finish() -> Result<(), &'static str> {
+    let st = ST.g();
+    st.busy = false;
+    if !st.tree {
+        return Ok(());
+    }
+    let mut live = BTreeSet::new();
+    let d = dump(&mut live);
+    let _ = vfs::with(|v| v.system.as_mut().map(|s| s.mkdir("/linux", ROOT_CRED, 0o700)));
+    sys_write(&format!("/linux/albero-{}", (st.seq + 1) & 1), &d)?;
+    st.seq += 1;
+    st.tree = false;
+    let gone: Vec<u32> = st.ids.difference(&live).copied().collect();
+    for id in gone {
+        let _ = vfs::with(|v| v.system.as_mut().map(|s| s.remove(&file_path(id), ROOT_CRED)));
+        st.ids.remove(&id);
+        st.sums.remove(&id);
+    }
+    Ok(())
+}
+
+fn work() -> bool {
+    let st = ST.g();
+    let r = match st.todo.pop() {
+        Some(n) => save(&n),
+        None => finish(),
+    };
+    if let Err(e) = r {
+        st.todo.clear();
+        st.busy = false;
+        fs::TREE_DIRTY.store(true, Ordering::Release);
+        if !st.error {
+            crate::serial_log(format_args!("[salvataggio] {e}"));
+            crate::gui::message(&format!("Non riesco a salvare i dati dei programmi: {e}"));
+        }
+        st.error = true;
+        return false;
+    }
+    if !st.busy {
+        st.error = false;
+    }
+    st.busy
+}
+
+/// Dal ciclo principale: un file alla volta, cosi' il desktop resta fluido.
+pub fn tick() {
+    let now = crate::interrupts::uptime_ms();
+    crate::smp::with_bkl(|| {
+        let st = ST.g();
+        if st.busy {
+            work();
+            return;
+        }
+        let wait = if fs::TREE_DIRTY.load(Ordering::Relaxed) { EVERY } else { 4 * EVERY };
+        if now < st.last + wait || !fs::ready() || !installed() {
+            return;
+        }
+        st.last = now;
+        collect();
+    });
+}
+
+/// Salva tutto subito (spegnimento, riavvio).
+pub fn flush() {
+    if !installed() {
+        return;
+    }
+    crate::smp::with_bkl(|| {
+        if fs::ready() {
+            collect();
+            while work() {}
+        }
+    });
+}

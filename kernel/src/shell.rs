@@ -86,6 +86,8 @@ pub fn run(info: BootInfo) -> ! {
             cursor(t % 2 == 0);
         }
         crate::net::poll();
+        crate::audio::tick();
+        crate::store::tick();
         crate::gui::poll();
         crate::gui::browser_tick();
         crate::process::relax();
@@ -379,6 +381,7 @@ fn linux(cmd: &str) {
                 break;
             }
             crate::net::poll();
+            crate::audio::tick();
             crate::gui::poll();
             crate::process::relax();
         },
@@ -649,14 +652,16 @@ fn colors() {
     kprintln!();
 }
 
-fn shutdown() {
-    kprintln!("Spegnimento...");
+pub fn shutdown() {
+    kprintln!("Salvo i dati e spengo...");
+    crate::store::flush();
+    crate::acpi::power_off();
     unsafe {
         Port::<u16>::new(0x604).write(0x2000); // QEMU
         Port::<u16>::new(0x4004).write(0x3400); // VirtualBox
         Port::<u16>::new(0xB004).write(0x2000); // Bochs / vecchio QEMU
     }
     set_color(WARN);
-    kprintln!("Spegnimento ACPI non ancora supportato su questa macchina (arriva con il driver ACPI). Puoi chiudere la VM.");
+    kprintln!("Non riesco a spegnere questa macchina: i dati sono salvati, puoi chiuderla.");
     set_color(FG);
 }

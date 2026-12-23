@@ -478,6 +478,15 @@ impl Node {
             i.size = len;
             i.back = Back::Ext(dev);
         }
+        if i.store_id != 0 && !i.host && !i.modified && i.back_len > 0 && matches!(i.back, Back::None) {
+            let (len, dev) = vfs::with(|v| {
+                let s = v.system.as_ref().ok_or("")?;
+                let (n, x) = s.extents(&crate::store::file_path(i.store_id), crate::ufs::ROOT_CRED)?;
+                Ok::<_, &'static str>((n, crate::block::Extents::new(s.device(), &x)))
+            })
+            .map_err(|_| EIO)?;
+            i.set_back(dev, len);
+        }
         self.enlist();
         Ok(())
     }
@@ -915,6 +924,12 @@ pub fn may(n: &Node, uid: u32, want: u32) -> bool {
 impl NodeIn {
     pub fn set_back(&mut self, dev: Arc<dyn BlockDev>, len: u64) {
         self.back = Back::Ext(dev);
+        self.back_len = len;
+        self.size = len;
+    }
+    /// File ripreso dal salvataggio: il contenuto si apre alla prima lettura.
+    pub fn set_saved(&mut self, id: u32, len: u64) {
+        self.store_id = id;
         self.back_len = len;
         self.size = len;
     }

@@ -113,7 +113,13 @@ fn find_image() -> Option<Arc<dyn crate::block::BlockDev>> {
         for d in disks {
             if let Some(p) = block::read_mbr(&d) {
                 if p[1].kind == 0x7F && p[3].count > 0 {
-                    return Some(Arc::new(block::Partition { drive: d, start: p[3].start, count: p[3].count }));
+                    // Due copie, una per versione: si usa quella di questo kernel.
+                    let half = |i: u64| Arc::new(block::Partition { drive: d.clone(), start: p[3].start + i * (p[3].count / 2), count: p[3].count / 2 });
+                    let v = [0, 1].map(|i| crate::image::version(&*half(i)));
+                    let i = v.iter().position(|v| v.as_deref() == Some(crate::install::VERSION)).or_else(|| v.iter().position(|v| v.is_some()));
+                    if let Some(i) = i {
+                        return Some(half(i as u64));
+                    }
                 }
             }
         }

@@ -10,6 +10,7 @@
 
 extern crate alloc;
 
+mod acpi;
 mod ahci;
 mod audio;
 mod console;
@@ -69,7 +70,7 @@ use core::fmt::Write;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{
-    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest,
+    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest,
     StackSizeRequest,
 };
 use print::{set_color, status};
@@ -92,6 +93,10 @@ static HHDM: HhdmRequest = HhdmRequest::new();
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
+static RSDP: RsdpRequest = RsdpRequest::new();
+
+#[used]
+#[unsafe(link_section = ".requests")]
 static MP: MpRequest = MpRequest::new(0);
 
 #[used]
@@ -154,6 +159,9 @@ extern "C" fn kmain() -> ! {
     time::init();
     status(true, format_args!("Memoria: {} MiB, recuperata alla chiusura dei programmi", memory::STATS.lock().total_usable / 1024 / 1024));
     status(true, format_args!("Processore a {} MHz, eccezioni e interrupt configurati", time::mhz()));
+    if let Some(r) = RSDP.response() {
+        acpi::init(r.address as u64);
+    }
     process::init();
     smp::init_bsp();
     let cores = MP.response().map(|r| smp::start_aps(r)).unwrap_or(1);
@@ -166,6 +174,11 @@ extern "C" fn kmain() -> ! {
     }
     if ndrives == 0 {
         status(false, format_args!("Nessun disco trovato (sono supportati IDE e SATA)"));
+    }
+    smp::with_bkl(audio::init);
+    match audio::name() {
+        Some(n) => status(true, format_args!("Suono: scheda {}", n)),
+        None => status(false, format_args!("Suono: nessuna scheda riconosciuta (HD Audio, AC97, Ensoniq)")),
     }
     for (ok, line) in net::init() {
         status(ok, format_args!("{}", line));
@@ -249,6 +262,7 @@ fn banner() {
 }
 
 pub fn reboot() -> ! {
+    store::flush();
     unsafe {
         let mut status = x86_64::instructions::port::Port::<u8>::new(0x64);
         for _ in 0..100_000 {

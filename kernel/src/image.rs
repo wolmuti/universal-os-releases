@@ -43,6 +43,14 @@ fn read_bytes(dev: &dyn BlockDev, off: u64, len: usize, raw: &mut Vec<u8>) -> Op
     None
 }
 
+/// Versione della raccolta che sta su `dev`, se c'e'.
+pub fn version(dev: &dyn BlockDev) -> Option<String> {
+    let mut raw = Vec::new();
+    let o = read_bytes(dev, 0, 4096, &mut raw)?;
+    let h = &raw[o..o + 128];
+    (&h[..8] == MAGIC).then(|| String::from_utf8_lossy(&h[64..128]).trim_end_matches('\0').into())
+}
+
 impl Image {
     pub fn open(dev: Arc<dyn BlockDev>) -> Option<&'static Image> {
         let mut raw = Vec::new();

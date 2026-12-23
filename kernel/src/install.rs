@@ -4,6 +4,7 @@
 //!   1. Avvio  FAT16, 32 MiB  (Limine, kernel-a, kernel-b, limine.conf, slots.txt)
 //!   2. Sistema UFS           (journaling e permessi)
 //!   3. Dati   exFAT          (condivisa con gli altri sistemi operativi)
+//!   4. App    due copie dell'immagine delle applicazioni, una per slot
 //!
 //! Aggiornamento: il nuovo kernel dal CD va nello slot non in uso, limine.conf punta
 //! al nuovo slot e il vecchio resta nel menu come "versione precedente". Sistema e dati
@@ -30,6 +31,8 @@ pub enum Step {
     Partitioning,
     FormatSystem,
     FormatData,
+    /// Copia delle applicazioni nella meta' `half` della quarta partizione.
+    Apps { done: u64, total: u64, half: u64, update: bool },
     Done,
     Failed(String),
 }
@@ -38,9 +41,12 @@ pub struct Installer {
     pub step: Step,
     disk: Option<Drive>,
     image: Option<crate::iso9660::Entry>,
+    apps: Option<crate::iso9660::Entry>,
+    /// Aggiornamento: lo slot diventa quello attivo solo alla fine.
+    slots: Option<Slots>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None, slots: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -50,15 +56,19 @@ pub fn target_disk() -> Option<Drive> {
 }
 
 pub fn can_install() -> Result<Drive, String> {
-    let d = target_disk().ok_or_else(|| String::from("nessun disco IDE trovato"))?;
-    if d.sectors < 1024 * MIB {
-        return Err(format!("il disco e' troppo piccolo ({} MiB, ne servono almeno 1024)", d.sectors / MIB));
+    let d = target_disk().ok_or_else(|| String::from("nessun disco trovato"))?;
+    if d.sectors < 2048 * MIB {
+        return Err(format!("il disco e' troppo piccolo ({} MiB, ne servono almeno 2048)", d.sectors / MIB));
     }
     let ok = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")).is_some());
     if !ok {
         return Err(String::from("il CD di installazione non e' inserito"));
     }
     Ok(d)
+}
+
+fn cd_apps() -> Option<crate::iso9660::Entry> {
+    vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/applicazioni.img")))
 }
 
 pub fn start() {
@@ -69,6 +79,7 @@ pub fn start() {
             let total = img.as_ref().map(|e| e.size as u64).unwrap_or(0);
             ins.disk = Some(d);
             ins.image = img;
+            ins.apps = cd_apps();
             ins.step = Step::Copying { done: 0, total };
         }
         Err(e) => ins.step = Step::Failed(e),
@@ -103,7 +114,16 @@ pub fn tick() -> bool {
                 let p1 = block::read_mbr(&disk).ok_or("tabella delle partizioni non valida")?[0];
                 let sys_start = (p1.start + p1.count).div_ceil(MIB) * MIB;
                 let avail = disk.sectors.min(0xFFFF_FFFF) - sys_start;
-                let sys_len = ((avail / 4).clamp(256 * MIB, 8192 * MIB) / MIB) * MIB;
+                // Applicazioni: posto per due versioni, con margine perche' crescano.
+                let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB * 2).unwrap_or(0);
+                let app = if avail > app + 1536 * MIB { app } else { 0 };
+                if app == 0 {
+                    ins.apps = None;
+                }
+                let app_start = sys_start;
+                let avail = avail - app;
+                let sys_start = app_start + app;
+                let sys_len = ((avail / 3).clamp(256 * MIB, 16384 * MIB) / MIB) * MIB;
                 let data_start = sys_start + sys_len;
                 let data_len = (disk.sectors.min(0xFFFF_FFFF) - data_start) / MIB * MIB;
                 let mut put = |i: usize, kind: u8, start: u64, len: u64| {
@@ -117,7 +137,7 @@ pub fn tick() -> bool {
                 };
                 put(1, 0x7F, sys_start, sys_len); // 0x7F: partizione per sistemi sperimentali
                 put(2, 0x07, data_start, data_len); // 0x07: exFAT/NTFS
-                put(3, 0, 0, 0);
+                put(3, if app > 0 { 0x7F } else { 0 }, if app > 0 { app_start } else { 0 }, app);
                 ide::write(&disk, 0, &mbr)?;
                 Ok(Step::FormatSystem)
             }
@@ -147,6 +167,38 @@ pub fn tick() -> bool {
                 exfat::format(&*dev, "DATI")?;
                 let mut fs = ExFat::open(dev)?;
                 vfs::populate_data(&mut fs)?;
+                Ok(match &ins.apps {
+                    Some(e) => Step::Apps { done: 0, total: e.size as u64, half: 0, update: false },
+                    None => Step::Done,
+                })
+            }
+            Step::Apps { done, total, half, update } => {
+                let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
+                let start = p.start + half * (p.count / 2);
+                if total.div_ceil(512) > p.count / 2 {
+                    return Err("la partizione delle applicazioni e' troppo piccola");
+                }
+                let img = ins.apps.clone().ok_or("applicazioni assenti")?;
+                // L'intestazione va scritta per ultima: una copia interrotta non e' valida.
+                const HEAD: u64 = 64 * 1024;
+                let copy = |at: u64, n: u64| -> Result<(), &'static str> {
+                    let mut buf = vec![0u8; (n as usize).div_ceil(2048) * 2048];
+                    vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(&img, at, &mut buf))?;
+                    ide::write(&disk, start + at / 512, &buf)
+                };
+                if done == 0 {
+                    ide::write(&disk, start, &[0u8; 4096])?;
+                    return Ok(Step::Apps { done: HEAD.min(total), total, half, update });
+                }
+                if done < total {
+                    let n = (2 << 20).min(total - done);
+                    copy(done, n)?;
+                    return Ok(Step::Apps { done: done + n, total, half, update });
+                }
+                copy(0, HEAD.min(total))?;
+                if let Some(s) = ins.slots.take() {
+                    write_boot_config(&s)?;
+                }
                 Ok(Step::Done)
             }
             s => Ok(s),
@@ -163,11 +215,12 @@ pub fn tick() -> bool {
 pub fn progress_text() -> Option<(String, u32)> {
     match &INSTALLER.lock().step {
         Step::Idle => None,
-        Step::Copying { done, total } => Some((String::from("Copio il sistema sul disco"), (done * 70 / (*total).max(1)) as u32)),
-        Step::Partitioning => Some((String::from("Creo le partizioni"), 72)),
-        Step::FormatSystem => Some((String::from("Preparo la partizione di sistema (UFS)"), 80)),
-        Step::FormatData => Some((String::from("Preparo la partizione dati (exFAT)"), 92)),
-        Step::Done => Some((String::from("Installazione completata: togli il CD e riavvia"), 100)),
+        Step::Copying { done, total } => Some((String::from("Copio il sistema sul disco"), (done * 10 / (*total).max(1)) as u32 + 1)),
+        Step::Partitioning => Some((String::from("Creo le partizioni"), 12)),
+        Step::FormatSystem => Some((String::from("Preparo la partizione di sistema (UFS)"), 14)),
+        Step::FormatData => Some((String::from("Preparo la partizione dati (exFAT)"), 17)),
+        Step::Apps { done, total, .. } => Some((format!("Copio le applicazioni: {} MB su {}", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Done => Some((String::from("Fatto: togli il CD e riavvia"), 100)),
         Step::Failed(e) => Some((format!("Installazione non riuscita: {e}"), 0)),
     }
 }
@@ -235,6 +288,11 @@ pub fn cd_version() -> Option<String> {
     Some(String::from(core::str::from_utf8(&raw).ok()?.trim()))
 }
 
+fn our_disk() -> Option<Drive> {
+    let disks = ide::DRIVES.lock().clone();
+    disks.into_iter().find(|d| d.kind == Kind::Ata && block::read_mbr(d).map(|p| p[1].kind == 0x7F).unwrap_or(false))
+}
+
 pub fn update_from_cd() -> Result<String, &'static str> {
     let slots = read_slots().ok_or("questo sistema non e' installato su disco")?;
     let new_version = cd_version().ok_or("nessun CD di OS Universale inserito")?;
@@ -252,6 +310,21 @@ pub fn update_from_cd() -> Result<String, &'static str> {
         s.b = new_version.clone();
     }
     s.active = target;
+    // Anche le applicazioni hanno due copie: si scrive quella che non e' in uso.
+    if let (Some(e), Some(disk)) = (cd_apps(), our_disk()) {
+        let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
+        let half = |i: u64| block::Partition { drive: disk.clone(), start: p.start + i * (p.count / 2), count: p.count / 2 };
+        if p.count > 0 {
+            let v = [0, 1].map(|i| crate::image::version(&half(i)));
+            if !v.iter().any(|v| v.as_deref() == Some(new_version.as_str())) {
+                let used = v.iter().position(|v| v.as_deref() == Some(VERSION)).or_else(|| v.iter().position(|v| v.is_some())).unwrap_or(1);
+                let mut ins = INSTALLER.lock();
+                ins.step = Step::Apps { done: 0, total: e.size as u64, half: 1 - used as u64, update: true };
+                (ins.disk, ins.apps, ins.slots) = (Some(disk), Some(e), Some(s));
+                return Ok(String::from("Copio le applicazioni nuove: ci vuole qualche minuto"));
+            }
+        }
+    }
     write_boot_config(&s)?;
     Ok(format!("Versione {new_version} scritta nello slot {}: riavvia per usarla", target.to_ascii_uppercase()))
 }
