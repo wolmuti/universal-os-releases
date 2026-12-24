@@ -134,7 +134,7 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
                 return Some(magic(pp.cwd.clone(), pp.cwd.path()));
             }
             if name == "root" {
-                return Some(magic(crate::fs::root(), "/".into()));
+                return Some(magic(pp.root.clone().unwrap_or_else(crate::fs::root), "/".into()));
             }
             PID_FILES.contains(&name).then(|| own(file(full), pid))
         }
@@ -274,7 +274,7 @@ fn maps(p: &Process, smaps: bool) -> String {
     let m = mm.g();
     for (a, v) in m.vmas.iter() {
         let (off, ino, path) = match &v.node {
-            Some((n, o)) => (*o, n.ino, n.path()),
+            Some((n, o)) => (*o, n.ino, crate::fs::seen(&n.path())),
             None if *a >= m.brk_start && *a < m.brk => (0, 0, "[heap]".into()),
             None if v.grows => (0, 0, "[stack]".into()),
             None => (0, 0, String::new()),

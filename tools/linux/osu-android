@@ -1,0 +1,20 @@
+#!/bin/bash
+# osu-android <app.apk>: apre un'app Android nei componenti messi dallo Store in /opt/android.
+. osu-lingua
+A=/opt/android
+[ -x $A/usr/bin/android-translation-layer ] || { avviso "$(t "Per le app Android installa dallo Store le app che vuoi: i componenti arrivano con la prima." "For Android apps, install the ones you want from the Store: the components come with the first one.")"; exit 1; }
+f=$(realpath "$1"); shift
+# Le app vedono come radice /opt/android, piu' le cartelle in comune (vedi fs.rs).
+case $f in
+  $A/*) f=${f#$A} ;;
+  /dati/*|/home/*|/tmp/*) ;;
+  *) mkdir -p ~/.cache/apk; cp "$f" ~/.cache/apk/ && f=~/.cache/apk/$(basename "$f") ;;
+esac
+osu-sessione
+export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PULSE_SERVER=unix:/run/user/1000/pulse/native XDG_RUNTIME_DIR=/run/user/1000
+# Niente scheda 3D: disegno con il processore.
+export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none
+export ANDROID_APP_DATA_DIR=$HOME/.local/share/android
+mkdir -p "$ANDROID_APP_DATA_DIR" ~/.cache
+export PATH=/usr/bin:/bin
+exec /usr/sbin/chroot $A /usr/bin/android-translation-layer "$f" "$@"

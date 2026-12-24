@@ -495,7 +495,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         }
         78 | 217 => getdents(fd, a[1], a[2] as usize, nr == 217),
         79 => {
-            let p = proc().cwd.path();
+            let p = fs::seen(&proc().cwd.path());
             if p.len() + 1 > a[1] as usize {
                 return Err(ERANGE);
             }
@@ -512,6 +512,20 @@ fn call(nr: u64, a: [u64; 6]) -> R {
                 return Err(EACCES);
             }
             proc().cwd = n;
+            ok
+        }
+        161 => {
+            let n = find(AT_FDCWD, &path(a[0])?, true)?;
+            if !n.is_dir() {
+                return Err(ENOTDIR);
+            }
+            // Senza essere amministratore va bene solo una radice preparata dall'amministratore: in una
+            // propria si potrebbero ingannare i programmi con privilegi.
+            let safe = |n: &Arc<Node>| n.i.g().uid == 0 && n.i.g().mode & 0o022 == 0;
+            if proc().uid != 0 && !(safe(&n) && n.lookup("etc").is_some_and(|e| safe(&e))) {
+                return Err(EPERM);
+            }
+            proc().root = (!Arc::ptr_eq(&n, &fs::root())).then_some(n);
             ok
         }
         82 => rename(AT_FDCWD, a[0], AT_FDCWD, a[1], 0),
@@ -1658,9 +1672,11 @@ fn readlink(fd: i32, pa: u64, out: u64, len: usize) -> R {
     let n = if p.is_empty() { file::get(fd)?.node().cloned().ok_or(ENOENT)? } else { find(fd, &p, false)? };
     let i = n.i.g();
     let t = match &i.kind {
-        Kind::Link(t) | Kind::Magic(_, t) => t.as_bytes(),
+        Kind::Link(t) => t.clone(),
+        Kind::Magic(_, t) => fs::seen(t),
         _ => return Err(EINVAL),
     };
+    let t = t.as_bytes();
     let k = t.len().min(len);
     mm::copy_out(out, &t[..k])?;
     Ok(k as u64)
@@ -2370,6 +2386,7 @@ fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R 
     let cp = c.p.g();
     (cp.pgid, cp.sid, cp.umask, cp.uid, cp.gid) = (pp.pgid, pp.sid, pp.umask, pp.uid, pp.gid);
     cp.exe = pp.exe.clone();
+    cp.root = pp.root.clone();
     cp.app = pp.app.clone();
     cp.no_new_privs = pp.no_new_privs;
     cp.cmdline = pp.cmdline.clone();

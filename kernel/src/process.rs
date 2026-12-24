@@ -139,6 +139,8 @@ pub struct Proc {
     pub mm: Option<MmRef>,
     pub files: Arc<Bkl<Files>>,
     pub cwd: Arc<crate::fs::Node>,
+    /// La radice vista dal processo, se diversa da quella del sistema (chroot).
+    pub root: Option<Arc<crate::fs::Node>>,
     pub umask: u32,
     pub uid: u32,
     pub gid: u32,
@@ -670,7 +672,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
     let p = Arc::new(Process {
         pid: t.tid,
         p: Bkl::new(Proc {
-            ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd,
+            ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd, root: None,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
             itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), app: None, no_new_privs: false,
@@ -681,6 +683,14 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
     t.proc = Some(p.clone());
     PROCS.g().insert(p.pid, p.clone());
     Some((p, t))
+}
+
+/// La radice del processo in esecuzione, se ne ha una sua.
+pub fn own_root() -> Option<Arc<crate::fs::Node>> {
+    if !READY.load(Ordering::Acquire) {
+        return None;
+    }
+    current().proc.as_ref()?.p.g().root.clone()
 }
 
 /// Aggiunge un thread al processo corrente.

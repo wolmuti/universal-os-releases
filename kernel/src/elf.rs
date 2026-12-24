@@ -233,10 +233,9 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     if let Some(p) = h.ph.iter().find(|p| p.ty == PT_INTERP) {
         let mut v = alloc::vec![0u8; p.filesz as usize];
         n.read_at(p.off, &mut v)?;
-        while v.last() == Some(&0) {
-            v.pop();
-        }
-        let ip = String::from_utf8_lossy(&v).into_owned();
+        // Il nome finisce al primo zero: qualche programma ci mette altro dopo.
+        let v = v.split(|c| *c == 0).next().unwrap_or(&[]);
+        let ip = String::from_utf8_lossy(v).into_owned();
         let inode = fs::walk(&fs::root(), &ip, true)?.node.ok_or(ENOENT)?;
         inode.prepare()?;
         let ih = header(&inode)?;

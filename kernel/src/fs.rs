@@ -805,18 +805,34 @@ pub struct Walk {
     pub slash: bool,
 }
 
+/// Cartelle in comune fra il sistema e chi ha una radice sua (le app Android).
+const SHARED: [&str; 7] = ["proc", "dev", "sys", "tmp", "run", "home", "dati"];
+/// Anche utenti, nomi di rete e ora sono quelli del sistema.
+const SHARED_ETC: [&str; 5] = ["passwd", "group", "hosts", "resolv.conf", "localtime"];
+
+/// I percorsi assoluti partono dalla radice del processo.
 pub fn walk(start: &Arc<Node>, path: &str, follow: bool) -> Result<Walk, i32> {
-    walk_d(start, path, follow, 0)
+    walk_d(start, path, follow, 0, crate::process::own_root().as_ref())
 }
 
-fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32) -> Result<Walk, i32> {
+/// Il percorso come lo vede il processo in esecuzione.
+pub fn seen(path: &str) -> String {
+    let Some(r) = crate::process::own_root().map(|r| r.path()) else { return path.into() };
+    match path.strip_prefix(&r) {
+        Some("") => "/".into(),
+        Some(p) if p.starts_with('/') => p.into(),
+        _ => path.into(),
+    }
+}
+
+fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&Arc<Node>>) -> Result<Walk, i32> {
     if depth > 40 {
         return Err(ELOOP);
     }
     if path.is_empty() {
         return Err(ENOENT);
     }
-    let mut cur = if path.starts_with('/') { root() } else { start.clone() };
+    let mut cur = if path.starts_with('/') { own.cloned().unwrap_or_else(root) } else { start.clone() };
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let slash = path.ends_with('/');
     if parts.is_empty() {
@@ -827,12 +843,18 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32) -> Result<Wal
         if !cur.is_dir() {
             return Err(ENOTDIR);
         }
-        let mut next = cur.lookup(part);
+        let mut next = match own {
+            Some(o) if Arc::ptr_eq(&cur, o) && SHARED.contains(part) => root().lookup(part),
+            Some(o) if SHARED_ETC.contains(part) && o.lookup("etc").is_some_and(|e| Arc::ptr_eq(&e, &cur)) => root().lookup("etc").and_then(|e| e.lookup(part)),
+            // Non si sale sopra la propria radice, nemmeno passando da una cartella in comune.
+            Some(o) if *part == ".." && (Arc::ptr_eq(&cur, o) || cur.lookup("..").is_some_and(|n| Arc::ptr_eq(&n, &root()))) => Some(o.clone()),
+            _ => cur.lookup(part),
+        };
         if let Some(n) = &next {
             if !last || follow || slash {
                 match &n.i.g().kind {
                     Kind::Link(t) => {
-                        let w = walk_d(&cur, t, true, depth + 1)?;
+                        let w = walk_d(&cur, t, true, depth + 1, own)?;
                         if last {
                             return Ok(Walk { slash, ..w });
                         }
@@ -855,14 +877,14 @@ pub fn lookup(path: &str) -> Option<Arc<Node>> {
     if !ready() {
         return None;
     }
-    walk(&root(), path, true).ok()?.node
+    walk_d(&root(), path, true, 0, None).ok()?.node
 }
 
 /// Crea le cartelle mancanti e restituisce l'ultima.
 pub fn mkdirs(path: &str, mode: u32, uid: u32) -> Arc<Node> {
     let mut cur = root();
     for p in path.split('/').filter(|p| !p.is_empty()) {
-        cur = match walk(&cur, p, true).ok().and_then(|w| w.node) {
+        cur = match walk_d(&cur, p, true, 0, None).ok().and_then(|w| w.node) {
             Some(n) => n,
             None => {
                 let d = Node::dir(mode);
