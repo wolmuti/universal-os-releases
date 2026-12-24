@@ -121,6 +121,7 @@ fn port(r: u64, id: usize) -> Option<Drive> {
         sectors: if kind == Kind::Atapi { 0 } else if lba48 && n48 > 0 { n48 } else { n28 },
         lba48,
         block: 512,
+        usb: None,
     })
 }
 

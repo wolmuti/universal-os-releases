@@ -162,7 +162,7 @@ pub fn stranger() -> bool {
 
 fn category(path: &str, app: &App) -> Option<usize> {
     let inside = |d: &str| path == d || path.starts_with(d) && path.as_bytes().get(d.len()) == Some(&b'/');
-    if inside("/rete") || inside("/condivise") {
+    if inside("/rete") || inside("/esterni") || inside("/condivise") {
         return Some(5);
     }
     if !inside("/dati") || path == "/dati" || path == app.id {

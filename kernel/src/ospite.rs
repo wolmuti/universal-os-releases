@@ -27,7 +27,6 @@ pub fn init() {
         }
     }
     crate::vmware::init();
-    crate::usb::init();
 }
 
 /// Il nome del programma di virtualizzazione, se ci siamo dentro.
@@ -70,6 +69,9 @@ pub fn tick() {
         return;
     }
     NEXT.store(now + 200, Ordering::Relaxed);
+    if let Some(fresh) = crate::esterni::tick() {
+        crate::gui::outsiders_changed(&fresh);
+    }
     let copied = changed();
     for size in [crate::vbox::tick(copied.as_deref()), crate::vmware::tick(copied.as_deref())].into_iter().flatten() {
         if crate::schermo::can_change() {

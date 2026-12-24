@@ -115,24 +115,67 @@ pub fn init(list: &mut Vec<Drive>) {
             None => {}
         }
     }
-    let mut all = ALL.lock();
     for hba in cards {
-        let Some(buf) = memory::alloc_order(BOUNCE_ORDER) else { return };
-        let mut c = Card { hba, buf };
-        let k = all.cards.len();
+        let n = list.len();
+        add(hba, n, list);
+    }
+}
+
+/// Mette in funzione un controller e aggiunge i suoi dischi, numerati da `id`.
+pub fn add(hba: Box<dyn Hba>, mut id: usize, list: &mut Vec<Drive>) {
+    let Some(buf) = crate::audio::low(BOUNCE_ORDER) else { return };
+    let mut c = Card { hba, buf };
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        let mut all = ALL.lock();
+        let k = all.cards.iter().position(|c| c.buf == 0).unwrap_or(all.cards.len());
         for t in c.hba.targets() {
-            if let Some((disk, drive)) = c.probe(k, t, list.len()) {
+            if let Some((disk, drive)) = c.probe(k, t, id) {
+                id += 1;
                 all.disks.push(disk);
                 list.push(Drive { bus: Bus::Scsi(all.disks.len() - 1), ..drive });
             }
         }
-        all.cards.push(c);
+        if k < all.cards.len() { all.cards[k] = c } else { all.cards.push(c) }
+    });
+}
+
+/// Un disco staccato: il suo controller lascia la memoria.
+pub fn remove(i: usize) {
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        let mut a = ALL.lock();
+        let Some(k) = a.disks.get(i).map(|d| d.card) else { return };
+        a.disks[i].card = usize::MAX;
+        if a.cards.get(k).is_some_and(|c| c.buf != 0) {
+            let c = core::mem::replace(&mut a.cards[k], Card { hba: Box::new(Nothing), buf: 0 });
+            memory::free_order(c.buf, BOUNCE_ORDER);
+        }
+    })
+}
+
+/// Ferma i motori e scrive cio' che resta.
+pub fn stop(i: usize) {
+    let _ = with(i, |c, d| {
+        let _ = c.hba.exec(d.target, &[0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0], c.buf, 0, Dir::None);
+        c.hba.exec(d.target, &[0x1B, 0, 0, 0, 0, 0], c.buf, 0, Dir::None).map(|_| ())
+    });
+}
+
+struct Nothing;
+impl Hba for Nothing {
+    fn name(&self) -> &'static str {
+        "USB"
+    }
+    fn targets(&self) -> core::ops::Range<u8> {
+        0..0
+    }
+    fn exec(&mut self, _: u8, _: &[u8], _: u64, _: usize, _: Dir) -> Result<u8, &'static str> {
+        Err("il disco non e' piu' collegato")
     }
 }
 
 pub fn bus_name(i: usize) -> &'static str {
     let a = ALL.lock();
-    a.disks.get(i).map(|d| a.cards[d.card].hba.name()).unwrap_or("SCSI")
+    a.disks.get(i).and_then(|d| a.cards.get(d.card)).map(|c| c.hba.name()).unwrap_or("SCSI")
 }
 
 impl Card {
@@ -196,7 +239,7 @@ impl Card {
             sectors = (last + 1) * (size as u64 / 512);
         }
         let block = d.block;
-        Some((d, Drive { id, bus: Bus::Scsi(0), kind, model, sectors, lba48: true, block }))
+        Some((d, Drive { id, bus: Bus::Scsi(0), kind, model, sectors, lba48: true, block, usb: None }))
     }
 
     fn rw(&mut self, d: &Disk, lba: u64, n: usize, write: bool) -> Result<(), &'static str> {
@@ -232,12 +275,12 @@ impl Card {
     }
 }
 
-fn with<T>(i: usize, f: impl FnOnce(&mut Card, &mut Disk) -> T) -> T {
+fn with<T>(i: usize, f: impl FnOnce(&mut Card, &mut Disk) -> Result<T, &'static str>) -> Result<T, &'static str> {
     x86_64::instructions::interrupts::without_interrupts(|| {
         let mut a = ALL.lock();
         let a = &mut *a;
-        let d = &mut a.disks[i];
-        f(&mut a.cards[d.card], d)
+        let d = a.disks.get_mut(i).ok_or("disco assente")?;
+        f(a.cards.get_mut(d.card).ok_or("il disco non e' piu' collegato")?, d)
     })
 }
 

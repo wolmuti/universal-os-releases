@@ -14,7 +14,10 @@ mod ahci;
 mod audio;
 mod comandi;
 mod console;
+mod copia;
 mod errno;
+mod esterni;
+mod ext4;
 mod file;
 mod fs;
 mod futex;
@@ -27,6 +30,7 @@ mod pic;
 mod pipe;
 mod ponte;
 mod finestre;
+mod ntfs;
 mod nvme;
 mod scsi;
 mod seccomp;
@@ -201,6 +205,9 @@ extern "C" fn kmain() -> ! {
     }
     if ndrives == 0 {
         boot!(false, "Nessun disco trovato (sono supportati IDE, SATA, NVMe, SCSI, SAS e virtio)", "No disk found (IDE, SATA, NVMe, SCSI, SAS and virtio are supported)");
+    }
+    if let Some([k, m, p, d]) = usb::summary() {
+        boot!(true, "USB: tastiere {}, mouse {}, puntatori precisi {}, dischi {}", "USB: keyboards {}, mice {}, precise pointers {}, disks {}", k, m, p, d);
     }
     smp::with_bkl(audio::init);
     match audio::name() {

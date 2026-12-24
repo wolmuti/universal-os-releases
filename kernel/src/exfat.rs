@@ -705,6 +705,17 @@ impl ExFat {
     // ---- operazioni pubbliche ----
 
     pub fn write(&mut self, path: &str, content: &[u8]) -> Result<(), &'static str> {
+        self.renew(path, content.len() as u64, content)
+    }
+
+    /// Un file nuovo lungo `len` byte, ancora da riempire: i suoi settori.
+    pub fn reserve(&mut self, path: &str, len: u64) -> Result<Vec<(u64, u64)>, &'static str> {
+        self.renew(path, len, &[])?;
+        Ok(self.extents(path)?.1)
+    }
+
+    /// Crea o sostituisce un file lungo `len`; i dati, se ci sono, arrivano sul disco prima della voce.
+    fn renew(&mut self, path: &str, len: u64, content: &[u8]) -> Result<(), &'static str> {
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
         if let Ok(old) = self.stat(path) {
@@ -715,13 +726,15 @@ impl ExFat {
             self.remove_set(&parent, &old)?;
         }
         let mut first = 0;
-        if !content.is_empty() {
-            let n = content.len().div_ceil(self.cbytes()) as u32;
+        if len > 0 {
+            let n = u32::try_from(len.div_ceil(self.cbytes() as u64)).map_err(|_| "spazio su disco insufficiente")?;
             first = self.alloc_contiguous(n)?;
-            self.write_data(first, content)?;
+            if !content.is_empty() {
+                self.write_data(first, content)?;
+            }
         }
         self.flush_bitmap()?;
-        let set = self.entry_set(&uname, 0x20, first, content.len() as u64, true);
+        let set = self.entry_set(&uname, 0x20, first, len, true);
         self.insert_set(&parent, &set)
     }
 

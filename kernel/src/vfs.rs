@@ -4,6 +4,7 @@
 //!   /avvio    partizione di avvio (FAT, sola lettura: la gestisce l'aggiornamento)
 //!   /sistema  partizione di sistema (UFS: journaling e permessi)
 //!   /rete     computer e cartelle condivise della rete locale (SMB)
+//!   /esterni  chiavette, dischi USB e gli altri dischi del computer
 //!   /condivise cartelle del computer ospite (VirtualBox)
 //!   /dati     partizione dati condivisa (exFAT: leggibile da Windows, macOS, Linux, Android)
 
@@ -16,7 +17,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 pub struct VEntry {
@@ -40,6 +41,12 @@ pub struct Vfs {
 }
 
 pub static VFS: Mutex<Vfs> = Mutex::new(Vfs { cd: None, boot: None, system: None, data: None, installed: false, cred: USER, base: String::new() });
+
+/// Il disco su cui sta /cd.
+static BOOT_CD: AtomicUsize = AtomicUsize::new(usize::MAX);
+pub fn boot_cd() -> Option<usize> {
+    Some(BOOT_CD.load(Ordering::Relaxed)).filter(|i| *i != usize::MAX)
+}
 
 pub const USER: Cred = Cred { uid: 1000, gid: 1000 };
 
@@ -78,11 +85,10 @@ pub fn populate_data(fs: &mut ExFat) -> Result<(), &'static str> {
 pub fn mount_all(installed_slot: bool) -> Vec<String> {
     let mut log = Vec::new();
     let mut v = VFS.lock();
-    if let Some(d) = crate::ide::first(crate::ide::Kind::Atapi) {
-        if let Some(iso) = Iso::open(d) {
-            log.push(crate::tf!("CD '{}' montato su /cd", "CD '{}' mounted on /cd", iso.label));
-            v.cd = Some(iso);
-        }
+    if let Some((iso, id)) = crate::esterni::find_cd() {
+        log.push(crate::tf!("CD '{}' montato su /cd", "CD '{}' mounted on /cd", iso.label));
+        BOOT_CD.store(id, Ordering::Relaxed);
+        v.cd = Some(iso);
     }
     if installed_slot {
         // Il disco del sistema e' quello con la nostra partizione (tipo 0x7F).
@@ -166,7 +172,7 @@ pub fn parent(path: &str) -> String {
 
 /// Ultimo cambiamento fatto dal desktop o dal Terminale: i programmi Linux rileggono subito gli elenchi.
 pub static TOUCHED: AtomicU64 = AtomicU64::new(0);
-fn touch() {
+pub fn touch() {
     TOUCHED.store(crate::time::mono_ns(), Ordering::Relaxed);
 }
 
@@ -182,7 +188,7 @@ impl Vfs {
         let mut out = Vec::new();
         match m {
             "" => {
-                let mounts = [("cd", self.cd.is_some()), ("avvio", self.boot.is_some()), ("sistema", self.system.is_some()), ("dati", self.data.is_some()), ("rete", crate::net::configured()), ("condivise", crate::vbox::has_folders())];
+                let mounts = [("cd", self.cd.is_some()), ("avvio", self.boot.is_some()), ("sistema", self.system.is_some()), ("dati", self.data.is_some()), ("rete", crate::net::configured()), ("esterni", crate::esterni::any()), ("condivise", crate::vbox::has_folders())];
                 for (n, ok) in mounts {
                     if ok {
                         out.push(VEntry { name: String::from(n), is_dir: true, size: 0, perm: None, owner: None, modified: 0 });
@@ -216,6 +222,7 @@ impl Vfs {
                 }
             }
             "rete" => out = crate::smb::list(&rest)?,
+            "esterni" => out = crate::esterni::list(&rest)?,
             "condivise" => out = crate::vbox::list(&rest)?,
             _ => return Err("percorso inesistente"),
         }
@@ -242,6 +249,7 @@ impl Vfs {
             "sistema" => self.system.as_ref().ok_or("sistema non montato")?.read(&rest, self.cred),
             "dati" => self.data.as_ref().ok_or("dati non montati")?.read(&rest),
             "rete" => crate::smb::read(&rest),
+            "esterni" => crate::esterni::read(&rest),
             "condivise" => crate::vbox::read(&rest),
             _ => Err("percorso inesistente"),
         }
@@ -256,8 +264,32 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.write(&rest, data),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::write(&rest, data),
+            "esterni" => crate::esterni::write(&rest, data),
             "condivise" => crate::vbox::write(&rest, data),
             _ => Err("percorso inesistente"),
+        }
+    }
+
+    /// Un file o una cartella, con dimensione e data.
+    pub fn entry(&self, path: &str) -> Result<VEntry, &'static str> {
+        let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
+        self.list(&parent(path))?.into_iter().find(|e| e.name.to_lowercase() == name).ok_or("file non trovato")
+    }
+
+    /// Crea un file lungo `len` byte e dice dove stanno i suoi settori, da riempire subito dopo.
+    /// Niente per i dischi che scrivono solo file interi.
+    #[allow(clippy::type_complexity)]
+    pub fn reserve(&mut self, path: &str, len: u64) -> Result<Option<(Arc<dyn BlockDev>, Vec<(u64, u64)>)>, &'static str> {
+        touch();
+        let (m, rest) = self.split(path);
+        match m {
+            "dati" => {
+                let fs = self.data.as_mut().ok_or("dati non montati")?;
+                Ok(Some((fs.device(), fs.reserve(&rest, len)?)))
+            }
+            "esterni" => crate::esterni::reserve(&rest, len).map(Some),
+            "cd" | "avvio" => Err("sola lettura"),
+            _ => Ok(None),
         }
     }
 
@@ -270,6 +302,7 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.mkdir(&rest),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::mkdir(&rest),
+            "esterni" => crate::esterni::mkdir(&rest),
             "condivise" => crate::vbox::mkdir(&rest),
             _ => Err("percorso inesistente"),
         }
@@ -287,6 +320,7 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.remove(&rest),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::remove(&rest),
+            "esterni" => crate::esterni::remove(&rest),
             "condivise" => crate::vbox::remove(&rest),
             _ => Err("percorso inesistente"),
         }
@@ -300,6 +334,7 @@ impl Vfs {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.rename(&rest, new_name, cred),
             "dati" => self.data.as_mut().ok_or("dati non montati")?.rename(&rest, new_name),
             "rete" => crate::smb::rename(&rest, new_name),
+            "esterni" => crate::esterni::rename(&rest, new_name),
             "condivise" => crate::vbox::rename(&rest, new_name),
             _ => Err("sola lettura"),
         }
@@ -387,6 +422,7 @@ impl Vfs {
                 Ok((n, Extents::new(fs.device(), &x)))
             }
             "rete" => crate::smb::open(&rest),
+            "esterni" => crate::esterni::open(&rest),
             "condivise" => crate::vbox::open(&rest),
             _ => {
                 let d = self.read(path)?;

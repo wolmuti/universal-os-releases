@@ -927,7 +927,7 @@ pub fn init(img: Option<&'static Image>) {
     for c in 0..cpus {
         mkdirs(&format!("/sys/devices/system/cpu/cpu{c}"), 0o755, 0);
     }
-    for m in ["dati", "sistema", "cd", "avvio", "rete", "condivise"] {
+    for m in ["dati", "sistema", "cd", "avvio", "rete", "esterni", "condivise"] {
         let d = Node::dir(0o755);
         let i = d.i.g();
         i.host = true;
@@ -943,7 +943,7 @@ pub fn enter(uid: u32, home: &str, accounts: &str) {
         return;
     }
     let own = |n: &Arc<Node>| (n.i.g().uid, n.i.g().gid) = (uid, uid);
-    for m in ["dati", "sistema", "cd", "avvio", "rete", "condivise"] {
+    for m in ["dati", "sistema", "cd", "avvio", "rete", "esterni", "condivise"] {
         if let Some(d) = lookup(&format!("/{m}")) {
             own(&d);
             d.i.g().listed = 0;

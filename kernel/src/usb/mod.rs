@@ -1,0 +1,546 @@
+//! USB: controller xHCI, EHCI, OHCI e UHCI, hub, dispositivi che si attaccano e si staccano.
+//! Tastiere, mouse e tavolette stanno in `hid`, chiavette e dischi in `massa`.
+//! Tutto a controllo diretto dal ciclo principale, senza interrupt.
+
+mod ehci;
+pub mod hid;
+mod massa;
+mod ohci;
+mod uhci;
+mod xhci;
+
+use crate::ospite::Pointer;
+use crate::paging::phys_to_virt;
+use crate::pci::{self, Device};
+use crate::scsi::until;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::{AtomicU64, Ordering};
+use hid::Hid;
+use spin::Mutex;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Speed {
+    Low,
+    Full,
+    High,
+    Super,
+}
+
+/// Dove si trova un dispositivo nell'albero degli hub.
+#[derive(Clone, Copy)]
+pub struct Place {
+    /// Porta del controller, da 1.
+    root: u8,
+    /// Porte attraversate dopo la prima, quattro bit ciascuna.
+    route: u32,
+    depth: u8,
+    speed: Speed,
+    /// Per i dispositivi lenti dietro un hub veloce: l'hub (numero del controller) e la sua porta.
+    tt: Option<(usize, u8)>,
+}
+
+/// Un canale descritto dal dispositivo.
+#[derive(Clone, Copy, Debug)]
+pub struct Endpoint {
+    /// Bit 7: in arrivo.
+    pub addr: u8,
+    /// 2 a blocchi, 3 periodico.
+    pub kind: u8,
+    pub size: u16,
+    pub interval: u8,
+    pub burst: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    /// Il dispositivo rifiuta: il canale va riaperto con `unhalt`.
+    Stall,
+    Broken,
+}
+
+/// Un controller. Dispositivi e canali si indicano con un numero deciso da lui.
+trait Host: Send {
+    fn ports(&self) -> u8;
+    /// (collegato, cambiato dall'ultima domanda)
+    fn status(&mut self, port: u8) -> (bool, bool);
+    /// Risveglia il dispositivo su una porta; niente se non e' per questo controller.
+    fn reset(&mut self, port: u8) -> Option<Speed>;
+    /// Assegna l'indirizzo al dispositivo appena risvegliato.
+    fn attach(&mut self, at: &Place) -> Option<usize>;
+    fn detach(&mut self, dev: usize);
+    /// Il dispositivo e' un hub con `ports` porte.
+    fn hub(&mut self, _dev: usize, _ports: u8, _think: u8) {}
+    /// Una richiesta sul canale di controllo; restituisce i byte passati. Al massimo 4096.
+    /// Il verso sta nel primo byte della richiesta.
+    fn control(&mut self, dev: usize, req: [u8; 8], data: &mut [u8]) -> Option<usize>;
+    /// La dimensione vera dei pacchetti del canale di controllo, letta dal descrittore.
+    fn packet(&mut self, dev: usize, size: u16) -> bool;
+    fn open(&mut self, dev: usize, e: &Endpoint) -> Option<usize>;
+    /// Il trasferimento piu' lungo che `start` accetta.
+    fn most(&self) -> usize;
+    /// Comincia un trasferimento; la memoria e' contigua, sotto i 4 GB.
+    fn start(&mut self, pipe: usize, phys: u64, len: usize);
+    /// L'esito, quando c'e'.
+    fn done(&mut self, pipe: usize) -> Option<Result<usize, Fault>>;
+    /// Rinuncia a un trasferimento in corso.
+    fn cancel(&mut self, pipe: usize);
+    /// Dopo uno stallo: il canale riparte da capo.
+    fn unhalt(&mut self, pipe: usize);
+}
+
+struct Dev {
+    uid: u32,
+    /// Numero per il controller.
+    id: usize,
+    /// Hub (uid) e porta a cui e' attaccato; hub 0: il controller.
+    parent: (u32, u8),
+    place: Place,
+    hids: Vec<Hid>,
+    /// Porte, se e' un hub.
+    hub: u8,
+    name: String,
+}
+
+struct Bus {
+    host: Box<dyn Host>,
+    devs: Vec<Dev>,
+    /// Porte con un dispositivo che non siamo riusciti a usare: (hub, porta, tentativi).
+    bad: Vec<((u32, u8), u8)>,
+}
+
+static BUS: Mutex<Vec<Bus>> = Mutex::new(Vec::new());
+static NEXT: Mutex<u32> = Mutex::new(1);
+
+/// Un dispositivo, per chi lo usa da fuori (dischi, rete, radio).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Handle {
+    bus: usize,
+    uid: u32,
+}
+
+/// Cio' che la ricerca ha trovato e che un altro modulo deve prendere in carico.
+enum Found {
+    Disk(Handle, massa::Spec),
+    Gone(Handle),
+}
+
+fn mem8(p: u64, at: usize) -> *mut u8 {
+    unsafe { phys_to_virt(p).add(at) }
+}
+fn put(p: u64, at: usize, v: u32) {
+    unsafe { write_volatile(mem8(p, at * 4) as *mut u32, v) }
+}
+fn get(p: u64, at: usize) -> u32 {
+    unsafe { read_volatile(mem8(p, at * 4) as *const u32) }
+}
+fn wait(ms: u64) {
+    until(ms, || false);
+}
+
+fn locked<T>(f: impl FnOnce(&mut Vec<Bus>) -> T) -> T {
+    x86_64::instructions::interrupts::without_interrupts(|| f(&mut BUS.lock()))
+}
+
+/// Accende i controller e cerca i dispositivi. Da chiamare prima di montare i dischi.
+pub fn init() {
+    let mut all: Vec<(Device, u8)> = pci::scan().into_iter().filter(|d| (d.class, d.subclass) == (0x0C, 0x03)).map(|d| (d, (pci::read32(&d, 8) >> 8) as u8)).collect();
+    // Prima i controller piu' veloci: prendono le porte in comune e lasciano agli altri il resto.
+    all.sort_by_key(|d| [0x30, 0x20, 0x10, 0x00].iter().position(|k| *k == d.1).unwrap_or(9));
+    for (d, kind) in all {
+        let host: Option<Box<dyn Host>> = match kind {
+            0x00 => uhci::Uhci::new(&d).map(|h| Box::new(h) as _),
+            0x10 => ohci::Ohci::new(&d).map(|h| Box::new(h) as _),
+            0x20 => ehci::Ehci::new(&d).map(|h| Box::new(h) as _),
+            0x30 => xhci::Xhci::new(&d).map(|h| Box::new(h) as _),
+            _ => None,
+        };
+        match host {
+            Some(host) => BUS.lock().push(Bus { host, devs: Vec::new(), bad: Vec::new() }),
+            None => crate::serial_log(format_args!("[usb] controller {:04x}:{:04x} non avviato", d.vendor, d.device)),
+        }
+    }
+    if BUS.lock().is_empty() {
+        return;
+    }
+    wait(150);
+    // Dopo l'accensione alcune chiavette si fanno vedere con calma.
+    let mut quiet = 0;
+    for _ in 0..12 {
+        quiet = if look() { 0 } else { quiet + 1 };
+        if quiet == 3 {
+            break;
+        }
+        wait(100);
+    }
+}
+
+/// Riga per i messaggi di avvio: tastiere, mouse, puntatori precisi, dischi.
+pub fn summary() -> Option<[usize; 4]> {
+    let mut n = locked(|b| {
+        let mut n = [0; 4];
+        for h in b.iter().flat_map(|b| &b.devs).flat_map(|d| &d.hids) {
+            n[if h.is_keyboard() { 0 } else if h.is_precise() { 2 } else { 1 }] += 1;
+        }
+        n
+    });
+    n[3] = crate::ide::DRIVES.lock().iter().filter(|d| d.usb.is_some()).count();
+    (n != [0; 4]).then_some(n)
+}
+
+/// I nomi dei dispositivi collegati.
+pub fn names() -> Vec<String> {
+    locked(|b| b.iter().flat_map(|b| &b.devs).filter(|d| d.hub == 0).map(|d| d.name.clone()).collect())
+}
+
+/// Un giro su tutte le porte. Dice se e' cambiato qualcosa.
+fn look() -> bool {
+    let mut found = Vec::new();
+    let mut changed = false;
+    locked(|all| {
+        for (i, b) in all.iter_mut().enumerate() {
+            changed |= b.look(i, &mut found);
+        }
+    });
+    // Senza il blocco: i dischi parlano a loro volta con il bus.
+    for f in found {
+        match f {
+            Found::Disk(h, s) => massa::add(h, s),
+            Found::Gone(h) => massa::gone(h),
+        }
+    }
+    changed
+}
+
+/// Dal ciclo principale: movimenti e tasti; ogni tanto un giro sulle porte.
+pub fn pointer() -> Vec<Pointer> {
+    static TURN: AtomicU64 = AtomicU64::new(0);
+    let mut out = Vec::new();
+    let any = locked(|all| {
+        for b in all.iter_mut() {
+            for d in &mut b.devs {
+                for h in &mut d.hids {
+                    h.read(b.host.as_mut(), &mut out);
+                }
+            }
+        }
+        !all.is_empty()
+    });
+    let now = crate::interrupts::uptime_ms();
+    if any && now >= TURN.load(Ordering::Relaxed) {
+        TURN.store(now + 700, Ordering::Relaxed);
+        look();
+    }
+    out
+}
+
+impl Bus {
+    fn look(&mut self, me: usize, found: &mut Vec<Found>) -> bool {
+        let mut changed = false;
+        let mut spots: Vec<(u32, u8)> = (1..=self.host.ports()).map(|p| (0, p)).collect();
+        let mut i = 0;
+        for d in self.devs.iter().filter(|d| d.hub > 0) {
+            spots.extend((1..=d.hub).map(|p| (d.uid, p)));
+        }
+        while i < spots.len() {
+            let at = spots[i];
+            i += 1;
+            let Some((here, moved)) = self.status(at) else { continue };
+            let old = self.devs.iter().find(|d| d.parent == at).map(|d| d.uid);
+            if let Some(uid) = old.filter(|_| !here || moved) {
+                self.remove(uid, me, found);
+                changed = true;
+            }
+            if !here || moved {
+                self.bad.retain(|b| b.0 != at);
+            }
+            let tries = self.bad.iter().find(|b| b.0 == at).map_or(0, |b| b.1);
+            if here && (old.is_none() || moved) && tries < 3 {
+                match self.add(at, me, found) {
+                    Some((uid, hub)) => {
+                        spots.extend((1..=hub).map(|p| (uid, p)));
+                        changed = true;
+                    }
+                    None => {
+                        self.bad.retain(|b| b.0 != at);
+                        self.bad.push((at, tries + 1));
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn status(&mut self, at: (u32, u8)) -> Option<(bool, bool)> {
+        if at.0 == 0 {
+            return Some(self.host.status(at.1));
+        }
+        let id = self.devs.iter().find(|d| d.uid == at.0)?.id;
+        let mut s = [0u8; 4];
+        self.host.control(id, [0xA3, 0, 0, 0, at.1, 0, 4, 0], &mut s).filter(|n| *n == 4)?;
+        if s[2] & 1 != 0 {
+            self.host.control(id, [0x23, 1, 16, 0, at.1, 0, 0, 0], &mut []);
+        }
+        Some((s[0] & 1 != 0, s[2] & 1 != 0))
+    }
+
+    fn remove(&mut self, uid: u32, me: usize, found: &mut Vec<Found>) {
+        while let Some(child) = self.devs.iter().find(|d| d.parent.0 == uid).map(|d| d.uid) {
+            self.remove(child, me, found);
+        }
+        self.bad.retain(|b| b.0.0 != uid);
+        if let Some(i) = self.devs.iter().position(|d| d.uid == uid) {
+            let d = self.devs.remove(i);
+            crate::serial_log(format_args!("[usb] staccato: {}", d.name));
+            self.host.detach(d.id);
+            d.hids.into_iter().for_each(|h| h.free());
+            found.push(Found::Gone(Handle { bus: me, uid }));
+        }
+    }
+
+    /// Risveglia, riconosce e apre un dispositivo. Restituisce il suo numero e le porte se e' un hub.
+    fn add(&mut self, at: (u32, u8), me: usize, found: &mut Vec<Found>) -> Option<(u32, u8)> {
+        wait(100); // il contatto si deve assestare
+        let place = if at.0 == 0 {
+            Place { root: at.1, route: 0, depth: 0, speed: self.host.reset(at.1)?, tt: None }
+        } else {
+            let (id, up) = self.devs.iter().find(|d| d.uid == at.0).map(|d| (d.id, d.place))?;
+            if up.depth >= 5 {
+                return None;
+            }
+            let speed = self.wake(id, at.1, up.speed)?;
+            Place {
+                root: up.root,
+                route: up.route | (at.1.min(15) as u32) << (up.depth * 4),
+                depth: up.depth + 1,
+                speed,
+                tt: if speed == Speed::High || speed == Speed::Super { None } else if up.speed == Speed::High { Some((id, at.1)) } else { up.tt },
+            }
+        };
+        let id = self.host.attach(&place)?;
+        let uid = {
+            let mut n = NEXT.lock();
+            *n += 1;
+            *n
+        };
+        let me = Handle { bus: me, uid };
+        let Some(d) = self.setup(id, at, me, place, found) else {
+            self.host.detach(id);
+            return None;
+        };
+        crate::serial_log(format_args!("[usb] {} ({:?})", d.name, place.speed));
+        let hub = d.hub;
+        self.devs.push(d);
+        Some((uid, hub))
+    }
+
+    /// Riavvio di una porta di un hub.
+    fn wake(&mut self, id: usize, port: u8, up: Speed) -> Option<Speed> {
+        let h = &mut self.host;
+        h.control(id, [0x23, 3, 4, 0, port, 0, 0, 0], &mut [])?;
+        let mut s = [0u8; 4];
+        let mut ok = false;
+        for _ in 0..40 {
+            wait(10);
+            h.control(id, [0xA3, 0, 0, 0, port, 0, 4, 0], &mut s)?;
+            if s[2] & 1 << 4 != 0 && s[0] & 1 << 4 == 0 {
+                ok = true;
+                break;
+            }
+        }
+        h.control(id, [0x23, 1, 20, 0, port, 0, 0, 0], &mut []);
+        h.control(id, [0x23, 1, 16, 0, port, 0, 0, 0], &mut []);
+        wait(15);
+        if !ok || s[0] & 3 != 3 {
+            return None;
+        }
+        Some(if up == Speed::Super { Speed::Super } else if s[1] & 4 != 0 { Speed::High } else if s[1] & 2 != 0 { Speed::Low } else { Speed::Full })
+    }
+
+    fn text(&mut self, id: usize, i: u8) -> Option<String> {
+        if i == 0 {
+            return None;
+        }
+        let mut b = [0u8; 128];
+        let n = self.host.control(id, [0x80, 6, i, 3, 9, 4, 128, 0], &mut b)?;
+        let w: Vec<u16> = b[2.min(n)..n.min(b[0] as usize)].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        Some(String::from(String::from_utf16_lossy(&w).trim())).filter(|s| !s.is_empty())
+    }
+
+    fn setup(&mut self, id: usize, parent: (u32, u8), me: Handle, place: Place, found: &mut Vec<Found>) -> Option<Dev> {
+        let mut d = [0u8; 18];
+        // Alcuni dispositivi rispondono male alla prima domanda.
+        let mut n = 0;
+        for _ in 0..3 {
+            n = self.host.control(id, [0x80, 6, 0, 1, 0, 0, 8, 0], &mut d[..8]).unwrap_or(0);
+            if n >= 8 {
+                break;
+            }
+            wait(50);
+        }
+        if n < 8 || !self.host.packet(id, if place.speed == Speed::Super { 512 } else { d[7] as u16 }) {
+            return None;
+        }
+        self.host.control(id, [0x80, 6, 0, 1, 0, 0, 18, 0], &mut d)?;
+        let name = self.text(id, d[15]).unwrap_or_else(|| alloc::format!("{:02x}{:02x}:{:02x}{:02x}", d[9], d[8], d[11], d[10]));
+        let conf = self.config(id, 0)?;
+        self.host.control(id, [0, 9, conf[5], 0, 0, 0, 0, 0], &mut [])?;
+        let mut dev = Dev { uid: me.uid, id, parent, place, hids: Vec::new(), hub: 0, name };
+        if d[4] == 9 {
+            dev.hub = self.open_hub(id, place)?;
+            return Some(dev);
+        }
+        for f in faces(&conf) {
+            match (f.class, f.sub, f.proto) {
+                (3, _, _) if f.alt == 0 => self.open_hid(id, &f, &mut dev.hids),
+                (8, 6 | 5 | 2, 0x50) if f.alt == 0 => {
+                    let one = |dir: u8| f.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == dir);
+                    let (Some(i), Some(o)) = (one(0x80), one(0)) else { continue };
+                    let (Some(input), Some(output)) = (self.host.open(id, i), self.host.open(id, o)) else { continue };
+                    let mut l = [0u8];
+                    let luns = self.host.control(id, [0xA1, 0xFE, 0, 0, f.number, 0, 1, 0], &mut l).map_or(1, |_| l[0].min(7) + 1);
+                    found.push(Found::Disk(me, massa::Spec { face: f.number, input, output, ends: (i.addr, o.addr), luns }));
+                }
+                _ => {}
+            }
+        }
+        Some(dev)
+    }
+
+    fn config(&mut self, id: usize, i: u8) -> Option<Vec<u8>> {
+        let mut c = [0u8; 9];
+        self.host.control(id, [0x80, 6, i, 2, 0, 0, 9, 0], &mut c).filter(|n| *n == 9)?;
+        let total = u16::from_le_bytes([c[2], c[3]]).clamp(9, 4096);
+        let mut conf = alloc::vec![0u8; total as usize];
+        let [lo, hi] = total.to_le_bytes();
+        let n = self.host.control(id, [0x80, 6, i, 2, 0, 0, lo, hi], &mut conf).filter(|n| *n >= 9)?;
+        conf.truncate(n);
+        Some(conf)
+    }
+
+    fn open_hid(&mut self, id: usize, f: &Face, out: &mut Vec<Hid>) {
+        let h = &mut self.host;
+        let keys = (f.sub, f.proto) == (1, 1);
+        let Some(e) = f.eps.iter().find(|e| e.kind == 3 && e.addr & 0x80 != 0) else { return };
+        let mut r = Vec::new();
+        if keys {
+            h.control(id, [0x21, 0x0B, 0, 0, f.number, 0, 0, 0], &mut []); // rapporti semplici, come nel BIOS
+        } else {
+            let n = f.report.clamp(1, 2048);
+            r = alloc::vec![0u8; n as usize];
+            let [lo, hi] = n.to_le_bytes();
+            let Some(got) = h.control(id, [0x81, 6, 0, 0x22, f.number, 0, lo, hi], &mut r) else { return };
+            r.truncate(got);
+            if hid::layout(&r).is_none() {
+                return;
+            }
+        }
+        h.control(id, [0x21, 0x0A, 0, 0, f.number, 0, 0, 0], &mut []); // solo quando cambia qualcosa
+        if let Some(pipe) = h.open(id, e) {
+            out.extend(Hid::new(h.as_mut(), pipe, e.size as usize, keys, &r));
+        }
+    }
+
+    fn open_hub(&mut self, id: usize, place: Place) -> Option<u8> {
+        let fast = place.speed == Speed::Super;
+        let mut b = [0u8; 12];
+        self.host.control(id, [0xA0, 6, 0, if fast { 0x2A } else { 0x29 }, 0, 0, 12, 0], &mut b).filter(|n| *n >= 7)?;
+        let ports = b[2].min(15);
+        self.host.hub(id, ports, b[3] >> 5 & 3);
+        if fast {
+            self.host.control(id, [0x20, 12, place.depth, 0, 0, 0, 0, 0], &mut []);
+        }
+        for p in 1..=ports {
+            self.host.control(id, [0x23, 3, 8, 0, p, 0, 0, 0], &mut []);
+        }
+        wait((b[5] as u64 * 2).clamp(100, 500));
+        Some(ports)
+    }
+}
+
+/// Un'interfaccia letta dalla configurazione.
+struct Face {
+    number: u8,
+    alt: u8,
+    class: u8,
+    sub: u8,
+    proto: u8,
+    /// Lunghezza della descrizione dei rapporti (mouse e tastiere).
+    report: u16,
+    eps: Vec<Endpoint>,
+}
+
+fn faces(conf: &[u8]) -> Vec<Face> {
+    let mut out: Vec<Face> = Vec::new();
+    let mut at = 0;
+    while at + 2 <= conf.len() {
+        let len = conf[at] as usize;
+        if len < 2 || at + len > conf.len() {
+            break;
+        }
+        let e = &conf[at..at + len];
+        at += len;
+        match (e[1], out.last_mut()) {
+            (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, eps: Vec::new() }),
+            (0x21, Some(f)) if len >= 9 && f.class == 3 => f.report = u16::from_le_bytes([e[7], e[8]]),
+            (5, Some(f)) if len >= 7 => f.eps.push(Endpoint { addr: e[2], kind: e[3] & 3, size: u16::from_le_bytes([e[4], e[5]]) & 0x7FF, interval: e[6], burst: 0 }),
+            (0x30, Some(f)) if len >= 6 => {
+                if let Some(p) = f.eps.last_mut() {
+                    p.burst = e[2].min(15);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ---------------- per gli altri moduli ----------------
+
+impl Handle {
+    fn with<T>(&self, f: impl FnOnce(&mut dyn Host, usize) -> T) -> Option<T> {
+        locked(|all| {
+            let b = all.get_mut(self.bus)?;
+            let id = b.devs.iter().find(|d| d.uid == self.uid)?.id;
+            Some(f(b.host.as_mut(), id))
+        })
+    }
+    pub fn name(&self) -> String {
+        locked(|all| all.get(self.bus).and_then(|b| b.devs.iter().find(|d| d.uid == self.uid)).map(|d| d.name.clone())).unwrap_or_default()
+    }
+    pub fn control(&self, req: [u8; 8], data: &mut [u8]) -> Option<usize> {
+        self.with(|h, id| h.control(id, req, data)).flatten()
+    }
+    /// Un trasferimento intero, un pezzo alla volta. Si ferma se il dispositivo manda meno del previsto.
+    pub fn bulk(&self, pipe: usize, phys: u64, len: usize, ms: u64) -> Result<usize, Fault> {
+        let mut n = 0;
+        loop {
+            let k = self
+                .with(|h, _| {
+                    let k = (len - n).min(h.most());
+                    h.start(pipe, phys + n as u64, k);
+                    let mut r = None;
+                    if !until(ms, || {
+                        r = h.done(pipe);
+                        r.is_some()
+                    }) {
+                        h.cancel(pipe);
+                    }
+                    (k, r.unwrap_or(Err(Fault::Broken)))
+                })
+                .ok_or(Fault::Broken)?;
+            n += k.1?;
+            if k.1? < k.0 || n >= len {
+                return Ok(n);
+            }
+        }
+    }
+    pub fn unhalt(&self, pipe: usize, addr: u8) {
+        self.with(|h, id| {
+            h.control(id, [2, 1, 0, 0, addr, 0, 0, 0], &mut []);
+            h.unhalt(pipe);
+        });
+    }
+}

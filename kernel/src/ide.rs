@@ -31,6 +31,8 @@ pub struct Drive {
     pub lba48: bool,
     /// Misura vera dei settori del disco.
     pub block: usize,
+    /// Il dispositivo USB da cui arriva: puo' essere staccato.
+    pub usb: Option<crate::usb::Handle>,
 }
 
 pub static DRIVES: Mutex<Vec<Drive>> = Mutex::new(Vec::new());
@@ -165,7 +167,7 @@ pub fn init() -> usize {
     for (base, ctrl) in [(0x1F0u16, 0x3F6u16), (0x170, 0x376)] {
         for slave in [false, true] {
             if let Some((kind, model, sectors, lba48)) = probe(base, ctrl, slave) {
-                list.push(Drive { id: list.len(), bus: Bus::Ide { base, ctrl, slave }, kind, model, sectors, lba48, block: 512 });
+                list.push(Drive { id: list.len(), bus: Bus::Ide { base, ctrl, slave }, kind, model, sectors, lba48, block: 512, usb: None });
             }
         }
     }
@@ -176,9 +178,9 @@ pub fn init() -> usize {
     crate::nvme::init(&mut list);
     crate::scsi::init(&mut list);
     crate::virtio::init(&mut list);
-    let n = list.len();
     *DRIVES.lock() = list;
-    n
+    crate::usb::init();
+    DRIVES.lock().len()
 }
 
 impl Drive {
@@ -194,7 +196,20 @@ impl Drive {
 }
 
 pub fn drive(id: usize) -> Option<Drive> {
-    DRIVES.lock().get(id).cloned()
+    DRIVES.lock().iter().find(|d| d.id == id).cloned()
+}
+
+/// Il numero per il prossimo disco: quelli dei dischi staccati non si riusano.
+pub fn next_id() -> usize {
+    static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1000);
+    NEXT.fetch_add(16, core::sync::atomic::Ordering::Relaxed)
+}
+
+/// Ferma un disco esterno prima di staccarlo.
+pub fn stop(d: &Drive) {
+    if let Bus::Scsi(i) = d.bus {
+        crate::scsi::stop(i);
+    }
 }
 
 pub fn first(kind: Kind) -> Option<Drive> {

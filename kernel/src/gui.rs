@@ -116,6 +116,10 @@ enum Action {
     Delete,
     EmptyTrash,
     Untrash,
+    Eject,
+    FilePick(bool),
+    FilePaste,
+    FileStop,
     SetWallpaper,
     Private,
     Row(usize),
@@ -229,6 +233,8 @@ struct FilesState {
     scroll: usize,
     /// Cartella a cui si riferisce lo scorrimento.
     shown: String,
+    /// Elementi copiati o tagliati (`true`), da incollare altrove.
+    held: (Vec<String>, bool),
 }
 
 /// Una piccola domanda con una o due caselle, dentro Esplora.
@@ -473,7 +479,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new() },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false) },
         panel: pannello::PanelState::new(),
         dialog: None,
         login: None,
@@ -620,25 +626,32 @@ pub fn human(n: u64) -> String {
 // ---------------- Esplora ----------------
 
 /// Nome, percorso e descrizione dei dischi, nelle due lingue.
-const PLACES: [((&str, &str), (&str, &str), &str); 6] = [
+const PLACES: [((&str, &str), (&str, &str), &str); 7] = [
     (("Dati", "Data"), ("exFAT, condivisa", "exFAT, shared"), "/dati"),
     (("Sistema", "System"), ("UFS, con permessi", "UFS, with permissions"), "/sistema"),
     (("Avvio", "Boot"), ("FAT, sola lettura", "FAT, read only"), "/avvio"),
     (("CD", "CD"), ("ISO, sola lettura", "ISO, read only"), "/cd"),
     (("Rete", "Network"), ("altri computer", "other computers"), "/rete"),
+    (("Esterni", "External"), ("chiavette e dischi", "USB and other disks"), "/esterni"),
     (("Cestino", "Trash"), ("file eliminati", "deleted files"), vfs::TRASH),
 ];
 
 /// Le cartelle standard hanno un nome italiano sul disco; in inglese si mostrano tradotte.
 fn shown_name<'a>(cwd: &str, name: &'a str) -> &'a str {
-    const NAMES: [(&str, &str, &str); 11] = [
+    const NAMES: [(&str, &str, &str); 12] = [
         ("/dati", "Documenti", "Documents"), ("/dati", "Immagini", "Pictures"), ("/dati", "Musica", "Music"), ("/dati", "Scaricati", "Downloads"), ("/dati", "Cestino", "Trash"),
-        ("/dati", "Aggiornamenti", "Updates"), ("/", "dati", "Data"), ("/", "sistema", "System"), ("/", "avvio", "Boot"), ("/", "rete", "Network"), ("/", "cd", "CD"),
+        ("/dati", "Aggiornamenti", "Updates"), ("/", "dati", "Data"), ("/", "sistema", "System"), ("/", "avvio", "Boot"), ("/", "rete", "Network"), ("/", "cd", "CD"), ("/", "esterni", "External"),
     ];
     if !crate::lingua::en() {
         return name;
     }
     NAMES.iter().find(|n| n.0 == cwd && n.1 == name).map(|n| n.2).unwrap_or(name)
+}
+
+/// Il disco esterno in cui si trova una cartella.
+fn outside(path: &str) -> Option<crate::esterni::Info> {
+    let name = path.strip_prefix("/esterni/")?.split('/').next()?;
+    crate::esterni::infos().into_iter().find(|i| i.name == name)
 }
 
 fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
@@ -655,6 +668,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             1 => v.system.is_some(),
             2 => v.boot.is_some(),
             3 => v.cd.is_some(),
+            5 => crate::esterni::any(),
             _ => true,
         });
         if !mounted {
@@ -686,6 +700,13 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         button(c, hits, bx, 8, t("Aggiungi computer", "Add computer"), Action::NetAdd, false);
     } else if vfs::parent(&st.cwd) == "/rete" {
         button(c, hits, bx, 8, t("Accedi con nome e password", "Sign in with name and password"), Action::NetLogin, false);
+    } else if st.cwd == "/esterni" {
+        // I dischi esterni: si entra in uno.
+    } else if let Some(d) = outside(&st.cwd).filter(|d| !d.writable) {
+        if d.usb {
+            bx += button(c, hits, bx, 8, t("Rimuovi in sicurezza", "Remove safely"), Action::Eject, false) + 12;
+        }
+        c.text(bx, 13, &tf!("Disco {}: si può solo leggere.", "{} disk: read only.", d.kind), C_DIM);
     } else {
         bx += button(c, hits, bx, 8, t("+ Cartella", "+ Folder"), Action::NewFolder, false) + 8;
         bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;
@@ -696,11 +717,35 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             button(c, hits, bx, 8, t("Sfondo", "Wallpaper"), Action::SetWallpaper, true);
         } else if st.cwd.starts_with("/sistema") {
             button(c, hits, bx, 8, t("Privato", "Private"), Action::Private, false);
+        } else if outside(&st.cwd).is_some_and(|d| d.usb) {
+            button(c, hits, bx, 8, t("Rimuovi", "Eject"), Action::Eject, false);
         }
     }
-    c.text(x0, 44, &st.cwd, C_DIM);
-    c.fill(x0, 64, w - x0 - 12, 1, C_BORDER);
-    let list_top = 72;
+    // A destra del percorso: copia, taglia e incolla.
+    let mut rx = w - 12;
+    let working = crate::copia::busy();
+    let ro = st.cwd == "/" || st.cwd == "/esterni" || st.cwd == "/rete" || st.cwd.starts_with("/cd") || st.cwd.starts_with("/avvio") || st.cwd.starts_with(vfs::TRASH) || outside(&st.cwd).is_some_and(|d| !d.writable);
+    let mut put = |c: &mut Canvas, label: &str, a: Action, primary: bool| {
+        rx -= text_width(label) + 20;
+        button(c, hits, rx, 38, label, a, primary);
+        rx -= 6;
+    };
+    if st.preview.is_none() {
+        if working {
+            put(c, t("Interrompi", "Stop"), Action::FileStop, false);
+        } else if !st.held.0.is_empty() && !ro {
+            put(c, t("Incolla", "Paste"), Action::FilePaste, true);
+        }
+        if st.selected.is_some() && st.cwd != "/" && st.cwd != "/esterni" && st.cwd != "/rete" && !st.cwd.starts_with(vfs::TRASH) {
+            if !ro {
+                put(c, t("Taglia", "Cut"), Action::FilePick(true), false);
+            }
+            put(c, t("Copia", "Copy"), Action::FilePick(false), false);
+        }
+    }
+    c.text(x0, 44, &gfx::fit(Font::Ui, &st.cwd, rx - x0), C_DIM);
+    c.fill(x0, 68, w - x0 - 12, 1, C_BORDER);
+    let list_top = 76;
     let list_bottom = h - 28;
     if let Some((name, lines)) = &st.preview {
         c.text(x0, list_top, name, acc);
@@ -782,8 +827,12 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         button(c, hits, bx + 22 + bw2, by + bh - 38, t("Annulla", "Cancel"), Action::AskCancel, false);
     }
     c.fill(150, h - 26, w - 150, 1, C_BORDER);
-    let status = if st.message.0.is_empty() { orbita::count_text(st.entries.len()) } else { st.message.0.clone() };
-    c.text(x0, h - 21, &status, if st.message.0.is_empty() { C_DIM } else { st.message.1 });
+    let (status, col) = match crate::copia::progress() {
+        Some(p) => (p, settings::accent()),
+        None if st.message.0.is_empty() => (orbita::count_text(st.entries.len()), C_DIM),
+        None => st.message.clone(),
+    };
+    c.text(x0, h - 21, &gfx::fit(Font::Ui, &status, w - x0 - 12), col);
 }
 
 fn draw_processes(c: &mut Canvas) {
@@ -1587,7 +1636,7 @@ impl Gui {
     }
 
     fn files_rows(&self) -> usize {
-        ((self.windows[self.index_of(Kind::Files)].ch - 72 - 28) / ROW_H).max(1) as usize
+        ((self.windows[self.index_of(Kind::Files)].ch - 76 - 28) / ROW_H).max(1) as usize
     }
 
     fn files_scroll(&mut self, by: i32) {
@@ -1709,6 +1758,39 @@ impl Gui {
             Action::LogOk => self.login_go(),
             Action::FbKind(_) | Action::FbField(_) | Action::FbTech | Action::FbPreview | Action::FbSend | Action::FbSave => self.feedback_act(a),
             Action::Place(i) => self.go_to(PLACES[i as usize].2),
+            Action::FilePick(cut) => match self.files.selected.and_then(|i| self.files.entries.get(i)) {
+                Some(e) => {
+                    let m = if cut { tf!("'{}' è pronto da spostare: apri la cartella di arrivo e premi Incolla.", "'{}' is ready to move: open the destination folder and press Paste.", e.name) } else { tf!("'{}' è copiato: apri la cartella di arrivo e premi Incolla.", "'{}' is copied: open the destination folder and press Paste.", e.name) };
+                    self.files.held = (alloc::vec![vfs::join(&self.files.cwd, &e.name)], cut);
+                    self.files.message = (m, C_DIM);
+                }
+                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN),
+            },
+            Action::FilePaste => {
+                let (l, cut) = self.files.held.clone();
+                match crate::copia::start(&l, &self.files.cwd, cut) {
+                    Ok(()) if cut => self.files.held.0.clear(),
+                    Ok(()) => {}
+                    Err(e) => self.files_msg(Err(e)),
+                }
+            }
+            Action::FileStop => {
+                crate::copia::cancel();
+                self.files_refresh();
+                self.files.message = (String::from(t("Copia interrotta.", "Copy stopped.")), C_WARN);
+            }
+            Action::Eject => {
+                if let Some(d) = outside(&self.files.cwd) {
+                    self.files.preview = None;
+                    self.files.message = match crate::esterni::eject(&d.name) {
+                        Ok(()) => (tf!("Ora puoi staccare {}.", "You can now unplug {}.", d.name), C_OK),
+                        Err(e) => (String::from(crate::lingua::err(e)), C_ERR),
+                    };
+                    let m = self.files.message.clone();
+                    self.go_to(if crate::esterni::any() { "/esterni" } else { "/dati" });
+                    self.files.message = m;
+                }
+            }
             Action::Up => {
                 self.files.preview = None;
                 let p = vfs::parent(&self.files.cwd);
@@ -2535,6 +2617,21 @@ pub fn on_key(key: &DecodedKey) -> bool {
             }
             let f = g.index_of(Kind::Files);
             let front = g.windows[f].visible && g.order.last() == Some(&f);
+            if front && g.files.ask.is_none() {
+                // Ctrl+C, Ctrl+X e Ctrl+V; Canc elimina.
+                let a = match key {
+                    DecodedKey::Unicode('\u{3}') => Some(Action::FilePick(false)),
+                    DecodedKey::Unicode('\u{18}') => Some(Action::FilePick(true)),
+                    DecodedKey::Unicode('\u{16}') => Some(Action::FilePaste),
+                    _ => None,
+                };
+                if let Some(a) = a {
+                    g.act(a);
+                    g.stale(Kind::Files);
+                    DIRTY.store(true, Ordering::Release);
+                    return true;
+                }
+            }
             let page = g.files_rows() as i32;
             let step = match key {
                 DecodedKey::RawKey(KeyCode::ArrowDown) => 1,
@@ -2889,6 +2986,41 @@ pub fn network_changed(msg: String) {
                 g.files.message = (msg, C_DIM);
                 g.stale(Kind::Files);
             }
+        }
+    });
+    DIRTY.store(true, Ordering::Release);
+}
+
+/// I dischi esterni sono cambiati: `fresh` sono quelli appena collegati.
+pub fn outsiders_changed(fresh: &[String]) {
+    if let Some(n) = fresh.first() {
+        message(&tf!("{n} è collegato: lo trovi in Esplora, alla voce Esterni.", "{n} is connected: find it in the file manager, under External."));
+    }
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            if g.files.cwd.starts_with("/esterni") {
+                if g.files.cwd != "/esterni" && outside(&g.files.cwd).is_none() {
+                    g.files.cwd = if crate::esterni::any() { "/esterni" } else { "/dati" }.into();
+                    g.files.preview = None;
+                }
+                g.files_refresh();
+            }
+            g.stale(Kind::Files);
+            g.stale(Kind::Panel);
+        }
+    });
+    DIRTY.store(true, Ordering::Release);
+}
+
+/// La copia in corso e' andata avanti o e' finita.
+pub fn copy_changed(end: Option<Result<String, &'static str>>) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.lock().as_mut() {
+            if let Some(r) = end {
+                g.files_refresh();
+                g.files_msg(r);
+            }
+            g.stale(Kind::Files);
         }
     });
     DIRTY.store(true, Ordering::Release);

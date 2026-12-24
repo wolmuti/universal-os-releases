@@ -22,6 +22,7 @@ pub enum Pa {
     Run(usize),
     Uninstall(usize),
     Unhide(usize),
+    Disk(usize),
     Auto(usize),
     Grant(usize, usize),
     Forget(usize),
@@ -564,7 +565,7 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
             button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
         }
     } else if st.confirm {
-        y = sentence(c, hits, x, y, maxw, &[(t("Tutto il contenuto del disco verrà cancellato.", "Everything on the disk will be erased."), None)], C_WARN);
+        y = sentence(c, hits, x, y, maxw, &[(&tf!("Tutto il contenuto di {} ({}) verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on {} ({}) will be erased, including other systems and their documents.", d.model.trim(), human(d.sectors * 512)), None)], C_WARN);
         y = sentence(c, hits, x, y, maxw, &[(t("Questa è una versione beta, solo per studio e test, senza garanzia: può perdere dati o smettere di funzionare. Installandola accetti l'", "This is a beta version, for study and testing only, without warranty: it may lose data or stop working. By installing it you accept the "), None), (t("avviso legale", "legal notice"), Some(Action::Page("about:avviso"))), (".", None)], C_TEXT);
         let bw = button(c, hits, x, y, t("Accetto, installa", "I accept, install"), Action::InstallYes, true);
         button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
@@ -574,6 +575,15 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
             button(c, hits, x, y, t("Aggiorna il sistema sul disco", "Update the system on the disk"), Action::UpgradeDisk, true);
             y += 44;
             y = sentence(c, hits, x, y, maxw, &[(t("Oppure cancella tutto e installa da capo:", "Or erase everything and install from scratch:"), None)], C_DIM);
+        }
+        // Con piu' dischi si tocca quello giusto.
+        let all = install::targets();
+        if all.len() > 1 {
+            for k in all.iter().take(5) {
+                let what = format!("{} {}, {}", k.bus_name(), k.model.trim(), human(k.sectors * 512));
+                y = sentence(c, hits, x, y, maxw, &if k.id == d.id { [(what.as_str(), None), (t(" (scelto)", " (chosen)"), None)] } else { [(what.as_str(), Some(Action::Panel(Pa::Disk(k.id)))), ("", None)] }, C_TEXT);
+            }
+            y += 6;
         }
         y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT);
         button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, install::installed_version().is_none());
@@ -686,6 +696,7 @@ impl Gui {
         match a {
             Pa::Section(i) => self.panel_section(i),
             Pa::Lock => self.lock(),
+            Pa::Disk(id) => install::choose(id),
             Pa::Logout => {
                 let mut d = Dialog::new(What::Logout, t("Esci", "Sign out"), t("I programmi aperti si chiudono. I documenti non salvati si perdono.", "Open programs will close. Unsaved documents will be lost."));
                 d.buttons = alloc::vec![String::from(t("Esci", "Sign out")), cancel()];

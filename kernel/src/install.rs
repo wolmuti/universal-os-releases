@@ -58,8 +58,26 @@ pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
 
+/// Il disco scelto nel pannello.
+static TARGET: Mutex<Option<usize>> = Mutex::new(None);
+
+/// I dischi su cui si puo' installare: non quello da cui siamo partiti. Prima quelli interni.
+pub fn targets() -> alloc::vec::Vec<Drive> {
+    let boot = vfs::boot_cd();
+    let mut l: alloc::vec::Vec<Drive> = ide::DRIVES.lock().iter().filter(|d| d.kind == Kind::Ata && Some(d.id) != boot).cloned().collect();
+    l.sort_by_key(|d| d.usb.is_some());
+    l
+}
+
+pub fn choose(id: usize) {
+    *TARGET.lock() = Some(id);
+}
+
 pub fn target_disk() -> Option<Drive> {
-    ide::first(Kind::Ata)
+    let l = targets();
+    let want = *TARGET.lock();
+    // Senza una scelta: il disco che ha gia' il sistema, poi il primo.
+    l.iter().find(|d| Some(d.id) == want).or_else(|| l.iter().find(|d| ours(d))).or(l.first()).cloned()
 }
 
 pub fn can_install() -> Result<Drive, String> {
@@ -426,9 +444,14 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     fat.overwrite(&c, &pad(conf, c.size as usize))
 }
 
-fn our_disk() -> Option<Drive> {
+fn ours(d: &Drive) -> bool {
+    d.kind == Kind::Ata && block::read_mbr(d).is_some_and(|p| p[1].kind == 0x7F)
+}
+
+pub fn our_disk() -> Option<Drive> {
     let disks = ide::DRIVES.lock().clone();
-    disks.into_iter().find(|d| d.kind == Kind::Ata && block::read_mbr(d).map(|p| p[1].kind == 0x7F).unwrap_or(false))
+    let want = *TARGET.lock();
+    disks.iter().find(|d| Some(d.id) == want && ours(d)).or_else(|| disks.iter().find(|d| ours(d))).cloned()
 }
 
 /// Scrive un kernel nuovo nello slot non in uso e lo rilegge. Restituisce lo slot.

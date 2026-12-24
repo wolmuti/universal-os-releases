@@ -207,6 +207,19 @@ pub fn run(info: BootInfo) -> ! {
     }
 }
 
+/// Porta avanti la copia dei file e ne mostra l'avanzamento.
+fn copy_tick() {
+    if crate::copia::busy() {
+        static SHOWN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+        let end = crate::copia::tick();
+        let now = crate::interrupts::uptime_ms();
+        if end.is_some() || now > SHOWN.load(core::sync::atomic::Ordering::Relaxed) {
+            SHOWN.store(now + 300, core::sync::atomic::Ordering::Relaxed);
+            crate::gui::copy_changed(end);
+        }
+    }
+}
+
 /// Un giro di tutto cio' che deve andare avanti anche durante un lavoro lungo.
 pub fn pulse() {
     crate::net::poll();
@@ -214,6 +227,7 @@ pub fn pulse() {
     crate::store::tick();
     crate::smb::tick();
     crate::ospite::tick();
+    copy_tick();
     crate::gui::poll();
     crate::gui::browser_tick();
     crate::aggiorna::tick();
@@ -454,9 +468,19 @@ fn execute(cmd: &str, info: &BootInfo) {
             Ok(false) => say!("Eliminato.", "Deleted."),
             Err(e) => err(e),
         },
-        "copia" => match arg.split_once(' ') {
-            Some((from, to)) => copy(&path(from), &path(to.trim())),
-            None => crate::comandi::help("copia"),
+        "copia" | "sposta" => match pair(arg) {
+            Some((from, to)) => copy(&path(&from), &path(&to), name == "sposta"),
+            None => crate::comandi::help(name),
+        },
+        "espelli" if arg.is_empty() => crate::comandi::help(name),
+        "espelli" => match crate::esterni::eject(arg.trim_start_matches("/esterni/").trim_matches(['/', '"', '\''])) {
+            Ok(()) => say!("Ora si può staccare.", "It is now safe to unplug it."),
+            Err(e) => err(e),
+        },
+        "impronta" if arg.is_empty() => crate::comandi::help(name),
+        "impronta" => match fingerprint(&path(unquoted(arg))) {
+            Ok(s) => kprintln!("{}", s),
+            Err(e) => err(e),
         },
         "apri" => {
             let p = path(arg);
@@ -499,6 +523,9 @@ fn execute(cmd: &str, info: &BootInfo) {
         "dischi" => {
             for d in crate::ide::DRIVES.lock().iter() {
                 kprintln!("  {:?} {:<28} {} MiB", d.kind, d.model, d.sectors / 2048);
+            }
+            for i in crate::esterni::infos() {
+                kprintln!("  /esterni/{:<19} {} {}{}", i.name, i.kind, crate::gui::human(i.total), if i.writable { "" } else { t(", sola lettura", ", read only") });
             }
         }
         "installa" => match crate::install::can_install() {
@@ -567,14 +594,66 @@ fn execute(cmd: &str, info: &BootInfo) {
 static CWD: Mutex<String> = Mutex::new(String::new());
 
 fn path(p: &str) -> String {
-    crate::comandi::absolute(&CWD.lock(), p)
+    crate::comandi::absolute(&CWD.lock(), unquoted(p))
+}
+
+fn unquoted(s: &str) -> &str {
+    let s = s.trim();
+    s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(s)
+}
+
+/// Due percorsi; quelli con gli spazi vanno tra virgolette.
+fn pair(arg: &str) -> Option<(String, String)> {
+    let arg = arg.trim();
+    let (a, b) = match arg.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+        Some(q) => arg[1..].split_once(q)?,
+        None => arg.split_once(' ')?,
+    };
+    let b = unquoted(b);
+    (!a.is_empty() && !b.is_empty()).then(|| (String::from(a), String::from(b)))
+}
+
+/// SHA-256 di un file, letto a pezzi.
+fn fingerprint(p: &str) -> Result<String, &'static str> {
+    use sha2::{Digest, Sha256};
+    let (size, dev) = crate::vfs::with(|v| v.open_extents(p))?;
+    let (mut h, mut at, mut buf) = (Sha256::new(), 0, alloc::vec![0u8; 1 << 20]);
+    while at < size {
+        let n = (size - at).min(1 << 20) as usize;
+        dev.read(at / 512, &mut buf[..n.next_multiple_of(512)])?;
+        h.update(&buf[..n]);
+        at += n as u64;
+    }
+    Ok(h.finalize().iter().map(|b| alloc::format!("{b:02x}")).collect())
 }
 
 fn is_linux(name: &str) -> bool {
     name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/"].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
 }
 
-fn copy(from: &str, to: &str) {
+fn copy(from: &str, to: &str, moving: bool) {
+    let folder = |p: &str| crate::vfs::with(|v| v.list(p).is_ok());
+    if folder(to) || moving || folder(from) {
+        // Una destinazione che non c'e' ancora diventa una cartella nuova.
+        let r = if folder(to) { Ok(()) } else { crate::vfs::with(|v| v.mkdir(to)) };
+        if let Err(e) = r.and_then(|_| crate::copia::start(&[String::from(from)], to, moving)) {
+            return err(e);
+        }
+        let mut next = 0;
+        while crate::copia::busy() {
+            match crate::copia::tick() {
+                Some(Ok(s)) => kprintln!("{}", s),
+                Some(Err(e)) => err(e),
+                None => {}
+            }
+            let now = crate::interrupts::uptime_ms();
+            if now > next {
+                next = now + 200;
+                crate::gui::poll();
+            }
+        }
+        return;
+    }
     let r = crate::vfs::with(|v| {
         let to = if v.list(to).is_ok() { crate::vfs::join(to, from.rsplit('/').next().unwrap_or("")) } else { String::from(to) };
         if to == from {
