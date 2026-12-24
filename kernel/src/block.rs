@@ -365,12 +365,21 @@ fn entry(e: &mut [u8], p: &MbrPart, name: &str, unit: u64) {
     new_id(&mut e[16..32]);
     e[32..40].copy_from_slice(&(p.start / unit).to_le_bytes());
     e[40..48].copy_from_slice(&((p.start + p.count) / unit - 1).to_le_bytes());
-    name.encode_utf16().enumerate().for_each(|(k, c)| e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()));
+    name.encode_utf16().take(35).enumerate().for_each(|(k, c)| e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()));
 }
 
 /// Cambia la tabella GPT di un disco con altri sistemi: toglie le partizioni in `remove` e
 /// aggiunge le nostre quattro. Le altre voci restano identiche.
 pub fn edit_gpt(d: &Drive, remove: &[usize], parts: &[MbrPart; 4]) -> Result<(), &'static str> {
+    edit_named(d, remove, &named(parts))
+}
+
+fn named(parts: &[MbrPart; 4]) -> [(MbrPart, &'static str); 4] {
+    core::array::from_fn(|i| (parts[i], NAMES[i]))
+}
+
+/// Come `edit_gpt`, con il nome di ogni partizione da aggiungere.
+pub fn edit_named(d: &Drive, remove: &[usize], parts: &[(MbrPart, &str)]) -> Result<(), &'static str> {
     const BAD: &str = "la tabella delle partizioni e' rovinata: riparala prima con il suo sistema";
     let unit = (d.block as u64 / 512).max(1);
     let last = d.sectors / unit - 1;
@@ -392,13 +401,13 @@ pub fn edit_gpt(d: &Drive, remove: &[usize], parts: &[MbrPart; 4]) -> Result<(),
         return Err(BAD);
     }
     remove.iter().filter(|i| **i < n).for_each(|i| t[i * size..(i + 1) * size].fill(0));
-    for (k, p) in parts.iter().enumerate().filter(|(_, p)| p.count > 0) {
+    for (p, name) in parts.iter().filter(|(p, _)| p.count > 0) {
         let clash = t[..n * size].chunks_exact(size).any(|e| e[..16] != [0; 16] && l(e, 32) * unit < p.start + p.count && (l(e, 40) + 1) * unit > p.start);
         if clash || p.start < l(&h, 40) * unit || p.start + p.count > (l(&h, 48) + 1) * unit {
             return Err("lo spazio scelto non e' piu' libero");
         }
         let i = t[..n * size].chunks_exact(size).position(|e| e[..16] == [0; 16]).ok_or("la tabella delle partizioni e' piena")?;
-        entry(&mut t[i * size..(i + 1) * size], p, NAMES[k], unit);
+        entry(&mut t[i * size..(i + 1) * size], p, name, unit);
     }
     let crc = crc32(&t[..n * size]);
     let head = |me: u64, other: u64, at: u64| {
@@ -443,8 +452,14 @@ pub fn enlarge_sectors(d: &Drive, start: u64) -> Result<(), &'static str> {
 
 /// Scrive la tabella: GPT con la copia in fondo al disco, oppure MBR.
 pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'static str> {
+    write_named(d, &named(parts), gpt)
+}
+
+/// Come `write_table`, con i nomi: al massimo quattro partizioni.
+pub fn write_named(d: &Drive, parts: &[(MbrPart, &str)], gpt: bool) -> Result<(), &'static str> {
     let mut mbr = [0u8; 512];
     ide::read(d, 0, &mut mbr)?;
+    (mbr[510], mbr[511]) = (0x55, 0xAA);
     let mut put = |i: usize, active: u8, kind: u8, start: u64, len: u64| {
         let e = 446 + i * 16;
         mbr[e..e + 16].fill(0);
@@ -462,7 +477,8 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
     let last = d.sectors / unit - 1;
     let span = 32u64.div_ceil(unit); // blocchi occupati dalle 128 voci
     if !gpt {
-        parts.iter().enumerate().for_each(|(i, p)| put(i, if i == 0 { 0x80 } else { 0 }, p.kind, p.start, p.count));
+        (0..4).for_each(|i| put(i, 0, 0, 0, 0));
+        parts.iter().enumerate().for_each(|(i, (p, _))| put(i, if i == 0 { 0x80 } else { 0 }, p.kind, p.start, p.count));
         // Una vecchia GPT in fondo al disco confonderebbe altri programmi.
         ide::write(d, d.sectors - 34, &[0u8; 34 * 512])?;
         return ide::write(d, 0, &mbr);
@@ -470,8 +486,8 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
     put(0, 0, 0xEE, 1, last.min(0xFFFF_FFFF));
     (1..4).for_each(|i| put(i, 0, 0, 0, 0));
     let mut table = vec![0u8; 128 * 128];
-    for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.count > 0) {
-        entry(&mut table[i * 128..(i + 1) * 128], p, NAMES[i], unit);
+    for (i, (p, name)) in parts.iter().enumerate().filter(|(_, (p, _))| p.count > 0) {
+        entry(&mut table[i * 128..(i + 1) * 128], p, name, unit);
     }
     let mut disk_id = [0u8; 16];
     new_id(&mut disk_id);
@@ -493,5 +509,22 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
     ide::write(d, last * unit, &head(last, 1, last - span))?;
     ide::write(d, 2 * unit, &table)?;
     ide::write(d, unit, &head(1, last, 2))?;
+    ide::write(d, 0, &mbr)
+}
+
+/// Cambia una delle quattro voci di una tabella MBR; il resto del settore resta com'e'.
+pub fn edit_mbr(d: &Drive, slot: usize, p: &MbrPart) -> Result<(), &'static str> {
+    let mut mbr = [0u8; 512];
+    ide::read(d, 0, &mut mbr)?;
+    if slot > 3 || mbr[510..] != [0x55, 0xAA] {
+        return Err("la tabella delle partizioni e' rovinata: riparala prima con il suo sistema");
+    }
+    let e = 446 + slot * 16;
+    mbr[e..e + 16].fill(0);
+    if p.count > 0 {
+        mbr[e + 1..e + 8].copy_from_slice(&[0xFE, 0xFF, 0xFF, p.kind, 0xFE, 0xFF, 0xFF]);
+        mbr[e + 8..e + 12].copy_from_slice(&(p.start as u32).to_le_bytes());
+        mbr[e + 12..e + 16].copy_from_slice(&(p.count as u32).to_le_bytes());
+    }
     ide::write(d, 0, &mbr)
 }

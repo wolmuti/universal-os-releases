@@ -218,7 +218,9 @@ pub fn format(dev: &dyn BlockDev, label: &str, sector: usize) -> Result<(), &'st
     dev.write(12 * unit, &region)?; // copia di riserva
 
     // FAT: voci 0 e 1, poi le catene di bitmap, tabella maiuscole e radice.
-    let mut fat = vec![0u8; fat_len as usize * 512];
+    // A pezzi: su un disco grande la tabella passa i cento MB.
+    const STEP: u64 = 2048;
+    let mut fat = vec![0u8; fat_len.min(STEP) as usize * 512];
     let mut set = |i: u32, v: u32| fat[i as usize * 4..i as usize * 4 + 4].copy_from_slice(&v.to_le_bytes());
     set(0, 0xFFFF_FFF8);
     set(1, EOC);
@@ -228,6 +230,10 @@ pub fn format(dev: &dyn BlockDev, label: &str, sector: usize) -> Result<(), &'st
     set(up_first, EOC);
     set(root, EOC);
     dev.write(fat_off, &fat)?;
+    fat.fill(0);
+    for at in (STEP..fat_len).step_by(STEP as usize) {
+        dev.write(fat_off + at, &fat[..(fat_len - at).min(STEP) as usize * 512])?;
+    }
 
     let cl_lba = |cl: u32| heap_off + (cl as u64 - 2) * spc;
     let mut bitmap = vec![0u8; bitmap_clusters as usize * cbytes];
@@ -308,6 +314,22 @@ impl ExFat {
             fs.upcase = decode_upcase(&raw);
         }
         Ok(fs)
+    }
+
+    /// Cambia il nome del volume: al massimo 11 lettere.
+    pub fn set_label(&mut self, name: &str) -> Result<(), &'static str> {
+        let (mut data, cl) = self.read_dir(&self.root_dir())?;
+        let mut l = data.chunks(32);
+        // La voce del nome, o la prima libera (0: fine della cartella, dopo resta uno zero).
+        let at = l.clone().take_while(|e| e[0] != 0).position(|e| e[0] == T_LABEL).or_else(|| l.position(|e| e[0] & 0x80 == 0)).ok_or("la cartella principale e' piena")?;
+        let w: Vec<u16> = name.encode_utf16().take(11).collect();
+        let e = &mut data[at * 32..at * 32 + 32];
+        e.fill(0);
+        (e[0], e[1]) = (T_LABEL, w.len() as u8);
+        w.iter().enumerate().for_each(|(i, c)| e[2 + i * 2..4 + i * 2].copy_from_slice(&c.to_le_bytes()));
+        self.write_dir(&data, &cl)?;
+        self.label = String::from_utf16_lossy(&w);
+        Ok(())
     }
 
     fn cbytes(&self) -> usize {

@@ -575,7 +575,9 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
         let v = if d.kind == crate::ide::Kind::Ata { human(d.sectors * 512) } else { t("lettore CD", "CD drive").into() };
         y = fact(c, x, y, maxw, d.bus_name(), &format!("{}, {}", d.model.trim(), v));
     }
-    y += 8;
+    let bw = button(c, hits, x, y + 4, t("Apri Utilità disco", "Open Disk utility"), Action::Open(Kind::Disks), false);
+    button(c, hits, x + bw + 8, y + 4, t("Gestione periferiche", "Device manager"), Action::Open(Kind::Devices), false);
+    y += 44;
     y = heading(c, x, y, t("Installazione", "Installation"));
     if installed {
         y = sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK());

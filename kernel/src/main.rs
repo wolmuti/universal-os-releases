@@ -21,6 +21,7 @@ mod comandi;
 mod console;
 mod copia;
 mod errno;
+mod dischi;
 mod esterni;
 mod ext4;
 mod file;

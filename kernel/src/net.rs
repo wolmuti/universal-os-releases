@@ -304,6 +304,9 @@ pub fn with<T>(f: impl FnOnce(&mut Net) -> T) -> Option<T> {
     drop(g);
     if changed {
         crate::inet::NETWQ.wake_all();
+        // `f` ha guardato prima di `poll`: chi ha chiamato puo' credere che non sia arrivato nulla e
+        // sta per mettersi in attesa. Il prossimo giro di rete lo sveglia di nuovo.
+        WAKE.store(true, core::sync::atomic::Ordering::Release);
     }
     Some(r)
 }

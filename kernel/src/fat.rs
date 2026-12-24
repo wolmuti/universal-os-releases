@@ -105,6 +105,33 @@ impl Fat {
         Some(f)
     }
 
+    /// Cambia il nome del volume. FAT lo tiene in lettere maiuscole senza accenti.
+    pub fn set_label(&mut self, name: &str) -> R<()> {
+        let l = label(name).ok_or("con FAT32 il nome puo' avere solo lettere senza accenti, numeri, spazi, - e _")?;
+        let mut raw = self.read_dir_raw(0)?;
+        let mut it = raw.chunks(LINE);
+        let old = it.clone().take_while(|e| e[0] != 0).position(|e| e[0] != 0xE5 && e[11] & 0x3F == 8);
+        let at = old.or_else(|| it.position(|e| matches!(e[0], 0 | 0xE5))).ok_or("la cartella principale e' piena")?;
+        let e = &mut raw[at * LINE..(at + 1) * LINE];
+        e.fill(0);
+        e[..11].copy_from_slice(&l);
+        fill(e, 0, 0, 8);
+        self.write_dir_raw(0, &raw)?;
+        // La copia nel settore di avvio, che alcuni programmi guardano per prima.
+        let mut b = [0u8; 512];
+        self.dev.read(0, &mut b)?;
+        let o = if self.kind == Kind::F32 { 71 } else { 43 };
+        b[o..o + 11].copy_from_slice(&l);
+        self.dev.write(0, &b)?;
+        // FAT32 tiene anche una copia di riserva di quel settore.
+        let copy = u16::from_le_bytes([b[50], b[51]]) as u64 * (u16::from_le_bytes([b[11], b[12]]) as u64 / 512);
+        if self.kind == Kind::F32 && (1..self.fat_start).contains(&copy) {
+            self.dev.write(copy, &b)?;
+        }
+        self.label = String::from(String::from_utf8_lossy(&l).trim());
+        Ok(())
+    }
+
     pub fn device(&self) -> Arc<dyn BlockDev> {
         self.dev.clone()
     }
@@ -649,4 +676,97 @@ fn short_name(name: &str, taken: &[[u8; 11]]) -> Option<([u8; 11], bool)> {
         let s = build(&s);
         (!taken.contains(&s)).then_some((s, false))
     })
+}
+
+/// Il nome del volume come lo vuole FAT: undici lettere maiuscole, completate con spazi.
+pub fn label(name: &str) -> Option<[u8; 11]> {
+    let n = name.trim();
+    if n.is_empty() || n.len() > 11 || !n.chars().all(|c| c.is_ascii_alphanumeric() || " -_".contains(c)) {
+        return None;
+    }
+    let mut l = [b' '; 11];
+    l[..n.len()].copy_from_slice(n.to_ascii_uppercase().as_bytes());
+    Some(l)
+}
+
+/// Crea un volume FAT32 vuoto. `sector`: byte per blocco del disco; `start`: dove comincia la
+/// partizione, in settori da 512. Qui dentro si conta in settori da 512 byte.
+pub fn format(dev: &dyn BlockDev, name: &str, sector: usize, start: u64) -> R<()> {
+    let l = label(name).ok_or("con FAT32 il nome puo' avere solo lettere senza accenti, numeri, spazi, - e _")?;
+    let unit = (sector as u64 / 512).max(1);
+    let total = dev.sectors() / unit * unit;
+    const GB: u64 = 1 << 21;
+    if total > 256 * GB {
+        return Err("troppo grande per FAT32: scegli exFAT");
+    }
+    let spc = match total {
+        n if n <= GB / 4 => 1,
+        n if n <= 8 * GB => 8,
+        n if n <= 16 * GB => 16,
+        n if n <= 32 * GB => 32,
+        _ => 64,
+    }
+    .max(unit);
+    // La tabella comincia dopo 1 MiB meno la sua misura, cosi' i dati partono allineati.
+    let mut fat = 0;
+    let mut clusters = 0;
+    let mut reserved = 32 * unit;
+    for _ in 0..8 {
+        let data = (reserved + 2 * fat).next_multiple_of(2048.min(total / 64 / spc * spc).max(spc).max(unit));
+        reserved = data - 2 * fat;
+        clusters = total.saturating_sub(data) / spc;
+        let need = ((clusters + 2) * 4).div_ceil(512).next_multiple_of(unit);
+        if need <= fat {
+            break;
+        }
+        fat = need;
+    }
+    // Sotto questa soglia gli altri sistemi lo leggerebbero come FAT16.
+    if clusters < 65_525 || reserved / unit > 0xFFFF {
+        return Err("troppo piccolo per FAT32: scegli exFAT");
+    }
+    let zero = vec![0u8; 2048 * 512];
+    let end = reserved + 2 * fat + spc;
+    for at in (0..end).step_by(2048) {
+        dev.write(at, &zero[..(end - at).min(2048) as usize * 512])?;
+    }
+    let mut b = vec![0u8; sector.max(512)];
+    b[..11].copy_from_slice(b"\xEB\x58\x90MSWIN4.1");
+    b[11..13].copy_from_slice(&(sector.max(512) as u16).to_le_bytes());
+    b[13] = (spc / unit) as u8;
+    b[14..16].copy_from_slice(&((reserved / unit) as u16).to_le_bytes());
+    b[16] = 2;
+    b[21] = 0xF8;
+    b[24..28].copy_from_slice(&[63, 0, 255, 0]);
+    b[28..32].copy_from_slice(&((start / unit) as u32).to_le_bytes());
+    b[32..36].copy_from_slice(&((total / unit) as u32).to_le_bytes());
+    b[36..40].copy_from_slice(&((fat / unit) as u32).to_le_bytes());
+    b[44] = 2;
+    (b[48], b[50], b[64], b[66]) = (1, 6, 0x80, 0x29);
+    crate::random::fill(&mut b[67..71]);
+    b[71..82].copy_from_slice(&l);
+    b[82..90].copy_from_slice(b"FAT32   ");
+    // Senza sistema: chi prova ad avviarlo si ferma qui.
+    b[90..93].copy_from_slice(&[0xF4, 0xEB, 0xFD]);
+    (b[510], b[511]) = (0x55, 0xAA);
+    let mut info = vec![0u8; sector.max(512)];
+    info[..4].copy_from_slice(b"RRaA");
+    info[484..488].copy_from_slice(b"rrAa");
+    info[488..492].copy_from_slice(&(clusters as u32 - 1).to_le_bytes());
+    info[492..496].copy_from_slice(&3u32.to_le_bytes());
+    (info[510], info[511]) = (0x55, 0xAA);
+    let mut first = vec![0u8; sector.max(512)];
+    for (i, v) in [0x0FFF_FFF8u32, 0x0FFF_FFFF, 0x0FFF_FFFF].iter().enumerate() {
+        first[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    (0..2).try_for_each(|k| dev.write(reserved + k * fat, &first))?;
+    let mut root = vec![0u8; sector.max(512)];
+    root[..11].copy_from_slice(&l);
+    fill(&mut root[..LINE], 0, 0, 8);
+    dev.write(reserved + 2 * fat, &root)?;
+    for at in [6 * unit, 0] {
+        dev.write(at + unit, &info)?;
+        dev.write(at, &b)?;
+    }
+    Ok(())
 }

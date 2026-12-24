@@ -105,6 +105,52 @@ struct Dev {
     /// Porte, se e' un hub.
     hub: u8,
     name: String,
+    /// Produttore e modello.
+    ids: (u16, u16),
+    /// Classe e sottoclasse delle interfacce.
+    faces: Vec<(u8, u8)>,
+    speed: Speed,
+}
+
+/// Un dispositivo collegato, per la Gestione periferiche.
+#[derive(Clone)]
+pub struct Info {
+    pub name: String,
+    pub ids: (u16, u16),
+    pub faces: Vec<(u8, u8)>,
+    pub speed: &'static str,
+    /// Tastiere e mouse riconosciuti.
+    pub inputs: usize,
+    pub hub: bool,
+    pub handle: Handle,
+}
+
+pub fn list() -> Vec<Info> {
+    locked(|b| {
+        let mut out = Vec::new();
+        for (bus, b) in b.iter().enumerate() {
+            out.extend(b.devs.iter().map(|d| Info {
+                name: d.name.clone(),
+                ids: d.ids,
+                faces: d.faces.clone(),
+                speed: match d.speed {
+                    Speed::Low => "1,5 Mbit/s",
+                    Speed::Full => "12 Mbit/s",
+                    Speed::High => "480 Mbit/s",
+                    Speed::Super => "5 Gbit/s",
+                },
+                inputs: d.hids.len(),
+                hub: d.hub > 0,
+                handle: Handle { bus, uid: d.uid },
+            }));
+        }
+        out
+    })
+}
+
+/// I controller accesi e le porte in cui un dispositivo non ha risposto.
+pub fn hosts() -> (usize, usize) {
+    locked(|b| (b.len(), b.iter().map(|b| b.bad.iter().filter(|x| x.1 >= 3).count()).sum()))
 }
 
 struct Bus {
@@ -411,12 +457,13 @@ impl Bus {
             return None;
         }
         self.host.control(id, [0, 9, conf[5], 0, 0, 0, 0, 0], &mut [])?;
-        let mut dev = Dev { uid: me.uid, id, parent, place, hids: Vec::new(), hub: 0, name };
+        let mut dev = Dev { uid: me.uid, id, parent, place, hids: Vec::new(), hub: 0, name, ids: (u16::from_le_bytes([d[8], d[9]]), u16::from_le_bytes([d[10], d[11]])), faces: Vec::new(), speed: place.speed };
         if d[4] == 9 {
             dev.hub = self.open_hub(id, place)?;
             return Some(dev);
         }
         let all = faces(&conf);
+        dev.faces = all.iter().filter(|f| f.alt == 0).map(|f| (f.class, f.sub)).collect();
         for f in &all {
             match (f.class, f.sub, f.proto) {
                 (3, _, _) if f.alt == 0 => self.open_hid(id, f, &mut dev.hids),

@@ -9,7 +9,9 @@ mod dialogo;
 mod negozio;
 mod orbita;
 mod pannello;
+mod dischi;
 mod installa;
+mod periferiche;
 mod personalizza;
 mod tendine;
 
@@ -88,6 +90,10 @@ pub enum Kind {
     Custom,
     /// Installazione guidata.
     Setup,
+    /// Utilita' disco.
+    Disks,
+    /// Gestione periferiche.
+    Devices,
     /// Aggiorna ora.
     Update,
     /// Invio di un feedback a wolmuti.
@@ -147,6 +153,8 @@ enum Action {
     /// Conferma o annulla in Pannello, Dischi.
     DiskAsk(bool),
     Setup(installa::Su),
+    Disks(dischi::Di),
+    Devices(periferiche::Pe),
     Upd(crate::aggiorna::Ask),
     Reboot,
     Admin,
@@ -374,6 +382,8 @@ pub struct Gui {
     wallpaper: Canvas,
     windows: Vec<Window>,
     setup: installa::Setup,
+    disks: dischi::State,
+    devices: periferiche::State,
     order: Vec<usize>,
     mx: i32,
     my: i32,
@@ -507,6 +517,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
+        mk(Kind::Disks, (wi - dischi::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 30, dischi::SIZE.0.min(wi - 20), avail_h.min(dischi::SIZE.1), false),
+        mk(Kind::Devices, (wi - periferiche::SIZE.0.min(wi - 20)) / 2 - bar_x + 20, TOPBAR + 34, periferiche::SIZE.0.min(wi - 20), avail_h.min(periferiche::SIZE.1), false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -521,7 +533,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         wallpaper: wallpaper(w, h),
         windows,
         setup: Default::default(),
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 10],
+        disks: Default::default(),
+        devices: Default::default(),
+        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 10],
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -1116,6 +1130,8 @@ impl Gui {
         }
         match k {
             Kind::Panel => self.panel_reload(),
+            Kind::Disks => self.disks_open(),
+            Kind::Devices => self.devices_open(),
             Kind::Feedback => self.feedback_open(),
             _ => {}
         }
@@ -1875,6 +1891,8 @@ impl Gui {
             Action::PowerOff => self.power = 1,
             Action::DiskAsk(on) => self.panel.confirm = on,
             Action::Setup(a) => self.setup_act(a),
+            Action::Disks(a) => self.disks_act(a),
+            Action::Devices(a) => self.devices_act(a),
             Action::Reboot => self.power = 2,
             Action::Admin => self.toggle_admin(),
             Action::Panel(p) => self.panel_act(p),
@@ -2354,6 +2372,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Notes)) {
                 self.note_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Devices)) {
+                self.devices_scroll(ev.wheel);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Calendar)) {
                 self.cal_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -2489,6 +2510,8 @@ impl Gui {
                 Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio()),
                 Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
                 Kind::Setup => installa::draw(&mut self.windows[i].content, &mut hits, &self.setup),
+                Kind::Disks => dischi::draw(&mut self.windows[i].content, &mut hits, &self.disks),
+                Kind::Devices => periferiche::draw(&mut self.windows[i].content, &mut hits, &self.devices),
                 Kind::Custom => personalizza::draw(&mut self.windows[i].content, &mut hits, &self.thumbs),
                 Kind::Update => aggiorna::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
@@ -2826,6 +2849,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
             } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 taken = g.shop_key(key);
             } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
+            } else if g.top() == Some(g.index_of(Kind::Disks)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.disks_key(key) {
             } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
                 match k {
                     Kind::Calc => g.calc_key(key),
@@ -3138,6 +3162,9 @@ pub fn panel_result(r: Result<String, String>) {
         g.stale(Kind::Panel);
     });
 }
+pub fn disks_result(r: Result<String, String>) {
+    change(|g| g.disks_done(r));
+}
 pub fn admin_changed() {
     change(|g| g.files_refresh());
 }
@@ -3268,6 +3295,8 @@ pub fn outsiders_changed(fresh: &[String]) {
                 }
                 g.files_refresh();
             }
+            g.disks_changed();
+            g.devices_changed();
             g.stale(Kind::Files);
             g.stale(Kind::Panel);
         }

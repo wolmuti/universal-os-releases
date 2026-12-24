@@ -102,6 +102,32 @@ pub fn leave(id: usize) {
     TURN.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Il disco e' cambiato (formattato, partizioni nuove): si riapre da capo.
+pub fn again(id: usize) {
+    leave(id);
+    SEEN.lock().retain(|i| *i != id);
+    changed();
+}
+
+/// Le cartelle aperte da questo disco.
+pub fn names_on(id: usize) -> Vec<String> {
+    ALL.lock().iter().filter(|i| i.drive == id).map(|i| i.name.clone()).collect()
+}
+
+/// Nome e tipo del volume che sta su una partizione.
+pub fn look(dev: Arc<dyn BlockDev>) -> Option<(String, &'static str)> {
+    probe(dev).map(|(l, fs)| (l, kind(&fs)))
+}
+
+/// Cambia il nome di un volume FAT o exFAT.
+pub fn set_label(dev: Arc<dyn BlockDev>, name: &str) -> R<()> {
+    match probe(dev).ok_or("volume non riconosciuto")?.1 {
+        Fs::Fat(mut f) => f.set_label(name),
+        Fs::ExFat(mut f) => f.set_label(name),
+        _ => Err(RO),
+    }
+}
+
 fn size_text(fs: &Fs) -> String {
     let n = total(fs);
     if n >= 1 << 30 { format!("{} GB", (n + (1 << 29)) >> 30) } else { format!("{} MB", n >> 20) }

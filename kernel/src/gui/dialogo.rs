@@ -24,6 +24,8 @@ pub enum What {
     ClockServer,
     Printer,
     NetPassword(u32),
+    /// Un disco da cancellare o partizionare.
+    Disk(usize, crate::dischi::Op),
     /// Cartella da condividere.
     Share(String),
 }
@@ -52,6 +54,11 @@ const DIALOG_W: i32 = 480;
 impl Dialog {
     pub fn new(what: What, title: &str, text: &str) -> Dialog {
         Dialog { what, title: title.into(), text: text.into(), fields: Vec::new(), focus: 0, buttons: Vec::new(), error: String::new(), permit: false }
+    }
+    /// In risalto Annulla: Invio non cancella un disco per sbaglio.
+    pub fn careful(mut self) -> Dialog {
+        self.permit = true;
+        self
     }
     pub fn field(&mut self, label: &str, text: &str, secret: bool) {
         self.fields.push(Field { label: label.into(), text: text.into(), secret });
@@ -219,7 +226,7 @@ impl Gui {
                 // Invio non concede mai un permesso: serve un clic.
                 if d.focus + 1 < n {
                     d.focus += 1;
-                } else if !matches!(d.what, What::Guard(_)) {
+                } else if !matches!(d.what, What::Guard(_) | What::Disk(..)) {
                     return self.dialog_button(0);
                 }
             }
@@ -307,6 +314,7 @@ impl Gui {
                     self.show(Kind::Panel);
                     self.panel_say(Ok(()), t("Cartella condivisa. Ora scegli chi può entrare.", "Folder shared. Now choose who can open it."));
                 }
+                What::Disk(id, op) => self.disks_run(*id, op.clone()),
                 What::Guard(_) => {}
             }
             Ok(())

@@ -32,6 +32,8 @@ pub enum Job {
     Print(crate::stampa::What),
     AddPrinter(String),
     FindPrinters,
+    /// Un lavoro dell'Utilita' disco.
+    Disk(usize, crate::dischi::Op),
 }
 
 #[derive(Clone, Default)]
@@ -121,6 +123,14 @@ fn run(j: Job) {
         Job::Print(w) => gui::printed(crate::stampa::print(w)),
         Job::AddPrinter(h) => done(crate::stampa::add(&h).map(|n| tf!("Aggiunta: {n}", "Added: {n}")).map_err(|e| err(&e))),
         Job::FindPrinters => done(crate::stampa::search().map_err(|e| err(&e))),
+        Job::Disk(id, op) => {
+            // Prima il desktop mostra che il lavoro e' cominciato.
+            for _ in 0..3 {
+                gui::poll();
+                process::relax();
+            }
+            gui::disks_result(crate::dischi::run(id, op));
+        }
         Job::Feedback(f) => gui::feedback_result(send(&f)),
     }
 }
