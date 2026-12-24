@@ -9,6 +9,7 @@ mod dialogo;
 mod negozio;
 mod orbita;
 mod pannello;
+mod installa;
 mod personalizza;
 mod tendine;
 
@@ -85,6 +86,8 @@ pub enum Kind {
     Hello,
     /// Personalizza: sfondo, scritta, colore, tema.
     Custom,
+    /// Installazione guidata.
+    Setup,
     /// Aggiorna ora.
     Update,
     /// Invio di un feedback a wolmuti.
@@ -141,10 +144,9 @@ enum Action {
     OrbFavorite(usize),
     OrbPlace(usize),
     PowerOff,
-    InstallAsk,
-    UpgradeDisk,
-    InstallYes,
-    InstallNo,
+    /// Conferma o annulla in Pannello, Dischi.
+    DiskAsk(bool),
+    Setup(installa::Su),
     Upd(crate::aggiorna::Ask),
     Reboot,
     Admin,
@@ -371,6 +373,7 @@ pub struct Gui {
     back: Canvas,
     wallpaper: Canvas,
     windows: Vec<Window>,
+    setup: installa::Setup,
     order: Vec<usize>,
     mx: i32,
     my: i32,
@@ -503,6 +506,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Net, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
+        mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -516,7 +520,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         back: Canvas::new(w, h, 0),
         wallpaper: wallpaper(w, h),
         windows,
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 10],
+        setup: Default::default(),
+        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 10],
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -1847,8 +1852,7 @@ impl Gui {
                 let i = self.index_of(Kind::Hello);
                 self.windows[i].visible = false;
                 if a == Action::HelloInstall {
-                    self.panel_section(pannello::DISKS);
-                    self.show(Kind::Panel);
+                    self.setup_open();
                 }
             }
             Action::OrbOpen(i) => {
@@ -1869,13 +1873,8 @@ impl Gui {
             Action::Upd(a) => crate::aggiorna::ask(a),
             Action::PowerOff | Action::Reboot if self.note_unsaved() => self.close_orbita(),
             Action::PowerOff => self.power = 1,
-            Action::InstallAsk => self.panel.confirm = true,
-            Action::UpgradeDisk => install::start_upgrade(),
-            Action::InstallNo => self.panel.confirm = false,
-            Action::InstallYes => {
-                self.panel.confirm = false;
-                install::start();
-            }
+            Action::DiskAsk(on) => self.panel.confirm = on,
+            Action::Setup(a) => self.setup_act(a),
             Action::Reboot => self.power = 2,
             Action::Admin => self.toggle_admin(),
             Action::Panel(p) => self.panel_act(p),
@@ -2489,6 +2488,7 @@ impl Gui {
                 }
                 Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio()),
                 Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
+                Kind::Setup => installa::draw(&mut self.windows[i].content, &mut hits, &self.setup),
                 Kind::Custom => personalizza::draw(&mut self.windows[i].content, &mut hits, &self.thumbs),
                 Kind::Update => aggiorna::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
@@ -2825,6 +2825,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 g.feedback_key(key);
             } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 taken = g.shop_key(key);
+            } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
             } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
                 match k {
                     Kind::Calc => g.calc_key(key),
@@ -2927,6 +2928,7 @@ pub fn poll() {
         let now = interrupts::uptime_ms();
         if busy {
             g.stale(Kind::Panel);
+            g.stale(Kind::Setup);
             DIRTY.store(true, Ordering::Release);
         }
         if now / 1000 != g.last_second {

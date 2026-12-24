@@ -445,6 +445,7 @@ pub fn title(k: Kind) -> String {
         Kind::Browser => t("Navigatore", "Navigator"),
         Kind::Orbita => t("Orbita", "Orbit"),
         Kind::Custom => t("Personalizza", "Personalize"),
+        Kind::Setup => t("Installa Universal OS", "Install Universal OS"),
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::Feedback => t("Invia feedback", "Send feedback"),
         Kind::Shop => "Store",

@@ -36,6 +36,31 @@ impl BlockDev for Partition {
     }
 }
 
+/// Un pezzo di un altro dispositivo.
+pub struct Area {
+    pub dev: Arc<dyn BlockDev>,
+    pub start: u64,
+    pub count: u64,
+}
+
+impl BlockDev for Area {
+    fn sectors(&self) -> u64 {
+        self.count
+    }
+    fn read(&self, lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+        if lba + (buf.len() / 512) as u64 > self.count {
+            return Err("lettura oltre la fine della partizione");
+        }
+        self.dev.read(self.start + lba, buf)
+    }
+    fn write(&self, lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+        if lba + (buf.len() / 512) as u64 > self.count {
+            return Err("scrittura oltre la fine della partizione");
+        }
+        self.dev.write(self.start + lba, buf)
+    }
+}
+
 /// File su un CD (settori da 2048 byte) visto come dispositivo da 512.
 pub struct CdFile {
     pub drive: Drive,
@@ -201,8 +226,16 @@ const BASIC: [u8; 16] = [0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44, 0x87, 0
 /// Il nostro: gli altri sistemi non lo conoscono e lo lasciano stare.
 pub const OURS: [u8; 16] = *b"UniversalOS\x4A\x90by\x01";
 
+/// Le partizioni di un RAID di Linux.
+const LINUX_RAID: [u8; 16] = [0x0F, 0x88, 0x9D, 0xA1, 0xFC, 0x05, 0x3B, 0x4D, 0xA0, 0x06, 0x74, 0x3F, 0x0F, 0x84, 0x91, 0x1E];
+/// I nomi delle nostre partizioni: avvio, sistema, dati, programmi.
+pub const NAMES: [&str; 4] = ["Avvio", "Universal OS", "Dati", "Programmi"];
+
 pub struct GptPart {
     pub guid: [u8; 16],
+    /// Identificativo unico della partizione.
+    pub id: [u8; 16],
+    pub name: alloc::string::String,
     pub start: u64,
     pub count: u64,
 }
@@ -239,7 +272,8 @@ pub fn read_gpt(d: &Drive) -> Option<Vec<GptPart>> {
                 .map(|e| {
                     let (s, end) = (l(e, 32).saturating_mul(unit), l(e, 40).saturating_add(1).saturating_mul(unit));
                     let ok = e[..16] != [0; 16] && s > 0 && end > s && end <= d.sectors;
-                    GptPart { guid: e[..16].try_into().unwrap(), start: if ok { s } else { 0 }, count: if ok { end - s } else { 0 } }
+                    let name: Vec<u16> = e[56..128].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+                    GptPart { guid: e[..16].try_into().unwrap(), id: e[16..32].try_into().unwrap(), name: alloc::string::String::from_utf16_lossy(&name), start: if ok { s } else { 0 }, count: if ok { end - s } else { 0 } }
                 })
                 .collect(),
         )
@@ -247,23 +281,142 @@ pub fn read_gpt(d: &Drive) -> Option<Vec<GptPart>> {
     at(unit).or_else(|| at(d.sectors.checked_sub(unit)?))
 }
 
-/// Le prime quattro partizioni, da una tabella MBR o GPT: le nostre hanno sempre tipo 0x7F.
+/// Avvio, sistema, dati e programmi, da una tabella MBR o GPT: le nostre hanno sempre tipo 0x7F.
+/// Accanto ad altri sistemi non sono le prime quattro e si riconoscono dal nome.
 pub fn read_table(d: &Drive) -> Option<[MbrPart; 4]> {
     let mbr = read_mbr(d)?;
     if mbr[0].kind != 0xEE {
         return Some(mbr);
     }
-    let mut out = [MbrPart { kind: 0, start: 0, count: 0 }; 4];
-    for (o, g) in out.iter_mut().zip(read_gpt(d)?) {
-        let kind = match g.guid {
-            _ if g.count == 0 => 0,
-            ESP => 0xEF,
-            OURS => 0x7F,
-            _ => 7,
-        };
-        *o = MbrPart { kind, start: g.start, count: g.count };
+    let l = read_gpt(d)?;
+    let named = |i: usize| l.iter().position(|g| g.count > 0 && g.name == NAMES[i] && (i % 2 == 0 || g.guid == OURS));
+    let at = match named(1) {
+        Some(sys) => [named(0), Some(sys), named(2), named(3)],
+        None => [Some(0), Some(1), Some(2), Some(3)],
+    };
+    Some(at.map(|i| match i.and_then(|i| l.get(i)) {
+        Some(g) if g.count > 0 => MbrPart {
+            kind: match g.guid {
+                ESP => 0xEF,
+                OURS => 0x7F,
+                LINUX_RAID => 0xFD,
+                _ => 7,
+            },
+            start: g.start,
+            count: g.count,
+        },
+        _ => MbrPart { kind: 0, start: 0, count: 0 },
+    }))
+}
+
+/// Che cosa contiene una partizione, dal tipo: (italiano, inglese).
+pub fn describe(guid: &[u8; 16]) -> (&'static str, &'static str) {
+    match *guid {
+        ESP => ("Avvio (EFI)", "Boot (EFI)"),
+        OURS => ("Universal OS", "Universal OS"),
+        LINUX_RAID => ("RAID di Linux", "Linux RAID"),
+        BASIC => ("Windows o dati", "Windows or data"),
+        [0x16, 0xE3, 0xC9, 0xE3, ..] => ("Riservata a Windows", "Reserved by Windows"),
+        [0xA4, 0xBB, 0x94, 0xDE, ..] => ("Ripristino di Windows", "Windows recovery"),
+        [0xAF, 0x3D, 0xC6, 0x0F, ..] => ("Linux", "Linux"),
+        [0x6D, 0xFD, 0x57, 0x06, ..] => ("Memoria di Linux (swap)", "Linux swap"),
+        [0xEF, 0x57, 0x34, 0x7C, ..] => ("macOS (APFS)", "macOS (APFS)"),
+        [0x00, 0x53, 0x46, 0x48, ..] => ("macOS (HFS+)", "macOS (HFS+)"),
+        _ => ("Altro", "Other"),
     }
-    Some(out)
+}
+
+/// Gli spazi liberi di un disco GPT (inizio e misura, in MiB interi), senza contare le partizioni
+/// in `without`, che si stanno per togliere.
+pub fn gaps(d: &Drive, l: &[GptPart], without: &[usize]) -> Vec<(u64, u64)> {
+    let mut used: Vec<(u64, u64)> = l.iter().enumerate().filter(|(i, g)| g.count > 0 && !without.contains(i)).map(|(_, g)| (g.start, g.start + g.count)).collect();
+    used.sort();
+    let end = (d.sectors - 34 * (d.block as u64 / 512).max(1)) / 2048 * 2048;
+    used.push((end, end));
+    let (mut at, mut out) = (2048u64, Vec::new());
+    for (s, e) in used {
+        let (from, to) = (at.next_multiple_of(2048), s / 2048 * 2048);
+        if to > from {
+            out.push((from, to - from));
+        }
+        at = at.max(e);
+    }
+    out
+}
+
+fn entry_kind(kind: u8) -> [u8; 16] {
+    match kind {
+        0xEF => ESP,
+        0x7F => OURS,
+        0xFD => LINUX_RAID,
+        _ => BASIC,
+    }
+}
+
+fn new_id(b: &mut [u8]) {
+    crate::random::fill(b);
+    b[7] = b[7] & 0x0F | 0x40;
+    b[8] = b[8] & 0x3F | 0x80;
+}
+
+fn entry(e: &mut [u8], p: &MbrPart, name: &str, unit: u64) {
+    e.fill(0);
+    e[..16].copy_from_slice(&entry_kind(p.kind));
+    new_id(&mut e[16..32]);
+    e[32..40].copy_from_slice(&(p.start / unit).to_le_bytes());
+    e[40..48].copy_from_slice(&((p.start + p.count) / unit - 1).to_le_bytes());
+    name.encode_utf16().enumerate().for_each(|(k, c)| e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()));
+}
+
+/// Cambia la tabella GPT di un disco con altri sistemi: toglie le partizioni in `remove` e
+/// aggiunge le nostre quattro. Le altre voci restano identiche.
+pub fn edit_gpt(d: &Drive, remove: &[usize], parts: &[MbrPart; 4]) -> Result<(), &'static str> {
+    const BAD: &str = "la tabella delle partizioni e' rovinata: riparala prima con il suo sistema";
+    let unit = (d.block as u64 / 512).max(1);
+    let last = d.sectors / unit - 1;
+    let mut h = [0u8; 512];
+    ide::read(d, unit, &mut h)?;
+    let l = |b: &[u8], o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+    let len = l(&h, 12) as u32 as usize;
+    let (n, size) = (l(&h, 80) as u32 as usize, (l(&h, 80) >> 32) as usize);
+    // La prima copia dev'essere sana e con le misure di sempre.
+    let mut c = h;
+    c[16..20].fill(0);
+    if h[..8] != *b"EFI PART" || !(92..=512).contains(&len) || crc32(&c[..len]) != u32::from_le_bytes(h[16..20].try_into().unwrap()) || size != 128 || !(4..=1024).contains(&n) || l(&h, 72) != 2 {
+        return Err(BAD);
+    }
+    let span = ((n * size) as u64).div_ceil(512 * unit);
+    let mut t = vec![0u8; (span * unit) as usize * 512];
+    ide::read(d, 2 * unit, &mut t)?;
+    if crc32(&t[..n * size]) != u32::from_le_bytes(h[88..92].try_into().unwrap()) {
+        return Err(BAD);
+    }
+    remove.iter().filter(|i| **i < n).for_each(|i| t[i * size..(i + 1) * size].fill(0));
+    for (k, p) in parts.iter().enumerate().filter(|(_, p)| p.count > 0) {
+        let clash = t[..n * size].chunks_exact(size).any(|e| e[..16] != [0; 16] && l(e, 32) * unit < p.start + p.count && (l(e, 40) + 1) * unit > p.start);
+        if clash || p.start < l(&h, 40) * unit || p.start + p.count > (l(&h, 48) + 1) * unit {
+            return Err("lo spazio scelto non e' piu' libero");
+        }
+        let i = t[..n * size].chunks_exact(size).position(|e| e[..16] == [0; 16]).ok_or("la tabella delle partizioni e' piena")?;
+        entry(&mut t[i * size..(i + 1) * size], p, NAMES[k], unit);
+    }
+    let crc = crc32(&t[..n * size]);
+    let head = |me: u64, other: u64, at: u64| {
+        let mut h = h;
+        for (o, v) in [(24, me), (32, other), (72, at)] {
+            h[o..o + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        h[88..92].copy_from_slice(&crc.to_le_bytes());
+        h[16..20].fill(0);
+        let c = crc32(&h[..len]);
+        h[16..20].copy_from_slice(&c.to_le_bytes());
+        h
+    };
+    // Prima la copia in fondo: se salta la corrente una delle due e' sempre intera.
+    ide::write(d, (last - span) * unit, &t)?;
+    ide::write(d, last * unit, &head(last, 1, last - span))?;
+    ide::write(d, 2 * unit, &t)?;
+    ide::write(d, unit, &head(1, last, 2))
 }
 
 /// Adatta la partizione di avvio (cluster da 4 KiB, tutto allineato) a un disco con blocchi piu'
@@ -316,27 +469,12 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
     }
     put(0, 0, 0xEE, 1, last.min(0xFFFF_FFFF));
     (1..4).for_each(|i| put(i, 0, 0, 0, 0));
-    let names = ["Avvio", "Universal OS", "Dati", "Programmi"];
-    let id = |b: &mut [u8]| {
-        crate::random::fill(b);
-        b[7] = b[7] & 0x0F | 0x40;
-        b[8] = b[8] & 0x3F | 0x80;
-    };
     let mut table = vec![0u8; 128 * 128];
     for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.count > 0) {
-        let e = &mut table[i * 128..(i + 1) * 128];
-        e[..16].copy_from_slice(&match p.kind {
-            0xEF => ESP,
-            0x7F => OURS,
-            _ => BASIC,
-        });
-        id(&mut e[16..32]);
-        e[32..40].copy_from_slice(&(p.start / unit).to_le_bytes());
-        e[40..48].copy_from_slice(&((p.start + p.count) / unit - 1).to_le_bytes());
-        names[i].encode_utf16().enumerate().for_each(|(k, c)| e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()));
+        entry(&mut table[i * 128..(i + 1) * 128], p, NAMES[i], unit);
     }
     let mut disk_id = [0u8; 16];
-    id(&mut disk_id);
+    new_id(&mut disk_id);
     let head = |me: u64, other: u64, at: u64| {
         let mut h = [0u8; 512];
         h[..8].copy_from_slice(b"EFI PART");

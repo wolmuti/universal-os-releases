@@ -8,7 +8,7 @@
 //! Il sistema nuovo va nello slot non in uso, le applicazioni nella copia non in uso: la versione
 //! precedente resta sul disco.
 
-use crate::block::{BlockDev, Partition};
+use crate::block::{BlockDev, Area};
 use crate::install::{self, Slots};
 use crate::iso9660::Iso;
 use crate::lingua::{err, t};
@@ -152,7 +152,7 @@ struct Current {
     done: u64,
     /// Il kernel intero, oppure l'inizio delle applicazioni.
     ram: Vec<u8>,
-    dest: Option<Partition>,
+    dest: Option<Area>,
 }
 
 enum Reader {

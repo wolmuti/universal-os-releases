@@ -118,6 +118,14 @@ pub fn text() -> String {
     with(|l| l.iter().map(|u| format!("{}\t{}\t{}\t{}\t{}\t{}\n", u.uid, u.name, u.dir, u.admin as u8, u.salt, u.hash)).collect())
 }
 
+/// Come `text`, con il nome e la password scelti nell'installazione per il primo utente.
+pub fn text_with(name: &str, password: &str) -> Result<String, &'static str> {
+    let name = valid_name(name)?;
+    let (salt, hash) = hash_of(password);
+    let first = format!("{FIRST}\t{name}\tutente\t1\t{salt}\t{hash}\n");
+    Ok(with(|l| l.iter().filter(|u| u.uid != FIRST && u.name.to_lowercase() != name.to_lowercase()).fold(first, |s, u| s + &format!("{}\t{}\t{}\t{}\t{}\t{}\n", u.uid, u.name, u.dir, u.admin as u8, u.salt, u.hash))))
+}
+
 fn save() -> Result<(), &'static str> {
     let text = text();
     vfs::with(|v| {
@@ -127,7 +135,7 @@ fn save() -> Result<(), &'static str> {
     })
 }
 
-fn valid_name(name: &str) -> Result<String, &'static str> {
+pub fn valid_name(name: &str) -> Result<String, &'static str> {
     let n = name.trim();
     if n.is_empty() || n.chars().count() > 32 || n.contains(['\t', '\n', '/', ':']) {
         return Err("nome non valido");
@@ -168,8 +176,8 @@ pub fn add(name: &str, password: &str, admin: bool) -> Result<(), &'static str> 
     save()
 }
 
-fn set_hash(id: u32, password: &str) {
-    let (salt, hash) = if password.is_empty() {
+fn hash_of(password: &str) -> (String, String) {
+    if password.is_empty() {
         (String::new(), String::new())
     } else {
         let mut b = [0u8; 16];
@@ -177,7 +185,11 @@ fn set_hash(id: u32, password: &str) {
         let s = hex(&b);
         let h = digest(&s, password);
         (s, h)
-    };
+    }
+}
+
+fn set_hash(id: u32, password: &str) {
+    let (salt, hash) = hash_of(password);
     with(|l| {
         if let Some(u) = l.iter_mut().find(|u| u.uid == id) {
             (u.salt, u.hash) = (salt, hash);

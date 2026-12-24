@@ -58,12 +58,14 @@ mod e1000;
 mod negozio;
 mod net;
 mod pci;
+mod raid;
 mod random;
 mod http;
 mod html;
 mod pkg;
 mod binder;
 mod block;
+mod efi;
 mod elf;
 mod exfat;
 mod fat;
@@ -105,7 +107,7 @@ use core::fmt::Write;
 use lingua::t;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
-use limine::request::{
+use limine::request::{EfiMemmapRequest, EfiRequest,
     BootloaderInfoRequest, DateAtBootRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest,
     StackSizeRequest,
 };
@@ -150,6 +152,12 @@ static CMDLINE: ExecutableCmdlineRequest = ExecutableCmdlineRequest::new();
 #[used]
 #[unsafe(link_section = ".limine_requests")]
 static FIRMWARE: FirmwareTypeRequest = FirmwareTypeRequest::new();
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static EFI_TABLE: EfiRequest = EfiRequest::new();
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static EFI_MAP: EfiMemmapRequest = EfiMemmapRequest::new();
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -236,6 +244,12 @@ extern "C" fn kmain() -> ! {
     }
     let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
     *install::BOOT_SLOT.lock() = slot;
+    if let (Some(t), Some(m)) = (EFI_TABLE.response(), EFI_MAP.response()) {
+        if FIRMWARE.response().is_some_and(|r| r.firmware_type == firmware::FIRMWARE_TYPE_EFI64) {
+            let a = t.address as u64;
+            efi::init(if a >= hhdm { a - hhdm } else { a }, m.memmap(), m.desc_size as usize);
+        }
+    }
     *install::UEFI.lock() = FIRMWARE.response().is_some_and(|r| r.firmware_type != firmware::FIRMWARE_TYPE_X86BIOS);
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
@@ -328,6 +342,7 @@ fn banner() {
 
 pub fn reboot() -> ! {
     store::flush();
+    raid::stop();
     unsafe {
         let mut status = x86_64::instructions::port::Port::<u8>::new(0x64);
         for _ in 0..100_000 {

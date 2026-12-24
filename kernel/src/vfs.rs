@@ -92,36 +92,26 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
         v.cd = Some(iso);
     }
     if installed_slot {
-        // Il disco del sistema e' quello con la nostra partizione (tipo 0x7F).
-        let disks: Vec<_> = crate::ide::DRIVES.lock().iter().filter(|d| d.kind == crate::ide::Kind::Ata).cloned().collect();
-        let ours = disks.iter().find(|d| crate::block::read_table(d).map(|p| p[1].kind == 0x7F).unwrap_or(false)).cloned();
-        if let Some(disk) = ours.or_else(|| crate::ide::first(crate::ide::Kind::Ata)) {
-            if let Some(parts) = crate::block::read_table(&disk) {
-                let dev = |i: usize| -> Arc<dyn BlockDev> {
-                    Arc::new(crate::block::Partition { drive: disk.clone(), start: parts[i].start, count: parts[i].count })
-                };
-                if parts[0].count > 0 {
-                    v.boot = Fat::open(dev(0));
-                }
-                if parts[1].count > 0 {
-                    match Ufs::open(dev(1)) {
-                        Ok(fs) => {
-                            if fs.replayed > 0 {
-                                log.push(crate::tf!("Giornale: recuperati {} blocchi di una scrittura interrotta", "Journal: recovered {} blocks of an interrupted write", fs.replayed));
-                            }
-                            v.system = Some(fs);
+        if let Some([boot, system, data, _]) = crate::install::our_disk().as_ref().and_then(crate::install::volumes) {
+            v.boot = boot.and_then(Fat::open);
+            if let Some(dev) = system {
+                match Ufs::open(dev) {
+                    Ok(fs) => {
+                        if fs.replayed > 0 {
+                            log.push(crate::tf!("Giornale: recuperati {} blocchi di una scrittura interrotta", "Journal: recovered {} blocks of an interrupted write", fs.replayed));
                         }
-                        Err(e) => log.push(crate::tf!("Partizione di sistema non montata: {e}", "System partition not mounted: {e}")),
+                        v.system = Some(fs);
                     }
+                    Err(e) => log.push(crate::tf!("Partizione di sistema non montata: {e}", "System partition not mounted: {e}")),
                 }
-                if parts[2].count > 0 {
-                    match ExFat::open(dev(2)) {
-                        Ok(fs) => v.data = Some(fs),
-                        Err(e) => log.push(crate::tf!("Partizione dati non montata: {e}", "Data partition not mounted: {e}")),
-                    }
-                }
-                v.installed = v.boot.is_some() && v.system.is_some();
             }
+            if let Some(dev) = data {
+                match ExFat::open(dev) {
+                    Ok(fs) => v.data = Some(fs),
+                    Err(e) => log.push(crate::tf!("Partizione dati non montata: {e}", "Data partition not mounted: {e}")),
+                }
+            }
+            v.installed = v.boot.is_some() && v.system.is_some();
         }
     }
     if v.system.is_none() {

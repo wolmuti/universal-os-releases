@@ -13,17 +13,19 @@
 //! Lo stesso si puo' fare partendo dal CD di una versione nuova: i file restano. Vale anche per
 //! la 0.7, che dal proprio Aggiorna ora accetta solo aggiornamenti firmati.
 
-use crate::block::{self, BlockDev, MbrPart, Partition};
+use crate::block::{self, BlockDev, MbrPart, Partition, Area};
 use crate::exfat::{self, ExFat};
 use crate::lingua::{err, t};
 use crate::tf;
 use crate::ide::{self, Drive, Kind};
+use crate::raid;
 use crate::ufs::{self, Ufs};
 use crate::vfs;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
+use alloc::vec::Vec;
 use spin::Mutex;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -44,16 +46,105 @@ pub enum Step {
     Failed(String),
 }
 
+/// Dove si installa.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Tutto il disco, cancellando cio' che contiene.
+    Whole,
+    /// Accanto ad altri sistemi (solo UEFI, disco GPT): uno spazio libero, dopo aver tolto le partizioni in `remove`.
+    Beside { remove: Vec<usize>, start: u64, count: u64 },
+}
+
+#[derive(Clone)]
+pub struct Plan {
+    /// Piu' di uno solo con il RAID.
+    pub disks: Vec<Drive>,
+    pub level: Option<u8>,
+    pub place: Place,
+    /// Settori per il sistema e i programmi; il resto va ai dati.
+    pub system: Option<u64>,
+    /// Nome e password del primo utente.
+    pub user: Option<(String, String)>,
+}
+
+/// La partizione di avvio: 32 MiB, come la crea tools/mkdisk.py.
+const BOOT: u64 = 32 * MIB;
+const NO_PARTS: [MbrPart; 4] = [MbrPart { kind: 0, start: 0, count: 0 }; 4];
+
+impl Plan {
+    pub fn whole(d: Drive) -> Plan {
+        Plan { disks: vec![d], level: None, place: Place::Whole, system: None, user: None }
+    }
+
+    /// Le quattro partizioni, uguali su tutti i dischi.
+    pub fn layout(&self) -> Result<[MbrPart; 4], String> {
+        let small = |have: u64| tf!("lo spazio e' troppo piccolo ({} MiB, ne servono almeno 2048)", "not enough space ({} MiB, at least 2048 are needed)", have / MIB);
+        // Con UEFI la tabella e' GPT: va bene anche oltre 2 TB, e i Mac la preferiscono.
+        let gpt = *UEFI.lock();
+        let (start, end) = match &self.place {
+            Place::Beside { start, count, .. } => (*start, start + count),
+            Place::Whole => (MIB, self.disks.iter().map(|d| if gpt { d.sectors - 34 * (d.block as u64 / 512).max(1) } else { d.sectors.min(0xFFFF_FFFF) - 34 }).min().ok_or("disco assente")?),
+        };
+        if end < start + 2000 * MIB {
+            return Err(small(end.saturating_sub(start)));
+        }
+        // Con il RAID ogni disco tiene una parte, piu' un MiB per l'intestazione.
+        let cols = raid::capacity(self.level.unwrap_or(1), self.disks.len(), 1);
+        let head = if self.level.is_some() { MIB } else { 0 };
+        let each = |total: u64| total.div_ceil(cols).div_ceil(MIB) * MIB + head;
+        let app_start = start + BOOT;
+        let avail = (end - app_start) / MIB * MIB;
+        // Applicazioni: posto per due versioni, con margine perche' crescano.
+        let app = cd_apps().map(|e| each((e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB).max(32) * MIB * 2)).unwrap_or(0);
+        let app = if avail * cols > app * cols + 1536 * MIB { app } else { 0 };
+        let avail = avail - app;
+        // I programmi dello Store stanno qui: a questa parte tocca meta' del disco.
+        let half = (avail / 2).min(65536 * MIB / cols);
+        let sys = self.system.map(each).unwrap_or(half).clamp(256 * MIB, avail - 256 * MIB) / MIB * MIB;
+        let part = |kind: u8, start: u64, count: u64| MbrPart { kind: if count > 0 { kind } else { 0 }, start, count };
+        // 0x7F: partizione per sistemi sperimentali; 0x07: exFAT/NTFS; 0xFD: RAID di Linux.
+        Ok([
+            part(if gpt { 0xEF } else { 0x0E }, start, BOOT),
+            part(0x7F, app_start + app, sys),
+            part(if self.level.is_some() { 0xFD } else { 7 }, app_start + app + sys, avail - sys),
+            part(0x7F, app_start, app),
+        ])
+    }
+
+    /// Spazio utile per il sistema e per i dati, in byte.
+    pub fn sizes(&self) -> Result<(u64, u64), String> {
+        let l = self.layout()?;
+        let cols = raid::capacity(self.level.unwrap_or(1), self.disks.len(), 1);
+        let head = if self.level.is_some() { MIB } else { 0 };
+        Ok(((l[1].count - head) * cols * 512, (l[2].count - head) * cols * 512))
+    }
+
+    fn check(&self) -> Result<(), String> {
+        for d in &self.disks {
+            usable(d)?;
+        }
+        if self.disks.is_empty() || self.level.is_some() != (self.disks.len() > 1) || self.level.is_some_and(|l| !raid::fits(l, self.disks.len())) {
+            return Err(String::from("numero di dischi non adatto a questo RAID"));
+        }
+        if self.place != Place::Whole && (self.level.is_some() || !*UEFI.lock()) {
+            return Err(String::from("accanto ad altri sistemi si installa solo con UEFI e senza RAID"));
+        }
+        self.layout().map(|_| ())
+    }
+}
+
 pub struct Installer {
     pub step: Step,
     disk: Option<Drive>,
+    plan: Option<Plan>,
+    parts: [MbrPart; 4],
     image: Option<crate::iso9660::Entry>,
     apps: Option<crate::iso9660::Entry>,
     /// Aggiornamento dal CD: in quale meta' vanno le applicazioni.
     half: Option<u64>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None, half: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, plan: None, parts: NO_PARTS, image: None, apps: None, half: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -65,9 +156,9 @@ pub static UEFI: Mutex<bool> = Mutex::new(false);
 static TARGET: Mutex<Option<usize>> = Mutex::new(None);
 
 /// I dischi su cui si puo' installare: non quello da cui siamo partiti. Prima quelli interni.
-pub fn targets() -> alloc::vec::Vec<Drive> {
+pub fn targets() -> Vec<Drive> {
     let boot = vfs::boot_cd();
-    let mut l: alloc::vec::Vec<Drive> = ide::DRIVES.lock().iter().filter(|d| d.kind == Kind::Ata && Some(d.id) != boot).cloned().collect();
+    let mut l: Vec<Drive> = ide::DRIVES.lock().iter().filter(|d| d.kind == Kind::Ata && Some(d.id) != boot).cloned().collect();
     l.sort_by_key(|d| d.usb.is_some());
     l
 }
@@ -84,13 +175,21 @@ pub fn target_disk() -> Option<Drive> {
 }
 
 pub fn can_install() -> Result<Drive, String> {
-    let d = target_disk().ok_or_else(|| {
+    let d = target_disk().ok_or_else(no_disk)?;
+    usable(&d)?;
+    Ok(d)
+}
+
+fn no_disk() -> String {
         // Molti portatili tengono i dischi NVMe dietro il RAID di Intel (RST, VMD).
         if crate::pci::scan().iter().any(|d| d.vendor == 0x8086 && d.class == 1 && d.subclass == 4) {
             return String::from(t("nessun disco trovato: questo computer usa la modalità RAID di Intel (RST o VMD). Nelle impostazioni del BIOS scegli AHCI. Se c'è Windows, prima cerca come farlo senza bloccarne l'avvio", "no disk found: this computer uses Intel RAID mode (RST or VMD). Choose AHCI in the BIOS settings. If Windows is there, first look up how to do it without breaking its startup"));
         }
         String::from("nessun disco trovato")
-    })?;
+}
+
+/// Questo disco va bene?
+pub fn usable(d: &Drive) -> Result<(), String> {
     if d.block > 512 && (!*UEFI.lock() || d.block > 4096) {
         // Il BIOS sa leggere solo settori da 512 byte.
         return Err(tf!("il disco {} usa blocchi da {} byte: per avviare il sistema da qui serve l'avvio UEFI, non BIOS", "disk {} uses {}-byte blocks: starting the system from it needs UEFI, not BIOS", d.model, d.block));
@@ -102,7 +201,7 @@ pub fn can_install() -> Result<Drive, String> {
     if !ok {
         return Err(String::from("il CD o la chiavetta di installazione non c'e'"));
     }
-    Ok(d)
+    Ok(())
 }
 
 fn cd_apps() -> Option<crate::iso9660::Entry> {
@@ -127,8 +226,8 @@ pub fn start_upgrade() {
         let (d, _) = installed_version().ok_or("nessun Universal OS su questo disco")?;
         let s = read_slots_of(&d).ok_or("slots.txt mancante")?;
         let apps = cd_apps().ok_or("il CD o la chiavetta di installazione non c'e'")?;
-        let p = block::read_table(&d).ok_or("tabella delle partizioni non valida")?[3];
-        if (apps.size as u64).div_ceil(512) > p.count / 2 {
+        let p = apps_of(&d).ok_or("tabella delle partizioni non valida")?;
+        if (apps.size as u64).div_ceil(512) > p.sectors() / 2 {
             return Err("sul disco manca il posto per lo strato dei programmi: serve reinstallare");
         }
         let used = if s.active == 'a' { s.app_a } else { s.app_b };
@@ -160,20 +259,37 @@ fn upgrade_kernel(disk: &Drive, half: u64) -> Result<(), &'static str> {
     write_config(&fat, &s)
 }
 
-pub fn start() {
+pub fn start(plan: Plan) {
+    let ready = plan.check().and_then(|_| plan.layout());
     let mut ins = INSTALLER.lock();
     ins.half = None;
-    match can_install() {
-        Ok(d) => {
+    match ready {
+        Ok(parts) => {
             let img = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")));
             let total = img.as_ref().map(|e| e.size as u64).unwrap_or(0);
-            ins.disk = Some(d);
+            raid::forget();
+            plan.disks.iter().for_each(|d| crate::esterni::leave(d.id));
+            ins.disk = plan.disks.first().cloned();
             ins.image = img;
-            ins.apps = cd_apps();
-            ins.step = Step::Copying { done: 0, total };
+            ins.apps = cd_apps().filter(|_| parts[3].count > 0);
+            // Accanto ad altri sistemi si salta la tabella delle partizioni dell'immagine.
+            let done = if plan.place == Place::Whole { 0 } else { MIB * 512 };
+            (ins.parts, ins.plan) = (parts, Some(plan));
+            ins.step = Step::Copying { done, total };
         }
         Err(e) => ins.step = Step::Failed(e),
     }
+}
+
+/// Dopo un errore si puo' ricominciare.
+pub fn reset() {
+    let mut ins = INSTALLER.lock();
+    if matches!(ins.step, Step::Failed(_)) {
+        ins.step = Step::Idle;
+    }
+}
+pub fn working() -> bool {
+    !matches!(INSTALLER.lock().step, Step::Idle)
 }
 
 /// Un passo di lavoro: chiamato dal ciclo principale, cosi' l'interfaccia resta reattiva.
@@ -194,48 +310,51 @@ pub fn tick() -> bool {
                 let img = ins.image.clone().ok_or("immagine assente")?;
                 vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(&img, done, &mut buf))?;
                 buf.resize((n as usize).div_ceil(512) * 512, 0);
-                ide::write(&disk, done / 512, &buf)?;
+                let plan = ins.plan.as_ref().ok_or("disco assente")?;
+                for d in &plan.disks {
+                    ide::write(d, done / 512 - MIB + if plan.place == Place::Whole { MIB } else { ins.parts[0].start }, &buf)?;
+                }
                 let done = done + n;
                 Ok(if done >= total { Step::Partitioning } else { Step::Copying { done, total } })
             }
             Step::Partitioning => {
-                let p1 = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[0];
-                let sys_start = (p1.start + p1.count).div_ceil(MIB) * MIB;
-                // Con UEFI la tabella e' GPT: va bene anche oltre 2 TB, e i Mac la preferiscono.
-                let gpt = *UEFI.lock();
-                let end = if gpt { disk.sectors - 34 * (disk.block as u64 / 512).max(1) } else { disk.sectors.min(0xFFFF_FFFF) - 34 };
-                let avail = end - sys_start;
-                // Applicazioni: posto per due versioni, con margine perche' crescano.
-                let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB).map(|x| x.max(32 * MIB) * 2).unwrap_or(0);
-                let app = if avail > app + 1536 * MIB { app } else { 0 };
-                if app == 0 {
-                    ins.apps = None;
+                let plan = ins.plan.as_ref().ok_or("disco assente")?;
+                for d in &plan.disks {
+                    if d.block > 512 {
+                        block::enlarge_sectors(d, ins.parts[0].start)?;
+                    }
+                    match &plan.place {
+                        Place::Whole => block::write_table(d, &ins.parts, *UEFI.lock())?,
+                        Place::Beside { remove, .. } => {
+                            let mut b = [0u8; 512];
+                            ide::read(d, ins.parts[0].start, &mut b)?;
+                            b[28..32].copy_from_slice(&((ins.parts[0].start / (d.block as u64 / 512).max(1)) as u32).to_le_bytes());
+                            ide::write(d, ins.parts[0].start, &b)?;
+                            block::edit_gpt(d, remove, &ins.parts)?;
+                        }
+                    }
                 }
-                let app_start = sys_start;
-                let avail = avail - app;
-                let sys_start = app_start + app;
-                // I programmi dello Store stanno qui: a questa parte tocca meta' del disco.
-                let sys_len = ((avail / 2).clamp(256 * MIB, 65536 * MIB) / MIB) * MIB;
-                let data_start = sys_start + sys_len;
-                let data_len = (end - data_start) / MIB * MIB;
-                let part = |kind: u8, start: u64, count: u64| MbrPart { kind, start, count };
-                let app = if app > 0 { part(0x7F, app_start, app) } else { part(0, 0, 0) };
-                if disk.block > 512 {
-                    block::enlarge_sectors(&disk, p1.start)?;
+                if let Some(level) = plan.level {
+                    for i in (1..4).filter(|i| ins.parts[*i].count > 0) {
+                        let p = &ins.parts[i];
+                        raid::create(level, block::NAMES[i], plan.disks.iter().map(|d| Partition { drive: d.clone(), start: p.start, count: p.count }).collect())?;
+                    }
                 }
-                // 0x7F: partizione per sistemi sperimentali; 0x07: exFAT/NTFS.
-                block::write_table(&disk, &[p1, part(0x7F, sys_start, sys_len), part(7, data_start, data_len), app], gpt)?;
                 Ok(Step::FormatSystem)
             }
             Step::FormatSystem => {
-                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[1];
-                let dev: Arc<dyn BlockDev> = Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count });
+                let [_, dev, ..] = volumes(&disk).ok_or(TABLE)?;
+                let dev = dev.ok_or(TABLE)?;
                 Ufs::format(dev.clone(), ufs::ROOT_CRED)?;
                 let mut fs = Ufs::open(dev)?;
                 vfs::populate_system(&mut fs)?;
                 // Lingua, tastiera e aspetto scelti durante la prova.
                 fs.write("/config/impostazioni.txt", ufs::ROOT_CRED, crate::settings::text().as_bytes())?;
-                fs.write("/config/utenti.txt", ufs::ROOT_CRED, crate::utenti::text().as_bytes())?;
+                let users = match ins.plan.as_ref().and_then(|p| p.user.as_ref()) {
+                    Some((name, password)) => crate::utenti::text_with(name, password)?,
+                    None => crate::utenti::text(),
+                };
+                fs.write("/config/utenti.txt", ufs::ROOT_CRED, users.as_bytes())?;
                 fs.chmod("/config/utenti.txt", 0o600, ufs::ROOT_CRED)?;
                 // Copia il deposito di pacchetti del CD, cosi' resta disponibile senza CD.
                 if let Ok(index) = vfs::with(|v| v.read("/cd/pacchetti/indice.txt")) {
@@ -252,20 +371,22 @@ pub fn tick() -> bool {
                 Ok(Step::FormatData)
             }
             Step::FormatData => {
-                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[2];
-                let dev: Arc<dyn BlockDev> = Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count });
-                exfat::format(&*dev, "DATI", disk.block)?;
+                let [_, _, dev, _] = volumes(&disk).ok_or(TABLE)?;
+                let dev = dev.ok_or(TABLE)?;
+                let block = ins.plan.as_ref().and_then(|p| p.disks.iter().map(|d| d.block).max()).unwrap_or(512);
+                exfat::format(&*dev, "DATI", block)?;
                 let mut fs = ExFat::open(dev)?;
                 vfs::populate_data(&mut fs)?;
                 Ok(match &ins.apps {
                     Some(e) => Step::Apps { done: 0, total: e.size as u64 },
-                    None => Step::Done,
+                    None => finish(&ins)?,
                 })
             }
             Step::Apps { done, total } => {
-                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[3];
-                let start = p.start + ins.half.unwrap_or(0) * (p.count / 2);
-                if total.div_ceil(512) > p.count / 2 {
+                let dev = apps_of(&disk).ok_or(TABLE)?;
+                let half = dev.sectors() / 2;
+                let start = ins.half.unwrap_or(0) * half;
+                if total.div_ceil(512) > half {
                     return Err("la partizione delle applicazioni e' troppo piccola");
                 }
                 let img = ins.apps.clone().ok_or("applicazioni assenti")?;
@@ -274,10 +395,10 @@ pub fn tick() -> bool {
                 let copy = |at: u64, n: u64| -> Result<(), &'static str> {
                     let mut buf = vec![0u8; (n as usize).div_ceil(2048) * 2048];
                     vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(&img, at, &mut buf))?;
-                    ide::write(&disk, start + at / 512, &buf)
+                    dev.write(start + at / 512, &buf)
                 };
                 if done == 0 {
-                    ide::write(&disk, start, &[0u8; 4096])?;
+                    dev.write(start, &[0u8; 4096])?;
                     return Ok(Step::Apps { done: HEAD.min(total), total });
                 }
                 if done < total {
@@ -292,10 +413,11 @@ pub fn tick() -> bool {
                 let mut s = read_slots_of(&disk).ok_or("slots.txt mancante")?;
                 (s.app_a, s.app_b) = (Some(0), Some(0));
                 write_config_of(&disk, &s)?;
-                Ok(Step::Done)
+                finish(&ins)
             }
             Step::Upgrade => {
                 upgrade_kernel(&disk, ins.half.ok_or("disco assente")?)?;
+                raid::stop();
                 Ok(Step::Done)
             }
             s => Ok(s),
@@ -307,6 +429,27 @@ pub fn tick() -> bool {
         Err(e) => Step::Failed(e),
     };
     busy
+}
+
+const TABLE: &str = "tabella delle partizioni non valida";
+
+/// Ultimo passo: con UEFI il firmware deve sapere da dove partire.
+fn finish(ins: &Installer) -> Result<Step, &'static str> {
+    raid::stop();
+    if *UEFI.lock() {
+        let plan = ins.plan.as_ref().ok_or("disco assente")?;
+        // L'ultimo inserito va per primo: il disco scelto per primo.
+        for d in plan.disks.iter().rev() {
+            let unit = (d.block as u64 / 512).max(1);
+            let l = block::read_gpt(d).ok_or(TABLE)?;
+            let Some((i, g)) = l.iter().enumerate().find(|(_, g)| g.start == ins.parts[0].start) else { continue };
+            // Molti firmware partono anche senza: un rifiuto non blocca l'installazione.
+            if let Err(e) = crate::efi::add_boot_entry(i as u32 + 1, g.start / unit, g.count / unit, &g.id) {
+                crate::serial_log(format_args!("[installa] voce di avvio: {e}"));
+            }
+        }
+    }
+    Ok(Step::Done)
 }
 
 pub fn progress_text() -> Option<(String, u32)> {
@@ -362,8 +505,79 @@ pub fn read_slots() -> Option<Slots> {
 }
 
 fn boot_of(disk: &Drive) -> Option<crate::fat::Fat> {
-    let p = block::read_table(disk)?[0];
-    crate::fat::Fat::open(Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count }))
+    let [boot, ..] = volumes(disk)?;
+    crate::fat::Fat::open(boot?)
+}
+
+fn ata() -> Vec<Drive> {
+    ide::DRIVES.lock().iter().filter(|d| d.kind == Kind::Ata).cloned().collect()
+}
+
+/// Avvio, sistema, dati e programmi dell'installazione su questo disco; con il RAID anche sugli altri.
+pub fn volumes(d: &Drive) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
+    let l = block::read_table(d)?;
+    let part = |d: &Drive, p: &MbrPart| Partition { drive: d.clone(), start: p.start, count: p.count };
+    let all = || ata().iter().filter_map(|d| Some((d.clone(), block::read_table(d)?))).flat_map(|(d, l)| (1..4).filter(|i| l[*i].count > 0).map(|i| part(&d, &l[i])).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let mut out: [Option<Arc<dyn BlockDev>>; 4] = [None, None, None, None];
+    let mut group = false;
+    for i in 1..4 {
+        if l[i].count == 0 {
+            continue;
+        }
+        let p = part(d, &l[i]);
+        out[i] = match raid::of(&p, all) {
+            None => Some(Arc::new(p)),
+            Some(Ok(r)) => {
+                group = true;
+                Some(r)
+            }
+            Some(Err(e)) => {
+                crate::serial_log(format_args!("[raid] {e}"));
+                None
+            }
+        };
+    }
+    // Ogni disco del RAID ha la sua copia dell'avvio: si aggiornano tutte.
+    let boots = if group { ata().iter().filter(|x| raid::uses(x.id)).filter_map(|x| Some(part(x, &block::read_table(x)?[0]))).filter(|p| p.count > 0).collect() } else { vec![part(d, &l[0])] };
+    if l[0].count > 0 && !boots.is_empty() {
+        out[0] = Some(Arc::new(raid::Mirror(boots)));
+    }
+    Some(out)
+}
+
+fn apps_of(d: &Drive) -> Option<Arc<dyn BlockDev>> {
+    let [_, _, _, apps] = volumes(d)?;
+    apps
+}
+
+/// Le partizioni del sistema in uso, che non vanno mostrate tra i dischi esterni.
+pub fn hidden(d: &Drive) -> Vec<u64> {
+    if our_disk().is_some_and(|o| o.id == d.id) || raid::uses(d.id) { block::read_table(d).map(|l| l.iter().map(|p| p.start).collect()).unwrap_or_default() } else { Vec::new() }
+}
+
+/// Un disco vuoto prende il posto di quello che manca nel RAID. Cancella il suo contenuto.
+pub fn repair(new: &Drive) -> Result<(), String> {
+    usable_size(new)?;
+    let from = our_disk().ok_or("disco assente")?;
+    let l = block::read_table(&from).ok_or(TABLE)?;
+    let end = l.iter().map(|p| p.start + p.count).max().unwrap_or(0);
+    if new.block != from.block {
+        return Err(String::from("il disco nuovo usa blocchi di misura diversa"));
+    }
+    if new.sectors < end + 34 * (new.block as u64 / 512).max(1) {
+        return Err(String::from("il disco nuovo e' troppo piccolo"));
+    }
+    crate::esterni::leave(new.id);
+    raid::clone_start(&from, new, l[0].start + l[0].count)?;
+    block::write_table(new, &l, block::read_mbr(&from).is_some_and(|m| m[0].kind == 0xEE))?;
+    raid::replace(|r| (1..4).find(|i| r.named(block::NAMES[*i])).map(|i| Partition { drive: new.clone(), start: l[i].start, count: l[i].count }))?;
+    // Da ora anche l'avvio si scrive su tutti i dischi.
+    let boot = volumes(&from).and_then(|[b, ..]| b).and_then(crate::fat::Fat::open);
+    vfs::with(|v| v.boot = boot.or(v.boot.take()));
+    Ok(())
+}
+fn usable_size(d: &Drive) -> Result<(), String> {
+    if targets().iter().any(|t| t.id == d.id) && !raid::uses(d.id) { Ok(()) } else { Err(String::from("disco non adatto")) }
 }
 
 fn read_slots_of(disk: &Drive) -> Option<Slots> {
@@ -395,13 +609,13 @@ pub fn apps_half(slot: char) -> Option<u64> {
 }
 
 /// Una delle due meta' della partizione delle applicazioni.
-pub fn half(i: u64) -> Option<Partition> {
-    let drive = our_disk()?;
-    let p = block::read_table(&drive)?[3];
-    (p.count > 0).then(|| Partition { start: p.start + i * (p.count / 2), count: p.count / 2, drive })
+pub fn half(i: u64) -> Option<Area> {
+    let dev = apps_of(&our_disk()?)?;
+    let count = dev.sectors() / 2;
+    Some(Area { start: i * count, count, dev })
 }
 
-fn pad(mut text: String, size: usize) -> alloc::vec::Vec<u8> {
+fn pad(mut text: String, size: usize) -> Vec<u8> {
     // Riempie con una riga di commento fino alla dimensione fissa del file.
     if text.len() + 2 <= size {
         text.push('#');
@@ -429,13 +643,16 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
         "" => String::new(),
         r => format!("    resolution: {r}\n"),
     };
-    let conf = format!(
+    let mut conf = format!(
         "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS by wolmuti - beta, solo per studio e test / for study and testing only\n\n/Universal OS {} beta (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Universal OS {} beta (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
         s.a,
         tag('a'),
         s.b,
         tag('b')
     );
+    for (name, id, file) in others() {
+        conf += &format!("\n/{name}\n    protocol: efi\n    path: guid({id}):{file}\n");
+    }
     let mut slots = format!("attivo={}\na={}\nb={}\n", s.active, s.a, s.b);
     for (k, h) in [("appa", s.app_a), ("appb", s.app_b)] {
         if let Some(h) = h {
@@ -448,6 +665,42 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     fat.overwrite(&c, &pad(conf, c.size as usize))
 }
 
+/// Gli altri sistemi avviabili con UEFI, da mettere nel menu: nome, partizione, file.
+fn others() -> Vec<(&'static str, String, &'static str)> {
+    const KNOWN: [(&str, &str); 9] = [
+        ("Windows", "/EFI/Microsoft/Boot/bootmgfw.efi"),
+        ("Ubuntu", "/EFI/ubuntu/shimx64.efi"),
+        ("Debian", "/EFI/debian/shimx64.efi"),
+        ("Fedora", "/EFI/fedora/shimx64.efi"),
+        ("openSUSE", "/EFI/opensuse/shim.efi"),
+        ("Linux Mint", "/EFI/linuxmint/shimx64.efi"),
+        ("Arch Linux", "/EFI/arch/grubx64.efi"),
+        ("Linux", "/EFI/systemd/systemd-bootx64.efi"),
+        ("macOS", "/System/Library/CoreServices/boot.efi"),
+    ];
+    let mut out: Vec<(&str, String, &str)> = Vec::new();
+    if !*UEFI.lock() {
+        return out;
+    }
+    for d in ata().iter().filter(|d| d.usb.is_none()) {
+        for g in block::read_gpt(d).unwrap_or_default() {
+            if g.count == 0 || block::describe(&g.guid).1 != "Boot (EFI)" || g.name == block::NAMES[0] {
+                continue;
+            }
+            let Some(f) = crate::fat::Fat::open(Arc::new(Partition { drive: d.clone(), start: g.start, count: g.count })) else { continue };
+            for (name, file) in KNOWN {
+                if out.len() < 4 && f.find(file).is_some() {
+                    let i = &g.id;
+                    let hex = |r: &[u8]| r.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                    let id = format!("{}-{}-{}-{}-{}", hex(&[i[3], i[2], i[1], i[0]]), hex(&[i[5], i[4]]), hex(&[i[7], i[6]]), hex(&i[8..10]), hex(&i[10..]));
+                    out.push((name, id, file));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn ours(d: &Drive) -> bool {
     d.kind == Kind::Ata && block::read_table(d).is_some_and(|p| p[1].kind == 0x7F)
 }
@@ -455,7 +708,8 @@ fn ours(d: &Drive) -> bool {
 pub fn our_disk() -> Option<Drive> {
     let disks = ide::DRIVES.lock().clone();
     let want = *TARGET.lock();
-    disks.iter().find(|d| Some(d.id) == want && ours(d)).or_else(|| disks.iter().find(|d| ours(d))).cloned()
+    // Con il RAID vale un disco ancora nel gruppo.
+    disks.iter().find(|d| Some(d.id) == want && ours(d)).or_else(|| disks.iter().find(|d| ours(d) && raid::uses(d.id))).or_else(|| disks.iter().find(|d| ours(d))).cloned()
 }
 
 /// Scrive un kernel nuovo nello slot non in uso e lo rilegge. Restituisce lo slot.

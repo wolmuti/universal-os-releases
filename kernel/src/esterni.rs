@@ -68,14 +68,14 @@ pub fn tick() -> Option<Vec<String>> {
     let here = |id: usize| drives.iter().any(|d| d.id == id);
     ALL.lock().retain(|i| here(i.drive));
     SEEN.lock().retain(|i| here(*i));
-    let ours = crate::install::our_disk().filter(|_| crate::vfs::with(|v| v.installed)).map(|d| d.id);
+    let installed = crate::vfs::with(|v| v.installed);
     let boot = crate::vfs::boot_cd();
-    for d in drives.iter().filter(|d| Some(d.id) != ours && Some(d.id) != boot) {
+    for d in drives.iter().filter(|d| Some(d.id) != boot) {
         if SEEN.lock().contains(&d.id) {
             continue;
         }
         SEEN.lock().push(d.id);
-        for (label, fs) in volumes(d) {
+        for (label, fs) in volumes(d, &if installed { crate::install::hidden(d) } else { Vec::new() }) {
             let mut all = ALL.lock();
             let clean: String = label.chars().map(|c| if c == '/' || c.is_control() { '_' } else { c }).collect();
             let base = match clean.trim() {
@@ -94,6 +94,12 @@ pub fn tick() -> Option<Vec<String>> {
     TURN.fetch_add(1, Ordering::Relaxed);
     crate::vfs::touch();
     Some(fresh)
+}
+
+/// Il disco sta per essere cancellato: i suoi file non si vedono piu'.
+pub fn leave(id: usize) {
+    ALL.lock().retain(|i| i.drive != id);
+    TURN.fetch_add(1, Ordering::Relaxed);
 }
 
 fn size_text(fs: &Fs) -> String {
@@ -132,7 +138,7 @@ fn probe(dev: Arc<dyn BlockDev>) -> Option<(String, Fs)> {
     Ext4::open(dev).map(|f| (f.label.clone(), Fs::Ext(Arc::new(f))))
 }
 
-fn volumes(d: &Drive) -> Vec<(String, Fs)> {
+fn volumes(d: &Drive, hide: &[u64]) -> Vec<(String, Fs)> {
     if d.kind == Kind::Atapi {
         return Iso::open(d.clone()).map(|i| (i.label.clone(), Fs::Iso(i))).into_iter().collect();
     }
@@ -145,7 +151,7 @@ fn volumes(d: &Drive) -> Vec<(String, Fs)> {
     if let Some(v) = probe(whole) {
         return alloc::vec![v];
     }
-    parts(d).into_iter().filter_map(|(s, n)| probe(part(s, n))).collect()
+    parts(d).into_iter().filter(|(s, _)| !hide.contains(s)).filter_map(|(s, n)| probe(part(s, n))).collect()
 }
 
 /// Le partizioni di un disco (GPT o MBR, anche dentro la partizione estesa).

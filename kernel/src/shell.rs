@@ -228,6 +228,7 @@ pub fn pulse() {
     crate::net::poll();
     crate::audio::tick();
     crate::store::tick();
+    crate::raid::tick();
     crate::smb::tick();
     crate::condividi::tick();
     crate::ospite::tick();
@@ -601,8 +602,8 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
             Err(e) => err(&e),
             Ok(d) if arg == "conferma" => {
-                say!("Installo su {} ({} MiB)...", "Installing on {} ({} MiB)...", d.model, d.sectors / 2048);
-                crate::install::start();
+                say!("Installo su {} ({} MiB)...", "Installing on {} ({} MiB)...", d.model.clone(), d.sectors / 2048);
+                crate::install::start(crate::install::Plan::whole(d));
                 install_progress();
             }
             Ok(d) => {
@@ -1097,6 +1098,7 @@ fn colors() {
 pub fn shutdown() {
     say!("Salvo i dati e spengo...", "Saving data and shutting down...");
     crate::store::flush();
+    crate::raid::stop();
     crate::acpi::power_off();
     unsafe {
         Port::<u16>::new(0x604).write(0x2000); // QEMU

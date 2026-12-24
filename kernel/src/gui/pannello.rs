@@ -22,7 +22,6 @@ pub enum Pa {
     Run(usize),
     Uninstall(usize),
     Unhide(usize),
-    Disk(usize),
     Auto(usize),
     Grant(usize, usize),
     Forget(usize),
@@ -579,46 +578,37 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     y += 8;
     y = heading(c, x, y, t("Installazione", "Installation"));
     if installed {
-        sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK());
+        y = sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK());
+        raid_state(c, hits, st, x, y, maxw);
         return;
     }
     y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD o dalla chiavetta: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD or USB stick: what you save stays in memory and is lost at shutdown."), None)], C_WARN());
-    let Some(d) = install::target_disk() else {
-        sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM());
-        return;
-    };
     if let Some((text, pct)) = install::progress_text() {
         y = sentence(c, hits, x, y, maxw, &[(&text, None)], if pct == 0 { C_ERR() } else if pct == 100 { C_OK() } else { C_TEXT() });
-        if pct > 0 && pct < 100 {
-            c.round_rect(x, y, maxw, 10, 5, C_BORDER());
-            c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
-        }
-        if pct == 100 {
-            button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
-        }
-    } else if st.confirm {
-        y = sentence(c, hits, x, y, maxw, &[(&tf!("Tutto il contenuto di {} ({}) verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on {} ({}) will be erased, including other systems and their documents.", d.model.trim(), human(d.sectors * 512)), None)], C_WARN());
-        y = sentence(c, hits, x, y, maxw, &[(t("Questa è una versione beta, solo per studio e test, senza garanzia: può perdere dati o smettere di funzionare. Installandola accetti l'", "This is a beta version, for study and testing only, without warranty: it may lose data or stop working. By installing it you accept the "), None), (t("avviso legale", "legal notice"), Some(Action::Page("about:avviso"))), (".", None)], C_TEXT());
-        let bw = button(c, hits, x, y, t("Accetto, installa", "I accept, install"), Action::InstallYes, true);
-        button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
-    } else {
-        if let Some((_, v)) = install::installed_version() {
-            y = sentence(c, hits, x, y, maxw, &[(&tf!("Sul disco c'è già Universal OS {}. Puoi portarlo alla {} tenendo documenti, impostazioni e utenti. I programmi Linux si riprendono poi dallo Store; la versione vecchia resta nel menu di avvio.", "Universal OS {} is already on the disk. You can bring it to {} and keep documents, settings and users. Linux programs then come from the Store; the old version stays in the boot menu.", v, install::VERSION), None)], C_TEXT());
-            button(c, hits, x, y, t("Aggiorna il sistema sul disco", "Update the system on the disk"), Action::UpgradeDisk, true);
-            y += 44;
-            y = sentence(c, hits, x, y, maxw, &[(t("Oppure cancella tutto e installa da capo:", "Or erase everything and install from scratch:"), None)], C_DIM());
-        }
-        // Con piu' dischi si tocca quello giusto.
-        let all = install::targets();
-        if all.len() > 1 {
-            for k in all.iter().take(5) {
-                let what = format!("{} {}, {}", k.bus_name(), k.model.trim(), human(k.sectors * 512));
-                y = sentence(c, hits, x, y, maxw, &if k.id == d.id { [(what.as_str(), None), (t(" (scelto)", " (chosen)"), None)] } else { [(what.as_str(), Some(Action::Panel(Pa::Disk(k.id)))), ("", None)] }, C_TEXT());
+    }
+    button(c, hits, x, y + 6, t("Installa Universal OS", "Install Universal OS"), Action::HelloInstall, true);
+}
+
+/// Lo stato del RAID e, se manca un disco, con che cosa sostituirlo.
+fn raid_state(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32, maxw: i32) {
+    let Some(r) = crate::raid::report() else { return };
+    let mut y = heading(c, x, y + 8, "RAID");
+    y = fact(c, x, y, maxw, &tf!("Livello {}", "Level {}", r.level), &tf!("a posto {} di {} dischi", "{} of {} disks healthy", r.alive, r.disks));
+    if let Some(p) = r.sync {
+        y = sentence(c, hits, x, y, maxw, &[(&tf!("Riallineo le copie: {}%. Puoi usare il computer.", "Aligning the copies: {}%. You can use the computer.", p), None)], C_TEXT());
+    } else if r.alive < r.disks {
+        y = sentence(c, hits, x, y, maxw, &[(t("Un disco non risponde più. I dati sono salvi, ma un altro guasto li farebbe perdere: spegni, sostituisci il disco e torna qui.", "A disk no longer responds. Your data is safe, but another failure would lose it: shut down, replace the disk and come back here."), None)], C_WARN());
+        // Un disco non ancora nel gruppo.
+        if let Some(d) = install::targets().iter().find(|d| !crate::raid::uses(d.id) && d.usb.is_none()) {
+            let what = format!("{}, {}", d.model.trim(), human(d.sectors * 512));
+            if st.confirm {
+                y = sentence(c, hits, x, y, maxw, &[(&tf!("Tutto il contenuto di {} verrà cancellato.", "Everything on {} will be erased.", what), None)], C_WARN());
+                let bw = button(c, hits, x, y, t("Cancella e aggiungi", "Erase and add"), Action::Setup(installa::Su::Repair(d.id)), true);
+                button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::DiskAsk(false), false);
+            } else {
+                button(c, hits, x, y, &tf!("Aggiungi {} al RAID", "Add {} to the RAID", what), Action::DiskAsk(true), true);
             }
-            y += 6;
         }
-        y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT());
-        button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, install::installed_version().is_none());
     }
 }
 
@@ -855,7 +845,6 @@ impl Gui {
         match a {
             Pa::Section(i) => self.panel_section(i),
             Pa::Lock => self.lock(),
-            Pa::Disk(id) => install::choose(id),
             Pa::Logout => {
                 let mut d = Dialog::new(What::Logout, t("Esci", "Sign out"), t("I programmi aperti si chiudono. I documenti non salvati si perdono.", "Open programs will close. Unsaved documents will be lost."));
                 d.buttons = alloc::vec![String::from(t("Esci", "Sign out")), cancel()];
