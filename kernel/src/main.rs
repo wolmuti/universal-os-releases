@@ -14,6 +14,7 @@ mod ahci;
 mod android;
 mod audio;
 mod backup;
+mod cavi;
 mod cavo;
 mod cerca;
 mod comandi;

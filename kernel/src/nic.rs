@@ -80,13 +80,13 @@ impl Nic {
 /// Il driver giusto per una scheda, se c'e'.
 pub fn supported(d: &Device) -> Option<&'static str> {
     Some(match (d.vendor, d.device) {
-        (0x8086, _) => return crate::e1000::supported(d).or_else(|| crate::cavo::supported(d)),
+        (0x8086, _) => return crate::e1000::supported(d).or_else(|| crate::cavo::supported(d)).or_else(|| crate::cavi::supported(d)),
         (0x1AF4, 0x1000 | 0x1041) => "virtio (KVM, Proxmox)",
         (0x15AD, 0x07B0) => "VMware vmxnet3",
         (0x1022, 0x2000) => "AMD PCnet",
         (0x10EC, 0x8139) => "Realtek RTL8139",
         (0x1011, 0x0009 | 0x0019) => "DEC 21140 (Hyper-V legacy)",
-        _ => return crate::cavo::supported(d),
+        _ => return crate::cavo::supported(d).or_else(|| crate::cavi::supported(d)),
     })
 }
 
@@ -96,6 +96,7 @@ pub fn init(d: &Device) -> Option<Nic> {
     pci::write32(d, 4, pci::read32(d, 4) & 0xFFFF | 1); // anche le porte
     let card: Box<dyn Card> = match (d.vendor, d.device) {
         _ if crate::cavo::supported(d).is_some() => crate::cavo::init(d)?,
+        _ if crate::cavi::supported(d).is_some() => crate::cavi::init(d)?,
         (0x8086, _) => Box::new(E1000::init(d)?),
         (0x1AF4, _) => Box::new(Virtio::new(d)?),
         (0x15AD, _) => Box::new(Vmxnet3::new(d)?),
@@ -106,22 +107,22 @@ pub fn init(d: &Device) -> Option<Nic> {
     Some(Nic::new(card, name))
 }
 
-fn inl(p: u16) -> u32 {
+pub fn inl(p: u16) -> u32 {
     unsafe { Port::<u32>::new(p).read() }
 }
-fn outl(p: u16, v: u32) {
+pub fn outl(p: u16, v: u32) {
     unsafe { Port::<u32>::new(p).write(v) }
 }
-fn inb(p: u16) -> u8 {
+pub fn inb(p: u16) -> u8 {
     unsafe { Port::<u8>::new(p).read() }
 }
-fn outb(p: u16, v: u8) {
+pub fn outb(p: u16, v: u8) {
     unsafe { Port::<u8>::new(p).write(v) }
 }
-fn inw(p: u16) -> u16 {
+pub fn inw(p: u16) -> u16 {
     unsafe { Port::<u16>::new(p).read() }
 }
-fn outw(p: u16, v: u16) {
+pub fn outw(p: u16, v: u16) {
     unsafe { Port::<u16>::new(p).write(v) }
 }
 /// Circa `n` microsecondi, senza bisogno del timer.
@@ -130,7 +131,7 @@ pub fn pause(n: u32) {
         outb(0x80, 0);
     }
 }
-fn ports(d: &Device) -> Option<u16> {
+pub fn ports(d: &Device) -> Option<u16> {
     let b = pci::read32(d, 0x10);
     (b & 1 != 0 && b & 0xFFFC != 0).then_some((b & 0xFFFC) as u16)
 }

@@ -430,6 +430,13 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             if !(1..=64).contains(&s) {
                 return Err(EINVAL);
             }
+            let dest = tid.and_then(process::by_tid).and_then(|t| t.proc.clone()).or_else(|| process::by_pid(a[0] as u32)).ok_or(ESRCH)?;
+            if !may_signal(&dest) {
+                return Err(EPERM);
+            }
+            if s == 6 && crate::android::TRACE && proc().droid {
+                crate::binder::history(process::current().tid);
+            }
             match tid {
                 Some(t) => signal::send_thread(process::by_tid(t).ok_or(ESRCH)?, si),
                 None => signal::send_process(&process::by_pid(a[0] as u32).ok_or(ESRCH)?, si),
@@ -2782,6 +2789,13 @@ fn waitid(kind: u32, id: i32, info: u64, opt: u32) -> R {
     Ok(0)
 }
 
+/// Un utente comune tocca solo i propri programmi; in Android anche il gestore del sistema puo' tutto.
+fn may_signal(t: &Process) -> bool {
+    let (me, it) = (proc(), t.p.g());
+    let mine = [me.uid, me.ruid];
+    me.uid == 0 || me.droid && it.droid && me.uid == 1000 || mine.contains(&it.uid) || mine.contains(&it.ruid) || t.pid == cur_proc().pid
+}
+
 fn kill(pid: i32, s: i32) -> R {
     if !(0..=64).contains(&s) {
         return Err(EINVAL);
@@ -2805,10 +2819,17 @@ fn kill(pid: i32, s: i32) -> R {
         // Un thread si puo' raggiungere anche col suo numero.
         let t = if pid > 0 { process::by_tid(pid as u32) } else { None };
         let p = t.and_then(|t| t.proc.clone()).ok_or(ESRCH)?;
+        if !may_signal(&p) {
+            return Err(EPERM);
+        }
         if s != 0 {
             signal::send_process(&p, SigInfo::from_user(s));
         }
         return Ok(0);
+    }
+    let l: Vec<_> = l.into_iter().filter(|p| may_signal(p)).collect();
+    if l.is_empty() {
+        return Err(EPERM);
     }
     if s != 0 {
         for p in l {
@@ -2819,6 +2840,9 @@ fn kill(pid: i32, s: i32) -> R {
 }
 
 fn tkill(tgid: Option<u32>, tid: u32, s: i32) -> R {
+    if s == 6 && crate::android::TRACE && proc().droid {
+        crate::binder::history(tid);
+    }
     if !(0..=64).contains(&s) {
         return Err(EINVAL);
     }
@@ -2826,6 +2850,9 @@ fn tkill(tgid: Option<u32>, tid: u32, s: i32) -> R {
     let p = t.proc.as_ref().ok_or(ESRCH)?;
     if tgid.map(|g| g != p.pid).unwrap_or(false) {
         return Err(ESRCH);
+    }
+    if !may_signal(p) {
+        return Err(EPERM);
     }
     if s != 0 {
         let mut si = SigInfo::from_user(s);

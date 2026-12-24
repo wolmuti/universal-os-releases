@@ -121,6 +121,19 @@ struct Thread {
     /// Thread avviato su nostra richiesta.
     asked: bool,
     waiting: bool,
+    /// Ultimi comandi e ultime risposte, per capire un errore (solo con android::TRACE).
+    past: VecDeque<(u32, u64)>,
+}
+
+impl Thread {
+    fn note(&mut self, c: u32, v: u64) {
+        if crate::android::TRACE {
+            if self.past.len() >= 40 {
+                self.past.pop_front();
+            }
+            self.past.push_back((c, v));
+        }
+    }
 }
 
 struct State {
@@ -368,6 +381,9 @@ impl Proc {
         }
         *p = a + n;
         let s = self.s.g();
+        if cmd & 0xFF > 9 || cmd & 0xFF < 3 {
+            self.thread(tid).note(cmd & 0xFFFF, get::<u64>(a).unwrap_or(0));
+        }
         match cmd & 0xFFFF {
             0x6300 | 0x6301 | 0x6311 | 0x6312 => {
                 let mut d = [0u8; 64];
@@ -463,7 +479,18 @@ impl Proc {
             let r = me.stack.clone().filter(|m| *m.to_tid.g() == tid && m.to.upgrade().is_some_and(|x| Arc::ptr_eq(&x, self))).ok_or(BR_FAILED_REPLY)?;
             me.stack = r.to_parent.g().take();
             let dest = r.from.as_ref().and_then(|(p, t)| Some((p.upgrade()?, *t))).filter(|(p, _)| !p.s.g().dead);
-            let Some((p, t)) = dest else { return Err(BR_DEAD_REPLY) };
+            let Some((p, t)) = dest else {
+                // Chi aveva chiesto non c'e' piu': non risponderanno neanche le nostre richieste
+                // fatte a lui prima di questa, lungo la stessa catena.
+                let mut m = r.from_parent.clone();
+                while let Some(x) = m {
+                    if x.to.upgrade().is_none_or(|p| p.s.g().dead) {
+                        fail(&x, BR_DEAD_REPLY);
+                    }
+                    m = x.from_parent.clone();
+                }
+                return Err(BR_DEAD_REPLY);
+            };
             // Chi aveva chiesto non aspetta piu'.
             if !p.s.g().threads.get(&t).and_then(|x| x.stack.as_ref()).is_some_and(|x| Arc::ptr_eq(x, &r)) {
                 return Err(BR_DEAD_REPLY);
@@ -710,6 +737,7 @@ impl Proc {
         while end - *p >= 80 {
             let Some(w) = self.next(tid, any) else { break };
             let s = self.s.g();
+            self.thread(tid).note(0x10000 + match &w { Work::Complete => 1, Work::Error(e) => *e, Work::Obj(_) => 3, Work::Dead(_) => 4, Work::ClearDone(_) => 5, Work::Msg(m) => 6 + m.reply as u32 }, if let Work::Msg(m) = &w { (m.code as u64) << 32 | m.flags as u64 } else { 0 });
             match w {
                 Work::Complete => {
                     put(*p, BR_COMPLETE)?;
@@ -754,6 +782,11 @@ impl Proc {
                     put(*p, if dead { BR_DEAD_BINDER } else { BR_CLEAR_DEATH_DONE })?;
                     put(*p + 4, c)?;
                     *p += 12;
+                    // Un avviso di morte fa partire altre richieste: dietro non ci deve essere niente,
+                    // altrimenti il programma le mescola con quello che ha gia' letto.
+                    if dead {
+                        break;
+                    }
                 }
                 Work::Msg(m) => {
                     let area = s.area.clone().ok_or(EINVAL)?;
@@ -865,7 +898,16 @@ impl Proc {
     pub fn ioctl(self: &Arc<Self>, cmd: u32, a: u64, nonblock: bool) -> Result<u64, i32> {
         let s = self.s.g();
         match cmd {
-            0xC030_6201 => self.write_read(a, nonblock),
+            0xC030_6201 => {
+                let r = self.write_read(a, nonblock);
+                if let Err(e) = r {
+                    self.thread(process::current().tid).note(0x20000 + e as u32, 0);
+                    if crate::android::TRACE && e != EINTR && e != EAGAIN {
+                        crate::serial_log(format_args!("[binder] {} errore {e}", process::current().tid));
+                    }
+                }
+                r
+            }
             0x4004_6205 => {
                 s.max = get(a)?;
                 Ok(0)
@@ -971,14 +1013,25 @@ impl Proc {
     }
 }
 
+/// Un thread sta per fermarsi con un errore: le sue ultime mosse.
+pub fn history(tid: u32) {
+    for p in ALL.g().values().filter_map(|p| p.upgrade()) {
+        if let Some(t) = p.s.g().threads.get(&tid) {
+            crate::serial_log(format_args!("[binder] {tid} dispositivo {}: {:x?}", p.ctx, t.past));
+        }
+    }
+}
+
 /// Dice a chi aspettava la risposta di `m` che non arrivera'.
 fn fail(m: &Arc<Msg>, e: u32) {
-    if core::mem::replace(m.done.g(), true) {
+    if *m.done.g() {
         return;
     }
     let Some((p, t)) = m.from.as_ref().and_then(|(p, t)| Some((p.upgrade()?, *t))) else { return };
     let Some(th) = p.s.g().threads.get_mut(&t) else { return };
+    // Se intanto quel thread serve una richiesta arrivata dopo, lo sapra' quando avra' risposto.
     if th.stack.as_ref().is_some_and(|x| Arc::ptr_eq(x, m)) {
+        *m.done.g() = true;
         th.stack = m.from_parent.clone();
         th.todo.push_back(Work::Error(e));
         p.q.wake_all();

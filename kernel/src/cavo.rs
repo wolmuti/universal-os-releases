@@ -173,16 +173,16 @@ struct Rtl {
 }
 unsafe impl Send for Rtl {}
 
-fn r8(a: u64) -> u8 {
+pub fn r8(a: u64) -> u8 {
     unsafe { read_volatile(a as *const u8) }
 }
-fn w8(a: u64, v: u8) {
+pub fn w8(a: u64, v: u8) {
     unsafe { write_volatile(a as *mut u8, v) }
 }
-fn r16(a: u64) -> u16 {
+pub fn r16(a: u64) -> u16 {
     unsafe { read_volatile(a as *const u16) }
 }
-fn w16(a: u64, v: u16) {
+pub fn w16(a: u64, v: u16) {
     unsafe { write_volatile(a as *mut u16, v) }
 }
 
