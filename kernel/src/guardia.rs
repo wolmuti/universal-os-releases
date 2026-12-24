@@ -125,7 +125,13 @@ pub fn declare(id: &str) -> Result<(), i32> {
 /// L'identita' che spetta a chi esegue `n`: solo i file messi dall'utente ne hanno una.
 pub fn identity(n: &Arc<Node>) -> Option<Arc<App>> {
     let i = n.i.g();
-    (i.host || i.upper || i.volatile).then(|| new_app(&n.path()))
+    if !(i.host || i.upper || i.volatile) {
+        return None;
+    }
+    // Cio' che installa lo Store appartiene al sistema e l'utente non puo' cambiarlo.
+    let p = n.path();
+    let system = i.uid == 0 && i.mode & 0o022 == 0 && ["/usr/", "/opt/", "/etc/", "/var/lib/"].iter().any(|d| p.starts_with(d));
+    (!system).then(|| new_app(&p))
 }
 pub fn executed(n: &Arc<Node>) {
     if proc().app.is_none() {
@@ -510,6 +516,31 @@ pub fn restore(file: &str) -> Result<String, &'static str> {
     keep(&c.path);
     vfs::with(|v| v.write(&c.path, &data))?;
     Ok(c.path.clone())
+}
+
+/// I documenti cambiati nell'ultima ondata (i due minuti prima della copia piu' recente), ognuno con
+/// la copia piu' vecchia di quel momento: com'era prima che il programma iniziasse.
+pub fn last_wave(l: &[Copy]) -> Vec<&Copy> {
+    let newest = l.iter().map(|c| c.when).max().unwrap_or(0);
+    let mut out: Vec<&Copy> = Vec::new();
+    for c in l.iter().filter(|c| c.when + 120 >= newest) {
+        match out.iter_mut().find(|o| o.path == c.path) {
+            Some(o) if c.when < o.when => *o = c,
+            Some(_) => {}
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// Recupera l'ultima ondata. Restituisce quanti documenti.
+pub fn restore_wave() -> Result<usize, &'static str> {
+    let l = copies();
+    let wave = last_wave(&l);
+    for c in &wave {
+        restore(&c.file)?;
+    }
+    Ok(wave.len())
 }
 
 // ---------------- /dev/domanda ----------------

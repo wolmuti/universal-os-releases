@@ -42,6 +42,7 @@ mod time;
 mod tty;
 mod unix;
 mod e1000;
+mod negozio;
 mod net;
 mod pci;
 mod random;

@@ -157,17 +157,23 @@ pub fn run(info: BootInfo) -> ! {
             blink = t;
             cursor(t % 2 == 0);
         }
-        crate::net::poll();
-        crate::audio::tick();
-        crate::store::tick();
-        crate::smb::tick();
-        crate::gui::poll();
-        crate::gui::browser_tick();
-        crate::aggiorna::tick();
-        crate::servizi::tick();
-        crate::guardia::tick();
-        crate::process::relax();
+        pulse();
+        crate::negozio::tick();
     }
+}
+
+/// Un giro di tutto cio' che deve andare avanti anche durante un lavoro lungo.
+pub fn pulse() {
+    crate::net::poll();
+    crate::audio::tick();
+    crate::store::tick();
+    crate::smb::tick();
+    crate::gui::poll();
+    crate::gui::browser_tick();
+    crate::aggiorna::tick();
+    crate::servizi::tick();
+    crate::guardia::tick();
+    crate::process::relax();
 }
 
 /// Cancella gli ultimi `n` caratteri scritti.
@@ -202,7 +208,8 @@ const ALIASES: [(&str, &str); 12] = [
     ("?", "aiuto"), ("dir", "ls"), ("vai", "cd"), ("dove", "pwd"), ("leggi", "cat"), ("cp", "copia"), ("mv", "rinomina"), ("ren", "rinomina"),
     ("cls", "pulisci"), ("processes", "ps"), ("guida", "manuale"), ("guide", "manuale"),
 ];
-const WORDS_EN: [(&str, &str, &str); 15] = [
+const WORDS_EN: [(&str, &str, &str); 20] = [
+    ("store", "search", "cerca"), ("store", "install", "installa"), ("store", "remove", "togli"), ("store", "update", "aggiorna"), ("store", "components", "componenti"),
     ("rete", "search", "cerca"), ("rete", "add", "aggiungi"), ("rete", "login", "accedi"),
     ("pacchetti", "list", "elenco"), ("pacchetti", "install", "installa"), ("pacchetti", "remove", "rimuovi"), ("pacchetti", "installed", "installati"),
     ("pacchetti", "source", "sorgente"), ("pacchetti", "sources", "sorgenti"),
@@ -324,6 +331,7 @@ fn execute(cmd: &str, info: &BootInfo) {
             say!("Apro il Navigatore.", "Opening the Navigator.");
         }
         "pacchetti" | "pkg" => packages(arg),
+        "store" => store(arg),
         "pci" => {
             for d in crate::pci::scan() {
                 let drv = if crate::e1000::supported(&d).is_some() { "  [driver: e1000]" } else { "" };
@@ -495,13 +503,54 @@ fn copy(from: &str, to: &str) {
     report(r)
 }
 
+fn store(arg: &str) {
+    use crate::negozio::{self, CATALOG, Op};
+    let (verb, name) = arg.split_once(' ').unwrap_or((arg, ""));
+    let name = String::from(name.trim());
+    let op = match verb {
+        "" => {
+            let s = negozio::state();
+            for (g, n) in negozio::GROUPS.iter().enumerate() {
+                kprintln!("{}", t(n.0, n.1));
+                for i in CATALOG.iter().filter(|i| i.group == g) {
+                    let there = if s.installed.iter().any(|x| x == i.id) { t("installato", "installed") } else { "" };
+                    kprintln!("  {:<14} {} {}", i.id, t(i.about.0, i.about.1), there);
+                }
+            }
+            return say!("Per installare: store installa <nome>. Lo Store si apre anche dal menu Orbita.", "To install: store install <name>. The Store also opens from the Orbit menu.");
+        }
+        "componenti" => Op::Base,
+        "aggiorna" => Op::Upgrade,
+        "cerca" if !name.is_empty() => Op::Search(name),
+        "installa" if !name.is_empty() => Op::Install(name),
+        "togli" if !name.is_empty() => Op::Remove(name),
+        _ => return err(t("uso: store [cerca|installa|togli|aggiorna|componenti] <nome>", "usage: store [search|install|remove|update|components] <name>")),
+    };
+    let search = matches!(op, Op::Search(_));
+    negozio::push(op);
+    // Il lavoro si svolge qui, raccontandolo; la finestra dello Store mostra le stesse cose.
+    negozio::TELL.store(true, core::sync::atomic::Ordering::Relaxed);
+    negozio::tick();
+    negozio::TELL.store(false, core::sync::atomic::Ordering::Relaxed);
+    let s = negozio::state();
+    if search {
+        for (p, d) in &s.found {
+            kprintln!("  {:<24} {}", p, d);
+        }
+    }
+    if s.failed { err(&s.text) } else { kprintln!("{}", s.text) }
+}
+
 /// Esegue un comando nella shell Linux e aspetta che finisca.
 fn linux(cmd: &str) {
+    if crate::fs::lookup("/bin/bash").is_none() {
+        return err(t("i comandi Linux arrivano con i componenti: scrivi 'store componenti'", "Linux commands come with the components: type 'store components'"));
+    }
     if cmd.is_empty() {
         return err(t("uso: linux <comando>, per esempio: linux ls /usr/bin", "usage: linux <command>, for example: linux ls /usr/bin"));
     }
     let cwd = CWD.lock().clone();
-    match crate::launch::start(&["/bin/bash", "-c", cmd], if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], crate::utenti::uid()) {
+    match crate::launch::start(&["/bin/bash", "-c", cmd], if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], if crate::vfs::with(|v| v.cred.uid) == 0 { 0 } else { crate::utenti::uid() }) {
         Err(e) => err(&e),
         Ok(pid) => loop {
             if let Some(c) = crate::launch::exit_code(pid) {

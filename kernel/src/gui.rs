@@ -3,6 +3,7 @@
 
 mod aggiorna;
 mod dialogo;
+mod negozio;
 mod orbita;
 mod pannello;
 mod personalizza;
@@ -59,6 +60,8 @@ pub enum Kind {
     Update,
     /// Invio di un feedback a wolmuti.
     Feedback,
+    /// Lo Store: programmi da scaricare.
+    Shop,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -81,6 +84,7 @@ enum Action {
     Keyboard,
     Daily,
     Panel(pannello::Pa),
+    Shop(negozio::Sh),
     DlgField(usize),
     DlgButton(usize),
     LogUser(usize),
@@ -287,8 +291,6 @@ struct DockItem {
 enum Dock {
     Orbita,
     Window(usize),
-    /// Un'applicazione non ancora aperta.
-    Launch(usize),
 }
 
 /// Lavori lunghi chiesti dal desktop, svolti fuori dal suo blocco.
@@ -343,6 +345,9 @@ pub struct Gui {
     /// Un utente e' entrato: anche a schermo bloccato i suoi programmi restano aperti.
     session: bool,
     feed: dialogo::FeedState,
+    shop: negozio::ShopState,
+    /// Posizione della scritta della rete nella barra in alto.
+    net_at: (i32, i32),
     browser: BrowserState,
     orbita: orbita::State,
     thumbs: Vec<Canvas>,
@@ -414,6 +419,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Custom, (wi - 780) / 2, TOPBAR + 34, 780.min(wi - 20), 430, false),
         mk(Kind::Update, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
         mk(Kind::Feedback, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
+        mk(Kind::Shop, (wi - 880.min(wi - 20)) / 2, TOPBAR + 20, 880.min(wi - 20), avail_h.min(600), false),
         mk(Kind::Dialog, 0, 0, 1, 1, false),
         Window { x: 0, y: 0, cw: wi, ch: hi, ..mk(Kind::Login, 0, 0, 1, 1, false) },
     ];
@@ -459,6 +465,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         login: None,
         session: !crate::utenti::must_ask(),
         feed: dialogo::FeedState::new(),
+        shop: negozio::ShopState::new(),
+        net_at: (0, 0),
         browser: BrowserState {
             address: String::new(),
             focus: None,
@@ -583,7 +591,7 @@ fn heading(c: &mut Canvas, x: i32, y: i32, t: &str) -> i32 {
     y + 28
 }
 
-fn human(n: u64) -> String {
+pub fn human(n: u64) -> String {
     if n >= 1 << 30 {
         format!("{}.{} GB", n >> 30, ((n % (1 << 30)) * 10) >> 30)
     } else if n >= 1 << 20 {
@@ -919,9 +927,7 @@ impl Gui {
                 w.is_app() && w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent)
             })
             .collect();
-        if launch::ready() && !apps.iter().any(|&i| self.windows[i].title.contains("Firefox")) {
-            v.push(item(Dock::Launch(0), String::from("Firefox")));
-        }
+        v.push(win(Kind::Shop));
         v.push(win(Kind::Terminal));
         v.push(win(Kind::Custom));
         v.push(item(Dock::Window(self.index_of(Kind::Update)), t("Aggiorna", "Update").into()));
@@ -1012,8 +1018,11 @@ impl Gui {
 
     /// Chiede di aprire un'applicazione (parte appena il desktop e' libero).
     fn open(&mut self, name: &str, cmd: Vec<String>) {
-        if !launch::ready() {
-            self.toast = (String::from(t("Le applicazioni non sono installate: servono il CD completo o l'installazione su disco.", "The apps are not installed: you need the full CD or the installation on disk.")), interrupts::uptime_ms() + 7000);
+        // Senza i componenti Linux funzionano solo i programmi nostri, compresi quelli Windows inclusi.
+        let ours = cmd[0].starts_with('@') || cmd.get(1).is_some_and(|p| cmd[0] == "osu-windows" && p.starts_with("/usr/lib/osu-windows/"));
+        if !launch::linux() && !ours {
+            self.toast = (tf!("Per aprire {name} servono i componenti Linux: installali dallo Store.", "To open {name} you need the Linux components: install them from the Store."), interrupts::uptime_ms() + 9000);
+            self.show(Kind::Shop);
         } else {
             self.toast = (tf!("Avvio {name}...", "Starting {name}..."), interrupts::uptime_ms() + 9000);
             self.todo.push(cmd);
@@ -1668,6 +1677,7 @@ impl Gui {
             Action::Reboot => self.power = 2,
             Action::Admin => self.toggle_admin(),
             Action::Panel(p) => self.panel_act(p),
+            Action::Shop(a) => self.shop_act(a),
             Action::DlgField(i) => self.dialog_focus(i),
             Action::DlgButton(i) => self.dialog_button(i),
             Action::LogUser(i) => self.login_select(i),
@@ -2029,6 +2039,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Files)) {
                 self.files_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Shop)) {
+                self.shop_scroll(ev.wheel);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Panel)) {
                 self.panel_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -2044,10 +2057,13 @@ impl Gui {
         if bars {
             // Un clic fuori chiude i menu aperti delle applicazioni.
             self.dismiss();
+            if self.my < TOPBAR && (self.net_at.0..self.net_at.0 + self.net_at.1).contains(&self.mx) {
+                self.panel_section(pannello::NETWORK);
+                return self.show(Kind::Panel);
+            }
             if let Some(d) = self.dock_items().into_iter().find(|d| self.in_dock(d)) {
                 let i = match d.what {
                     Dock::Orbita => return self.toggle_orbita(),
-                    Dock::Launch(a) => return self.run_item(orbita::Run::App(a), ""),
                     Dock::Window(i) => i,
                 };
                 if self.windows[i].xid == 0 && !self.windows[i].visible {
@@ -2167,6 +2183,7 @@ impl Gui {
                 Kind::Custom => personalizza::draw(&mut self.windows[i].content, &mut hits, &self.thumbs),
                 Kind::Update => aggiorna::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
+                Kind::Shop => negozio::draw(&mut self.windows[i].content, &mut hits, &self.shop),
                 Kind::Feedback => dialogo::draw_feedback(&mut self.windows[i].content, &mut hits, &self.feed),
                 Kind::Dialog => dialogo::draw(&mut self.windows[i].content, &mut hits, self.dialog.as_ref()),
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
@@ -2335,6 +2352,13 @@ impl Gui {
             };
             let cw = text_width(&clock);
             self.back.text(w - cw - 12, 6, &clock, C_TEXT);
+            // La rete: un clic apre la sua pagina del pannello.
+            let (label, ok) = pannello::net_label();
+            let nw = text_width(&label);
+            let nx = w - cw - 24 - nw;
+            self.back.text(nx, 6, &label, if ok { C_OK } else { C_WARN });
+            self.net_at = (nx, nw);
+            let cw = cw + nw + 12;
             let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM) };
             // Al centro, ma senza coprire quello che c'e' ai lati.
             let room = w - cw - 24 - x;
@@ -2436,6 +2460,8 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 g.dialog_key(key);
             } else if g.top() == Some(g.index_of(Kind::Feedback)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 g.feedback_key(key);
+            } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
+                taken = g.shop_key(key);
             } else {
                 taken = false;
             }
@@ -2557,7 +2583,9 @@ pub fn poll() {
             crate::shell::type_command(v[1]);
             continue;
         }
-        if let Err(e) = launch::start(&v, &crate::utenti::home(), None, None, &[], crate::utenti::uid()) {
+        // Prima dei componenti non c'e' bash: i nostri programmi Windows partono direttamente.
+        let v = if !launch::linux() && v[0] == "osu-windows" { &v[1..] } else { &v[..] };
+        if let Err(e) = launch::start(v, &crate::utenti::home(), None, None, &[], crate::utenti::uid()) {
             message(&tf!("Non riuscito: {}", "Failed: {}", err(&e)));
         }
     }
@@ -2647,6 +2675,9 @@ pub fn panel_result(r: Result<String, String>) {
 }
 pub fn admin_changed() {
     change(|g| g.files_refresh());
+}
+pub fn shop_changed() {
+    change(|g| g.stale(Kind::Shop));
 }
 pub fn programs_changed() {
     change(|g| (g.jobs.programs, g.jobs.scan) = (true, true));
@@ -2788,7 +2819,7 @@ const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
 <li>Pagine HTML: testo, titoli, elenchi, tabelle semplici, link e moduli di ricerca.</li>
 <li>Immagini PNG, JPEG e GIF.</li>
 <li>HTTPS con TLS 1.2 e 1.3: il certificato del sito viene verificato, e se non è valido la pagina non si apre.</li>
-<li>Non esegue JavaScript: per i siti moderni usa Firefox, nel menu Orbita.</li>
+<li>Non esegue JavaScript: per i siti moderni installa Firefox dallo Store.</li>
 <li>Apre anche i file .html con un doppio clic in Esplora.</li>
 </ul>
 <h2>Tasti</h2>
@@ -2815,7 +2846,7 @@ const HOME_HTML_EN: &str = r#"<html><head><title>Home</title></head><body>
 <li>HTML pages: text, headings, lists, simple tables, links and search forms.</li>
 <li>PNG, JPEG and GIF images.</li>
 <li>HTTPS with TLS 1.2 and 1.3: the site's certificate is checked, and if it is not valid the page does not open.</li>
-<li>It does not run JavaScript: for modern sites use Firefox, in the Orbit menu.</li>
+<li>It does not run JavaScript: for modern sites install Firefox from the Store.</li>
 <li>It also opens .html files when you double-click them in Files.</li>
 </ul>
 <h2>Keys</h2>

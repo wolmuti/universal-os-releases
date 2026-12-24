@@ -27,6 +27,7 @@ pub enum Pa {
     Forget(usize),
     Warn,
     Wine,
+    RestoreWave,
     Protect,
     Restore(usize),
     Address,
@@ -36,6 +37,8 @@ pub enum Pa {
     SyncNow,
     Volume(bool),
     Resolution(bool),
+    /// Scheda della sezione Rete: cavo, Wi-Fi, Bluetooth.
+    NetTab(usize),
 }
 
 const SECTIONS: [((&str, &str), Icon); 12] = [
@@ -44,7 +47,7 @@ const SECTIONS: [((&str, &str), Icon); 12] = [
     (("Programmi", "Programs"), Icon::Windows),
     (("Permessi", "Permissions"), Icon::Note),
     (("Protezione", "Protection"), Icon::Pulse),
-    (("Rete", "Network"), Icon::Globe),
+    (("Rete e Wi-Fi", "Network and Wi-Fi"), Icon::Globe),
     (("Schermo", "Screen"), Icon::Palette),
     (("Suono", "Sound"), Icon::Play),
     (("Dischi", "Disks"), Icon::Folder),
@@ -56,6 +59,7 @@ pub const USERS: usize = 1;
 pub const PROGRAMS: usize = 2;
 const PERMITS: usize = 3;
 const PROTECT: usize = 4;
+pub const NETWORK: usize = 5;
 pub const DISKS: usize = 8;
 
 const SIDE: i32 = 186;
@@ -67,6 +71,9 @@ pub struct PanelState {
     /// Righe dell'elenco della sezione e quante ne stanno nella finestra.
     pub rows: core::cell::Cell<(usize, usize)>,
     pub confirm: bool,
+    net_tab: usize,
+    /// Schede senza fili trovate all'avvio.
+    radio: Radio,
     pub message: (String, u32),
     /// Vuoto finche' l'elenco non e' pronto.
     pub programs: Option<Vec<Program>>,
@@ -77,7 +84,7 @@ pub struct PanelState {
 
 impl PanelState {
     pub fn new() -> PanelState {
-        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, message: (String::new(), C_DIM), programs: None, copies: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM), programs: None, copies: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
     }
 }
 
@@ -177,7 +184,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         PROGRAMS => programs(c, hits, st, x, y, maxw, bottom),
         PERMITS => permits(c, hits, st, x, y, maxw, bottom),
         PROTECT => protection(c, hits, st, x, y, maxw, bottom),
-        5 => network(c, hits, x, y, maxw),
+        NETWORK => network(c, hits, st, x, y, maxw),
         6 => screen(c, hits, x, y, maxw),
         7 => sound(c, hits, st, x, y, maxw),
         DISKS => disks(c, hits, st, x, y, maxw),
@@ -363,6 +370,11 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     };
     y = option(c, hits, x, y, maxw, t("Avvisa sui programmi senza firma", "Warn about unsigned programs"), t("Prima di aprire un programma scaricato che non ha una firma valida, il sistema chiede conferma.", "Before opening a downloaded program without a valid signature, the system asks you to confirm."), warn, Pa::Warn);
     y = option(c, hits, x, y, maxw, t("Difesa dai ransomware", "Ransomware defence"), t("Un programma che cambia molti documenti in poco tempo viene fermato finché non decidi tu. Prima di ogni modifica o cancellazione si tiene una copia del documento per 30 giorni.", "A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days."), protect, Pa::Protect);
+    let wave = guardia::last_wave(&st.copies).len();
+    if wave > 2 {
+        let label = tf!("Recupera gli ultimi {wave} insieme", "Restore the last {wave} together");
+        button(c, hits, x + maxw - text_width(&label) - 20, y - 8, &label, Action::Panel(Pa::RestoreWave), false);
+    }
     y = heading(c, x, y, t("Copie dei documenti", "Document copies"));
     if st.copies.is_empty() {
         c.text(x, y, t("Nessuna copia per ora.", "No copies yet."), C_DIM);
@@ -382,7 +394,82 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     }
 }
 
-fn network(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+/// Le schede senza fili del computer, dall'elenco PCI.
+struct Radio {
+    wifi: Vec<String>,
+    bluetooth: Vec<String>,
+    usb: usize,
+}
+impl Radio {
+    fn find() -> Radio {
+        let maker = |v: u16| match v {
+            0x8086 => "Intel",
+            0x168C | 0x17CB => "Qualcomm Atheros",
+            0x10EC => "Realtek",
+            0x14E4 => "Broadcom",
+            0x14C3 => "MediaTek",
+            0x1814 => "Ralink",
+            0x11AB => "Marvell",
+            _ => "?",
+        };
+        let l = crate::pci::scan();
+        let named = |f: &dyn Fn(&crate::pci::Device) -> bool| l.iter().filter(|d| f(d)).map(|d| format!("{} [{:04x}:{:04x}]", maker(d.vendor), d.vendor, d.device)).collect();
+        Radio {
+            wifi: named(&|d| d.class == 2 && d.subclass == 0x80 || d.class == 0x0D && matches!(d.subclass, 0x20 | 0x21)),
+            bluetooth: named(&|d| d.class == 0x0D && d.subclass == 0x11),
+            usb: l.iter().filter(|d| d.class == 0x0C && d.subclass == 3).count(),
+        }
+    }
+}
+
+/// La scritta nella barra in alto, e se la rete funziona.
+pub fn net_label() -> (String, bool) {
+    match net::status() {
+        Some(n) if n.link => match n.ip {
+            Some(ip) => (tf!("Rete {}", "Network {}", ip.address()), true),
+            None => (t("Rete: attendo…", "Network: waiting…").into(), false),
+        },
+        _ => (t("Rete assente", "No network").into(), false),
+    }
+}
+
+fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
+    let mut bx = x;
+    for (i, name) in [t("Via cavo", "Wired"), "Wi-Fi", "Bluetooth"].iter().enumerate() {
+        bx += button(c, hits, bx, y, name, Action::Panel(Pa::NetTab(i)), st.net_tab == i) + 8;
+    }
+    y += 44;
+    match st.net_tab {
+        0 => wired(c, hits, x, y, maxw),
+        1 => {
+            let l = &st.radio.wifi;
+            y = heading(c, x, y, t("Schede Wi-Fi", "Wi-Fi cards"));
+            if l.is_empty() {
+                y = sentence(c, hits, x, y, maxw, &[(t("Nessuna scheda Wi-Fi trovata. Una macchina virtuale non ne ha: usa il Wi-Fi del computer che la ospita, e qui si vede come rete via cavo.", "No Wi-Fi card found. A virtual machine has none: it uses the Wi-Fi of the computer that hosts it, shown here as a wired network."), None)], C_TEXT) + 10;
+            }
+            for n in l {
+                y = fact(c, x, y, maxw, n, t("riconosciuta, senza driver", "recognised, no driver"));
+            }
+            y = heading(c, x, y + 6, t("Reti senza fili", "Wireless networks"));
+            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta mancano ancora i driver delle schede Wi-Fi: l'elenco delle reti, la password e il collegamento automatico arriveranno con loro. Per ora usa il cavo.", "This beta version has no Wi-Fi card drivers yet: the list of networks, passwords and automatic connection will come with them. For now use a cable."), None)], C_WARN);
+        }
+        _ => {
+            let r = &st.radio;
+            y = heading(c, x, y, t("Schede Bluetooth", "Bluetooth adapters"));
+            for n in &r.bluetooth {
+                y = fact(c, x, y, maxw, n, t("riconosciuta, senza driver", "recognised, no driver"));
+            }
+            if r.bluetooth.is_empty() {
+                let text = if r.usb > 0 { t("Quasi tutte le schede Bluetooth sono collegate alle porte USB, che questa versione non legge ancora: se c'è, non si può vedere.", "Almost all Bluetooth adapters are connected to the USB ports, which this version cannot read yet: if there is one, it cannot be seen.") } else { t("Nessuna scheda Bluetooth trovata.", "No Bluetooth adapter found.") };
+                y = sentence(c, hits, x, y, maxw, &[(text, None)], C_TEXT) + 10;
+            }
+            y = heading(c, x, y + 6, t("Dispositivi", "Devices"));
+            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta il Bluetooth non è ancora disponibile: cuffie, mouse e tastiere senza fili arriveranno con i driver USB e Bluetooth.", "Bluetooth is not available yet in this beta version: wireless headphones, mice and keyboards will come with the USB and Bluetooth drivers."), None)], C_WARN);
+        }
+    }
+}
+
+fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let Some(n) = net::status() else {
         sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_WARN);
         return;
@@ -636,7 +723,7 @@ impl Gui {
             Pa::Uninstall(i) => {
                 let Some(p) = program(self, i) else { return };
                 let text = match p.remove {
-                    Remove::Hide => tf!("{} fa parte della raccolta del sistema: sparisce dal menu ma non libera spazio, e si può rimettere quando vuoi.", "{} is part of the system collection: it leaves the menu but frees no space, and you can bring it back any time.", p.name),
+                    Remove::Hide => tf!("{} fa parte del sistema: sparisce dal menu ma non libera spazio, e si può rimettere quando vuoi.", "{} is part of the system: it leaves the menu but frees no space, and you can bring it back any time.", p.name),
                     _ => tf!("{} (programma {}) verrà cancellato da questo computer. I tuoi documenti non si toccano.", "{} ({} program) will be deleted from this computer. Your documents are not touched.", p.name, p.origin.name()),
                 };
                 let mut d = Dialog::new(What::Uninstall(p), t("Disinstalla", "Uninstall"), &text);
@@ -679,19 +766,26 @@ impl Gui {
                 }
                 self.save_settings();
             }
+            Pa::RestoreWave => servizi::push(Job::RestoreWave),
             Pa::Restore(i) => {
                 if let Some(f) = self.panel.copies.get(i) {
                     servizi::push(Job::Restore(f.file.clone()));
                 }
             }
+            Pa::NetTab(i) => self.panel.net_tab = i,
             Pa::Address => {
-                let now = SETTINGS.lock().address.clone();
-                let mut p = now.split(' ');
-                let mut next = || String::from(p.next().unwrap_or(""));
-                let mut d = Dialog::new(What::Address, t("Indirizzo fisso", "Fixed address"), t("Per esempio 192.168.1.50/24, gateway 192.168.1.1.", "For example 192.168.1.50/24, gateway 192.168.1.1."));
-                d.field(t("Indirizzo/maschera", "Address/mask"), &next(), false);
-                d.field("Gateway", &next(), false);
-                d.field("DNS", &next(), false);
+                // Si parte dai valori in uso: spesso basta cambiare l'ultimo numero.
+                let n = net::status();
+                let text = |a: Option<String>| a.unwrap_or_default();
+                let ip = text(n.as_ref().and_then(|n| n.ip).map(|i| format!("{}", i.address())));
+                let mask = text(n.as_ref().and_then(|n| n.ip).map(|i| format!("{}", i.netmask())));
+                let gateway = text(n.as_ref().and_then(|n| n.gateway).map(|i| format!("{i}")));
+                let dns = text(n.as_ref().and_then(|n| n.dns.first().copied()).map(|i| format!("{i}")));
+                let mut d = Dialog::new(What::Address, t("Indirizzo fisso", "Fixed address"), t("Per esempio indirizzo 192.168.1.50, maschera 255.255.255.0, gateway 192.168.1.1.", "For example address 192.168.1.50, mask 255.255.255.0, gateway 192.168.1.1."));
+                d.field(t("Indirizzo IP", "IP address"), &ip, false);
+                d.field(t("Maschera di rete", "Network mask"), &mask, false);
+                d.field("Gateway", &gateway, false);
+                d.field("DNS", &dns, false);
                 d.buttons = alloc::vec![ok(), cancel()];
                 self.dialog_open(d);
             }

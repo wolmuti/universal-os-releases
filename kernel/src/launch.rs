@@ -34,7 +34,7 @@ pub fn console_write(b: &[u8]) {
 
 pub fn env() -> Vec<Vec<u8>> {
     let mut v: Vec<String> = [
-        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games:/opt/wine/bin",
+        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games",
         "SHELL=/bin/bash", "TERM=xterm-256color",
         "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CURRENT_DESKTOP=UniversalOS",
         "NO_AT_BRIDGE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "LIBGL_ALWAYS_SOFTWARE=1",
@@ -76,7 +76,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
         let path = if prog.contains('/') {
             prog.to_string()
         } else {
-            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games", "/opt/wine/bin"]
+            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games"]
                 .iter()
                 .map(|d| format!("{d}/{prog}"))
                 .find(|p| fs::lookup(p).is_some())
@@ -129,6 +129,16 @@ pub fn ready() -> bool {
     READY.load(Ordering::Relaxed)
 }
 
+static LINUX: AtomicBool = AtomicBool::new(false);
+
+/// I componenti Linux scaricati dallo Store ci sono?
+pub fn linux() -> bool {
+    LINUX.load(Ordering::Relaxed)
+}
+pub fn check_linux() {
+    LINUX.store(smp::with_bkl(|| fs::ready() && fs::lookup(crate::negozio::DONE).is_some()), Ordering::Relaxed);
+}
+
 /// Versione delle applicazioni, vuota se mancano. Si puo' chiedere anche dall'interno del desktop.
 pub fn version_text() -> String {
     x86_64::instructions::interrupts::without_interrupts(|| TEXT.lock().clone())
@@ -165,6 +175,8 @@ pub fn mount_apps() {
         *VERSION.g() = img.map(|i| i.version.clone());
         fs::init(img);
     });
+    check_linux();
+    crate::negozio::reload();
 }
 
 /// Lo script che avvia il server X legge da qui la misura dello schermo.
@@ -190,18 +202,15 @@ pub struct App {
 const fn app(name: (&'static str, &'static str), group: (&'static str, &'static str), icon: Icon, color: u32, cmd: &'static [&'static str]) -> App {
     App { name, group, icon, color, cmd }
 }
-const OFFICE: (&str, &str) = ("Ufficio", "Office");
-/// L'ordine conta: i preferiti di Orbita usano queste posizioni.
-pub static APPS: [App; 8] = [
-    app(("Firefox", "Firefox"), ("Internet", "Internet"), Icon::Globe, 0xFFA94D, &["osu-avvia", "firefox"]),
-    app(("Video e musica", "Video and music"), ("Video", "Video"), Icon::Play, 0xFFC857, &["osu-avvia", "vlc"]),
-    app(("Lettore PDF", "PDF reader"), ("Documenti", "Documents"), Icon::Book, 0xFF7A7A, &["osu-avvia", "qpdfview"]),
-    app(("Scrittura", "Writer"), OFFICE, Icon::Text, 0x5AB4FF, &["osu-avvia", "soffice", "--writer"]),
-    app(("Tabelle", "Sheets"), OFFICE, Icon::Table, 0x4CD18C, &["osu-avvia", "soffice", "--calc"]),
-    app(("Presentazioni", "Slides"), OFFICE, Icon::Slides, 0xFFA94D, &["osu-avvia", "soffice", "--impress"]),
+/// I nostri. Tutto il resto arriva dallo Store o lo installa l'utente.
+pub static APPS: [App; 2] = [
     app(("Blocco note", "Notepad"), ("Windows", "Windows"), Icon::Note, 0xB08CFF, &["osu-windows", "/usr/lib/osu-windows/bloccnote.exe"]),
     app(("Shell Linux", "Linux shell"), ("Sistema", "System"), Icon::Terminal, 0xA9B2C0, &["osu-avvia", "xterm", "-ls"]),
 ];
+/// Di APPS, quelli che si possono aprire adesso.
+pub fn usable(i: usize) -> bool {
+    i == 0 || linux()
+}
 
 /// I programmi Windows installati: (nome, percorso).
 pub fn windows_programs() -> Vec<(String, String)> {
@@ -278,6 +287,8 @@ pub enum Remove {
     Hide,
     /// Pacchetto del gestore di Universal OS.
     Package(String),
+    /// Programma dello Store.
+    Shop(String),
     /// Cartelle e file da cancellare.
     Delete(Vec<String>),
 }
@@ -286,6 +297,8 @@ pub enum Remove {
 #[derive(Clone)]
 pub struct Program {
     pub id: String,
+    /// Genere (Office, Graphics...), dalle schede dello Store.
+    pub kind: String,
     pub name: String,
     pub origin: Origin,
     /// Comando che lo apre.
@@ -314,33 +327,46 @@ pub fn programs() -> Vec<Program> {
     let mut out = Vec::new();
     for p in crate::pkg::installed() {
         out.push(Program {
-            id: format!("pkg:{}", p.name), size: 0, origin: Origin::Ours, run: alloc::vec!["@terminale".to_string(), format!("esegui {}", p.name)], hidden: false,
+            kind: String::new(), id: format!("pkg:{}", p.name), size: 0, origin: Origin::Ours, run: alloc::vec!["@terminale".to_string(), format!("esegui {}", p.name)], hidden: false,
             remove: Remove::Package(p.name.clone()), name: p.name,
         });
     }
     if !ready() {
         return out;
     }
-    for (i, a) in APPS.iter().enumerate() {
+    for (i, a) in APPS.iter().enumerate().filter(|(i, _)| usable(*i)) {
         let id = format!("app:{i}");
         let origin = if a.group.0 == "Windows" { Origin::Windows } else { Origin::Linux };
-        out.push(Program { hidden: hidden.contains(&id), id, name: t(a.name.0, a.name.1).into(), origin, run: a.cmd.iter().map(|s| s.to_string()).collect(), remove: Remove::Hide, size: 0 });
+        out.push(Program { kind: String::new(), hidden: hidden.contains(&id), id, name: t(a.name.0, a.name.1).into(), origin, run: a.cmd.iter().map(|s| s.to_string()).collect(), remove: Remove::Hide, size: 0 });
     }
     let size = |p: &str| smp::with_bkl(|| fs::lookup(p).map(|n| tree_size(&n, 0)).unwrap_or(0));
     let home = crate::utenti::home();
-    let cards: Vec<(String, String)> = smp::with_bkl(|| {
-        let Some(d) = fs::lookup(&format!("{home}/.programmi")) else { return Vec::new() };
-        d.names()
-            .into_iter()
-            .filter_map(|(n, ..)| {
-                let f = d.lookup(&n)?;
-                f.prepare().ok()?;
-                Some((format!("{home}/.programmi/{n}"), String::from_utf8_lossy(&f.bytes().ok()?).into_owned()))
-            })
-            .collect()
-    });
-    for (path, text) in cards {
-        let get = |k: &str| text.lines().filter_map(|l| l.split_once('=')).find(|x| x.0 == k).map(|x| x.1.trim().to_string()).unwrap_or_default();
+    let cards = |dir: String| -> Vec<(String, String)> {
+        smp::with_bkl(|| {
+            let Some(d) = fs::lookup(&dir) else { return Vec::new() };
+            d.names()
+                .into_iter()
+                .filter_map(|(n, ..)| {
+                    let f = d.lookup(&n)?;
+                    f.prepare().ok()?;
+                    Some((format!("{dir}/{n}"), String::from_utf8_lossy(&f.bytes().ok()?).into_owned()))
+                })
+                .collect()
+        })
+    };
+    let field = |text: &str, k: &str| text.lines().filter_map(|l| l.split_once('=')).find(|x| x.0 == k).map(|x| x.1.trim().to_string()).unwrap_or_default();
+    // Le schede dei programmi presi dallo Store le scrive osu-negozio.
+    for (path, text) in cards(crate::negozio::CARDS.to_string()) {
+        out.push(Program {
+            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, t("nome", "name")), kind: field(&text, "genere"), origin: Origin::Linux,
+            run: field(&text, "avvio").split('\t').map(|s| s.to_string()).collect(), remove: Remove::Shop(field(&text, "programma")), size: 0, hidden: false,
+        });
+    }
+    for (path, text) in cards(format!("{home}/.programmi")) {
+        if !path.ends_with(".txt") {
+            continue;
+        }
+        let get = |k: &str| field(&text, k);
         let folder = get("cartella");
         // Le schede le scrivono anche i programmi: si cancellano solo cartelle dell'utente.
         let safe = folder.starts_with(&format!("{home}/")) && !folder.contains("..") && folder.len() > home.len() + 1;
@@ -350,7 +376,7 @@ pub fn programs() -> Vec<Program> {
             _ => Origin::Linux,
         };
         out.push(Program {
-            id: format!("scheda:{}", path.rsplit('/').next().unwrap_or("")), name: get("nome"), origin, run: get("avvio").split('\t').map(|s| s.to_string()).collect(), hidden: false,
+            kind: String::new(), id: format!("scheda:{}", path.rsplit('/').next().unwrap_or("")), name: get("nome"), origin, run: get("avvio").split('\t').map(|s| s.to_string()).collect(), hidden: false,
             size: if safe { size(&folder) } else { 0 },
             remove: Remove::Delete(if safe { alloc::vec![path, folder] } else { alloc::vec![path] }),
         });
@@ -359,7 +385,7 @@ pub fn programs() -> Vec<Program> {
         // La cartella del programma sta subito sotto Program Files.
         let at = exe.find("/Program Files").map_or(0, |i| i + 1);
         let folder = exe[at..].match_indices('/').nth(1).map(|x| exe[..at + x.0].to_string()).unwrap_or_else(|| crate::vfs::parent(&exe));
-        out.push(Program { id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: size(&folder), remove: Remove::Delete(alloc::vec![folder]), hidden: false });
+        out.push(Program { kind: String::new(), id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: size(&folder), remove: Remove::Delete(alloc::vec![folder]), hidden: false });
     }
     out.sort_by_key(|p| p.name.to_lowercase());
     out

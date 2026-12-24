@@ -37,7 +37,8 @@ pub fn socket(dom: u32, ty: u32, proto: u32) -> R {
         2 if t == 2 && proto != 1 => FileKind::Inet(Inet::new(false)),
         2 => return Err(EPERM),
         16 if proto == 0 => FileKind::Netlink(crate::smp::Bkl::new(Default::default())),
-        1 | 16 => return Err(ESOCKTNOSUPPORT),
+        1 => return Err(ESOCKTNOSUPPORT),
+        16 => return Err(EPROTONOSUPPORT),
         _ => return Err(EAFNOSUPPORT),
     };
     file::install(File::new(kind, flags), ce, 0).map(|f| f as u64)

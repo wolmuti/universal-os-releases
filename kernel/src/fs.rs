@@ -967,10 +967,16 @@ pub fn enter(uid: u32, home: &str, accounts: &str) {
             let p: Vec<&str> = l.split(':').collect();
             text += &if group { format!("{}:x:{}:\n", p[0], p[2]) } else { format!("{l}\n") };
         }
-        let n = Node::file(0o644);
-        etc.attach(f, n.clone());
-        n.i.g().volatile = true;
-        let _ = n.write_at(0, text.as_bytes());
+        // Si riscrivono solo se cambiano, e restano sul disco: ci sono anche gli utenti di servizio dei programmi.
+        if old != text.as_bytes() {
+            match etc.lookup(f) {
+                Some(n) => {
+                    n.truncate(0);
+                    let _ = n.write_at(0, text.as_bytes());
+                }
+                None => put_file(&format!("/etc/{f}"), text.as_bytes(), 0o644),
+            }
+        }
     }
 }
 

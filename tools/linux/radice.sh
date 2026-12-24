@@ -1,31 +1,50 @@
 #!/bin/bash
+# Prepara la cartella che diventa `applicazioni.img`: solo file nostri (il livello Windows, il
+# caricatore Mac, il ponte grafico, gli script) e il carattere Inter. I programmi di altri non ci sono:
+# li scarica lo Store. Servono gcc e le librerie di sviluppo di X11. Prima: make -C windows.
+# Uso: radice.sh <cartella da creare>
 set -e
-# Crea la radice Linux con i pacchetti di Ubuntu 24.04. Uso: radice.sh <radice di partenza (ubuntu-base 24.04)>
-R=$1
-cat > $R/etc/apt/sources.list <<S
-deb http://archive.ubuntu.com/ubuntu noble main universe
-deb http://archive.ubuntu.com/ubuntu noble-updates main universe
-deb http://archive.ubuntu.com/ubuntu noble-security main universe
-S
-printf '#!/bin/sh\nexit 101\n' > $R/usr/sbin/policy-rc.d; chmod +x $R/usr/sbin/policy-rc.d
-printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-exclude=/usr/share/locale/*\npath-include=/usr/share/locale/it/*\npath-include=/usr/share/locale/locale.alias\npath-include=/usr/share/doc/*/copyright\n' > $R/etc/dpkg/dpkg.cfg.d/snello
-mount --bind /proc $R/proc 2>/dev/null || true
-export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-chroot $R apt-get update
-chroot $R apt-get -y upgrade
-chroot $R apt-get install -y --no-install-recommends \
-  xvfb x11-xkb-utils xauth xterm locales ca-certificates fontconfig \
-  fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
-  libxcb1 libxcb-damage0 libxcb-xtest0 libxcb-composite0 libxcb-shm0 libxcb-xfixes0 libxcb-randr0 libxcb-icccm4 libxcb-ewmh2 \
-  pulseaudio pulseaudio-utils libasound2-plugins \
-  vlc-bin vlc-plugin-base vlc-plugin-video-output vlc-plugin-qt \
-  qpdfview qpdfview-pdf-poppler-plugin \
-  libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-it vlc-l10n qttranslations5-l10n qpdfview-translations \
-  libgtk-3-0 libdbus-glib-1-2 libnss3 libxss1 libgbm1 libasound2t64 dbus-x11 \
-  adwaita-icon-theme-full busybox-static file less nano strace \
-  libxinerama1 libxcursor1 libxi6 libxrandr2 libxcomposite1 libxtst6 libxxf86vm1 libgnutls30t64 \
-  7zip osslsigncode msitools
-# Gli altri utenti partono dalla stessa cartella personale; dei fusi orari servono quelli del pannello.
-# (vedi ZONES in kernel/src/time.rs)
-# Delle traduzioni di Qt basta l'italiano.
-find $R/usr/share/qt5/translations $R/usr/share/qpdfview -name "*.qm" ! -name "*_it.qm" -delete 2>/dev/null || true
+R=$1; QUI=$(cd "$(dirname "$0")" && pwd); O=$QUI/../..
+[ -n "$R" ] && [ ! -e "$R" ] || { echo "la cartella non deve esistere" >&2; exit 1; }
+mkdir -p $R/usr/local/bin $R/usr/lib/osu-windows $R/usr/share/osu $R/usr/share/fonts/truetype/inter $R/etc/fonts/conf.d $R/etc/pulse $R/etc/skel/.config/{vlc,gtk-3.0} $R/home $R/opt
+
+gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixes
+gcc -O2 -s -o $R/usr/local/bin/osu-mac $O/tools/mac/{carica,sys,rete}.c -lm
+install -m755 $QUI/osu-* $R/usr/local/bin/
+install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
+install -m644 $O/fonts/* $R/usr/share/fonts/truetype/inter/
+install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
+install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox
+
+echo universal-os > $R/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 universal-os\n' > $R/etc/hosts
+echo 'LANG=it_IT.UTF-8' > $R/etc/locale.conf
+ln -s /proc/net/pnp $R/etc/resolv.conf               # i DNS avuti dalla rete
+# PulseAudio scrive in un "tubo" che porta alla scheda audio.
+cat > $R/etc/pulse/osu.pa <<'F'
+load-module module-native-protocol-unix auth-anonymous=1 socket=/run/user/1000/pulse/native
+load-module module-pipe-sink file=/run/user/1000/audio-osu format=s16le rate=48000 channels=2 sink_name=osu
+set-default-sink osu
+F
+# Le impostazioni di partenza di ogni utente.
+S=$R/etc/skel
+printf '[core]\nvout=xcb_x11\n' > $S/.config/vlc/vlcrc
+printf '[Settings]\ngtk-enable-animations=0\ngtk-application-prefer-dark-theme=0\ngtk-font-name=Inter 10\n' > $S/.config/gtk-3.0/settings.ini
+cat > $S/.config/user-dirs.dirs <<'F'
+XDG_DESKTOP_DIR="/dati"
+XDG_DOWNLOAD_DIR="/dati/Scaricati"
+XDG_DOCUMENTS_DIR="/dati/Documenti"
+XDG_MUSIC_DIR="/dati/Musica"
+XDG_PICTURES_DIR="/dati/Immagini"
+XDG_VIDEOS_DIR="/dati/Video"
+F
+cat > $S/.Xresources <<'F'
+XTerm*faceName: DejaVu Sans Mono
+XTerm*faceSize: 11
+XTerm*background: #10141c
+XTerm*foreground: #e6e6e6
+XTerm*saveLines: 4000
+F
+printf 'PS1="\\u@universal-os:\\w\\$ "\nalias ls="ls --color=auto"\n' > $S/.bashrc
+printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > $S/.profile
+chown -R 0:0 $R

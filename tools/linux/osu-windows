@@ -13,6 +13,10 @@ con_wine() {
     avviso "$(t "$(basename "$f") usa funzioni di Windows non ancora pronte (dettagli in $registro)." "$(basename "$f") needs Windows features that are not ready yet (details in $registro).")"
     exit 126
   fi
+  if ! command -v wine >/dev/null; then
+    avviso "$(t "$(basename "$f") usa funzioni di Windows non ancora pronte. Installa Wine dallo Store e riprova." "$(basename "$f") needs Windows features that are not ready yet. Install Wine from the Store and try again.")"
+    exit 126
+  fi
   [ -d ~/.wine ] || avviso "$(t "Preparo Wine per la prima volta: può servire un minuto." "Preparing Wine for the first time: it may take a minute.")"
   osu-sessione
   export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine

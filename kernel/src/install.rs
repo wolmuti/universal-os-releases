@@ -127,7 +127,8 @@ pub fn tick() -> bool {
                 let app_start = sys_start;
                 let avail = avail - app;
                 let sys_start = app_start + app;
-                let sys_len = ((avail / 3).clamp(256 * MIB, 16384 * MIB) / MIB) * MIB;
+                // I programmi dello Store stanno qui: a questa parte tocca meta' del disco.
+                let sys_len = ((avail / 2).clamp(256 * MIB, 65536 * MIB) / MIB) * MIB;
                 let data_start = sys_start + sys_len;
                 let data_len = (disk.sectors.min(0xFFFF_FFFF) - data_start) / MIB * MIB;
                 let mut put = |i: usize, kind: u8, start: u64, len: u64| {

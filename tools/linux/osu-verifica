@@ -7,7 +7,7 @@ scelta firme 0 && exit 0
 [ -f "$f" ] || exit 0
 f=$(realpath "$f"); n=$(basename "$f")
 case $f in
-  /usr/*|/opt/*) exit 0 ;;                              # fa parte della raccolta
+  /usr/*|/opt/*) exit 0 ;;                              # viene dallo Store, con la firma gia' controllata
   "$HOME"/Windows/*|"$HOME"/.wine/*|"$HOME"/Applicazioni/*) exit 0 ;;  # gia' controllato all'installazione
 esac
 h=$(sha256sum < "$f" | cut -d' ' -f1)

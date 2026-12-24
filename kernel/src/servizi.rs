@@ -25,6 +25,8 @@ pub enum Job {
     Remove(Program),
     Clock,
     Restore(String),
+    /// Tutti i documenti cambiati nell'ultima ondata.
+    RestoreWave,
     Feedback(Feedback),
 }
 
@@ -98,13 +100,19 @@ fn run(j: Job) {
         Job::Remove(p) => {
             let r = remove(&p);
             gui::programs_changed();
-            done(r.map(|_| tf!("{} è stato tolto.", "{} was removed.", p.name)));
+            let wait = matches!(p.remove, Remove::Shop(_));
+            done(r.map(|_| if wait { tf!("Tolgo {}…", "Removing {}…", p.name) } else { tf!("{} è stato tolto.", "{} was removed.", p.name) }));
         }
         Job::Clock => s(clock(), t("Ora aggiornata.", "Time updated.")),
         Job::Restore(f) => {
             let r = crate::guardia::restore(&f);
             gui::copies_changed();
             done(r.map(|p| tf!("Recuperato: {p}", "Restored: {p}")).map_err(|e| err(e)));
+        }
+        Job::RestoreWave => {
+            let r = crate::guardia::restore_wave();
+            gui::copies_changed();
+            done(r.map(|n| tf!("Recuperati {n} documenti.", "{n} documents restored.")).map_err(|e| err(e)));
         }
         Job::Feedback(f) => gui::feedback_result(send(&f)),
     }
@@ -129,6 +137,7 @@ fn remove(p: &Program) -> Result<(), String> {
             SETTINGS.lock().hidden.push(p.id.clone());
             settings::save().map_err(|e| fail(e))?;
         }
+        Remove::Shop(id) => crate::negozio::push(crate::negozio::Op::Remove(id.clone())),
         Remove::Package(n) => crate::pkg::remove(n).map_err(|e| fail(&e))?,
         Remove::Delete(l) => {
             let mut v = alloc::vec!["/bin/rm", "-rf", "--"];

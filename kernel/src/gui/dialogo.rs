@@ -39,13 +39,15 @@ pub struct Dialog {
     /// Il primo e' quello principale, l'ultimo annulla.
     pub buttons: Vec<String>,
     error: String,
+    /// Chiede un permesso.
+    permit: bool,
 }
 
 const DIALOG_W: i32 = 480;
 
 impl Dialog {
     pub fn new(what: What, title: &str, text: &str) -> Dialog {
-        Dialog { what, title: title.into(), text: text.into(), fields: Vec::new(), focus: 0, buttons: Vec::new(), error: String::new() }
+        Dialog { what, title: title.into(), text: text.into(), fields: Vec::new(), focus: 0, buttons: Vec::new(), error: String::new(), permit: false }
     }
     pub fn field(&mut self, label: &str, text: &str, secret: bool) {
         self.fields.push(Field { label: label.into(), text: text.into(), secret });
@@ -70,7 +72,7 @@ pub fn paragraphs(c: &mut Canvas, x: i32, mut y: i32, w: i32, text: &str, color:
 }
 
 /// Casella di testo con il cursore.
-fn textbox(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, text: &str, secret: bool, focus: bool, a: Action) {
+pub(super) fn textbox(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, text: &str, secret: bool, focus: bool, a: Action) {
     c.round_rect(x, y, w, 28, 6, if focus { settings::accent() } else { C_BORDER });
     c.round_rect(x + 1, y + 1, w - 2, 26, 5, C_SIDE);
     let stars: String = text.chars().map(|_| '•').collect();
@@ -82,7 +84,7 @@ fn textbox(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, text: &s
     hits.push(Hit { x, y, w, h: 28, a });
 }
 
-fn type_in(text: &mut String, c: char, max: usize) {
+pub(super) fn type_in(text: &mut String, c: char, max: usize) {
     if c == '\u{8}' || c == '\u{7f}' {
         text.pop();
     } else if !c.is_control() && text.chars().count() < max {
@@ -110,9 +112,10 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, d: Option<&Dialog>) {
     // Pulsanti da destra, il principale per primo a sinistra.
     let total: i32 = d.buttons.iter().map(|b| text_width(b) + 28).sum();
     let mut x = w - 24 - total + 8;
-    let risky = matches!(d.what, What::Guard(_));
+    // In risalto la scelta prudente: per un permesso e' l'ultima (Nega), altrove la prima.
+    let strong = if d.permit { d.buttons.len() - 1 } else { 0 };
     for (i, b) in d.buttons.iter().enumerate() {
-        x += button(c, hits, x, h - 44, b, Action::DlgButton(i), i == 0 && !risky || risky && i + 1 == d.buttons.len()) + 8;
+        x += button(c, hits, x, h - 44, b, Action::DlgButton(i), i == strong) + 8;
     }
 }
 
@@ -145,6 +148,7 @@ fn guard_dialog(r: &guardia::Request) -> Dialog {
     };
     let mut d = Dialog::new(What::Guard(r.id), &title, &text);
     d.buttons = buttons;
+    d.permit = matches!(r.ask, Guard::Permit(_));
     d
 }
 
@@ -169,11 +173,10 @@ impl Gui {
         DIRTY.store(true, Ordering::Release);
     }
 
-    /// Chiusa dalla croce o con Esc: vale l'ultimo pulsante, che non concede nulla.
+    /// Chiusa dalla croce o con Esc: vale il pulsante che non concede nulla.
     pub(super) fn dialog_cancel(&mut self) {
         let last = self.dialog.as_ref().map(|d| match d.what {
-            // Per un programma sospetto la scelta prudente e' chiuderlo.
-            What::Guard(_) if d.title == t("Programma fermato", "Program stopped") => 0,
+            What::Guard(_) if !d.permit => 0,
             _ => d.buttons.len().saturating_sub(1),
         });
         if let Some(i) = last {
@@ -264,7 +267,10 @@ impl Gui {
                     servizi::push(Job::Remove(p.clone()));
                 }
                 What::Address => {
-                    let s = format!("{} {} {}", d.value(0), d.value(1), d.value(2));
+                    // La maschera si puo' scrivere anche come numero di bit.
+                    let bits = d.value(1).parse::<core::net::Ipv4Addr>().ok().map(u32::from).filter(|m| m.leading_ones() + m.trailing_zeros() >= 32).map(|m| m.leading_ones());
+                    let bits = bits.or_else(|| d.value(1).trim_start_matches('/').parse().ok()).unwrap_or(0);
+                    let s = format!("{}/{bits} {} {}", d.value(0), d.value(2), d.value(3));
                     if net::parse_address(&s).is_none() {
                         return Err(t("Indirizzi non validi: controlla i numeri.", "Invalid addresses: check the numbers.").into());
                     }
@@ -464,7 +470,7 @@ impl FeedState {
 }
 
 /// Spezza il testo in righe larghe al massimo `w`.
-fn wrap(text: &str, w: i32) -> Vec<String> {
+pub(super) fn wrap(text: &str, w: i32) -> Vec<String> {
     let mut out = Vec::new();
     for p in text.split('\n') {
         let mut line = String::new();

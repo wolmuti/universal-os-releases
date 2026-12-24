@@ -46,7 +46,8 @@ impl State {
 
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
-        let native: [(&str, u32, Icon, Kind); 8] = [
+        let native: [(&str, u32, Icon, Kind); 9] = [
+            ("Store", 0xFF7A7A, Icon::Update, Kind::Shop),
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
             (t("Navigatore", "Navigator"), 0x7CB8FF, Icon::Globe, Kind::Browser),
@@ -60,13 +61,23 @@ impl State {
         self.all = native.iter().map(|&(n, color, icon, k)| Item { name: n.into(), group: system.into(), color, icon, run: Run::Window(k) }).collect();
         let hidden = SETTINGS.lock().hidden.clone();
         if launch::ready() {
-            for (i, a) in launch::APPS.iter().enumerate().filter(|(i, _)| !hidden.contains(&format!("app:{i}"))) {
+            for (i, a) in launch::APPS.iter().enumerate().filter(|(i, _)| launch::usable(*i) && !hidden.contains(&format!("app:{i}"))) {
                 self.all.push(Item { name: t(a.name.0, a.name.1).into(), group: t(a.group.0, a.group.1).into(), color: a.color, icon: a.icon, run: Run::App(i) });
             }
         }
         for p in self.installed.iter().filter(|p| !matches!(p.remove, launch::Remove::Hide)) {
-            let icon = if p.origin == launch::Origin::Windows { Icon::Windows } else { Icon::Gear };
-            self.all.push(Item { name: p.name.clone(), group: p.origin.name().into(), color: p.origin.color(), icon, run: Run::Program(p.run.clone()) });
+            let (color, icon) = match p.kind.as_str() {
+                "browser" => (0xFFA94D, Icon::Globe),
+                "ufficio" => (0x5AB4FF, Icon::Text),
+                "tabelle" => (0x4CD18C, Icon::Table),
+                "presentazioni" => (0xFFA94D, Icon::Slides),
+                "video" => (0xFFC857, Icon::Play),
+                "grafica" => (0xFF7AB6, Icon::Palette),
+                "lettura" => (0xFF7A7A, Icon::Book),
+                "terminale" => (0xA9B2C0, Icon::Terminal),
+                _ => (p.origin.color(), if p.origin == launch::Origin::Windows { Icon::Windows } else { Icon::Gear }),
+            };
+            self.all.push(Item { name: p.name.clone(), group: p.origin.name().into(), color, icon, run: Run::Program(p.run.clone()) });
         }
         self.all.sort_by_key(|i| i.name.to_lowercase());
         self.filter();
@@ -117,8 +128,18 @@ const PLACES: [((&str, &str), &str); 7] = [
     (("Scaricati", "Downloads"), "/dati/Scaricati"), (("Rete", "Network"), "/rete"), (("Dischi", "Disks"), "/"), (("Cestino", "Trash"), vfs::TRASH),
 ];
 
-/// I preferiti attorno all'ora: posizioni in `launch::APPS` o programmi del sistema.
-const FAVORITES: [Result<usize, Kind>; 8] = [Ok(0), Ok(3), Ok(4), Ok(1), Ok(2), Err(Kind::Files), Err(Kind::Terminal), Ok(6)];
+/// I programmi attorno all'ora: prima quelli scelti dall'utente (al massimo quattro), poi i nostri.
+fn favorites(st: &State) -> Vec<Item> {
+    let mut v: Vec<Item> = st.all.iter().filter(|i| matches!(i.run, Run::Program(_))).take(4).cloned().collect();
+    // Chi apre il browser lo cerca in cima.
+    v.sort_by_key(|i| i.icon != Icon::Globe);
+    for k in [Kind::Shop, Kind::Files, Kind::Browser, Kind::Terminal, Kind::Panel, Kind::Update, Kind::Custom] {
+        v.extend(st.all.iter().find(|i| matches!(i.run, Run::Window(x) if x == k)).cloned());
+    }
+    v.insert(v.len().min(7), st.all.iter().find(|i| matches!(i.run, Run::App(0))).cloned().unwrap_or_else(|| v[0].clone()));
+    v.truncate(8);
+    v
+}
 
 // Seno e coseno degli otto punti del cerchio, in millesimi.
 const RING: [(i32, i32); 8] = [(0, -1000), (707, -707), (1000, 0), (707, 707), (0, 1000), (-707, 707), (-1000, 0), (-707, -707)];
@@ -211,19 +232,14 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     c.write(Font::Title, cx - width(Font::Title, &clock) / 2, cy - 20, &clock, ink);
     let d = day();
     c.text(cx - text_width(&d) / 2, cy + 6, &d, ink);
-    for (i, f) in FAVORITES.iter().enumerate() {
-        let find = st.all.iter().find(|x| match (&x.run, f) {
-            (Run::App(a), Ok(b)) => a == b,
-            (Run::Window(a), Err(b)) => a == b,
-            _ => false,
-        });
-        let Some(it) = find else { continue };
+    for (i, it) in favorites(st).iter().enumerate() {
         let (x, y) = (cx + r * RING[i].0 / 1000, cy + r * RING[i].1 / 1000);
         // Il nome copre il cerchio disegnato sotto.
         c.round_rect(x - 44, y - 34, 88, 72, 10, C_BG);
         c.circle(x * 4, (y - 8) * 4, 23 * 4, 0, it.color);
         c.icon(it.icon, x - 12, y - 20, ink);
-        c.write(Font::Small, x - width(Font::Small, &it.name) / 2, y + 20, &it.name, C_TEXT);
+        let name = gfx::fit(Font::Small, &it.name, 96);
+        c.write(Font::Small, x - width(Font::Small, &name) / 2, y + 20, &name, C_TEXT);
         hits.push(Hit { x: x - 44, y: y - 34, w: 88, h: 74, a: Action::OrbFavorite(i) });
     }
     // In basso: aggiornamento, aspetto e spegnimento.
@@ -331,9 +347,8 @@ impl Gui {
     }
 
     pub(super) fn orbita_favorite(&mut self, i: usize) {
-        match FAVORITES[i] {
-            Ok(a) => self.run_item(Run::App(a), ""),
-            Err(k) => self.run_item(Run::Window(k), ""),
+        if let Some(it) = favorites(&self.orbita).into_iter().nth(i) {
+            self.run_item(it.run, &it.name);
         }
     }
 
@@ -412,6 +427,7 @@ pub fn title(k: Kind) -> String {
         Kind::Custom => t("Personalizza", "Personalize"),
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::Feedback => t("Invia feedback", "Send feedback"),
+        Kind::Shop => "Store",
         Kind::Login | Kind::Dialog | Kind::App => "",
     };
     s.into()
