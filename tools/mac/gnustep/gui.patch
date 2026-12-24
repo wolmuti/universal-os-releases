@@ -1,3 +1,48 @@
+--- a/Source/GSThemeMenu.m
++++ b/Source/GSThemeMenu.m
+@@ -229,6 +229,22 @@
+         }
+       appItem = [menu itemWithTitle: appTitle];
+       appMenu = [appItem submenu];
++      // Mac programs always keep their own menu first, whatever its title.
++      if (appMenu == nil && horizontal == YES && [menu numberOfItems] > 0
++          && [[menu itemAtIndex: 0] submenu] != nil)
++        {
++          NSString *name = [[[NSBundle mainBundle] localizedInfoDictionary]
++                             objectForKey: @"CFBundleName"];
++
++          if (name == nil)
++            name = [[[NSBundle mainBundle] infoDictionary]
++                     objectForKey: @"CFBundleName"];
++          if ([name length] == 0)
++            name = [appTitle stringByDeletingPathExtension];
++          appItem = [menu itemAtIndex: 0];
++          appMenu = [appItem submenu];
++          [appItem setTitle: name];
++        }
+ 
+       if (horizontal == YES)
+         {
+--- a/Source/GSNibLoading.m
++++ b/Source/GSNibLoading.m
+@@ -102,6 +102,8 @@
+ - (BOOL) _isMainMenu;
+ @end
+ 
++extern void GSApplyNibConstraints(void);
++
+ @implementation NSMenu (NibCompatibility)
+ // FIXME: Why can't this be merged with setMain: ?
+ - (void) _setMain: (BOOL)isMain
+@@ -1978,6 +1980,8 @@
+ 	}
+     }
+ 
++  GSApplyNibConstraints();
++
+   // iterate over connections, instantiate and then establish them.
+   en = [_connections objectEnumerator];
+   while ((obj = [en nextObject]) != nil)
 --- a/Source/GSTheme.m
 +++ b/Source/GSTheme.m
 @@ -62,6 +62,10 @@
@@ -11,6 +56,19 @@
  
  NSString	*GSSwitch = @"GSSwitch";
  NSString        *GSRadio = @"GSRadio";
+--- a/Source/NSApplication.m
++++ b/Source/NSApplication.m
+@@ -1201,7 +1201,9 @@
+ 	}
+       if (shouldOpen)
+ 	{
+-	  if (docBased)
++	  // As on macOS, a delegate that opens the untitled file itself wins.
++	  if (docBased && ![_delegate respondsToSelector:
++                                @selector(applicationOpenUntitledFile:)])
+ 	    {
+ 	      NSError *err = nil;
+ 	      if ([sdc openUntitledDocumentAndDisplay: YES error: &err] == nil)
 --- a/Source/NSCell.m
 +++ b/Source/NSCell.m
 @@ -1137,8 +1137,7 @@
@@ -67,6 +125,228 @@
  }
  
  - (void) _setHasHorizScroller: (BOOL)flag
+--- a/Source/NSLayoutConstraint.m
++++ b/Source/NSLayoutConstraint.m
+@@ -46,6 +46,8 @@
+ 
+ static NSMutableArray *activeConstraints = nil;
+ static NSMapTable *installedContainers = nil;
++/* Constraints read from a nib, until GSApplyNibConstraints().  */
++static NSMutableArray *nibConstraints = nil;
+ // static NSNotificationCenter *nc = nil;
+ 
+ @implementation NSLayoutConstraint
+@@ -444,6 +446,15 @@
+ 
+ - (BOOL) isEqual: (NSLayoutConstraint *)constraint
+ {
++  if (self == constraint)
++    {
++      return YES;
++    }
++  if ([constraint isKindOfClass: [NSLayoutConstraint class]] == NO)
++    {
++      return NO;
++    }
++
+   BOOL result = [super isEqual: constraint];
+ 
+   if (result == NO)
+@@ -621,7 +632,22 @@
+         }
+     }
+   
+-  [NSLayoutConstraint _activateConstraint: self];
++  if ([coder allowsKeyedCoding])
++    {
++      /* The archive may still replace an item while we hold it, so keep
++	 whatever we were given alive.  */
++      RETAIN(_firstItem);
++      RETAIN(_secondItem);
++      if (nibConstraints == nil)
++	{
++	  nibConstraints = [NSMutableArray new];
++	}
++      [nibConstraints addObject: self];
++    }
++  else
++    {
++      [NSLayoutConstraint _activateConstraint: self];
++    }
+   
+   return self;
+ }
+@@ -755,3 +781,170 @@
+ }
+ 
+ @end
++
++
++/* Constraints that come from a nib are not given to the layout engine: the
++   views already have the right frames, so all that is missing is how they
++   follow their superview when it is resized.  That is what autoresizing
++   masks say, and they can be worked out from what each edge is tied to.  */
++
++enum { GSLeft, GSRight, GSTop, GSBottom };
++
++static int
++GSEdge(NSLayoutAttribute a)
++{
++  switch (a)
++    {
++      case NSLayoutAttributeLeft:
++      case NSLayoutAttributeLeading: return GSLeft;
++      case NSLayoutAttributeRight:
++      case NSLayoutAttributeTrailing: return GSRight;
++      case NSLayoutAttributeTop: return GSTop;
++      case NSLayoutAttributeBottom: return GSBottom;
++      default: return -1;
++    }
++}
++
++static BOOL GSPinned(NSMapTable *map, NSView *v, int edge, int depth);
++
++static BOOL
++GSStretches(NSMapTable *map, NSView *v, int edge, int depth)
++{
++  int	other = edge ^ 1;
++
++  return GSPinned(map, v, edge, depth) && GSPinned(map, v, other, depth);
++}
++
++/* Does this edge of the view keep its distance from that of the superview?  */
++static BOOL
++GSPinned(NSMapTable *map, NSView *v, int edge, int depth)
++{
++  NSEnumerator		*e;
++  NSLayoutConstraint	*c;
++
++  if (depth > 6)
++    {
++      return NO;
++    }
++  e = [[map objectForKey: v] objectEnumerator];
++  while ((c = [e nextObject]) != nil)
++    {
++      BOOL	first = ([c firstItem] == v);
++      id	o = first ? [c secondItem] : [c firstItem];
++      int	mine = GSEdge(first ? [c firstAttribute] : [c secondAttribute]);
++      int	its = GSEdge(first ? [c secondAttribute] : [c firstAttribute]);
++
++      if (mine != edge || its < 0 || [c relation] != NSLayoutRelationEqual
++	|| [o isKindOfClass: [NSView class]] == NO)
++	{
++	  continue;
++	}
++      if (o == [v superview])
++	{
++	  if (its == edge)
++	    {
++	      return YES;
++	    }
++	}
++      else if ([o superview] == [v superview])
++	{
++	  if (its == edge ? GSPinned(map, o, edge, depth + 1)
++	    : (GSPinned(map, o, edge, depth + 1)
++	      && !GSStretches(map, o, its, depth + 1)))
++	    {
++	      return YES;
++	    }
++	}
++    }
++  return NO;
++}
++
++static BOOL
++GSFixed(NSMapTable *map, NSView *v, NSLayoutAttribute a, BOOL centre)
++{
++  NSEnumerator		*e = [[map objectForKey: v] objectEnumerator];
++  NSLayoutConstraint	*c;
++
++  while ((c = [e nextObject]) != nil)
++    {
++      if ([c firstItem] == v && [c firstAttribute] == a
++	&& [c relation] == NSLayoutRelationEqual
++	&& ([c secondItem] == nil) != centre)
++	{
++	  return YES;
++	}
++    }
++  return NO;
++}
++
++void
++GSApplyNibConstraints(void)
++{
++  NSArray		*l = nibConstraints;
++  NSMapTable		*map;
++  NSEnumerator		*e;
++  NSLayoutConstraint	*c;
++  NSView		*v;
++
++  if ([l count] == 0)
++    {
++      return;
++    }
++  nibConstraints = nil;
++  map = [NSMapTable strongToStrongObjectsMapTable];
++  e = [l objectEnumerator];
++  while ((c = [e nextObject]) != nil)
++    {
++      id	items[2];
++      int	i;
++
++      items[0] = [c firstItem];
++      items[1] = [c secondItem];
++      for (i = 0; i < 2; i++)
++	{
++	  if ([items[i] isKindOfClass: [NSView class]]
++	    && [items[i] superview] != nil && (i == 0 || items[1] != items[0]))
++	    {
++	      NSMutableArray	*a = [map objectForKey: items[i]];
++
++	      if (a == nil)
++		{
++		  a = [NSMutableArray array];
++		  [map setObject: a forKey: items[i]];
++		}
++	      [a addObject: c];
++	    }
++	}
++    }
++  e = [map keyEnumerator];
++  while ((v = [e nextObject]) != nil)
++    {
++      BOOL		left = GSPinned(map, v, GSLeft, 0);
++      BOOL		right = GSPinned(map, v, GSRight, 0);
++      BOOL		top = GSPinned(map, v, GSTop, 0);
++      BOOL		bottom = GSPinned(map, v, GSBottom, 0);
++      BOOL		flipped = [[v superview] isFlipped];
++      NSUInteger	above = flipped ? NSViewMinYMargin : NSViewMaxYMargin;
++      NSUInteger	below = flipped ? NSViewMaxYMargin : NSViewMinYMargin;
++      NSUInteger	mask = 0;
++
++      if (left && right && !GSFixed(map, v, NSLayoutAttributeWidth, NO))
++	mask |= NSViewWidthSizable;
++      else if (right && !left)
++	mask |= NSViewMinXMargin;
++      else if (!left && GSFixed(map, v, NSLayoutAttributeCenterX, YES))
++	mask |= NSViewMinXMargin | NSViewMaxXMargin;
++      else
++	mask |= NSViewMaxXMargin;
++      if (top && bottom && !GSFixed(map, v, NSLayoutAttributeHeight, NO))
++	mask |= NSViewHeightSizable;
++      else if (bottom && !top)
++	mask |= above;
++      else if (!top && GSFixed(map, v, NSLayoutAttributeCenterY, YES))
++	mask |= above | below;
++      else
++	mask |= below;
++      [v setAutoresizingMask: mask];
++    }
++  RELEASE(l);
++}
 --- a/Source/NSViewController.m
 +++ b/Source/NSViewController.m
 @@ -42,6 +42,24 @@

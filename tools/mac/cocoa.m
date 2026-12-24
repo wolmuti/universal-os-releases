@@ -290,7 +290,7 @@ static void m_destroyWeak(id *dove) { m_storeWeak(dove, nil); }
 static void m_copyWeak(id *a, id *da) { id o = m_loadWeakRetained(da); m_initWeak(a, o); [o release]; }
 static void m_moveWeak(id *a, id *da) { m_copyWeak(a, da); m_destroyWeak(da); }
 
-static void m_setAssociated(id o, const void *k, id v, uintptr_t p) {
+void m_setAssociated(id o, const void *k, id v, uintptr_t p) {
     if (!o) return;
     if ((p & 0xF) == 1) [v retain]; else if ((p & 0xF) == 3) v = [v copy];
     pthread_mutex_lock(&mu_deboli);
@@ -301,7 +301,7 @@ static void m_setAssociated(id o, const void *k, id v, uintptr_t p) {
     pthread_mutex_unlock(&mu_deboli);
     if (op & 3) [old release];
 }
-static id m_getAssociated(id o, const void *k) {
+id m_getAssociated(id o, const void *k) {
     pthread_mutex_lock(&mu_deboli);
     struct associato *a = tab_get(&associati, o); while (a && a->k != k) a = a->next;
     id v = a ? a->v : nil; if (a && a->p & 3) v = [[v retain] autorelease];
@@ -1027,7 +1027,11 @@ void *cocoa_trova(const char *n) {
 }
 
 // Il valore di una costante sconosciuta: il suo stesso nome.
-void *cocoa_nome(const char *n) { return [[NSString alloc] initWithUTF8String:n]; }
+void *cocoa_nome(const char *n) {
+    // kCFBundleVersionKey vale "CFBundleVersion", e cosi' le altre.
+    if (!strncmp(n, "kCFBundle", 9) && strlen(n) > 12 && !strcmp(n + strlen(n) - 3, "Key")) return [[NSString alloc] initWithBytes:n + 1 length:strlen(n) - 4 encoding:NSUTF8StringEncoding];
+    return [[NSString alloc] initWithUTF8String:n];
+}
 
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
@@ -1060,5 +1064,6 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", nil]];
     [pool release];
+    [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;
 }

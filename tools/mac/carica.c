@@ -37,7 +37,7 @@ struct img {
 };
 static struct img imgs[MAXIMG];
 static int nimg;
-static char manca[4096];    // funzioni che non ci sono
+static char manca[65536];    // funzioni che non ci sono
 static int nmanca;
 static char motivo[2][512];
 
@@ -176,7 +176,7 @@ static void *risolvi(struct img *m, long ord, const char *sym, int weak) {
     if (!p) p = trova(sym + (*sym == '_'));
     if (!p && ord == -3) p = esporta(m, sym, 0);
     if (!p && !weak) {
-        if (nmanca++ < 60) snprintf(manca + strlen(manca), sizeof manca - strlen(manca), " %s", sym + (*sym == '_'));
+        if (nmanca++ < 2000 && strlen(manca) + 300 < sizeof manca) snprintf(manca + strlen(manca), sizeof manca - strlen(manca), " %s", sym + (*sym == '_'));
         // I dati costanti (kCF..., nomi di classi) diventano una cella vuota, le funzioni un segnaposto.
         p = !strncmp(sym, "_k", 2) || !strncmp(sym, "_OBJC_", 6) || !strncmp(sym, "__NSConcrete", 12) || (c_trova && !e_funzione(m, sym)) ? cella(sym + (*sym == '_')) : segnaposto(sym + (*sym == '_'));
     }
