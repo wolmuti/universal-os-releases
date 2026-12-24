@@ -79,6 +79,7 @@ pub enum FileKind {
     PidFd(Arc<process::Process>),
     /// Domanda all'utente: la risposta aspetta di essere letta.
     Domanda(Bkl<Option<u8>>),
+    Binder(Arc<crate::binder::Proc>),
 }
 
 pub struct File {
@@ -116,6 +117,7 @@ impl Drop for File {
             FileKind::Ponte => crate::ponte::closed(),
             FileKind::Finestra(c) => c.close(),
             FileKind::Audio => crate::audio::closed(),
+            FileKind::Binder(p) => p.close(),
             _ => {}
         }
     }
@@ -431,6 +433,7 @@ impl File {
             FileKind::Ponte => crate::ponte::poll(w),
             FileKind::Finestra(c) => c.poll(w),
             FileKind::Audio => crate::audio::poll(w),
+            FileKind::Binder(p) => p.poll(w),
             FileKind::Inotify => 0,
             FileKind::Domanda(_) | FileKind::Console => OUT,
             FileKind::PidFd(p) => {

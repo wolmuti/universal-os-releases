@@ -48,6 +48,8 @@ pub enum Dev {
     /// Il programma dice chi e' (per i permessi).
     Programma,
     Audio,
+    /// Comunicazione tra i processi di Android: binder, hwbinder, vndbinder.
+    Binder(u8),
 }
 
 pub enum Kind {
@@ -928,7 +930,7 @@ pub fn init(img: Option<&'static Image>) {
     volatile("/run", 0o755, 0);
     volatile("/var/tmp", 0o1777, 0);
     let dev = volatile("/dev", 0o755, 0);
-    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio)] {
+    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio), ("binder", Dev::Binder(0)), ("hwbinder", Dev::Binder(1)), ("vndbinder", Dev::Binder(2))] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
     volatile("/dev/shm", 0o1777, 0);

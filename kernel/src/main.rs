@@ -60,6 +60,7 @@ mod random;
 mod http;
 mod html;
 mod pkg;
+mod binder;
 mod block;
 mod elf;
 mod exfat;

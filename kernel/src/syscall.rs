@@ -1247,6 +1247,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
             Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
+            Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
             Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
             Kind::Dev(Dev::Domanda) => Some(FileKind::Domanda(Bkl::new(None))),
@@ -1846,6 +1847,7 @@ fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
             p.ioctl(cmd, a, true)
         }
         FileKind::PtyS(p) => p.ioctl(cmd, a, false),
+        FileKind::Binder(p) => p.ioctl(cmd, a, f.nonblock()),
         _ if cmd == 0x541B => {
             let n = match &f.kind {
                 FileKind::PipeR(p) => p.buf.g().len(),
@@ -2099,9 +2101,20 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         prot |= 1;
     }
     let mut node = None;
+    let mut binder = None;
     if flags & 0x20 == 0 {
         let f = file::get(fd)?;
-        let n = f.node().ok_or(ENODEV)?;
+        if let FileKind::Binder(p) = &f.kind {
+            if prot & PROT_WRITE != 0 {
+                return Err(EPERM);
+            }
+            node = Some((p.mmap(len)?, 0));
+            binder = Some(p.clone());
+        }
+        let n = match &node {
+            Some((n, _)) => n,
+            None => f.node().ok_or(ENODEV)?,
+        }.clone();
         if !f.readable() {
             return Err(EACCES);
         }
@@ -2154,6 +2167,9 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         }
     };
     m.insert(a, Vma { end: a + len, prot, shared, node, grows: flags & 0x100 != 0 });
+    if let Some(p) = binder {
+        p.mapped(a);
+    }
     Ok(a)
 }
 

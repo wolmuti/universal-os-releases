@@ -81,6 +81,7 @@ pub fn fd_name(f: &File) -> String {
         FileKind::PtyS(p) => format!("/dev/pts/{}", p.n),
         FileKind::Event(_) => "anon_inode:[eventfd]".into(),
         FileKind::Epoll(_) => "anon_inode:[eventpoll]".into(),
+        FileKind::Binder(_) => "/dev/binder".into(),
         FileKind::Timer(_) => "anon_inode:[timerfd]".into(),
         FileKind::Signal(_) => "anon_inode:[signalfd]".into(),
         FileKind::Inotify => "anon_inode:inotify".into(),
