@@ -466,7 +466,7 @@ impl File {
             FileKind::Audio => crate::audio::poll(w),
             FileKind::Binder(p) => p.poll(w),
             FileKind::Input(i) => i.poll(w),
-            FileKind::Fuse(x) => OUT | if *x.sent.g() { 0 } else { IN },
+            FileKind::Fuse(x) => x.poll(w),
             FileKind::Inotify => 0,
             FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
             FileKind::PidFd(p) => {

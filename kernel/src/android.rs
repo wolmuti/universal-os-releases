@@ -12,7 +12,7 @@ use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
 use alloc::string::ToString;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 struct Screen {
     node: Arc<Node>,
@@ -307,9 +307,33 @@ fn cable() -> Option<Vec<u8>> {
 /// Qui la memoria comune e' una cartella vera: riceve il saluto iniziale e poi resta in attesa.
 pub struct Fuse {
     pub sent: Bkl<bool>,
+    /// Quanti smontaggi c'erano gia' stati alla sua apertura.
+    born: u32,
 }
+static FUSE_ENDS: AtomicU32 = AtomicU32::new(0);
+static FUSEQ: WaitQueue = WaitQueue::new();
 impl Fuse {
+    pub fn new() -> Fuse {
+        Fuse { sent: Bkl::new(false), born: FUSE_ENDS.load(Ordering::Relaxed) }
+    }
+    /// La memoria comune viene smontata: chi leggeva /dev/fuse lo viene a sapere.
+    pub fn end() {
+        FUSE_ENDS.fetch_add(1, Ordering::Relaxed);
+        FUSEQ.wake_all();
+    }
+    fn ended(&self) -> bool {
+        FUSE_ENDS.load(Ordering::Relaxed) != self.born
+    }
+    pub fn poll(&self, w: Option<(usize, u64)>) -> u32 {
+        if let Some(w) = w {
+            FUSEQ.add(w);
+        }
+        4 | (!*self.sent.g() || self.ended()) as u32
+    }
     pub fn read(&self, a: u64, n: usize, nb: bool) -> Result<usize, i32> {
+        if self.ended() {
+            return Err(ENODEV);
+        }
         if !core::mem::replace(self.sent.g(), true) {
             // Intestazione (56 byte in tutto, FUSE_INIT) e versione 7.31.
             let mut v = Vec::new();
@@ -325,8 +349,7 @@ impl Fuse {
         if nb {
             return Err(EAGAIN);
         }
-        process::block(NO_DEADLINE);
-        Err(ERESTART)
+        if FUSEQ.wait(NO_DEADLINE, || self.ended()) == Wake::Signal { Err(ERESTART) } else { Err(ENODEV) }
     }
 }
 

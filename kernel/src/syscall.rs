@@ -1062,7 +1062,12 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         165 | 166 if android_root() => {
             let s = |x: u64| if x == 0 { String::new() } else { path(x).map(|s| s.into()).unwrap_or_default() };
             let (from, to): (String, String) = if nr == 165 { (s(a[0]), s(a[1])) } else { (s(a[0]), String::new()) };
-            crate::serial_log(format_args!("[mount] {nr} '{from}' '{to}' {:#x}", a[3]));
+            if crate::android::TRACE {
+                crate::serial_log(format_args!("[mount] {nr} '{from}' '{to}' {:#x}", a[3]));
+            }
+            if nr == 166 && from.ends_with("/emulated") {
+                crate::android::Fuse::end();
+            }
             ok
         }
         321 if proc().droid => crate::bpf::call(a[0] as u32, a[1], a[2] as usize),
@@ -1283,7 +1288,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
             Kind::Dev(Dev::Fb | Dev::Fuse | Dev::Input(_)) if !crate::android::allowed() => return Err(EACCES),
-            Kind::Dev(Dev::Fuse) => Some(FileKind::Fuse(Arc::new(crate::android::Fuse { sent: Bkl::new(false) }))),
+            Kind::Dev(Dev::Fuse) => Some(FileKind::Fuse(Arc::new(crate::android::Fuse::new()))),
             Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
@@ -1396,7 +1401,9 @@ fn xattr(nr: u64, a: [u64; 6]) -> R {
 /// Utenti e gruppi dei processi di Android: qui contano davvero, perche' ogni app ha il suo.
 fn droid_ids(nr: u64, a: [u64; 6]) -> R {
     let p = proc();
-    let root = p.uid == 0 || p.ruid == 0;
+    // CAP_SETUID per gli utenti, CAP_SETGID per i gruppi: li usa anche chi prepara i processi isolati del web.
+    let cap = if matches!(nr, 105 | 113 | 117) { 7 } else { 6 };
+    let root = p.uid == 0 || p.ruid == 0 || p.caps.eff >> cap & 1 != 0;
     let keep = u32::MAX;
     let v = [a[0] as u32, a[1] as u32, a[2] as u32];
     match nr {
