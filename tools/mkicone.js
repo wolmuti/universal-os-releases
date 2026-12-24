@@ -32,6 +32,7 @@ const icone = [
   'M7 7l10 10M17 7l-10 10', // Chiudi
   'M7 11h10v9H7zM9 11V7.500a3 3 0 0 1 6 0V11', // Lucchetto
   'M5 8h14l-1 12H6zM9 10V7a3 3 0 0 1 6 0v3', // Borsa dello Store
+  'M8.5 11l7-4M8.5 13l7 4M6 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM18 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM18 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z', // Condivisioni
 ];
 (async () => {
   const b = await chromium.launch();

@@ -48,11 +48,16 @@ pub enum Pa {
     FindPrinters,
     Prefer(usize),
     NoPrinter(usize),
+    ShareOn,
+    ShareWho(usize, u32),
+    Unshare(usize),
+    NetPassword(u32),
+    ShareNew,
     /// Scheda della sezione Rete: cavo, Wi-Fi, Bluetooth.
     NetTab(usize),
 }
 
-const SECTIONS: [((&str, &str), Icon); 14] = [
+const SECTIONS: [((&str, &str), Icon); 15] = [
     (("Generale", "General"), Icon::Gear),
     (("Utenti", "Users"), Icon::Text),
     (("Programmi", "Programs"), Icon::Windows),
@@ -66,6 +71,7 @@ const SECTIONS: [((&str, &str), Icon); 14] = [
     (("Aggiornamenti", "Updates"), Icon::Update),
     (("Copia di sicurezza", "Backup"), Icon::Shield),
     (("Stampanti", "Printers"), Icon::Printer),
+    (("Condivisioni", "Sharing"), Icon::Share),
     (("Informazioni", "About"), Icon::Book),
 ];
 pub const USERS: usize = 1;
@@ -77,6 +83,7 @@ pub const SOUND: usize = 7;
 pub const DISKS: usize = 8;
 const BACKUP: usize = 11;
 const PRINTERS: usize = 12;
+pub const SHARES: usize = 13;
 
 const SIDE: i32 = 186;
 const ROW: i32 = 40;
@@ -148,7 +155,8 @@ fn option(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, maxw: i32, title:
 /// Riga "nome: valore".
 fn fact(c: &mut Canvas, x: i32, y: i32, maxw: i32, k: &str, v: &str) -> i32 {
     c.text(x, y, k, C_DIM());
-    c.text(x + 190, y, &gfx::fit(Font::Ui, v, maxw - 190), C_TEXT());
+    let k = (text_width(k) + 16).max(190);
+    c.text(x + k, y, &gfx::fit(Font::Ui, v, maxw - k), C_TEXT());
     y + 26
 }
 
@@ -214,6 +222,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         10 => updates(c, hits, x, y, maxw),
         BACKUP => backup(c, hits, st, x, y, maxw),
         PRINTERS => printers(c, hits, x, y, maxw),
+        SHARES => shares(c, hits, st, x, y, maxw, bottom),
         _ => about(c, hits, x, y, maxw),
     }
     if !st.message.0.is_empty() {
@@ -738,6 +747,67 @@ fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) 
     sentence(c, hits, x, y, maxw, &[(t("Per stampare: in Esplora scegli un'immagine, un PDF o un testo e premi Stampa. Dagli altri programmi salva in PDF e stampa quello.", "To print: in the file manager pick an image, a PDF or a text and press Print. From other programs, save as PDF and print that."), None)], C_DIM());
 }
 
+fn shares(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32, bottom: i32) {
+    use crate::condividi::{self, Right};
+    let on = condividi::enabled();
+    let l = condividi::shares();
+    let users = utenti::list();
+    y = option(c, hits, x, y, maxw, t("Condividi con gli altri computer", "Share with other computers"), t("Chi è nella tua rete apre le cartelle scelte qui, con il suo nome e la sua password di rete.", "People on your network open the folders chosen here, with their name and network password."), on, Pa::ShareOn);
+    if on {
+        let at = condividi::address();
+        y = fact(c, x, y, maxw, t("Da Windows, in Esplora file", "From Windows, in File Explorer"), &format!("\\\\{at}"));
+        y = fact(c, x, y, maxw, t("Da Mac e Linux", "From Mac and Linux"), &format!("smb://{at}"));
+        let g = condividi::guests();
+        if !g.is_empty() {
+            y = fact(c, x, y, maxw, t("Collegati adesso", "Connected now"), &g.iter().map(|g| format!("{} ({})", g.0, g.1)).collect::<Vec<_>>().join(", "));
+        }
+    }
+    y = heading(c, x, y + 6, t("Password di rete", "Network passwords"));
+    let mut bx = x;
+    for u in &users {
+        let ok = condividi::has_key(u.uid);
+        let label = format!("{}: {}", gfx::fit(Font::Ui, &u.name, 120), if ok { t("cambia", "change") } else { t("scegli…", "choose…") });
+        if bx + text_width(&label) + 20 > x + maxw {
+            (bx, y) = (x, y + 32);
+        }
+        bx += button(c, hits, bx, y, &label, Action::Panel(Pa::NetPassword(u.uid)), !ok) + 8;
+    }
+    y = heading(c, x, y + 40, t("Cartelle", "Folders"));
+    if l.is_empty() {
+        y = sentence(c, hits, x, y, maxw, &[(t("Nessuna cartella condivisa. In Esplora scegline una dentro Dati e premi Condividi.", "No shared folders. In the file manager pick one inside Data and press Share."), None)], C_DIM());
+    } else {
+        c.write(Font::Small, x, y - 4, t("Tocca un nome per cambiare: non entra, legge, legge e scrive.", "Click a name to change it: no access, reads, reads and writes."), C_DIM());
+        y += 18;
+    }
+    let n = scrollbar(c, st, y, bottom - 44, l.len() * 2) / 2;
+    for (i, s) in l.iter().enumerate().skip(st.scroll / 2).take(n.max(1)) {
+        c.icon(Icon::Folder, x, y - 2, settings::accent());
+        let del = t("Togli", "Remove");
+        let rx = x + maxw - text_width(del) - 20;
+        button(c, hits, rx, y - 2, del, Action::Panel(Pa::Unshare(i)), false);
+        let nw = c.write(Font::Bold, x + 32, y + 2, &gfx::fit(Font::Bold, &s.name, 200), C_TEXT());
+        c.write(Font::Small, x + 44 + nw, y + 5, &gfx::fit(Font::Small, &format!("Dati{}", s.path), rx - x - nw - 56), C_DIM());
+        let mut px = x + 32;
+        for u in &users {
+            let (word, color) = match s.right(u.uid) {
+                Right::None => (t("non entra", "no access"), C_DIM()),
+                Right::Read => (t("legge", "reads"), C_WARN()),
+                Right::Write => (t("legge e scrive", "reads and writes"), C_OK()),
+            };
+            let label = format!("{}: {word}", gfx::fit(Font::Small, &u.name, 110));
+            let w = width(Font::Small, &label) + 14;
+            if px + w > x + maxw {
+                break;
+            }
+            pill(c, px, y + 26, &label, color);
+            hits.push(Hit { x: px, y: y + 24, w, h: 22, a: Action::Panel(Pa::ShareWho(i, u.uid)) });
+            px += w + 6;
+        }
+        y += ROW * 2;
+    }
+    button(c, hits, x, y + 2, t("+ Scegli una cartella in Esplora", "+ Pick a folder in the file manager"), Action::Panel(Pa::ShareNew), l.is_empty());
+}
+
 // ---------------- azioni ----------------
 
 impl Gui {
@@ -910,6 +980,25 @@ impl Gui {
             Pa::Prefer(i) => self.panel_say(crate::stampa::prefer(i), t("Ora è la predefinita.", "It is now the default.")),
             Pa::NoPrinter(i) => self.panel_say(crate::stampa::remove(i), t("Tolta.", "Removed.")),
             Pa::NetTab(i) => self.panel.net_tab = i,
+            Pa::ShareNew => {
+                self.go_to("/dati");
+                self.show(Kind::Files);
+                self.files.message = (t("Clicca una cartella, poi Condividi.", "Click a folder, then Share.").into(), C_TEXT());
+            }
+            // Ognuno sceglie la sua password; il resto spetta all'amministratore.
+            Pa::NetPassword(id) if admin || id == utenti::uid() => {
+                let mut d = Dialog::new(What::NetPassword(id), &tf!("Password di rete di {}", "Network password for {}", name_of(id)), t("Serve solo per aprire le cartelle condivise da un altro computer. Sceglila diversa da quella con cui entri qui, di almeno 8 caratteri. Vuota: niente ingresso dalla rete.", "It is only used to open shared folders from another computer. Choose one different from your sign-in password, at least 8 characters long. Empty: no access from the network."));
+                d.field(t("Password di rete", "Network password"), "", true);
+                d.field(t("Ripeti la password", "Repeat the password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::ShareOn if admin => self.panel_say(crate::condividi::set_on(!crate::condividi::enabled()), t("Salvato.", "Saved.")),
+            Pa::ShareWho(i, id) if admin => self.panel_say(crate::condividi::turn_right(i, id), t("Salvato.", "Saved.")),
+            Pa::Unshare(i) if admin => self.panel_say(crate::condividi::unshare(i), t("Non è più condivisa. I file restano al loro posto.", "No longer shared. The files stay where they are.")),
+            Pa::NetPassword(_) | Pa::ShareOn | Pa::ShareWho(..) | Pa::Unshare(_) => {
+                self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
+            }
             Pa::Address => {
                 // Si parte dai valori in uso: spesso basta cambiare l'ultimo numero.
                 let n = net::status();

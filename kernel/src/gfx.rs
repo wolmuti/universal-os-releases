@@ -365,6 +365,7 @@ pub enum Icon {
     Close,
     Lock,
     Bag,
+    Share,
 }
 
 fn table(f: Font) -> Table {

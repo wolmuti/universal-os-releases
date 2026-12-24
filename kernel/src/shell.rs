@@ -229,6 +229,7 @@ pub fn pulse() {
     crate::audio::tick();
     crate::store::tick();
     crate::smb::tick();
+    crate::condividi::tick();
     crate::ospite::tick();
     copy_tick();
     crate::backup::tick();
@@ -410,6 +411,28 @@ fn execute(cmd: &str, info: &BootInfo) {
             _ => net_status(),
         },
         "ping" => ping(arg),
+        "condividi" => {
+            use crate::condividi as c;
+            if !arg.is_empty() && !crate::utenti::current().admin {
+                err(t("Serve un amministratore.", "An administrator is needed."));
+                return;
+            }
+            let (first, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+            match first {
+                "" => {}
+                "password" => report(c::set_key(crate::utenti::uid(), rest.trim())),
+                "togli" => report(match c::shares().iter().position(|s| s.name.to_lowercase() == rest.trim().to_lowercase()) {
+                    Some(i) => c::unshare(i),
+                    None => Err("cartella non trovata"),
+                }),
+                "accendi" | "spegni" => report(c::set_on(first == "accendi")),
+                _ => {
+                    let p = path(arg);
+                    report(c::share(&p, p.rsplit('/').next().unwrap_or("")));
+                }
+            }
+            c::describe().lines().for_each(|l| kprintln!("{l}"));
+        }
         "risolvi" | "nslookup" => match crate::net::resolve(arg) {
             Ok(ip) => kprintln!("{} -> {}", arg, ip),
             Err(e) => err(e),

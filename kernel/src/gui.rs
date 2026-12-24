@@ -161,6 +161,7 @@ enum Action {
     FileStop,
     FileFind,
     FilePrint,
+    FileShare,
     Calc(usize),
     Cal(agenda::Ca),
     Note(blocco::No),
@@ -457,7 +458,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let avail_h = hi - TOPBAR - DOCK_H - TITLE - 24;
     let bar_x = settings::bars().0;
     let top = settings::bars().1;
-    let fw = (wi / 2 - 40).clamp(520, 660);
+    let fw = (wi - 140).min(860);
     let pw = (wi - bar_x - 40).min(880);
     let live = !vfs::with(|v| v.installed);
     let mk = |kind, x, y, cw: i32, ch: i32, visible| Window {
@@ -486,7 +487,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let windows = alloc::vec![
         mk(Kind::Processes, wi - 600 - bar_x, TOPBAR + 60, 540, 330, false),
         mk(Kind::Terminal, 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
-        mk(Kind::Files, 24, TOPBAR + 16, fw, avail_h.min(470), false),
+        mk(Kind::Files, 60, TOPBAR + 24, fw, avail_h.min(540), false),
         mk(Kind::Panel, (wi - bar_x - pw) / 2, TOPBAR + 16, pw, avail_h.min(620), false),
         mk(Kind::Browser, 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
         mk(Kind::Orbita, 24, TOPBAR + 40, 1, 1, false),
@@ -815,6 +816,9 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         if st.selected.and_then(|i| st.entries.get(i)).is_some_and(|e| !e.is_dir && crate::stampa::prints(&e.name)) {
             put(c, t("Stampa", "Print"), Action::FilePrint, false);
         }
+        if st.cwd.starts_with("/dati") && !st.cwd.starts_with(vfs::TRASH) && st.selected.and_then(|i| st.entries.get(i)).is_some_and(|e| e.is_dir && e.name != "Cestino") {
+            put(c, t("Condividi", "Share"), Action::FileShare, false);
+        }
         if st.selected.is_some() && st.cwd != "/" && st.cwd != "/esterni" && st.cwd != "/rete" && !st.cwd.starts_with(vfs::TRASH) {
             if !ro {
                 put(c, t("Taglia", "Cut"), Action::FilePick(true), false);
@@ -873,7 +877,8 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             hits.push(Hit { x: x0 - 4, y: yy - 2, w: w - x0 - 8, h: ROW_H, a: Action::Row(i) });
         }
         if st.entries.is_empty() {
-            c.text(x0, list_top, if st.cwd == "/rete" { t("Nessun computer: premi Cerca, oppure Aggiungi per scriverne il nome o l'indirizzo.", "No computers: press Find, or Add to type a name or address.") } else { t("Questa cartella è vuota.", "This folder is empty.") }, C_DIM());
+            let text = if st.cwd == "/rete" { t("Nessun computer: premi Cerca, oppure Aggiungi per scriverne il nome o l'indirizzo.", "No computers: press Find, or Add to type a name or address.") } else { t("Questa cartella è vuota.", "This folder is empty.") };
+            dialogo::paragraphs(c, x0, list_top, w - x0 - 16, text, C_DIM());
         }
     }
     if let Some(a) = &st.ask {
@@ -1741,7 +1746,7 @@ impl Gui {
                 if e == crate::smb::NEED_LOGIN {
                     self.ask(AskKind::Login, "");
                 }
-                self.files.message = (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", cwd, err(e)), C_ERR());
+                self.files.message = if e == crate::smb::NEED_LOGIN { (String::from(t("Scrivi il nome e la password di un utente di quel computer.", "Type the name and password of a user of that computer.")), C_TEXT()) } else { (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", cwd, err(e)), C_ERR()) };
             }
         }
         self.files.selected = None;
@@ -1915,6 +1920,16 @@ impl Gui {
                 }
             }
             Action::FileFind => self.ask(AskKind::Find, ""),
+            Action::FileShare => {
+                if !crate::utenti::current().admin {
+                    self.files.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
+                } else if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
+                    let mut d = dialogo::Dialog::new(dialogo::What::Share(vfs::join(&self.files.cwd, &e.name)), t("Condividi una cartella", "Share a folder"), t("Gli altri computer della rete la vedranno con questo nome. All'inizio può entrare solo il tuo utente.", "Other computers on the network will see it with this name. At first only your user can open it."));
+                    d.field(t("Nome della condivisione", "Share name"), &e.name, false);
+                    d.buttons = alloc::vec![t("Condividi", "Share").into(), t("Annulla", "Cancel").into()];
+                    self.dialog_open(d);
+                }
+            }
             Action::FilePrint => {
                 if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
                     self.files.message = (tf!("Mando '{}' alla stampante…", "Sending '{}' to the printer…", e.name), C_DIM());
@@ -2129,6 +2144,10 @@ impl Gui {
 
     /// Porta Esplora in una cartella.
     fn go_to(&mut self, path: &str) {
+        // La prima volta i computer della rete si cercano da soli.
+        if path == "/rete" && vfs::with(|v| v.list("/rete")).is_ok_and(|l| l.is_empty()) {
+            crate::smb::search();
+        }
         self.files.cwd = path.into();
         self.files.ask = None;
         self.files.preview = None;

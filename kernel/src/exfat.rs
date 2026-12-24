@@ -54,6 +54,8 @@ pub struct ExFat {
     bitmap_first: u32,
     upcase: Vec<u16>,
     pub label: String,
+    /// Cambia a ogni modifica di nomi o posizioni: chi tiene un file aperto sa di doverlo ricercare.
+    pub turn: u64,
 }
 
 fn up(table: &[u16], c: u16) -> u16 {
@@ -267,6 +269,7 @@ impl ExFat {
         }
         let more = bs[108] - 9;
         let mut fs = ExFat {
+            turn: 0,
             dev,
             fat_off: (u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64) << more,
             heap_off: (u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64) << more,
@@ -721,6 +724,7 @@ impl ExFat {
 
     /// Crea o sostituisce un file lungo `len`; i dati, se ci sono, arrivano sul disco prima della voce.
     fn renew(&mut self, path: &str, len: u64, content: &[u8]) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
         if let Ok(old) = self.stat(path) {
@@ -744,6 +748,7 @@ impl ExFat {
     }
 
     pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
         if self.stat(path).is_ok() {
@@ -758,6 +763,7 @@ impl ExFat {
 
     /// Elimina un file o una cartella (con tutto il contenuto).
     pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, _) = Self::split(path);
         let e = self.stat(path)?;
         if e.is_dir {
@@ -780,6 +786,7 @@ impl ExFat {
 
     /// Sposta un file o una cartella, senza ricopiarne il contenuto.
     pub fn move_to(&mut self, from: &str, target: &str) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, _) = Self::split(from);
         let (new_parent, name) = Self::split(target);
         let uname = valid_name(&name)?;
@@ -795,5 +802,116 @@ impl ExFat {
         self.insert_set(&new_parent, &set)?;
         let e = self.stat(from)?;
         self.remove_set(&parent, &e)
+    }
+
+    /// Cambia la voce di un elemento sul posto e ne rifa' il controllo.
+    fn patch(&self, path: &str, f: impl FnOnce(&mut [u8])) -> Result<(), &'static str> {
+        let (parent, name) = Self::split(path);
+        let d = self.resolve_dir(&parent)?;
+        let (mut data, cl) = self.read_dir(&d)?;
+        let e = self.parse(&data).into_iter().find(|e| self.same_name(&e.name, &name)).ok_or("file non trovato")?;
+        let set = &mut data[e.offset..e.offset + e.count * 32];
+        f(set);
+        let c = set_checksum(set);
+        set[2..4].copy_from_slice(&c.to_le_bytes());
+        self.write_dir(&data, &cl)
+    }
+
+    /// Data dell'ultima modifica, in formato FAT.
+    pub fn set_time(&mut self, path: &str, fat: u32) -> Result<(), &'static str> {
+        self.patch(path, |s| {
+            s[12..16].copy_from_slice(&fat.to_le_bytes());
+            s[21] = 0; // centesimi di secondo
+        })
+    }
+
+    /// Allunga o accorcia un file tenendo il contenuto. I byte da `valid` in poi non sono ancora
+    /// stati scritti: gli altri sistemi li leggono come zeri.
+    pub fn set_len(&mut self, path: &str, len: u64, valid: u64) -> Result<(), &'static str> {
+        let e = self.stat(path)?;
+        if e.is_dir {
+            return Err("e' una cartella");
+        }
+        self.turn += 1;
+        let old = if e.size == 0 { Vec::new() } else { self.clusters_of(e.first_cluster, e.contiguous, e.size)? };
+        let want = usize::try_from(len.div_ceil(self.cbytes() as u64)).map_err(|_| "spazio su disco insufficiente")?;
+        let mut contiguous = e.contiguous || old.is_empty();
+        let mut all = old.clone();
+        if want > old.len() {
+            let missing = want - old.len();
+            if missing as u64 * self.cbytes() as u64 > self.free_bytes() {
+                return Err("spazio su disco insufficiente");
+            }
+            // Prima si prosegue dove il file finisce, poi il resto dove c'e' posto.
+            if let Some(&last) = old.last() {
+                let mut c = last + 1;
+                while all.len() < want && c < self.clusters + 2 && !self.is_used(c) {
+                    self.mark(c, true);
+                    all.push(c);
+                    c += 1;
+                }
+            }
+            let mut piece = (want - all.len()) as u32;
+            while all.len() < want {
+                piece = piece.min((want - all.len()) as u32);
+                match self.alloc_contiguous(piece) {
+                    Ok(c) => {
+                        contiguous &= all.last().is_none_or(|l| l + 1 == c);
+                        all.extend(c..c + piece);
+                    }
+                    Err(_) if piece > 1 => piece = piece.div_ceil(2),
+                    Err(x) => {
+                        for c in &all[old.len()..] {
+                            self.mark(*c, false);
+                        }
+                        return Err(x);
+                    }
+                }
+            }
+        } else {
+            for c in all.drain(want..) {
+                self.mark(c, false);
+                if !e.contiguous {
+                    self.fat_set(c, 0)?;
+                }
+            }
+        }
+        if all.len() != old.len() {
+            if !contiguous {
+                // Un file che era tutto di seguito non aveva catena: si scrive intera.
+                let from = if e.contiguous { 0 } else { old.len().min(all.len()).saturating_sub(1) };
+                self.chain(&all[from..])?;
+            }
+            self.flush_bitmap()?;
+        }
+        let first = all.first().copied().unwrap_or(0);
+        let now = crate::time::now_local().to_fat();
+        self.patch(path, |s| {
+            s[12..16].copy_from_slice(&now.to_le_bytes());
+            let s = &mut s[32..64];
+            s[1] = 1 | if contiguous { 2 } else { 0 };
+            s[8..16].copy_from_slice(&valid.min(len).to_le_bytes());
+            s[20..24].copy_from_slice(&first.to_le_bytes());
+            s[24..32].copy_from_slice(&len.to_le_bytes());
+        })
+    }
+
+    /// Scrive nella tabella la catena di questi cluster, un blocco di tabella alla volta.
+    fn chain(&self, cl: &[u32]) -> Result<(), &'static str> {
+        let mut s = [0u8; 512];
+        let mut at = u64::MAX;
+        for (i, &c) in cl.iter().enumerate() {
+            let lba = self.fat_off + c as u64 * 4 / 512;
+            if lba != at {
+                if at != u64::MAX {
+                    self.dev.write(at, &s)?;
+                }
+                self.dev.read(lba, &mut s)?;
+                at = lba;
+            }
+            let o = c as usize * 4 % 512;
+            s[o..o + 4].copy_from_slice(&cl.get(i + 1).copied().unwrap_or(EOC).to_le_bytes());
+        }
+        if at != u64::MAX { self.dev.write(at, &s) } else { Ok(()) }
     }
 }

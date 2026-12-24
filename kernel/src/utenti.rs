@@ -219,6 +219,7 @@ pub fn remove(id: u32) -> Result<(), &'static str> {
         return Err("questo utente non si puo' togliere");
     }
     with(|l| l.retain(|u| u.uid != id));
+    crate::condividi::forget(id);
     save()
 }
 

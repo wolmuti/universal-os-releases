@@ -23,6 +23,9 @@ pub enum What {
     Address,
     ClockServer,
     Printer,
+    NetPassword(u32),
+    /// Cartella da condividere.
+    Share(String),
 }
 
 pub struct Field {
@@ -289,6 +292,20 @@ impl Gui {
                     if !d.value(0).is_empty() {
                         servizi::push(Job::Clock);
                     }
+                }
+                What::NetPassword(id) => {
+                    twice(&d, 0)?;
+                    let r = crate::condividi::set_key(*id, &d.fields[0].text);
+                    if let Err(e) = r {
+                        return Err(err(e));
+                    }
+                    self.panel_say(r, if d.fields[0].text.is_empty() { t("Password di rete tolta.", "Network password removed.") } else { t("Password di rete salvata.", "Network password saved.") });
+                }
+                What::Share(p) => {
+                    crate::condividi::share(p, d.value(0)).map_err(err)?;
+                    self.panel_section(pannello::SHARES);
+                    self.show(Kind::Panel);
+                    self.panel_say(Ok(()), t("Cartella condivisa. Ora scegli chi può entrare.", "Folder shared. Now choose who can open it."));
                 }
                 What::Guard(_) => {}
             }

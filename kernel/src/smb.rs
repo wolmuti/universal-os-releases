@@ -63,19 +63,19 @@ struct Reply {
     m: Vec<u8>,
 }
 
-fn u16a(b: &[u8], o: usize) -> usize {
+pub fn u16a(b: &[u8], o: usize) -> usize {
     b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize).unwrap_or(0)
 }
-fn u32a(b: &[u8], o: usize) -> u32 {
+pub fn u32a(b: &[u8], o: usize) -> u32 {
     b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap())).unwrap_or(0)
 }
-fn u64a(b: &[u8], o: usize) -> u64 {
+pub fn u64a(b: &[u8], o: usize) -> u64 {
     b.get(o..o + 8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).unwrap_or(0)
 }
-fn wide(s: &str) -> Vec<u8> {
+pub fn wide(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
 }
-fn unwide(b: &[u8]) -> String {
+pub fn unwide(b: &[u8]) -> String {
     let v: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&v)
 }
@@ -97,7 +97,7 @@ fn explain(status: u32) -> &'static str {
     }
 }
 
-fn hmac_md5(k: &[u8], parts: &[&[u8]]) -> [u8; 16] {
+pub fn hmac_md5(k: &[u8], parts: &[&[u8]]) -> [u8; 16] {
     let mut m = Hmac::<Md5>::new_from_slice(k).unwrap();
     parts.iter().for_each(|p| m.update(p));
     m.finalize().into_bytes().into()

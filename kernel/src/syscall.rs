@@ -1045,7 +1045,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             ok
         }
         272 | 308 if android_root() => ok,
-        101 | 155 | 161 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
+        101 | 155 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
             // Ogni numero sconosciuto viene segnalato una volta sola.
             let w = &mut UNKNOWN.g()[(nr as usize / 64) & 7];
