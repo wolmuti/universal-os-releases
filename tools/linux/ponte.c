@@ -384,7 +384,8 @@ static void da_x(XEvent *e) {
                 int prima_w = f->ww, prima_h = f->hh;
                 if (c->value_mask & CWWidth) f->ww = c->width;
                 if (c->value_mask & CWHeight) f->hh = c->height;
-                if (!(f->flag & F_SENZA_CORNICE) && (f->ww > prima_w || f->hh > prima_h)) nello_schermo(f);
+                /* Anche senza cornice nostra: GTK 4 mostra la finestra piccola e poi la ingrandisce. */
+                if (f->ww > prima_w || f->hh > prima_h) nello_schermo(f);
                 int t = f->flag & F_SENZA_CORNICE ? 0 : TITOLO;
                 if (f->y < BARRA + t && !(f->flag & F_SENZA_CORNICE)) f->y = BARRA + t;
             }

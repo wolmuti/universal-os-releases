@@ -2,19 +2,19 @@
 
 *[English version](README.en.md)*
 
-**Versione 0.8 beta, solo per studio e test.** Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Apre programmi Windows con uno strato scritto da noi, programmi Linux a 64 bit così come sono e programmi Mac da terminale. L'interfaccia è in italiano e in inglese. È gratuito, non si vende e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 0.9 beta, solo per studio e test.** Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Apre programmi Windows con uno strato scritto da noi, programmi Linux a 64 bit così come sono programmi Mac da terminale e una parte delle app Android. L'interfaccia è in italiano e in inglese. È gratuito, non si vende e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 0.8
+## Cosa c'è di nuovo nella 0.9
 
-- **Un solo file ISO, leggero, senza programmi di altri.** Nella ISO c'è solo il nostro sistema, con le librerie di programmazione elencate in Informazioni > Licenze open source.
-- **Store**: scarica Firefox, LibreOffice, GIMP, VLC, Wine e altri dai siti ufficiali di chi li pubblica, quando lo decidi tu, e ne controlla la firma.
-- **Macchine virtuali**: mouse preciso in VirtualBox, VMware, Proxmox e KVM; in VirtualBox anche appunti, cartelle condivise e schermo che segue la finestra; schede di rete virtio, vmxnet3, PCnet, Realtek 8139 e legacy di Hyper-V.
-- **Pannello di controllo**: utenti e password, programmi divisi per sistema di origine, permessi, protezione, rete, schermo, suono, dischi, data e ora, aggiornamenti.
-- **Sicurezza**: permessi per ogni programma, avviso sui programmi senza firma, Firefox nel suo recinto, blocco dei cambiamenti in massa tipici dei ransomware.
-- **Recupero dei file**: Cestino con ripristino e copie automatiche dei documenti prima che un programma li cambi.
-- **Rete**: indirizzo automatico o fisso. Le pagine Wi-Fi e Bluetooth ci sono, i driver delle schede radio no.
-- **Programmi Mac da terminale** e più programmi Windows nel nostro strato.
-- **Aiuto nel Terminale**, **manuale completo** sul desktop in italiano e inglese, **invio di feedback** dal menu Orbita.
+- **App Android**: lo Store ha un gruppo di app libere prese da F-Droid e provate una per una; si possono aprire anche file `.apk`. I componenti (Android Translation Layer, dai pacchetti di Alpine Linux) si scaricano con la prima app, non sono nella ISO.
+- **Computer veri**: tastiere, mouse, hub, chiavette e dischi USB, schede di rete Intel e Realtek, adattatori USB e telefono in tethering, dischi con blocchi da 4 KiB, avvio da chiavetta.
+- **Mac con processore Intel** senza chip T2: primo supporto, scritto dalle specifiche e non ancora provato su un Mac vero. Serve un adattatore di rete USB.
+- **Hyper-V di seconda generazione**.
+- **Programmi inclusi**: Blocco note, Calcolatrice, Calendario con promemoria, ricerca nei file, cattura dello schermo.
+- **Copia di sicurezza** su chiavetta, disco o cartella di rete, anche ogni giorno da sola.
+- **Stampa** sulle stampanti di rete senza installare driver.
+- **Dischi di altri sistemi**: NTFS ed ext4 si leggono.
+- **Carattere** dell'interfaccia rifinito e più leggibile.
 
 ## Macchina virtuale
 
@@ -28,13 +28,13 @@
 - **VirtualBox** (dalla 6.1): tipo **Other/Unknown (64-bit)**, con **I/O APIC** attivo. Rete, disco e puntatore proposti vanno bene; audio **Intel HD Audio**. Per copiare e incollare con il tuo computer: Dispositivi > Appunti condivisi > Bidirezionale. Le cartelle condivise compaiono in `/condivise`. Le Guest Additions non servono.
 - **VMware**: **Other 64-bit**; disco NVMe, SATA, IDE o SCSI *Paravirtualized* / *LSI Logic SAS* (non *LSI Logic* semplice né *BusLogic*). Se manca l'audio, a macchina spenta aggiungi al file `.vmx` la riga `sound.virtualDev = "hdaudio"`.
 - **Proxmox e KVM**: le impostazioni proposte vanno bene; disco e rete anche virtio.
-- **Hyper-V**: macchina di **prima generazione** con la **scheda di rete legacy**. La seconda generazione non funziona ancora.
+- **Hyper-V**: di **seconda generazione** con l'avvio protetto (Secure Boot) spento, oppure di **prima** con la scheda di rete legacy.
 
 ## Installare
 
 Avvia dalla ISO, scegli la lingua, apri **Pannello di controllo > Dischi** e premi **Installa Universal OS**. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Dalla ISO si può anche solo provare: ciò che salvi si perde allo spegnimento.
 
-**Hai già la 0.7**: avvia dalla ISO della 0.8 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
+**Hai già la 0.7 o la 0.8**: avvia dalla ISO della 0.9 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** non vede la 0.9 nel CD, perché accetta solo aggiornamenti firmati.
 
 | Partizione | Formato | A cosa serve |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ L'uso quotidiano è spiegato nel **manuale** sul desktop, che si apre anche dal 
 
 **Aggiorna ora** cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet, e accetta solo file firmati e più nuovi. La chiave pubblica che li riconosce è nella ISO. Per pubblicarne uno:
 
-1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 0.8.1 kernel --app 0.8.1 applicazioni.img` prepara i file. Il numero cresce a ogni pubblicazione.
+1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 0.9.1 kernel --app 0.9.1 applicazioni.img` prepara i file. Il numero cresce a ogni pubblicazione.
 2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`: crea `aggiornamento.firma`. La chiave privata resta solo sul tuo computer, con una copia su una chiavetta: mai su GitHub, in chat o nelle cartelle condivise.
 3. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt`, allega `kernel` e `applicazioni.img`, poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
 
@@ -57,12 +57,13 @@ Ogni giorno GitHub confronta i componenti con le vulnerabilità note e apre una 
 
 ## Limiti da conoscere
 
-- Provato in VirtualBox 7.0 e QEMU. I dispositivi di VMware, Proxmox e Hyper-V sono stati provati in simulazione, non nel programma vero. Mai provato su computer veri.
+- Provato in VirtualBox 7.0 e QEMU. I dispositivi di VMware, Proxmox e Hyper-V sono stati provati in simulazione, non nel programma vero. Mai provato da noi su computer veri o su Mac.
 - Molti programmi Windows usano funzioni che ancora mancano; per quelli c'è Wine nello Store, che non riesce con tutti.
-- Le app Mac con finestre, quelle per i soli processori Apple e le app Android non funzionano.
-- Mancano Wi-Fi, Bluetooth, chiavette e stampanti USB, grafica 3D, stampa, webcam, Secure Boot.
+- Le app Mac con finestre e quelle per i soli processori Apple non funzionano.
+- App Android: circa metà di quelle provate non si apre. Niente Play Store, servizi di Google o giochi 3D.
+- Mancano Wi-Fi, Bluetooth, stampanti e audio USB, grafica 3D, webcam, Secure Boot. Mancano i driver della rete interna dei Mac.
 - Non c'è un antivirus. Le difese riducono il rischio, non lo tolgono.
-- I dischi con settori da 4096 byte non si possono usare per l'avvio.
+- I dischi con blocchi da 4096 byte si avviano solo con UEFI.
 
 ## Compilare
 
@@ -148,7 +149,7 @@ limine.conf               menu di avvio
 
 ## Prossimi passi
 
-Versione 0.9: app Android con F-Droid, driver per computer veri, installazione su Mac Intel.
+Driver Wi-Fi e Bluetooth, a cominciare dalle schede più diffuse; più app Android e più programmi Windows nel nostro strato.
 
 ## Licenze
 

@@ -553,7 +553,12 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             Some(n) => chmod(n, a[1] as u32),
             None => ok,
         },
-        268 | 452 => chmod(&find(fd, &path(a[1])?, true)?, a[2] as u32),
+        268 => chmod(&find(fd, &path(a[1])?, true)?, a[2] as u32),
+        // fchmodat2 con AT_SYMLINK_NOFOLLOW: i collegamenti non hanno permessi propri.
+        452 => {
+            let n = find(fd, &path(a[1])?, a[3] & 0x100 == 0)?;
+            if matches!(n.i.g().kind, Kind::Link(_)) { Err(EOPNOTSUPP) } else { chmod(&n, a[2] as u32) }
+        }
         92 | 94 => chown(&find(AT_FDCWD, &path(a[0])?, nr == 92)?, a[1] as u32, a[2] as u32),
         93 => match file::get(fd)?.node() {
             Some(n) => chown(n, a[1] as u32, a[2] as u32),

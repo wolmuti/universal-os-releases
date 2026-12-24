@@ -1,8 +1,9 @@
 #!/bin/bash
 # osu-negozio: la parte dello Store che lavora dentro i componenti Linux. La chiama il sistema come
 # amministratore; ogni riga scritta e' "percentuale<TAB>testo" e finisce nella finestra dello Store.
-#   base | installa <id> [pacchetti] | togli <id> | aggiorna | cerca <parole>
-# I programmi arrivano dagli archivi ufficiali (Ubuntu, Mozilla), con le firme controllate da apt e gpg.
+#   base | installa <id> [pacchetti] | installa <id> --android [file impronta nome] | togli <id> | aggiorna | cerca <parole>
+# I programmi arrivano dagli archivi ufficiali (Ubuntu, Mozilla, Alpine, F-Droid), con le firme controllate
+# da apt, gpg e apk, o con l'impronta della versione che abbiamo provato.
 # Nessun programma e' ospitato o cambiato da Universal OS.
 . osu-lingua
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C HOME=/root PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -11,7 +12,9 @@ passo() { printf '%s\t%s\n' "$1" "$2"; }
 fallito() { printf 'x\t%s\n' "$1"; exit 1; }
 rete=$(t "Non riesco a scaricare: controlla la rete e riprova." "Cannot download: check the network and try again.")
 
-# Una rete diversa (proxy) si indica in /etc/apt/apt.conf.d/, come su ogni Ubuntu.
+# Una rete diversa (proxy) si indica in /etc/apt/apt.conf.d/, come su ogni Ubuntu, e in /etc/osu-rete
+# (https_proxy=..., SSL_CERT_FILE=...) per il resto.
+[ -f /etc/osu-rete ] && { set -a; . /etc/osu-rete; set +a; }
 apt() { apt-get -q -y -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-unsafe-io -o APT::Sandbox::User=root "$@"; }
 # apt racconta quello che fa sul descrittore 3: diventa la barra di avanzamento da $1 a $2.
 con_barra() {
@@ -61,6 +64,83 @@ firefox() {
   printf '#!/bin/sh\nexport MOZ_CRASHREPORTER_DISABLE=1\nexec /opt/firefox/firefox "$@"\n' > /usr/local/bin/firefox; chmod 755 /usr/local/bin/firefox
 }
 
+# Scarica <indirizzo> in <file> portando la barra da $3 a $4; $5 sono i byte attesi, $6 che cosa e'.
+scarica() {
+  curl -sfL --retry 3 -o "$2" "$1" & local pid=$! n
+  while kill -0 $pid 2>/dev/null; do n=$(stat -c %s "$2" 2>/dev/null || echo 0); n=$((n > $5 ? $5 : n)); passo $(($3 + ($4 - $3) * n / $5)) "$(t "Scarico" "Downloading") $6..."; sleep 1; done
+  wait $pid
+}
+impronta() { [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$2" ]; }
+
+# ---- App Android ----
+# Le fa girare "Android Translation Layer" (GPL 3), preso con le sue librerie dai pacchetti ufficiali di
+# Alpine Linux. Sta tutto in /opt/android, che le app vedono come propria radice.
+D=/opt/android
+MINI=v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz
+MINI_SHA=b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
+# apk lavora da fuori, cosi' le cartelle in comune (/etc/passwd e le altre) restano le nostre. Gli script dei
+# pacchetti non si eseguono: quello che serve lo fa android_prepara.
+alpine() { $D/lib/ld-musl-x86_64.so.1 --library-path $D/lib:$D/usr/lib $D/sbin/apk --root $D --no-interactive --progress-fd 3 "$@"; }
+# Gli elenchi scaduti o a meta' si riprendono: senza anche uno solo i pacchetti non si trovano.
+alpine_elenchi() { local i; for i in 1 2 3 4; do alpine update 3>/dev/null >>$registro 2>&1 && return; sleep 2; done; return 1; }
+alpine_barra() {   # <da> <a> <argomenti di apk>
+  local da=$1 a=$2 v=-1 p; shift 2
+  { alpine "$@" 3>&1 >>$registro 2>&1; echo "esito/$?"; } | while IFS=/ read -r fatto tutto; do
+    [ "$fatto" = esito ] && exit "$tutto"
+    tutto=${tutto%% *}; [ "${tutto:-0}" -gt 0 ] 2>/dev/null || continue
+    p=$((da + (a - da) * fatto / tutto)); [ $p = $v ] || { v=$p; passo $p "$(t "Componenti Android (circa 300 MB)" "Android components (about 300 MB)")..."; }
+  done
+}
+in_android() { chroot $D /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/pronta "$@" >>$registro 2>&1; }
+# Il codice delle app si traduce per il processore una volta sola, qui, e non alla prima apertura.
+traduci() { in_android dalvikvm -Ximage:/usr/lib/art/../java/dex/art/oat/boot.art -cp "$1" Nessuna; }
+android_prepara() {
+  local g=/usr/lib/art/../java/dex/android_translation_layer
+  passo "$1" "$(t "Preparo i componenti Android" "Preparing the Android components")..."
+  in_android /bin/busybox --install -s
+  in_android glib-compile-schemas /usr/share/glib-2.0/schemas
+  in_android update-mime-database /usr/share/mime
+  in_android gdk-pixbuf-query-loaders --update-cache
+  in_android fc-cache -f
+  for i in $D/usr/share/icons/*/index.theme; do i=${i%/index.theme}; in_android gtk-update-icon-cache -q -t -f "${i#$D}" || in_android gtk4-update-icon-cache -q -t -f "${i#$D}"; done
+  mkdir -p $D/usr/share/themes/Osu/gtk-4.0; cp $O/android.css $D/usr/share/themes/Osu/gtk-4.0/gtk.css
+  rm -rf $D/var/pronta; mkdir -p $D/var/pronta/.cache
+  traduci $g/api-impl.jar:$g/ghax.jar
+  chmod -R go+rX $D/var/pronta
+}
+android() {
+  [ -f $D/usr/share/osu-pronto ] && return
+  local T=/var/cache/android
+  rm -rf $T $D; mkdir -p $T $D/app
+  scarica https://dl-cdn.alpinelinux.org/alpine/$MINI $T/mini.tar.gz 3 5 3700000 "$(t "i componenti Android" "the Android components")" || fallito "$rete"
+  impronta $T/mini.tar.gz $MINI_SHA || fallito "$(t "I componenti Android scaricati sono rovinati: riprova." "The downloaded Android components are damaged: try again.")"
+  tar xzf $T/mini.tar.gz -C $D --no-same-owner || return 1
+  rm -rf $T
+  printf 'https://dl-cdn.alpinelinux.org/alpine/edge/%s\n' main community testing > $D/etc/apk/repositories
+  passo 5 "$(t "Leggo gli elenchi dei programmi" "Reading the program lists")..."
+  alpine_elenchi || fallito "$rete"
+  local i; for i in 1 2 3; do alpine_barra 6 70 add -u --no-scripts android-translation-layer mesa-dri-gallium mesa-egl mesa-gles font-dejavu font-noto-emoji && break; done || fallito "$rete"
+  android_prepara 71
+  [ -x $D/usr/bin/android-translation-layer ] && [ -e $D/var/pronta/.cache/art ] || return 1
+  touch $D/usr/share/osu-pronto
+}
+android_app() {   # <id> <file di F-Droid> <impronta> <nome>
+  local a=$D/app/android-$1.apk u
+  [ -f "$a" ] && impronta "$a" "$3" && return
+  # Le versioni superate passano nell'archivio di F-Droid.
+  for u in repo archive; do scarica "https://f-droid.org/$u/$2" "$a.nuovo" 82 92 8000000 "$4" && break; done || { rm -f "$a.nuovo"; fallito "$rete"; }
+  impronta "$a.nuovo" "$3" || { rm -f "$a.nuovo"; fallito "$(t "L'app scaricata non è quella pubblicata da F-Droid: non la installo." "The downloaded app is not the one published by F-Droid: not installing it.")"; }
+  mv "$a.nuovo" "$a"; chmod 644 "$a"
+  passo 93 "$(t "Preparo" "Preparing") $4..."
+  traduci "/app/android-$1.apk"; chmod -R go+rX $D/var/pronta
+}
+# Con l'ultima app se ne vanno anche i componenti, a meno che siano stati scelti o servano a file .apk dell'utente.
+android_togli() {
+  rm -f "$D/app/android-$1.apk" $D/var/pronta/.cache/art/*/"app@android-$1.apk@"*
+  ls $D/app/*.apk /home/*/.programmi/android-*.txt >/dev/null 2>&1 && return
+  grep -q "^android$(printf '\t')" $O/negozio.txt || rm -rf $D
+}
+
 O=/usr/share/osu
 # Le schede dicono al menu Orbita che cosa aprire: una per ogni programma con una sua icona.
 una_scheda() {   # <id> <file .desktop>
@@ -106,6 +186,16 @@ S
     dpkg-query -W -f '${Package}\n' > $O/base.txt ;;
   installa)
     id=$1; shift
+    if [ "$1" = --android ]; then
+      android || fallito "$(t "I componenti Android non si sono installati." "The Android components were not installed.")"
+      segna "$id"
+      if [ -n "$2" ]; then
+        android_app "$id" "$2" "$3" "$4"
+        mkdir -p $O/schede
+        printf 'nome=%s\nname=%s\ngenere=android\nsistema=android\nprogramma=%s\navvio=osu-avvia\tosu-android\t%s\n' "$4" "$4" "$id" "$D/app/android-$id.apk" > "$O/schede/$id-android.txt"
+      fi
+      passo 100 "$(t "Fatto." "Done.")"; exit 0
+    fi
     elenchi || fallito "$rete"
     case $id in
       firefox)
@@ -119,12 +209,20 @@ S
     esac ;;
   togli)
     id=$1; p=$(sed -n "s/^$id\t//p" $O/negozio.txt)
-    if [ "$id" = firefox ]; then rm -rf /opt/firefox /usr/local/bin/firefox; else con_barra 5 90 purge $p && con_barra 90 99 autoremove --purge || fallito "$(causa)"; fi
+    [ "$id" = android ] && ls $D/app/*.apk >/dev/null 2>&1 && fallito "$(t "Togli prima le app Android." "Remove the Android apps first.")"
+    if [ "$id" = android ] || [ -f "$D/app/android-$id.apk" ]; then dimentica "$id"; android_togli "$id"
+    elif [ "$id" = firefox ]; then rm -rf /opt/firefox /usr/local/bin/firefox; else con_barra 5 90 purge $p && con_barra 90 99 autoremove --purge || fallito "$(causa)"; fi
     dimentica "$id" ;;
   aggiorna)
     elenchi forza || fallito "$rete"
     con_barra 5 60 dist-upgrade || fallito "$(causa)"
-    [ -d /opt/firefox ] && { firefox || fallito "$rete"; } ;;
+    [ -d /opt/firefox ] && { firefox || fallito "$rete"; }
+    if [ -f $D/usr/share/osu-pronto ]; then
+      # Se i componenti sono cambiati, le app vanno tradotte di nuovo.
+      p=$(cksum < $D/lib/apk/db/installed)
+      alpine_elenchi && alpine_barra 62 85 upgrade --no-scripts || fallito "$rete"
+      [ "$p" = "$(cksum < $D/lib/apk/db/installed)" ] || { android_prepara 86; for a in $D/app/*.apk; do [ -f "$a" ] && traduci "${a#$D}"; done; chmod -R go+rX $D/var/pronta; }
+    fi ;;
   cerca)
     elenchi || fallito "$rete"
     # Prima i nomi che somigliano, poi le descrizioni; niente librerie ne' pezzi per sviluppatori.

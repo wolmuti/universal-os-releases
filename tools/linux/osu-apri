@@ -7,7 +7,7 @@ f=$1; e=${f##*.}
 con() { local p; for p in $1; do command -v "$p" >/dev/null && exec osu-avvia "$p" "$f"; done; avviso "$(t "Per aprire $(basename "$f") installa dallo Store $2." "To open $(basename "$f") install $2 from the Store.")"; exit 1; }
 case ${e,,} in
   exe|msi|bat|cmd|lnk) osu-verifica "$f" && exec osu-windows "$f"; exit ;;
-  deb|appimage|dmg|pkg) osu-verifica "$f" && exec osu-installa "$f"; exit ;;
+  deb|appimage|dmg|pkg|apk) osu-verifica "$f" && exec osu-installa "$f"; exit ;;
   zip|7z|tar|tgz|gz|xz|bz2|zst|tbz2|txz|cab|iso) exec osu-installa "$f" ;;
   pdf|ps|djvu) con "qpdfview evince okular atril soffice firefox" "qpdfview" ;;
   mp4|mkv|avi|mov|webm|mpg|mpeg|wmv|flv|m4v|ts|ogv|mp3|ogg|oga|opus|flac|wav|m4a|aac|wma|mid|m3u|m3u8|pls) con "vlc mpv totem" VLC ;;

@@ -6,7 +6,7 @@ L'immagine contiene solo file nostri: il livello Windows, il caricatore dei prog
 sudo apt install gcc mingw-w64 xorriso mtools dosfstools libzstd1 libx11-dev libxtst-dev libxdamage-dev libxfixes-dev
 make -C windows
 sudo bash tools/linux/radice.sh /tmp/radice
-sudo python3 tools/mkapp.py /tmp/radice 0.8.0 applicazioni.img
+sudo python3 tools/mkapp.py /tmp/radice 0.9.0 applicazioni.img
 make iso
 ```
 

@@ -9,7 +9,7 @@
 <li><a href="#file">3. Files, folders and Trash</a></li>
 <li><a href="#recupero">4. Getting back a deleted or damaged file</a></li>
 <li><a href="#store">5. The Store: browser and other programs</a></li>
-<li><a href="#programmi">6. Windows, Linux and Mac programs</a></li>
+<li><a href="#programmi">6. Windows, Linux, Mac and Android programs</a></li>
 <li><a href="#pannello">7. The Control panel</a></li>
 <li><a href="#utenti">8. Users and passwords</a></li>
 <li><a href="#rete">9. Network, Wi-Fi and Bluetooth</a></li>
@@ -142,7 +142,7 @@
 </ul>
 <p>From the CD, programs stay in memory and are lost: it is better to install the system on the disk first.</p>
 
-<h2 id="programmi">6. Windows, Linux and Mac programs</h2>
+<h2 id="programmi">6. Windows, Linux, Mac and Android programs</h2>
 <p>In Orbit and in the Control panel, next to each program you can read which system it comes from.</p>
 <h3>Windows</h3>
 <p>Open the <code>.exe</code> file from Explorer with a double click. It opens with our own layer, written from scratch, 32 and 64 bit. Many programs use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. <code>.msi</code> packages always use Wine.</p>
@@ -150,6 +150,14 @@
 <p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts.</p>
 <h3>Mac</h3>
 <p>Only <b>command-line programs</b> for Intel Macs open. Apps with windows, those for Apple processors only and programs in Swift or Objective-C do not work, and the system tells you so. The Store has two tested examples.</p>
+<h3>Android</h3>
+<p>In the Store, group <b>Android apps</b>, you find free apps from <b>F-Droid</b> that we tried one by one. The first one brings the <b>Android components</b>: about 300 MB to download and 700 MB on the disk. The app opens from Orbit in a window the size of a phone, which you can enlarge: the mouse acts as your finger, the arrow at the top left is the Back key.</p>
+<ul>
+<li>You can also open an <code>.apk</code> file you downloaded, with a double click in Explorer. Install <b>Android components</b> from the Store first. The system asks for confirmation, because it cannot know whether the site is trustworthy.</li>
+<li>This part is <b>at an early stage</b>: about half of the apps we tried do not open, and in those that do some pictures or buttons may be missing.</li>
+<li>There is no <b>Play Store</b>: Google grants it only under its own licence. Apps that depend on Google services, banking apps and 3D games do not work.</li>
+<li>An app's data stays in your home folder, and in the Control panel you can take permissions away from it as from any other program.</li>
+</ul>
 <h3>Uninstalling</h3>
 <p>Control panel, <b>Programs</b> section: they are grouped by system of origin, with buttons to uninstall them, remove them from the menu or open them at start.</p>
 
@@ -252,7 +260,7 @@
 <li>USB: keyboards, mice, hubs, sticks, disks and network adapters work; printers, audio and webcams do not.</li>
 <li>The built-in touchpads and keyboards of many recent laptops, and many other parts of real computers.</li>
 <li>3D graphics: 3D games and programs do not work.</li>
-<li>Mac apps with windows and Android apps.</li>
+<li>Mac apps with windows, the Play Store and many Android apps.</li>
 <li>Many Windows programs, even with Wine.</li>
 <li>Secure Boot, webcam and microphone.</li>
 <li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. We have not tested it on real computers or Macs yet.</li>

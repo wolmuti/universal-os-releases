@@ -1,5 +1,6 @@
 #!/bin/bash
 # osu-installa <file>: installa un programma Linux (.deb, .AppImage) o Mac (.dmg, .pkg, .zip con un .app)
+# o Android (.apk)
 # nella cartella personale, oppure estrae un archivio. Non servono i permessi di amministratore.
 . osu-lingua
 f=$(realpath "$1"); n=$(basename "$f"); A=~/Applicazioni
@@ -77,6 +78,13 @@ S
     d=$(ls "$T"/squashfs-root/*.desktop 2>/dev/null | head -1); titolo=$(sed -n 's/^Name=//p' "$d" 2>/dev/null | head -1); titolo=${titolo:-$nome}
     metti "$T/squashfs-root" "$nome"
     scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "$A/$nome/AppRun" ;;
+  *.apk)
+    [ -x /opt/android/usr/bin/android-translation-layer ] || errore "$(t "Per aprire le app Android installa prima \"Componenti Android\" dallo Store." "To open Android apps, first install \"Android components\" from the Store.")"
+    7z l "$f" AndroidManifest.xml 2>/dev/null | grep -q AndroidManifest || errore "$rotto"
+    nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
+    mkdir "$T/r"; cp "$f" "$T/r/app.apk"; metti "$T/r" "$nome"
+    scheda "android-$nome" "${nome##*.}" android "$A/$nome" osu-avvia osu-android "$A/$nome/app.apk"
+    exec osu-android "$A/$nome/app.apk" ;;
   *.dmg|*.pkg)
     7z x -y -o"$T/r" "$f" >/dev/null 2>&1 || [ -n "$(ls "$T/r" 2>/dev/null)" ] || errore "$rotto"
     # Un'immagine puo' contenere un volume, un .pkg contiene archivi "Payload".

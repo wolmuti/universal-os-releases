@@ -9,7 +9,7 @@
 <li><a href="#file">3. File, cartelle e Cestino</a></li>
 <li><a href="#recupero">4. Recuperare un file cancellato o rovinato</a></li>
 <li><a href="#store">5. Lo Store: browser e altri programmi</a></li>
-<li><a href="#programmi">6. Programmi Windows, Linux e Mac</a></li>
+<li><a href="#programmi">6. Programmi Windows, Linux, Mac e Android</a></li>
 <li><a href="#pannello">7. Il Pannello di controllo</a></li>
 <li><a href="#utenti">8. Utenti e password</a></li>
 <li><a href="#rete">9. Rete, Wi-Fi e Bluetooth</a></li>
@@ -142,7 +142,7 @@
 </ul>
 <p>Dal CD i programmi restano in memoria e si perdono: conviene installare prima il sistema sul disco.</p>
 
-<h2 id="programmi">6. Programmi Windows, Linux e Mac</h2>
+<h2 id="programmi">6. Programmi Windows, Linux, Mac e Android</h2>
 <p>In Orbita e nel Pannello accanto a ogni programma c'è scritto da quale sistema viene.</p>
 <h3>Windows</h3>
 <p>Apri il file <code>.exe</code> da Esplora con un doppio clic. Si apre con il nostro strato, scritto da zero, a 32 e 64 bit. Molti programmi usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. I pacchetti <code>.msi</code> usano sempre Wine.</p>
@@ -150,6 +150,14 @@
 <p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati.</p>
 <h3>Mac</h3>
 <p>Si aprono solo <b>programmi da terminale</b> per Mac con processore Intel. Le app con finestre, quelle per i soli processori Apple e i programmi in Swift o Objective-C non funzionano, e il sistema te lo dice. Nello Store trovi due esempi provati.</p>
+<h3>Android</h3>
+<p>Nello Store, gruppo <b>App Android</b>, trovi app libere prese da <b>F-Droid</b> e provate da noi una per una. Con la prima arrivano i <b>componenti Android</b>: circa 300 MB da scaricare e 700 MB sul disco. L'app si apre da Orbita in una finestra grande come un telefono, che puoi allargare: il mouse fa da dito, la freccia in alto a sinistra è il tasto Indietro.</p>
+<ul>
+<li>Puoi aprire anche un file <code>.apk</code> che hai scaricato tu, con un doppio clic in Esplora. Prima installa <b>Componenti Android</b> dallo Store. Il sistema chiede conferma, perché non può sapere se il sito è affidabile.</li>
+<li>Questa parte è <b>agli inizi</b>: circa metà delle app che abbiamo provato non si apre, e in quelle che si aprono qualche immagine o pulsante può mancare.</li>
+<li>Il <b>Play Store</b> non c'è: Google lo concede solo con una sua licenza. Le app che dipendono dai servizi di Google, quelle delle banche e i giochi 3D non funzionano.</li>
+<li>I dati di un'app restano nella tua cartella personale, e nel Pannello puoi toglierle i permessi come a ogni altro programma.</li>
+</ul>
 <h3>Disinstallare</h3>
 <p>Pannello di controllo, voce <b>Programmi</b>: sono divisi per sistema di origine, con il pulsante per disinstallarli, toglierli dal menu o aprirli all'avvio.</p>
 
@@ -252,7 +260,7 @@
 <li>USB: funzionano tastiere, mouse, hub, chiavette, dischi e adattatori di rete, non stampanti, audio o webcam.</li>
 <li>I touchpad e le tastiere interni di molti portatili recenti, e molti altri componenti dei computer veri.</li>
 <li>Grafica 3D: giochi e programmi 3D non funzionano.</li>
-<li>App Mac con finestre e app Android.</li>
+<li>App Mac con finestre, il Play Store e molte app Android.</li>
 <li>Molti programmi Windows, anche con Wine.</li>
 <li>Avvio con Secure Boot, webcam e microfono.</li>
 <li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri e su Mac non è ancora stato provato da noi.</li>

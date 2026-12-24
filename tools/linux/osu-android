@@ -10,11 +10,16 @@ case $f in
   /dati/*|/home/*|/tmp/*) ;;
   *) mkdir -p ~/.cache/apk; cp "$f" ~/.cache/apk/ && f=~/.cache/apk/$(basename "$f") ;;
 esac
+# L'app dice chi e': valgono i permessi scelti per lei nel pannello.
+case $f in /app/android-*) n=$(basename "$f" .apk); echo "${n#android-}" ;; *) echo "$f" ;; esac 2>/dev/null >/dev/programma
 osu-sessione
 export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PULSE_SERVER=unix:/run/user/1000/pulse/native XDG_RUNTIME_DIR=/run/user/1000
 # Niente scheda 3D: disegno con il processore.
-export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none
+export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none GTK_THEME=Osu
 export ANDROID_APP_DATA_DIR=$HOME/.local/share/android
-mkdir -p "$ANDROID_APP_DATA_DIR" ~/.cache
+mkdir -p "$ANDROID_APP_DATA_DIR" ~/.cache/art/x86_64
+# Il codice gia' tradotto dallo Store si usa in comune; i collegamenti rotti sono di versioni vecchie.
+find ~/.cache/art/x86_64 -xtype l -lname '/var/pronta/*' 2>/dev/null | while read -r l; do [ -e "$A$(readlink "$l")" ] || rm -f "$l"; done
+for g in $A/var/pronta/.cache/art/x86_64/*; do l=~/.cache/art/x86_64/$(basename "$g"); [ -L "$l" ] || ln -sf "${g#$A}" "$l"; done 2>/dev/null
 export PATH=/usr/bin:/bin
-exec /usr/sbin/chroot $A /usr/bin/android-translation-layer "$f" "$@"
+exec /usr/sbin/chroot $A /usr/bin/android-translation-layer "$f" -w 470 -h 660 "$@"

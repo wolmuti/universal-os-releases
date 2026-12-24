@@ -1,0 +1,7 @@
+/* Aspetto delle app Android: barra del titolo come quella di Universal OS, pulsanti leggibili su ogni fondo. */
+@import url("resource:///org/gtk/libgtk/theme/Default/Default-light.css");
+button { background: alpha(#7f8790, .35); border: none; box-shadow: none; text-shadow: none; }
+button:hover { background: alpha(#7f8790, .5); }
+headerbar { background: #252d3d; color: #e6eaf2; min-height: 30px; padding: 0 4px; border: none; box-shadow: none; }
+headerbar button, headerbar windowcontrols button { background: transparent; color: #e6eaf2; min-height: 26px; }
+headerbar button:hover, headerbar windowcontrols button:hover { background: alpha(#ffffff, .14); }

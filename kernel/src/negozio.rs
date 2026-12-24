@@ -31,6 +31,9 @@ pub enum How {
     /// Un file dal sito di chi lo fa: finisce in Scaricati e si apre come se l'avesse scaricato l'utente.
     /// La somma SHA-256 c'e' quando la versione e' fissa; vuota quando il sito serve sempre l'ultima.
     File(&'static str, &'static str),
+    /// Un'app di F-Droid: file nel suo archivio e SHA-256 della versione che abbiamo provato.
+    /// Senza file sono solo i componenti che fanno girare le app.
+    Droid(&'static str, &'static str),
 }
 
 pub struct Item {
@@ -44,12 +47,13 @@ pub struct Item {
     pub how: How,
 }
 
-pub const GROUPS: [(&str, &str); 8] = [
+pub const GROUPS: [(&str, &str); 9] = [
     ("Browser", "Browsers"), ("Ufficio", "Office"), ("Video e musica", "Video and music"), ("Grafica", "Graphics"),
-    ("Strumenti", "Tools"), ("Sviluppo", "Development"), ("Per Windows", "For Windows"), ("Per Mac", "For Mac"),
+    ("Strumenti", "Tools"), ("Sviluppo", "Development"), ("Per Windows", "For Windows"), ("Per Mac", "For Mac"), ("App Android", "Android apps"),
 ];
 pub const WINDOWS: usize = 6;
 pub const MAC: usize = 7;
+pub const ANDROID: usize = 8;
 
 const fn item(id: &'static str, group: usize, name: &'static str, about: (&'static str, &'static str), maker: &'static str, licence: &'static str, how: How) -> Item {
     Item { id, group, name, about, maker, licence, how }
@@ -74,6 +78,8 @@ pub static CATALOG: &[Item] = &[
     item("putty", WINDOWS, "PuTTY", ("Collegamento a computer lontani con SSH.", "Connects to remote computers with SSH."), "Simon Tatham", "MIT", How::File("https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe", "")),
     item("jq", MAC, "jq", ("Legge e trasforma dati JSON (programma Mac da terminale).", "Reads and transforms JSON data (Mac command-line program)."), "jq developers", "MIT", How::File("https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64", "4155822bbf5ea90f5c79cf254665975eb4274d426d0709770c21774de5407443")),
     item("ripgrep", MAC, "ripgrep", ("Cerca nei file, velocissimo (programma Mac da terminale).", "Searches inside files, very fast (Mac command-line program)."), "Andrew Gallant", "MIT", How::File("https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-apple-darwin.tar.gz", "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3")),
+    item("android", ANDROID, "Componenti Android", ("Fanno girare le app Android: circa 700 MB sul disco. Arrivano da soli con la prima app; da soli servono per aprire i tuoi file .apk.", "They run Android apps: about 700 MB on the disk. They come with the first app; on their own they let you open your .apk files."), "Android Translation Layer, Alpine Linux", "GPL 3", How::Droid("", "")),
+    item("2048", ANDROID, "2048", ("prova", "test"), "SECUSO", "GPL 3", How::Droid("org.secuso.privacyfriendly2048_100.apk", "02c799d3d582669daf2acf920093c68d2933f60aa937bb72fa2a805557233fe8")),
 ];
 
 /// Ubuntu Base 24.04: la piu' recente per prima. Le impronte vengono da SHA256SUMS, firmato da Ubuntu.
@@ -230,17 +236,29 @@ fn run(op: &Op) -> Result<String, String> {
     if !launch::linux() {
         base()?;
     }
+    if matches!(op, Op::Install(id) if CATALOG.iter().any(|i| i.id == id && i.group == ANDROID)) && !vfs::with(|v| v.installed) && crate::memory::STATS.lock().total_usable >> 20 < 5500 {
+        return Err(t("Le app Android occupano molto spazio: installa prima il sistema sul disco, o dai almeno 6 GB alla macchina virtuale.", "Android apps take a lot of space: install the system on the disk first, or give the virtual machine at least 6 GB.").into());
+    }
     match op {
         Op::Base => Ok(t("I componenti Linux sono pronti.", "The Linux components are ready.").into()),
         Op::Install(id) => {
             let mut v = alloc::vec!["installa", id];
             match CATALOG.iter().find(|i| i.id == id) {
                 Some(Item { how: How::Apt(l), .. }) => v.extend(l.iter()),
+                Some(Item { how: How::Droid(file, sum), name, .. }) => {
+                    v.push("--android");
+                    if !file.is_empty() {
+                        v.extend([*file, *sum, *name]);
+                    }
+                }
                 Some(_) => {}
                 None => v.push(id),
             }
             script(&v)?;
             let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
+            if id == "android" {
+                return Ok(t("I componenti Android sono pronti: ora puoi aprire i file .apk da Esplora.", "The Android components are ready: you can now open .apk files from Explorer.").into());
+            }
             if id == "wine" {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());
             }

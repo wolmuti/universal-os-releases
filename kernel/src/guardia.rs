@@ -104,6 +104,7 @@ fn new_app(id: &str) -> Arc<App> {
         "vlc" => "VLC".into(),
         "firefox" => "Firefox".into(),
         "qpdfview" => t("Lettore PDF", "PDF reader").into(),
+        _ if known => crate::negozio::name_of(id).into(),
         _ => file_name(id),
     };
     st(|s| {

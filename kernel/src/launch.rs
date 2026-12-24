@@ -260,8 +260,9 @@ pub enum Origin {
     Linux,
     Windows,
     Mac,
+    Android,
 }
-pub const ORIGINS: [Origin; 4] = [Origin::Ours, Origin::Linux, Origin::Windows, Origin::Mac];
+pub const ORIGINS: [Origin; 5] = [Origin::Ours, Origin::Linux, Origin::Windows, Origin::Mac, Origin::Android];
 
 impl Origin {
     pub fn name(self) -> &'static str {
@@ -270,6 +271,7 @@ impl Origin {
             Origin::Linux => "Linux",
             Origin::Windows => "Windows",
             Origin::Mac => "Mac",
+            Origin::Android => "Android",
         }
     }
     pub fn color(self) -> u32 {
@@ -278,6 +280,7 @@ impl Origin {
             Origin::Linux => 0xFFC857,
             Origin::Windows => 0xB08CFF,
             Origin::Mac => 0xC8D0DC,
+            Origin::Android => 0x7BD88F,
         }
     }
 }
@@ -359,7 +362,7 @@ pub fn programs() -> Vec<Program> {
     // Le schede dei programmi presi dallo Store le scrive osu-negozio.
     for (path, text) in cards(crate::negozio::CARDS.to_string()) {
         out.push(Program {
-            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, t("nome", "name")), kind: field(&text, "genere"), origin: Origin::Linux,
+            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, t("nome", "name")), kind: field(&text, "genere"), origin: if field(&text, "sistema") == "android" { Origin::Android } else { Origin::Linux },
             run: field(&text, "avvio").split('\t').map(|s| s.to_string()).collect(), remove: Remove::Shop(field(&text, "programma")), size: 0, hidden: false,
         });
     }
@@ -374,6 +377,7 @@ pub fn programs() -> Vec<Program> {
         let origin = match get("sistema").as_str() {
             "mac" => Origin::Mac,
             "windows" => Origin::Windows,
+            "android" => Origin::Android,
             _ => Origin::Linux,
         };
         out.push(Program {
@@ -399,7 +403,7 @@ pub fn opens(name: &str) -> bool {
         && name.contains('.')
         && matches!(
             e,
-            "exe" | "msi" | "bat" | "cmd" | "lnk" | "deb" | "appimage" | "dmg" | "pkg" | "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "pdf" | "ps" | "djvu" | "mp4" | "mkv" | "avi" | "mov" | "webm" | "mpg" | "mpeg" | "wmv" | "flv" | "m4v" | "ts" | "ogv"
+            "exe" | "msi" | "bat" | "cmd" | "lnk" | "deb" | "appimage" | "dmg" | "pkg" | "apk" | "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "pdf" | "ps" | "djvu" | "mp4" | "mkv" | "avi" | "mov" | "webm" | "mpg" | "mpeg" | "wmv" | "flv" | "m4v" | "ts" | "ogv"
                 | "mp3" | "ogg" | "oga" | "opus" | "flac" | "wav" | "m4a" | "aac" | "wma" | "mid" | "m3u" | "m3u8" | "pls" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv"
                 | "ppt" | "pptx" | "odp" | "odg" | "dot" | "dotx" | "xlsm" | "sh"
         )
