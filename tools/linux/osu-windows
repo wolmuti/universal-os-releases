@@ -20,7 +20,10 @@ con_wine() {
   [ -d ~/.wine ] || avviso "$(t "Preparo Wine per la prima volta: può servire un minuto." "Preparing Wine for the first time: it may take a minute.")"
   osu-sessione
   export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
-  exec wine "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
+  # Il nostro nucleo apre solo programmi Linux a 64 bit: Wine a 64 bit fa girare anche quelli Windows a 32.
+  export WINELOADER=/usr/lib/wine/wine64 WINEDLLPATH=/usr/lib/i386-linux-gnu/wine
+  [ -x "$WINELOADER" ] || { avviso "$(t "Wine non è completo: toglilo e reinstallalo dallo Store." "Wine is incomplete: remove it and install it again from the Store.")"; exit 126; }
+  exec "$WINELOADER" "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
 }
 
 case ${f,,} in

@@ -112,7 +112,9 @@ S
         firefox || fallito "$rete"
         segna firefox; mkdir -p $O/schede
         printf 'nome=Firefox\nname=Firefox\ngenere=browser\nprogramma=firefox\navvio=osu-avvia\tfirefox\n' > $O/schede/firefox-firefox.txt ;;
-      wine) dpkg --add-architecture i386; elenchi forza && metti 8 98 wine wine32:i386 wine64 || fallito "$(causa)"; segna wine wine ;;
+      wine) dpkg --add-architecture i386; elenchi forza && metti 8 98 wine wine32:i386 wine64 || fallito "$(causa)"
+        # I programmi Windows a 32 bit girano in Wine a 64 bit: accanto alle loro librerie serve la parte Linux a 64.
+        ln -sfn /usr/lib/x86_64-linux-gnu/wine/x86_64-unix /usr/lib/i386-linux-gnu/wine/x86_64-unix; segna wine wine ;;
       *) metti 5 98 "$@" || fallito "$(causa)"; segna "$id" "$@" ;;
     esac ;;
   togli)

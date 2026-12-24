@@ -234,6 +234,11 @@ static void leggi_stile(struct fin *f) {
     }
 }
 
+static void sopra(Window w) {
+    XRaiseWindow(dpy, w);
+    for (struct fin *f = lista; f; f = f->succ) if (f->padre == w && f->mappata && f->w != w) sopra(f->w);
+}
+
 static void nuova(Window w) {
     struct fin *f = trova(w);
     XWindowAttributes a;
@@ -266,6 +271,7 @@ static void nuova(Window w) {
     if (full || max) ingrandisci(f, 1, (full ? F_SCHERMO_INTERO : 0) | (max ? F_MAX : 0));
     else { estensioni(f); applica(f); }
     XMapRaised(dpy, w);
+    sopra(w); /* i suoi dialoghi, se erano gia' aperti, restano davanti */
     titolo(f);
     manda(A_ATTIVA, f, NULL);
     elenco();
@@ -280,11 +286,6 @@ static void via(Window w, int distrutta) {
     if (distrutta) togli(w);
     else if (!(f->flag & F_OVERRIDE)) { long ws[2] = {WithdrawnState, None}; XChangeProperty(dpy, w, a_wmstate, a_wmstate, 32, PropModeReplace, (unsigned char *)ws, 2); }
     elenco();
-}
-
-static void sopra(Window w) {
-    XRaiseWindow(dpy, w);
-    for (struct fin *f = lista; f; f = f->succ) if (f->padre == w && f->mappata && f->w != w) sopra(f->w);
 }
 
 static void fuoco(Window w) {
@@ -399,7 +400,7 @@ static void da_x(XEvent *e) {
         if (!f || !f->mappata || f->flag & F_OVERRIDE) break;
         if (e->xproperty.atom == a_name || e->xproperty.atom == XA_WM_NAME) titolo(f);
         else if (e->xproperty.atom == a_motif) { unsigned v = f->flag; leggi_stile(f); if (v != f->flag) { if (f->y < BARRA + TITOLO && !(f->flag & F_SENZA_CORNICE)) f->y = BARRA + TITOLO; estensioni(f); applica(f); } }
-        else if (e->xproperty.atom == XA_WM_TRANSIENT_FOR) { Window t = 0; XGetTransientForHint(dpy, f->w, &t); f->padre = t == root ? 0 : t; manda(A_FINESTRA, f, NULL); }
+        else if (e->xproperty.atom == XA_WM_TRANSIENT_FOR) { Window t = 0; XGetTransientForHint(dpy, f->w, &t); f->padre = t == root ? 0 : t; if (f->mappata && f->padre) sopra(f->w); manda(A_FINESTRA, f, NULL); }
         break;
     case ClientMessage:
         f = trova(e->xclient.window);

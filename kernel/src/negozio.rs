@@ -60,7 +60,7 @@ pub static CATALOG: &[Item] = &[
     item("netsurf", 0, "NetSurf", ("Browser piccolissimo, per computer con poca memoria.", "A tiny browser, for computers with little memory."), "The NetSurf Developers", "GPL 2", How::Apt(&["netsurf-gtk"])),
     item("libreoffice", 1, "LibreOffice", ("Scrittura, tabelle e presentazioni; apre i file di Word, Excel e PowerPoint.", "Documents, spreadsheets and slides; opens Word, Excel and PowerPoint files."), "The Document Foundation", "MPL 2.0", How::Apt(&["libreoffice-writer", "libreoffice-calc", "libreoffice-impress", "libreoffice-gtk3", "libreoffice-l10n-it"])),
     item("qpdfview", 1, "qpdfview", ("Lettore di PDF leggero, con schede.", "A light PDF reader, with tabs."), "Adam Reichold", "GPL 2", How::Apt(&["qpdfview", "qpdfview-pdf-poppler-plugin", "qpdfview-translations"])),
-    item("vlc", 2, "VLC", ("Apre quasi ogni video e ogni canzone.", "Plays almost any video and song."), "VideoLAN", "GPL 2", How::Apt(&["vlc-bin", "vlc-plugin-qt", "vlc-plugin-video-output", "vlc-plugin-base", "vlc-l10n"])),
+    item("vlc", 2, "VLC", ("Apre quasi ogni video e ogni canzone.", "Plays almost any video and song."), "VideoLAN", "GPL 2", How::Apt(&["vlc", "vlc-bin", "vlc-plugin-qt", "vlc-plugin-video-output", "vlc-plugin-base", "vlc-l10n"])),
     item("audacity", 2, "Audacity", ("Registra e modifica l'audio.", "Records and edits audio."), "Audacity Team", "GPL 3", How::Apt(&["audacity"])),
     item("gimp", 3, "GIMP", ("Modifica foto e immagini.", "Edits photos and pictures."), "The GIMP Team", "GPL 3", How::Apt(&["gimp"])),
     item("inkscape", 3, "Inkscape", ("Disegno vettoriale.", "Vector drawing."), "Inkscape Project", "GPL 3", How::Apt(&["inkscape"])),
@@ -241,6 +241,9 @@ fn run(op: &Op) -> Result<String, String> {
             }
             script(&v)?;
             let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
+            if id == "wine" {
+                return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());
+            }
             if !icon {
                 return Ok(tf!("{} è installato: si usa dal Terminale.", "{} is installed: use it from the Terminal.", name_of(id)));
             }
