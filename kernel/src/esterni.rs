@@ -1,5 +1,5 @@
-//! /esterni: chiavette, dischi USB e gli altri dischi del computer. Si scrive su FAT ed exFAT;
-//! NTFS (Windows) ed ext4 (Linux) si leggono soltanto, e cosi' le ISO copiate su chiavetta.
+//! /esterni: chiavette, dischi USB e gli altri dischi del computer. Si scrive su FAT, exFAT e
+//! NTFS (se Windows lo ha chiuso bene); ext4 (Linux) e le ISO copiate su chiavetta si leggono soltanto.
 
 use crate::block::{BlockDev, CdFile, Extents, Partition};
 use crate::exfat::ExFat;
@@ -42,6 +42,8 @@ pub struct Info {
     pub name: String,
     pub kind: &'static str,
     pub writable: bool,
+    /// Perche' non si scrive, se c'e' una ragione da dire.
+    pub why: Option<&'static str>,
     pub usb: bool,
     pub total: u64,
 }
@@ -60,6 +62,7 @@ pub fn changed() {
 
 /// Dal ciclo principale: apre i dischi nuovi e toglie quelli staccati. Restituisce i nomi nuovi.
 pub fn tick() -> Option<Vec<String>> {
+    calm(None, false);
     if !DIRTY.swap(false, Ordering::AcqRel) {
         return None;
     }
@@ -96,8 +99,20 @@ pub fn tick() -> Option<Vec<String>> {
     Some(fresh)
 }
 
+/// Lascia in ordine i volumi NTFS su cui si e' scritto: quelli di un disco o tutti. Senza `now`,
+/// solo se sono fermi da un po'. Non aspetta: se il disco e' occupato ci si torna dopo.
+pub fn calm(id: Option<usize>, now: bool) {
+    let Some(all) = (if now { Some(ALL.lock()) } else { ALL.try_lock() }) else { return };
+    for i in all.iter().filter(|i| id.is_none_or(|d| d == i.drive)) {
+        if let Fs::Ntfs(f) = &i.fs {
+            f.rest(now);
+        }
+    }
+}
+
 /// Il disco sta per essere cancellato: i suoi file non si vedono piu'.
 pub fn leave(id: usize) {
+    calm(Some(id), true);
     ALL.lock().retain(|i| i.drive != id);
     TURN.fetch_add(1, Ordering::Relaxed);
 }
@@ -114,16 +129,17 @@ pub fn names_on(id: usize) -> Vec<String> {
     ALL.lock().iter().filter(|i| i.drive == id).map(|i| i.name.clone()).collect()
 }
 
-/// Nome e tipo del volume che sta su una partizione.
-pub fn look(dev: Arc<dyn BlockDev>) -> Option<(String, &'static str)> {
-    probe(dev).map(|(l, fs)| (l, kind(&fs)))
+/// Nome e tipo del volume che sta su una partizione, e se ci si puo' scrivere.
+pub fn look(dev: Arc<dyn BlockDev>) -> Option<(String, &'static str, bool)> {
+    probe(dev).map(|(l, fs)| (l, kind(&fs), writable(&fs)))
 }
 
-/// Cambia il nome di un volume FAT o exFAT.
+/// Cambia il nome di un volume FAT, exFAT o NTFS.
 pub fn set_label(dev: Arc<dyn BlockDev>, name: &str) -> R<()> {
     match probe(dev).ok_or("volume non riconosciuto")?.1 {
         Fs::Fat(mut f) => f.set_label(name),
         Fs::ExFat(mut f) => f.set_label(name),
+        Fs::Ntfs(f) => f.set_label(name),
         _ => Err(RO),
     }
 }
@@ -148,6 +164,14 @@ fn kind(fs: &Fs) -> &'static str {
         Fs::Ntfs(_) => "NTFS",
         Fs::Ext(_) => "ext4",
         Fs::Iso(_) => "ISO",
+    }
+}
+
+fn writable(fs: &Fs) -> bool {
+    match fs {
+        Fs::Fat(_) | Fs::ExFat(_) => true,
+        Fs::Ntfs(f) => f.read_only().is_none(),
+        _ => false,
     }
 }
 
@@ -217,7 +241,7 @@ pub fn parts(d: &Drive) -> Vec<(u64, u64)> {
 
 pub fn infos() -> Vec<Info> {
     let usb: Vec<usize> = ide::DRIVES.lock().iter().filter(|d| d.usb.is_some()).map(|d| d.id).collect();
-    ALL.lock().iter().map(|i| Info { name: i.name.clone(), kind: kind(&i.fs), writable: matches!(i.fs, Fs::Fat(_) | Fs::ExFat(_)), usb: usb.contains(&i.drive), total: total(&i.fs) }).collect()
+    ALL.lock().iter().map(|i| Info { name: i.name.clone(), kind: kind(&i.fs), writable: writable(&i.fs), why: if let Fs::Ntfs(f) = &i.fs { f.read_only() } else { None }, usb: usb.contains(&i.drive), total: total(&i.fs) }).collect()
 }
 pub fn any() -> bool {
     !ALL.lock().is_empty()
@@ -226,6 +250,7 @@ pub fn any() -> bool {
 /// Rimozione sicura: tutto e' gia' scritto, il disco sparisce dall'elenco e si ferma.
 pub fn eject(name: &str) -> R<()> {
     let id = ALL.lock().iter().find(|i| i.name == name).map(|i| i.drive).ok_or(GONE)?;
+    calm(Some(id), true);
     ALL.lock().retain(|i| i.drive != id);
     if let Some(d) = ide::drive(id) {
         ide::stop(&d);
@@ -296,6 +321,7 @@ pub fn write(path: &str, d: &[u8]) -> R<()> {
     with(path, |fs, p| match fs {
         Fs::Fat(f) => f.write(p, d),
         Fs::ExFat(f) => f.write(p, d),
+        Fs::Ntfs(f) => f.write(p, d),
         _ => Err(RO),
     })
 }
@@ -303,6 +329,7 @@ pub fn reserve(path: &str, len: u64) -> R<(Arc<dyn BlockDev>, Vec<(u64, u64)>)> 
     with(path, |fs, p| match fs {
         Fs::Fat(f) => Ok((f.device(), f.reserve(p, len)?)),
         Fs::ExFat(f) => Ok((f.device(), f.reserve(p, len)?)),
+        Fs::Ntfs(f) => Ok((f.device(), f.reserve(p, len)?)),
         _ => Err(RO),
     })
 }
@@ -310,6 +337,7 @@ pub fn mkdir(path: &str) -> R<()> {
     with(path, |fs, p| match fs {
         Fs::Fat(f) => f.mkdir(p),
         Fs::ExFat(f) => f.mkdir(p),
+        Fs::Ntfs(f) => f.mkdir(p),
         _ => Err(RO),
     })
 }
@@ -318,6 +346,7 @@ pub fn remove(path: &str) -> R<()> {
         _ if p == "/" => Err("non si puo' eliminare un disco"),
         Fs::Fat(f) => f.remove(p),
         Fs::ExFat(f) => f.remove(p),
+        Fs::Ntfs(f) => f.remove(p),
         _ => Err(RO),
     })
 }
@@ -325,6 +354,7 @@ pub fn rename(path: &str, new: &str) -> R<()> {
     with(path, |fs, p| match fs {
         Fs::Fat(f) => f.rename(p, new),
         Fs::ExFat(f) => f.rename(p, new),
+        Fs::Ntfs(f) => f.rename(p, new),
         _ => Err(RO),
     })
 }

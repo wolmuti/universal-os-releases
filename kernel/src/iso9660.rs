@@ -93,8 +93,9 @@ impl Iso {
                 continue;
             }
             let rec = &buf[off..(off + len).min(buf.len())];
-            let name_len = rec[32] as usize;
-            let raw = &rec[33..33 + name_len];
+            // Un disco graffiato non deve fermare il sistema.
+            let name_len = rec.get(32).map_or(0, |n| *n as usize);
+            let raw = rec.get(33..33 + name_len).filter(|r| !r.is_empty()).ok_or("cartella rovinata")?;
             if !(name_len == 1 && (raw[0] == 0 || raw[0] == 1)) {
                 let name = rock_ridge_name(rec, name_len).unwrap_or_else(|| clean_name(raw));
                 out.push(Entry {
@@ -112,6 +113,9 @@ impl Iso {
     pub fn find(&self, path: &str) -> Option<Entry> {
         let mut cur = self.root.clone();
         for part in path.split('/').filter(|p| !p.is_empty()) {
+            if !cur.is_dir {
+                return None;
+            }
             let list = self.list_dir(&cur).ok()?;
             cur = list.into_iter().find(|e| e.name.eq_ignore_ascii_case(part))?;
         }

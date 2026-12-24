@@ -100,6 +100,8 @@ fn end(d: &Drive, gpt: bool) -> u64 {
 }
 
 pub fn map(d: &Drive) -> Map {
+    // I volumi in uso si lasciano in ordine, altrimenti sembrano da controllare.
+    esterni::calm(Some(d.id), true);
     let whole = locked(d).is_some() && !ours(d);
     let hidden = if ours(d) || raid::uses(d.id) { install::hidden(d) } else { Vec::new() };
     let piece = |start: u64, count: u64, slot: Slot, what: &str, vital: bool| {
@@ -108,7 +110,7 @@ pub fn map(d: &Drive) -> Map {
             start,
             count,
             slot,
-            writable: seen.as_ref().is_some_and(|s| matches!(s.1, "FAT" | "exFAT")),
+            writable: seen.as_ref().is_some_and(|s| s.2),
             what: seen.as_ref().map_or(what.into(), |s| if vital { alloc::format!("{what}, {}", s.1) } else { s.1.into() }),
             label: seen.map(|s| s.0).unwrap_or_default(),
             locked: whole || hidden.contains(&start),
@@ -117,8 +119,8 @@ pub fn map(d: &Drive) -> Map {
     };
     let mbr = block::read_mbr(d);
     // Una chiavetta senza partizioni ha comunque la firma in fondo al primo settore.
-    if let Some((label, kind)) = esterni::look(part(d, 0, d.sectors)) {
-        let p = Piece { start: 0, count: d.sectors, slot: Slot::Whole, label, what: kind.into(), writable: matches!(kind, "FAT" | "exFAT"), locked: whole, vital: false };
+    if let Some((label, kind, writable)) = esterni::look(part(d, 0, d.sectors)) {
+        let p = Piece { start: 0, count: d.sectors, slot: Slot::Whole, label, what: kind.into(), writable, locked: whole, vital: false };
         return Map { gpt: None, pieces: alloc::vec![p] };
     }
     let Some(mbr) = mbr else { return Map::default() };
@@ -201,7 +203,7 @@ fn make(d: &Drive, start: u64, count: u64, name: &str, f: Format) -> Result<(), 
     .map_err(err)?;
     // Si rilegge: un disco rotto o finto accetta le scritture ma non le conserva.
     match esterni::look(dev) {
-        Some((l, k)) if k == if f == Format::Fat32 { "FAT" } else { "exFAT" } && l.eq_ignore_ascii_case(name) => Ok(()),
+        Some((l, k, _)) if k == if f == Format::Fat32 { "FAT" } else { "exFAT" } && l.eq_ignore_ascii_case(name) => Ok(()),
         _ => Err(t("Ho scritto sul disco ma rileggendolo non trovo il volume: il disco potrebbe essere guasto.", "The disk was written but the volume cannot be read back: the disk may be faulty.").into()),
     }
 }
@@ -291,7 +293,13 @@ fn work(d: &Drive, op: Op) -> Result<String, String> {
             if p.locked || !p.writable {
                 return Err(busy());
             }
-            check_name(if p.what.contains("exFAT") { Format::ExFat } else { Format::Fat32 }, &name)?;
+            if p.what.contains("NTFS") {
+                if name.trim().chars().count() > 32 || name.chars().any(char::is_control) {
+                    return Err(t("Il nome può avere al massimo 32 caratteri.", "The name can have at most 32 characters.").into());
+                }
+            } else {
+                check_name(if p.what.contains("exFAT") { Format::ExFat } else { Format::Fat32 }, &name)?;
+            }
             esterni::set_label(part(d, start, p.count), name.trim()).map_err(old)?;
             Ok(t("Nome cambiato.", "Name changed.").into())
         }

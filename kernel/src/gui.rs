@@ -798,7 +798,11 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         if d.usb {
             bx += button(c, hits, bx, 8, t("Rimuovi in sicurezza", "Remove safely"), Action::Eject, false) + 12;
         }
-        c.text(bx, 13, &tf!("Disco {}: si può solo leggere.", "{} disk: read only.", d.kind), C_DIM());
+        let s = match d.why {
+            Some(e) => tf!("Solo lettura: {}.", "Read only: {}.", crate::lingua::err(e)),
+            None => tf!("Disco {}: si può solo leggere.", "{} disk: read only.", d.kind),
+        };
+        c.text(bx, 13, &s, C_DIM());
     } else {
         bx += button(c, hits, bx, 8, t("+ Cartella", "+ Folder"), Action::NewFolder, false) + 8;
         bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;

@@ -245,7 +245,9 @@ fn actions(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State, d: &Drive, locked: O
             y += 36;
             if p.slot == Slot::Logical {
                 y = sentence(c, hits, x, y, maxw, &[(t("È dentro una partizione estesa: per cambiarla bisogna cancellare tutto il disco.", "It is inside an extended partition: to change it, erase the whole disk."), None)], C_DIM());
-            } else if !p.writable && matches!(p.what.as_str(), "NTFS" | "ext4") {
+            } else if !p.writable && p.what.contains("NTFS") {
+                y = sentence(c, hits, x, y, maxw, &[(t("I file si leggono soltanto: Windows non ha chiuso bene questo disco. Avvia Windows, controlla il disco e spegni del tutto (senza ibernazione né avvio rapido).", "Its files are read-only here: Windows did not close this disk properly. Start Windows, check the disk and shut down completely (no hibernation or fast startup)."), None)], C_DIM());
+            } else if !p.writable && p.what == "ext4" {
                 y = sentence(c, hits, x, y, maxw, &[(t("I file si leggono soltanto. Formattandola potrai anche scriverci, ma perderai il contenuto.", "Its files are read-only here. Formatting lets you write to it, but erases its content."), None)], C_DIM());
             }
         }

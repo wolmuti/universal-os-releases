@@ -1,4 +1,5 @@
-//! NTFS in sola lettura: i dischi e le chiavette di Windows. File normali, sparsi e compressi
+//! NTFS: i dischi e le chiavette di Windows. Qui la lettura; la scrittura e' in `ntfs_scrivi.rs`.
+//! File normali, sparsi e compressi
 //! (LZNT1); quelli cifrati e quelli compressi dal sistema (WOF) si vedono ma non si aprono.
 
 use crate::block::{BlockDev, RamDisk};
@@ -7,6 +8,10 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use spin::Mutex;
+
+#[path = "ntfs_scrivi.rs"]
+mod scrivi;
 
 type R<T> = Result<T, &'static str>;
 const BAD: &str = "disco NTFS rovinato";
@@ -31,7 +36,10 @@ pub struct Ntfs {
     cluster: u64,
     record: usize,
     index: usize,
-    mft: Vec<Run>,
+    /// Quanti blocchi ha il volume.
+    clusters: u64,
+    mft: Mutex<Arc<Vec<Run>>>,
+    w: Mutex<scrivi::State>,
     pub label: String,
 }
 
@@ -60,27 +68,32 @@ impl Ntfs {
     pub fn open(dev: Arc<dyn BlockDev>) -> Option<Ntfs> {
         let mut b = [0u8; 512];
         dev.read(0, &mut b).ok()?;
-        if b[3..11] != *b"NTFS    " || u16a(&b, 11) != 512 {
+        if b[3..11] != *b"NTFS    " || !matches!(u16a(&b, 11), 512 | 1024 | 2048 | 4096) {
             return None;
         }
         let spc = if b[13] > 128 { 1u64 << (256 - b[13] as u32) } else { b[13] as u64 };
-        let cluster = spc * 512;
+        let sector = u16a(&b, 11) as u64;
+        let cluster = spc * sector;
         let size = |v: u8| if v as i8 > 0 { v as u64 * cluster } else { 1u64 << -(v as i8 as i32) } as usize;
         let (record, index) = (size(b[64]), size(b[68]));
         if spc == 0 || !(512..=65536).contains(&record) || !(512..=1 << 20).contains(&index) {
             return None;
         }
         let first = u64a(&b, 48);
-        let mut n = Ntfs { dev, cluster, record, index, mft: vec![(0, Some(first), (record as u64 * 16).div_ceil(cluster))], label: String::new() };
+        let start = vec![(0, Some(first), (record as u64 * 16).div_ceil(cluster))];
+        let clusters = u64a(&b, 40).min(dev.sectors() * 512 / sector) / spc;
+        let mut n = Ntfs { dev, cluster, record, index, clusters, mft: Mutex::new(Arc::new(start)), w: Mutex::new(scrivi::State::new()), label: String::new() };
         // La tabella dei file descrive anche se stessa.
         let all = n.attrs(0).ok()?;
-        n.mft = all.into_iter().find_map(|a| match a.data {
+        let mft = all.into_iter().find_map(|a| match a.data {
             Data::Away { runs, .. } if a.kind == 0x80 => Some(runs),
             _ => None,
         })?;
+        *n.mft.lock() = Arc::new(mft);
         if let Some(Data::Here(l)) = n.attrs(3).ok()?.into_iter().find(|a| a.kind == 0x60).map(|a| a.data) {
             n.label = text(&l);
         }
+        n.examine();
         Some(n)
     }
 
@@ -127,7 +140,8 @@ impl Ntfs {
 
     fn record(&self, n: u64) -> R<Vec<u8>> {
         let mut b = vec![0u8; self.record];
-        self.read_runs(&self.mft, n * self.record as u64, &mut b)?;
+        let mft = self.mft.lock().clone();
+        self.read_runs(&mft, n * self.record as u64, &mut b)?;
         Self::fix(&mut b, b"FILE")?;
         Ok(b)
     }
@@ -270,6 +284,10 @@ impl Ntfs {
     fn find(&self, path: &str) -> R<(u64, bool)> {
         let mut at = (ROOT, true);
         for part in path.split('/').filter(|p| !p.is_empty()) {
+            if let Some(e) = self.quick(at.0, part) {
+                at = e;
+                continue;
+            }
             let l = self.items(at.0)?;
             let low = part.to_lowercase();
             at = l.iter().find(|e| e.name == part).or_else(|| l.iter().find(|e| e.name.to_lowercase() == low)).map(|e| (e.at, e.dir)).ok_or("file non trovato")?;

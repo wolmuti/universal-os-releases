@@ -346,6 +346,7 @@ fn banner() {
 
 pub fn reboot() -> ! {
     store::flush();
+    esterni::calm(None, true);
     raid::stop();
     unsafe {
         let mut status = x86_64::instructions::port::Port::<u8>::new(0x64);
