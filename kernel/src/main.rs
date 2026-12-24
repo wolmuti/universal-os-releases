@@ -258,7 +258,10 @@ extern "C" fn kmain() -> ! {
             schermo::init(fb.address() as *mut u8, fb.width as usize, fb.height as usize);
             gui::start(fb, mouse_ok)
         }
-        None => false,
+        None => {
+            boot!(false, "Il computer non offre uno schermo grafico", "The computer does not offer a graphical screen");
+            false
+        }
     };
     if gui_on {
         banner();

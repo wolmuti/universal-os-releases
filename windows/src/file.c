@@ -440,6 +440,14 @@ static void curpos(void) { // chiede al terminale dove sta il cursore
     if (!istty(0) || !istty(1)) return; DWORD m = cmode_in; ttymode(0); sys3(S_WRITE, 1, P("\033[6n"), 4); char b[32]; int n = 0; KPoll p = { 0, 1, 0 }; while (n < 30 && sys3(S_POLL, P(&p), 1, 200) > 0) { if (sys3(S_READ, 0, P(b + n), 1) != 1) break; if (b[n++] == 'R') break; } ttymode(m); int i = 0, y = 0, x = 0; while (i < n && b[i] != '[') i++; i++; while (i < n && b[i] >= '0' && b[i] <= '9') y = y * 10 + b[i++] - '0'; i++; while (i < n && b[i] >= '0' && b[i] <= '9') x = x * 10 + b[i++] - '0'; if (x && y) { ccur.X = x - 1; ccur.Y = y - 1; }
 }
 BOOL WINAPI GetConsoleScreenBufferInfo(HANDLE h, PCONSOLE_SCREEN_BUFFER_INFO i) { if (!htty(h)) FAIL(ERROR_INVALID_HANDLE, FALSE); int c, r; sz(&c, &r); curpos(); i->dwSize.X = c; i->dwSize.Y = r; i->dwCursorPosition = ccur; i->wAttributes = cattr; i->srWindow = (SMALL_RECT) { 0, 0, c - 1, r - 1 }; i->dwMaximumWindowSize = i->dwSize; return TRUE; }
+// I sedici colori della console di Windows.
+static const COLORREF ccol[16] = { 0x0C0C0C, 0xDA3700, 0x0EA113, 0xDD963A, 0x1F0FC5, 0x981788, 0x009CC1, 0xCCCCCC, 0x767676, 0xFF783B, 0x0CC616, 0xD6D661, 0x5648E7, 0x9E00B4, 0xA5F1F9, 0xF2F2F2 };
+BOOL WINAPI GetConsoleScreenBufferInfoEx(HANDLE h, PCONSOLE_SCREEN_BUFFER_INFOEX x) {
+    CONSOLE_SCREEN_BUFFER_INFO i; if (x->cbSize < sizeof *x) FAIL(ERROR_INVALID_PARAMETER, FALSE); if (!GetConsoleScreenBufferInfo(h, &i)) return FALSE;
+    x->dwSize = i.dwSize; x->dwCursorPosition = i.dwCursorPosition; x->wAttributes = i.wAttributes; x->srWindow = i.srWindow; x->dwMaximumWindowSize = i.dwMaximumWindowSize;
+    x->wPopupAttributes = 0xF5; x->bFullscreenSupported = FALSE; memcpy(x->ColorTable, ccol, sizeof ccol); return TRUE;
+}
+BOOL WINAPI SetConsoleScreenBufferInfoEx(HANDLE h, PCONSOLE_SCREEN_BUFFER_INFOEX x) { if (!htty(h)) FAIL(ERROR_INVALID_HANDLE, FALSE); return SetConsoleTextAttribute(h, x->wAttributes); }
 BOOL WINAPI SetConsoleCursorPosition(HANDLE h, COORD c) { char b[32]; int n = sfA(b, 32, "\033[%d;%dH", c.Y + 1, c.X + 1); sys3(S_WRITE, 1, P(b), n); ccur = c; return TRUE; }
 static const char c2a[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
 BOOL WINAPI SetConsoleTextAttribute(HANDLE h, WORD a) { if (!htty(h)) FAIL(ERROR_INVALID_HANDLE, FALSE); char b[40]; int n = (a & 0xFF) == 7 ? sfA(b, 40, "\033[0m") : sfA(b, 40, "\033[0;%d;%dm", (a & 8 ? 90 : 30) + c2a[a & 7], a & 0x70 || a & 0x80 ? (a & 0x80 ? 100 : 40) + c2a[a >> 4 & 7] : 49); Obj *o = hget(h, O_FILE); sys3(S_WRITE, o->fd, P(b), n); cattr = a; return TRUE; }
@@ -477,7 +485,19 @@ static int ckey(INPUT_RECORD *r) { // un tasto dal terminale
     k->wVirtualKeyCode = vk; k->uChar.UnicodeChar = ch; return 1;
 }
 static INPUT_RECORD ipeek; static int hpeek;
-BOOL WINAPI ReadConsoleInputW(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g) { DWORD k = 0; if (hpeek) { r[k++] = ipeek; hpeek = 0; } else if (ckey(r)) k = 1; *g = k; return k > 0; }
+// Con ENABLE_VIRTUAL_TERMINAL_INPUT le sequenze del terminale passano cosi' come sono, un carattere per evento.
+static DWORD cvt(INPUT_RECORD *r, DWORD n) {
+    static u8 b[256]; static int have; DWORD k = 0; int at = 0;
+    i64 m = sys3(S_READ, 0, P(b + have), n < sizeof b - have ? n : sizeof b - have); if (m <= 0) return 0; have += m;
+    while (at < have && k < n) {
+        int l = b[at] < 0xC2 ? 1 : b[at] < 0xE0 ? 2 : b[at] < 0xF0 ? 3 : 4; if (at + l > have || (l == 4 && k + 2 > n)) break;
+        WCHAR w[2]; int c = MultiByteToWideChar(CP_UTF8, 0, (char *)b + at, l, w, 2); at += l;
+        for (int i = 0; i < c; i++) { memset(&r[k], 0, sizeof *r); r[k].EventType = KEY_EVENT; KEY_EVENT_RECORD *e = &r[k++].Event.KeyEvent; e->bKeyDown = TRUE; e->wRepeatCount = 1; e->uChar.UnicodeChar = w[i]; }
+    }
+    memmove(b, b + at, have -= at); return k;
+}
+BOOL WINAPI ReadConsoleInputW(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g) { DWORD k = 0; *g = 0; if (!n) return TRUE; if (hpeek) { r[k++] = ipeek; hpeek = 0; } else if (cmode_in & ENABLE_VIRTUAL_TERMINAL_INPUT) while (!(k = cvt(r, n))) { KPoll p = { 0, 1, 0 }; if (sys3(S_POLL, P(&p), 1, -1) <= 0 || p.rev & ~1) return FALSE; } else if (ckey(r)) k = 1; *g = k; return k > 0; }
+BOOL WINAPI ReadConsoleInputExW(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g, USHORT f) { KPoll p = { 0, 1, 0 }; *g = 0; if (f & 2 && !hpeek && sys3(S_POLL, P(&p), 1, 0) <= 0) return TRUE; return ReadConsoleInputW(h, r, n, g); }
 BOOL WINAPI ReadConsoleInputA(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g) { BOOL b = ReadConsoleInputW(h, r, n, g); if (b && r->EventType == KEY_EVENT) { char c = 0; WCHAR w = r->Event.KeyEvent.uChar.UnicodeChar; if (w) WideCharToMultiByte(ccpi, 0, &w, 1, &c, 1, 0, 0); r->Event.KeyEvent.uChar.UnicodeChar = (u8)c; } return b; }
 BOOL WINAPI PeekConsoleInputW(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g) { *g = 0; if (!hpeek) { KPoll p = { 0, 1, 0 }; if (sys3(S_POLL, P(&p), 1, 0) <= 0) return TRUE; hpeek = ckey(&ipeek); } if (hpeek && n) { *r = ipeek; *g = 1; } return TRUE; }
 BOOL WINAPI PeekConsoleInputA(HANDLE h, PINPUT_RECORD r, DWORD n, LPDWORD g) { return PeekConsoleInputW(h, r, n, g); }

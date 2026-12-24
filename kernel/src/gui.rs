@@ -381,7 +381,13 @@ fn wallpaper(w: usize, h: usize) -> Canvas {
 pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let (w, h) = (fb.width as usize, fb.height as usize);
     let need = w * h * 4 * 2 + 3 * 1024 * 1024;
-    if fb.bpp < 24 || crate::memory::heap_free() < need || w < 800 || h < 600 {
+    let free = crate::memory::heap_free();
+    if fb.bpp < 24 || w < 800 || h < 600 {
+        crate::boot!(false, "Lo schermo è {}x{} a {} bit: per il desktop servono almeno 800x600 a 24 bit. Nelle impostazioni della macchina virtuale dai più memoria alla scheda video", "The screen is {}x{} at {} bits: the desktop needs at least 800x600 at 24 bits. Give the video card more memory in the virtual machine settings", w, h, fb.bpp);
+        return false;
+    }
+    if free < need {
+        crate::boot!(false, "Memoria insufficiente per il desktop ({} MB liberi, ne servono {}): dai almeno 1 GB di RAM alla macchina", "Not enough memory for the desktop ({} MB free, {} needed): give the machine at least 1 GB of RAM", free >> 20, (need >> 20) + 1);
         return false;
     }
     let (wi, hi) = (w as i32, h as i32);

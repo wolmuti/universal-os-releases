@@ -1,7 +1,7 @@
 //! La guardia: permessi dei programmi, difesa dai ransomware e copie automatiche dei documenti.
 //!
 //! Ogni programma aperto dal desktop ha un'identita' (`App`) che passa a tutti i suoi processi.
-//! I programmi della raccolta partono con i permessi concessi; quelli scaricati o installati
+//! I programmi dello Store partono con i permessi concessi; quelli scaricati o installati
 //! dall'utente chiedono la prima volta che toccano una cartella o la rete.
 
 use crate::errno::*;
@@ -13,7 +13,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use spin::Mutex;
 use x86_64::instructions::interrupts::without_interrupts;
 
@@ -34,15 +34,17 @@ const FOLDERS: [&str; 4] = ["/dati/Documenti", "/dati/Immagini", "/dati/Musica",
 pub type Grants = [u8; 7];
 
 pub struct App {
-    /// Percorso del programma, o il nome per quelli della raccolta.
+    /// Percorso del programma, o il nome per quelli dello Store.
     pub id: String,
     pub name: String,
-    /// Fa parte della raccolta: non chiede, ma i permessi si possono togliere.
+    /// Viene dallo Store: non chiede, ma i permessi si possono togliere.
     pub known: bool,
     /// Documenti cambiati da poco: (quando, percorso).
     recent: Mutex<Vec<(u64, String)>>,
     alarm: AtomicBool,
     trusted: AtomicBool,
+    /// Permessi dati "solo questa volta": valgono finche' il programma resta aperto (un bit ciascuno).
+    once: AtomicU8,
 }
 
 pub enum Ask {
@@ -110,7 +112,7 @@ fn new_app(id: &str) -> Arc<App> {
             s.dirty = true;
         }
     });
-    Arc::new(App { id: id.into(), name, known, recent: Mutex::new(Vec::new()), alarm: AtomicBool::new(false), trusted: AtomicBool::new(false) })
+    Arc::new(App { id: id.into(), name, known, recent: Mutex::new(Vec::new()), alarm: AtomicBool::new(false), trusted: AtomicBool::new(false), once: AtomicU8::new(0) })
 }
 
 /// Il processo corrente dichiara di essere il programma `id`. Vale una volta sola.
@@ -160,7 +162,7 @@ pub fn stranger() -> bool {
 
 fn category(path: &str, app: &App) -> Option<usize> {
     let inside = |d: &str| path == d || path.starts_with(d) && path.as_bytes().get(d.len()) == Some(&b'/');
-    if inside("/rete") {
+    if inside("/rete") || inside("/condivise") {
         return Some(5);
     }
     if !inside("/dati") || path == "/dati" || path == app.id {
@@ -192,6 +194,10 @@ pub fn access(n: &Arc<Node>, write: bool) -> Result<(), i32> {
             let fine = app.known || !write && (!p.starts_with("/sistema/config") || p.starts_with("/sistema/config/impostazioni"));
             return if fine { Ok(()) } else { Err(EACCES) };
         }
+        // Vedere i nomi nella cartella da cui e' partito non e' leggere i documenti.
+        if !write && p == vfs::parent(&app.id) {
+            return Ok(());
+        }
         return match category(&p, &app) {
             Some(k) => permit(&app, k),
             None => Ok(()),
@@ -222,12 +228,14 @@ fn permit(app: &App, k: usize) -> Result<(), i32> {
         match st(|s| s.table.iter().find(|x| x.0 == app.id).map(|x| x.2[k])).unwrap_or(0) {
             1 => return Ok(()),
             2 => return Err(EACCES),
+            _ if app.once.load(Ordering::Relaxed) >> k & 1 != 0 => return Ok(()),
             _ => {}
         }
         // Piu' thread possono chiedere la stessa cosa: la domanda e' una sola.
         let mut a = ask_with(&app.name, Ask::Permit(k), &|r| r.app == app.name && matches!(r.ask, Ask::Permit(j) if j == k))?;
         if a == 1 {
-            return Ok(()); // solo questa volta
+            app.once.fetch_or(1 << k, Ordering::Relaxed);
+            return Ok(());
         }
         a = if a == 0 { 1 } else { 2 };
         set(&app.id, k, a);

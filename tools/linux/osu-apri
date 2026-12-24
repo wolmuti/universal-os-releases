@@ -13,10 +13,10 @@ case ${e,,} in
   mp4|mkv|avi|mov|webm|mpg|mpeg|wmv|flv|m4v|ts|ogv|mp3|ogg|oga|opus|flac|wav|m4a|aac|wma|mid|m3u|m3u8|pls) con "vlc mpv totem" VLC ;;
   doc|docx|odt|rtf|xls|xlsx|ods|csv|ppt|pptx|odp|odg|dot|dotx|xlsm) con "soffice libreoffice abiword gnumeric" LibreOffice ;;
   html|htm|svg|xhtml|url) con "firefox netsurf netsurf-gtk" Firefox ;;
-  sh) osu-verifica "$f" && echo "$f" >/dev/programma && exec osu-avvia xterm -hold -e bash "$f"; exit ;;
+  sh) osu-verifica "$f" && echo "$f" >/dev/programma && exec osu-avvia xterm -hold -T "$(basename "$f")" -e bash "$f"; exit ;;
   *)
     case $(od -An -tx1 -N4 "$f" | tr -d ' ') in
-      cffaedfe|cafebabe|cefaedfe) osu-verifica "$f" && exec osu-avvia xterm -hold -e osu-mac "$f"; exit ;;
+      cffaedfe|cafebabe|cefaedfe) osu-verifica "$f" && exec osu-avvia xterm -hold -T "$(basename "$f")" -e osu-mac "$f"; exit ;;
     esac
     if [ "$(head -c4 "$f" | tail -c3)" = ELF ]; then
       osu-verifica "$f" || exit

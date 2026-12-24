@@ -48,7 +48,7 @@ pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -
 if [ -n "$figlio" ]; then
   "$f" "$@"; r=$?
 elif [ "${tipo// /}" = 3 ]; then
-  [ -t 1 ] || [ -p /dev/stdout ] || exec osu-avvia xterm -hold -e osu-windows "$f" "$@"
+  [ -t 1 ] || [ -p /dev/stdout ] || exec osu-avvia xterm -hold -T "$(basename "$f")" -e osu-windows "$f" "$@"
   "$f" "$@"; r=$?
 else
   cd "$(dirname "$f")" 2>/dev/null
