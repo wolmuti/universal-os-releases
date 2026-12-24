@@ -1354,7 +1354,12 @@ impl Gui {
                         self.raise(i);
                     }
                 }
-                What::State(1) => self.minimize(i),
+                // Il programma conferma anche le riduzioni chieste da noi: una seconda risposta non deve ripartire.
+                What::State(1) => {
+                    if self.windows[i].visible {
+                        self.minimize(i);
+                    }
+                }
                 What::State(_) => {
                     if self.windows[i].mapped && !self.windows[i].visible {
                         self.windows[i].visible = true;
