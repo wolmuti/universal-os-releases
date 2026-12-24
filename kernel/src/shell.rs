@@ -98,6 +98,9 @@ pub fn type_command(c: &str) {
     TYPED.lock().extend(c.chars().chain(['\n']));
 }
 
+/// Un utente e' uscito: chi entra dopo non deve trovare i suoi comandi.
+pub static FORGET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 pub fn run(info: BootInfo) -> ! {
     let mut line = String::new();
     let mut serial_line = String::new();
@@ -108,6 +111,15 @@ pub fn run(info: BootInfo) -> ! {
     *CWD.lock() = String::from("/dati");
     prompt();
     loop {
+        if FORGET.swap(false, core::sync::atomic::Ordering::AcqRel) {
+            history.clear();
+            line.clear();
+            at = 0;
+            TYPED.lock().clear();
+            *CWD.lock() = String::from("/dati");
+            execute("pulisci", &info);
+            prompt();
+        }
         let got = pump_keys();
         loop {
             let Some(c) = TYPED.lock().pop_front() else { break };
@@ -173,7 +185,12 @@ pub fn run(info: BootInfo) -> ! {
                 b'\r' | b'\n' => {
                     let l = core::mem::take(&mut serial_line);
                     kprintln!("{}", l);
-                    execute(l.trim(), &info);
+                    // La seriale non deve scavalcare la password di chi usa il computer.
+                    if crate::gui::locked() {
+                        say!("Prima entra dalla schermata del desktop.", "Log in on the desktop first.");
+                    } else {
+                        execute(l.trim(), &info);
+                    }
                     prompt();
                 }
                 _ => serial_line.push(b as char),

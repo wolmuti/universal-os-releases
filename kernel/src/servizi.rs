@@ -205,6 +205,9 @@ fn logout() {
     crate::store::flush();
     vfs::with(|v| v.cred = utenti::cred());
     gui::session_closed();
+    crate::ospite::copy("");
+    crate::smb::forget();
+    crate::shell::FORGET.store(true, core::sync::atomic::Ordering::Release);
 }
 
 fn json(s: &str) -> String {

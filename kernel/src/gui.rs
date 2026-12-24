@@ -2806,6 +2806,10 @@ pub fn run_later(cmd: Vec<String>) {
 }
 
 /// Un utente ha gia' i suoi programmi aperti?
+/// Davanti a tutto c'e' la schermata d'ingresso.
+pub fn locked() -> bool {
+    without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.login.is_some()))
+}
 pub fn session_open() -> bool {
     without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.session))
 }
@@ -2857,6 +2861,7 @@ pub fn session_closed() {
         g.orbita.files.clear();
         g.orbita.installed.clear();
         g.files.entries.clear();
+        g.files.cwd = String::from("/dati");
         g.files.preview = None;
         g.browser.history.clear();
         g.browser.pending = Some((String::from(HOME), false));

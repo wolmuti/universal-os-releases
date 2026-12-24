@@ -34,7 +34,7 @@
 
 Start from the ISO, choose the language, open **Control panel > Disks** and press **Install Universal OS**. **The disk is completely erased.** At the end remove the ISO and restart. You can also just try it from the ISO: what you save is lost at shutdown.
 
-**You already have 0.7 or 0.6**: start from the 0.8 ISO (not from the disk), open **Control panel > Disks** and press **Update the system on the disk**. Documents, settings and user files stay; Firefox, LibreOffice and the other Linux programs come back from the Store. The old version stays in the boot menu. Make a copy of what matters first anyway. **Update now** in 0.7 does not see 0.8 on the CD, because it accepts signed updates only.
+**You already have 0.7**: start from the 0.8 ISO (not from the disk), open **Control panel > Disks** and press **Update the system on the disk**. Documents, settings and user files stay; Firefox, LibreOffice and the other Linux programs come back from the Store. The old version stays in the boot menu. Make a copy of what matters first anyway. **Update now** in 0.7 does not see 0.8 on the CD, because it accepts signed updates only.
 
 | Partition | Format | Purpose |
 | --- | --- | --- |

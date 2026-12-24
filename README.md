@@ -34,7 +34,7 @@
 
 Avvia dalla ISO, scegli la lingua, apri **Pannello di controllo > Dischi** e premi **Installa Universal OS**. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Dalla ISO si può anche solo provare: ciò che salvi si perde allo spegnimento.
 
-**Hai già la 0.7 o la 0.6**: avvia dalla ISO della 0.8 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
+**Hai già la 0.7**: avvia dalla ISO della 0.8 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
 
 | Partizione | Formato | A cosa serve |
 | --- | --- | --- |

@@ -85,6 +85,19 @@ pub const ZONES: [(&str, &str, &str, i32, u8); 16] = [
     ("America/Denver", "Denver", "Denver", -420, 2),
     ("America/Los_Angeles", "Los Angeles", "Los Angeles", -480, 2),
 ];
+/// La variabile TZ dei programmi, nella forma POSIX: vale anche senza l'archivio dei fusi orari.
+pub fn posix_zone(zone: usize) -> alloc::string::String {
+    let (.., base, rule) = ZONES[zone];
+    let west = |m: i32| alloc::format!("{}{}:{:02}", if m > 0 { "-" } else { "" }, m.abs() / 60, m.abs() % 60);
+    let name = |m: i32| alloc::format!("<{}{:02}{:02}>", if m < 0 { '-' } else { '+' }, m.abs() / 60, m.abs() % 60);
+    let mut s = name(base) + &west(base);
+    if rule != 0 {
+        s += &(name(base + 60) + &west(base + 60));
+        // In Europa si cambia ovunque all'una UTC, negli Stati Uniti alle due locali.
+        s += &if rule == 1 { alloc::format!(",M3.5.0/{},M10.5.0/{}", 1 + base / 60, 2 + base / 60) } else { ",M3.2.0/2,M11.1.0/2".into() };
+    }
+    s
+}
 static ZONE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 /// L'ora arriva da un server: non serve piu' supporre che l'orologio del computer sia locale.
 static SYNCED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);

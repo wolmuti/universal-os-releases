@@ -45,7 +45,7 @@ pub fn env() -> Vec<Vec<u8>> {
     let (home, user) = (crate::utenti::home(), crate::utenti::current().dir);
     v.extend([
         format!("HOME={home}"), format!("USER={user}"), format!("LOGNAME={user}"), format!("XDG_CACHE_HOME={home}/.cache"),
-        format!("TZ={}", crate::time::ZONES[crate::settings::SETTINGS.lock().zone].0), String::from("HOSTNAME=universal-os"),
+        format!("TZ={}", crate::time::posix_zone(crate::settings::SETTINGS.lock().zone)), String::from("HOSTNAME=universal-os"),
         format!("OSU_IMPOSTAZIONI=/sistema{}", crate::settings::file()),
     ]);
     let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };

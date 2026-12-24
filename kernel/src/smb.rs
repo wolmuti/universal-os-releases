@@ -731,6 +731,18 @@ fn login_now(host: &str, user: &str, pass: &str) -> R<()> {
     r
 }
 
+/// Dimentica nomi, password e connessioni: l'utente e' uscito.
+pub fn forget() {
+    without_interrupts(|| {
+        let mut st = ST.lock();
+        st.open = None;
+        for h in st.hosts.values_mut() {
+            h.conn = None;
+            h.login = None;
+        }
+    });
+}
+
 pub fn search() {
     SEARCH.store(true, Ordering::Release);
 }

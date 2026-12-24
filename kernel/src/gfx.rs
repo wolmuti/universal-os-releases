@@ -107,7 +107,10 @@ impl Canvas {
         let mut at = x * 64;
         for ch in s.chars() {
             let g = t.glyph(ch);
-            let (gx, gy) = ((at + 32 >> 6) + g.left as i32, y + t.base as i32 + g.top as i32);
+            // Quale dei quattro disegni, a un quarto di pixel l'uno dall'altro.
+            let near = at + 8;
+            let dots = g.at + (near >> 4 & 3) as usize * g.w as usize * g.h as usize;
+            let (gx, gy) = ((near >> 6) + g.left as i32, y + t.base as i32 + g.top as i32);
             for dy in 0..g.h as i32 {
                 let py = gy + dy;
                 if py < self.clip.1 || py >= self.clip.3 {
@@ -115,7 +118,7 @@ impl Canvas {
                 }
                 for dx in 0..g.w as i32 {
                     let px = gx + dx;
-                    let v = t.dots[g.at + (dy * g.w as i32 + dx) as usize];
+                    let v = t.dots[dots + (dy * g.w as i32 + dx) as usize];
                     if v > 0 && px >= self.clip.0 && px < self.clip.2 {
                         let i = py as usize * self.w + px as usize;
                         self.px[i] = blend(self.px[i], c, v as u32);
