@@ -36,6 +36,8 @@ enum St {
 }
 
 pub struct Inet {
+    /// Aperto come IPv6: gli indirizzi si scambiano in quella forma.
+    pub v6: core::sync::atomic::AtomicBool,
     pub stream: bool,
     st: Bkl<St>,
     pub local: Bkl<Addr>,
@@ -90,6 +92,7 @@ impl Inet {
     pub fn new(stream: bool) -> Arc<Inet> {
         Arc::new(Inet {
             stream,
+            v6: Default::default(),
             st: Bkl::new(St::New),
             local: Bkl::new((Ipv4Addr::UNSPECIFIED, 0)),
             remote: Bkl::new(None),

@@ -953,7 +953,8 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             put(a[2], 24u64)?;
             ok
         }
-        275 | 276 | 278 => Err(EINVAL), // splice, tee, vmsplice
+        275 => splice(fd, a[1], a[2] as i32, a[3], a[4] as usize),
+        276 | 278 => Err(EINVAL), // tee, vmsplice
         284 | 290 => {
             let fl = if nr == 290 { a[1] as u32 } else { 0 };
             let e = Arc::new(EventFd { v: Bkl::new(a[0] as u32 as u64), sem: fl & 1 != 0, q: WaitQueue::new() });
@@ -1155,7 +1156,11 @@ fn vec(fd: i32, iov: u64, n: usize, at: Option<u64>, w: bool) -> R {
     let v = socket::iovec(iov, n)?;
     let mut done = 0u64;
     // Un datagramma o un messaggio va scritto intero.
-    if w && v.len() > 1 && matches!(file::get(fd)?.kind, FileKind::Unix(_)) {
+    if w && v.len() > 1 && match &file::get(fd)?.kind {
+        FileKind::Unix(_) | FileKind::Netlink(_) => true,
+        FileKind::Inet(i) => !i.stream,
+        _ => false,
+    } {
         let m = [0u64, 0, iov, n as u64, 0, 0, 0];
         let s = scratch(56)?;
         put(s, m)?;
@@ -1277,7 +1282,8 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
             Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
-            Kind::Dev(Dev::Fb | Dev::Input(_)) if !crate::android::allowed() => return Err(EACCES),
+            Kind::Dev(Dev::Fb | Dev::Fuse | Dev::Input(_)) if !crate::android::allowed() => return Err(EACCES),
+            Kind::Dev(Dev::Fuse) => Some(FileKind::Fuse(Arc::new(crate::android::Fuse { sent: Bkl::new(false) }))),
             Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
@@ -1458,6 +1464,7 @@ fn rdev(k: &Kind) -> u64 {
         Kind::Dev(Dev::Zero) => (1, 5),
         Kind::Dev(Dev::Fb) => (29, 0),
         Kind::Dev(Dev::Input(k)) => (13, 64 + *k as u64),
+        Kind::Dev(Dev::Fuse) => (10, 229),
         Kind::Dev(Dev::Full) => (1, 7),
         Kind::Dev(Dev::Random) => (1, 9),
         Kind::Dev(Dev::Tty) => (5, 0),
@@ -1513,6 +1520,7 @@ fn file_stat(f: &Arc<File>) -> [u64; 18] {
         FileKind::PtyM(_) => (S_IFCHR | 0o666, 5 << 8 | 2),
         FileKind::PtyS(p) => (S_IFCHR | 0o620, 136 << 8 | p.n as u64),
         FileKind::Input(i) => (S_IFCHR | 0o666, 13 << 8 | 64 + i.number()),
+        FileKind::Fuse(_) => (S_IFCHR | 0o666, 10 << 8 | 229),
         FileKind::Console | FileKind::Ponte | FileKind::Finestra(_) => (S_IFCHR | 0o666, 5 << 8 | 1),
         _ => (0o600, 0),
     };
@@ -1941,6 +1949,31 @@ fn sendfile(out: i32, inp: i32, offp: u64, n: usize) -> R {
     Ok(done as u64)
 }
 
+/// Da un tubo a un altro file: passa da qui, i dati si copiano.
+fn splice(inp: i32, ip: u64, out: i32, op: u64, n: usize) -> R {
+    let (f, o) = (file::get(inp)?, file::get(out)?);
+    let pipe = |f: &File| matches!(f.kind, FileKind::PipeR(_) | FileKind::PipeW(_));
+    // Senza attese una scrittura a meta' perderebbe quello che e' gia' stato letto.
+    if !pipe(&f) && !pipe(&o) || pipe(&o) && o.nonblock() {
+        return Err(EINVAL);
+    }
+    let s = scratch(65536)?;
+    let at = |p: u64| if p != 0 { get::<u64>(p).map(Some) } else { Ok(None) };
+    let (x, y) = (at(ip)?, at(op)?);
+    let k = f.read(s, n.min(65536), x)?;
+    let mut done = 0;
+    while done < k {
+        done += o.write(s + done as u64, k - done, y.map(|y| y + done as u64))?;
+    }
+    if let Some(x) = x {
+        put(ip, x + k as u64)?;
+    }
+    if let Some(y) = y {
+        put(op, y + k as u64)?;
+    }
+    Ok(k as u64)
+}
+
 fn copy_range(i: i32, ip: u64, o: i32, op: u64, n: usize) -> R {
     let (f, g) = (file::get(i)?, file::get(o)?);
     let (a, b) = (f.node().ok_or(EINVAL)?, g.node().ok_or(EINVAL)?);
@@ -2050,7 +2083,7 @@ fn ifconf(cmd: u32, a: u64) -> R {
         _ => return Err(if matches!(cmd, 0x8910..=0x8970) { ENODEV } else { ENOTTY }),
     };
     match cmd {
-        0x8913 => put(a + 16, if lo { 0x49u16 } else { 0x1043 })?,
+        0x8913 => put(a + 16, if lo { 0x49u16 } else { crate::android::link_flags() as u16 })?,
         0x8915 | 0x8917 => put(a + 16, sa(if lo { [127, 0, 0, 1] } else { ip }))?,
         0x8919 => put(a + 16, sa(if lo { [127, 255, 255, 255] } else { [ip[0], ip[1], ip[2], 255] }))?,
         0x891B => put(a + 16, sa(if lo { [255, 0, 0, 0] } else { [255, 255, 255, 0] }))?,
@@ -2066,6 +2099,8 @@ fn ifconf(cmd: u32, a: u64) -> R {
             mm::copy_out(a + 16, &b[..16])?
         }
         0x8933 => put(a + 16, if lo { 1i32 } else { 2 })?,
+        // Android configura le sue interfacce: quella vera la gestisce il nucleo.
+        0x8914 | 0x8916 | 0x891A | 0x891C | 0x8922 | 0x8943 if proc().droid => {}
         _ => return Err(ENOTTY),
     }
     Ok(0)
@@ -2634,6 +2669,7 @@ fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
         }
         if android_root() && p == "/system/bin/init" && argv.get(1).is_some_and(|x| x[..] == b"second_stage"[..]) {
             process::DROID.store(cur_proc().pid, Ordering::Relaxed);
+            crate::android::prepare();
             (proc().droid, proc().ruid, proc().subreaper) = (true, 0, true);
         }
         elf::exec(regs, &p, node, argv, envp)?;

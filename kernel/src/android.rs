@@ -4,13 +4,15 @@
 //! mostra le pagine di fb0 e scrive qui gli eventi del mouse e della tastiera.
 
 use crate::errno::*;
-use crate::fs::Node;
+use crate::fs::{self, Node};
 use crate::mm::{self, get, put};
 use crate::process::{self, NO_DEADLINE, WaitQueue, Wake, proc};
 use crate::smp::Bkl;
 use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
+use alloc::string::ToString;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 struct Screen {
     node: Arc<Node>,
@@ -217,7 +219,7 @@ impl Input {
         };
         let k = out.len().min(size);
         mm::copy_out(a, &out[..k])?;
-        Ok(if nr < 0x20 { k as u64 } else { 0 })
+        Ok(if (0x03..0x20).contains(&nr) { k as u64 } else { 0 })
     }
 }
 
@@ -270,5 +272,134 @@ pub fn dump(pid: u32) {
     for (n, s, r) in process::threads_of(&p) {
         crate::serial_log(format_args!("[traccia] {pid} '{n}' {s:?} chiamata {} ({:#x}, {:#x}, {:#x})", r.orig as i64, r.rdi, r.rsi, r.rdx));
         stack(&m, r.rip, r.rsp, 14);
+    }
+}
+
+/// Indirizzo, via d'uscita e nomi della rete vera, nel formato con cui Android ricorda il cavo.
+fn cable() -> Option<Vec<u8>> {
+    let (ip, gw, dns) = crate::net::NET.lock().as_ref().and_then(|n| Some((n.ip?, n.gateway, n.dns_servers.clone())))?;
+    let mut o = Vec::from(3u32.to_be_bytes());
+    let word = |o: &mut Vec<u8>, s: &str| {
+        o.extend_from_slice(&(s.len() as u16).to_be_bytes());
+        o.extend_from_slice(s.as_bytes());
+    };
+    for s in ["ipAssignment", "STATIC", "linkAddress"] {
+        word(&mut o, s);
+    }
+    word(&mut o, &ip.address().to_string());
+    o.extend_from_slice(&(ip.prefix_len() as u32).to_be_bytes());
+    if let Some(g) = gw {
+        word(&mut o, "gateway");
+        o.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        word(&mut o, &g.to_string());
+    }
+    for d in dns {
+        word(&mut o, "dns");
+        word(&mut o, &d.to_string());
+    }
+    for s in ["proxySettings", "NONE", "id", "eth0", "eos"] {
+        word(&mut o, s);
+    }
+    Some(o)
+}
+
+/// Il suo programma dei file multimediali tiene aperto /dev/fuse e aspetta le richieste del nucleo.
+/// Qui la memoria comune e' una cartella vera: riceve il saluto iniziale e poi resta in attesa.
+pub struct Fuse {
+    pub sent: Bkl<bool>,
+}
+impl Fuse {
+    pub fn read(&self, a: u64, n: usize, nb: bool) -> Result<usize, i32> {
+        if !core::mem::replace(self.sent.g(), true) {
+            // Intestazione (56 byte in tutto, FUSE_INIT) e versione 7.31.
+            let mut v = Vec::new();
+            for x in [56u32, 26, 1, 0, 0, 0, 0, 0, 0, 0, 7, 31, 131_072, 0] {
+                v.extend_from_slice(&x.to_le_bytes());
+            }
+            if n < v.len() {
+                return Err(EINVAL);
+            }
+            mm::copy_out(a, &v)?;
+            return Ok(v.len());
+        }
+        if nb {
+            return Err(EAGAIN);
+        }
+        process::block(NO_DEADLINE);
+        Err(ERESTART)
+    }
+}
+
+/// La cartella /data/media di Android.
+pub static MEDIA: Bkl<Weak<Node>> = Bkl::new(Weak::new());
+
+/// Le cartelle dove Android monta la memoria comune: portano tutte a /data/media.
+fn storage(root: Arc<Node>) {
+    for d in ["mnt", "storage"] {
+        fs::mkdirs_at(root.clone(), d, 0o755, 0).i.g().volatile = true;
+    }
+    let media = fs::mkdirs_at(root.clone(), "data/media", 0o771, 1023);
+    fs::mkdirs_at(media.clone(), "0", 0o771, 1023);
+    *MEDIA.g() = Arc::downgrade(&media);
+    for d in ["storage", "mnt/user/0", "mnt/pass_through/0", "mnt/runtime/default", "mnt/runtime/read", "mnt/runtime/write", "mnt/runtime/full"] {
+        let n = fs::mkdirs_at(root.clone(), d, 0o755, 0);
+        n.alias("emulated", media.clone());
+        fs::mkdirs_at(n, "self", 0o755, 0);
+    }
+    for d in ["mnt/secure/asec", "mnt/asec", "mnt/obb", "mnt/media_rw", "mnt/expand", "mnt/appfuse", "mnt/androidwritable/0/self"] {
+        fs::mkdirs_at(root.clone(), d, 0o755, 0);
+    }
+    for (d, n) in [("storage/self", "primary"), ("mnt/user/0", "primary"), ("mnt", "sdcard")] {
+        fs::mkdirs_at(root.clone(), d, 0o755, 0).attach(n, fs::link_node("/storage/emulated/0"));
+    }
+    fs::mkdirs("/dev", 0o755, 0).attach("fuse", Node::new(fs::Kind::Dev(fs::Dev::Fuse), 0o20666));
+}
+
+/// Il cavo che Android vede: staccato finche' il suo avvio non ha tolto le prove di rete verso Google.
+pub static LINK: AtomicBool = AtomicBool::new(false);
+
+/// Stato della scheda per i programmi di Android.
+pub fn link_flags() -> u32 {
+    if !proc().droid || LINK.load(Ordering::Relaxed) { 0x1_1043 } else { 0x1003 }
+}
+
+/// Quello che Android cerca in /sys e /proc/sys per configurare la rete.
+pub fn prepare() {
+    if let Some(r) = proc().root.clone() {
+        storage(r);
+    }
+    LINK.store(false, Ordering::Relaxed);
+    if let (Some(c), Some(root)) = (cable(), proc().root.clone()) {
+        fs::put_file_at(root, "/data/misc/ethernet/ipconfig.txt", &c, 0o644);
+    }
+    let mac = alloc::format!("{}\n", crate::net::mac_str(&crate::net::mac()));
+    for (n, i, m, t, a) in [("lo", 1, 65536, 772, "00:00:00:00:00:00\n"), ("eth0", 2, 1500, 1, mac.as_str())] {
+        for (f, v) in [
+            ("address", a.to_string()),
+            ("ifindex", alloc::format!("{i}\n")),
+            ("mtu", alloc::format!("{m}\n")),
+            ("type", alloc::format!("{t}\n")),
+            ("operstate", "up\n".to_string()),
+            ("carrier", "1\n".to_string()),
+        ] {
+            fs::put_file(&alloc::format!("/sys/class/net/{n}/{f}"), v.as_bytes(), 0o644);
+        }
+    }
+    let put = |p: &str, v: &str| fs::put_file(&alloc::format!("/sys/kernel/net/{p}"), v.as_bytes(), 0o666);
+    put("ipv4/ip_forward", "0\n");
+    put("ipv4/tcp_rmem", "4096 131072 6291456\n");
+    put("ipv4/tcp_wmem", "4096 16384 4194304\n");
+    for i in ["all", "default", "lo", "eth0"] {
+        for k in ["disable_ipv6", "accept_ra", "accept_ra_defrtr", "accept_ra_pinfo", "accept_ra_rt_info_min_plen", "accept_ra_rt_info_max_plen", "accept_ra_rt_table", "accept_redirects", "accept_dad", "dad_transmits", "autoconf", "use_tempaddr", "use_optimistic", "optimistic_dad", "addr_gen_mode", "stable_secret", "forwarding", "proxy_ndp", "mtu"] {
+            put(&alloc::format!("ipv6/conf/{i}/{k}"), "0\n");
+        }
+        for k in ["accept_redirects", "forwarding", "promote_secondaries", "rp_filter", "arp_ignore", "arp_notify"] {
+            put(&alloc::format!("ipv4/conf/{i}/{k}"), "0\n");
+        }
+        for f in ["ipv4", "ipv6"] {
+            for k in ["ucast_solicit", "mcast_solicit", "app_solicit", "mcast_resolicit", "retrans_time_ms", "base_reachable_time_ms", "gc_stale_time", "delay_first_probe_time"] {
+                put(&alloc::format!("{f}/neigh/{i}/{k}"), "3\n");
+            }
+        }
     }
 }

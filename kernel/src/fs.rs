@@ -56,6 +56,7 @@ pub enum Dev {
     Fb,
     /// Dito (0) e tastiera (1) di Android.
     Input(u8),
+    Fuse,
 }
 
 pub enum Kind {
@@ -590,6 +591,30 @@ impl Node {
         }
     }
 
+    /// Lo stesso nodo raggiungibile anche da qui, come con un montaggio "bind".
+    pub fn alias(self: &Arc<Node>, name: &str, n: Arc<Node>) {
+        if let Some(m) = self.entries() {
+            m.insert(name.to_string(), n);
+        }
+    }
+
+    /// Sta nella memoria comune di Android (foto, documenti)? La usano tutte le sue app.
+    fn in_media(&self) -> bool {
+        let Some(top) = crate::android::MEDIA.g().upgrade().filter(|_| crate::process::proc().droid) else { return false };
+        if core::ptr::eq(self, &*top) {
+            return true;
+        }
+        let mut p = self.i.g().parent.upgrade();
+        for _ in 0..64 {
+            let Some(x) = p else { return false };
+            if Arc::ptr_eq(&x, &top) {
+                return true;
+            }
+            p = x.i.g().parent.upgrade();
+        }
+        false
+    }
+
     /// Aggiunge un nodo nuovo creato da un programma.
     pub fn create(self: &Arc<Node>, name: &str, n: Arc<Node>, uid: u32, gid: u32) -> Result<(), i32> {
         let me = self.i.g();
@@ -888,9 +913,15 @@ pub fn lookup(path: &str) -> Option<Arc<Node>> {
     walk_d(&root(), path, true, 0, None).ok()?.node
 }
 
+pub fn link_node(to: &str) -> Arc<Node> {
+    Node::new(Kind::Link(to.to_string()), S_IFLNK | 0o777)
+}
+
 /// Crea le cartelle mancanti e restituisce l'ultima.
 pub fn mkdirs(path: &str, mode: u32, uid: u32) -> Arc<Node> {
-    let mut cur = root();
+    mkdirs_at(root(), path, mode, uid)
+}
+pub fn mkdirs_at(mut cur: Arc<Node>, path: &str, mode: u32, uid: u32) -> Arc<Node> {
     for p in path.split('/').filter(|p| !p.is_empty()) {
         cur = match walk_d(&cur, p, true, 0, None).ok().and_then(|w| w.node) {
             Some(n) => n,
@@ -906,8 +937,11 @@ pub fn mkdirs(path: &str, mode: u32, uid: u32) -> Arc<Node> {
 }
 
 pub fn put_file(path: &str, data: &[u8], mode: u32) {
+    put_file_at(root(), path, data, mode)
+}
+pub fn put_file_at(base: Arc<Node>, path: &str, data: &[u8], mode: u32) {
     let (d, n) = path.rsplit_once('/').unwrap_or(("", path));
-    let dir = mkdirs(d, 0o755, 0);
+    let dir = mkdirs_at(base, d, 0o755, 0);
     let f = Node::file(mode);
     dir.attach(n, f.clone());
     let _ = f.write_at(0, data);
@@ -1063,7 +1097,7 @@ pub fn may(n: &Node, uid: u32, want: u32) -> bool {
         _ => g == uid,
     };
     let bits = if i.uid == uid { m >> 6 } else if group(i.gid) { m >> 3 } else { m };
-    bits & want == want
+    bits & want == want || n.in_media()
 }
 
 /// Una modifica chiesta da un programma Linux: i nodi sono gia' aggiornati, gli elenchi non vanno riletti.

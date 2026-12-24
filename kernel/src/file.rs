@@ -11,7 +11,7 @@ use crate::unix::Unix;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
-use alloc::vec::Vec;
+
 use core::sync::atomic::{AtomicU64, Ordering};
 
 pub const O_WRONLY: u32 = 1;
@@ -63,7 +63,7 @@ pub enum FileKind {
     PipeW(Arc<Pipe>),
     Unix(Arc<Unix>),
     Inet(Arc<crate::inet::Inet>),
-    Netlink(Bkl<alloc::collections::VecDeque<Vec<u8>>>),
+    Netlink(Arc<crate::socket::Netlink>),
     Event(Arc<EventFd>),
     Timer(Arc<TimerFd>),
     Epoll(Arc<Epoll>),
@@ -81,6 +81,7 @@ pub enum FileKind {
     Domanda(Bkl<Option<u8>>),
     Binder(Arc<crate::binder::Proc>),
     Input(Arc<crate::android::Input>),
+    Fuse(Arc<crate::android::Fuse>),
     Bpf(Arc<crate::bpf::Map>),
 }
 
@@ -292,6 +293,7 @@ impl File {
             FileKind::Ponte => crate::ponte::read(a, n, nb),
             FileKind::Finestra(c) => c.read(a, n, nb),
             FileKind::Input(i) => i.read(a, n, nb),
+            FileKind::Fuse(x) => x.read(a, n, nb),
             FileKind::Inotify => {
                 if nb {
                     return Err(EAGAIN);
@@ -309,7 +311,7 @@ impl File {
                 None => Ok(0),
             },
             FileKind::Netlink(q) => {
-                let m = q.g().pop_front().ok_or(EAGAIN)?;
+                let m = q.pop(nb, false)?.1;
                 let k = n.min(m.len());
                 mm::copy_out(a, &m[..k])?;
                 Ok(k)
@@ -328,6 +330,12 @@ impl File {
                 match &node.i.g().kind {
                     Kind::Dev(Dev::Full) => return Err(ENOSPC),
                     Kind::Dev(Dev::Kmsg) => {
+                        // Il nostro avvio di Android ha finito le impostazioni: puo' vedere il cavo.
+                        if n == 8 && proc().uid == 0 && mm::read_vec(a, n)?[..] == b"RETE SU\n"[..] {
+                            crate::android::LINK.store(true, Ordering::Relaxed);
+                            crate::socket::link_up();
+                            return Ok(n);
+                        }
                         if crate::android::TRACE && n < 32 {
                             let v = mm::read_vec(a, n)?;
                             if let Some(k) = core::str::from_utf8(&v).ok().and_then(|s| s.strip_prefix("TRACCIA ")?.trim().parse().ok()) {
@@ -365,6 +373,10 @@ impl File {
             FileKind::PipeW(p) => p.write(a, n, nb),
             FileKind::Unix(u) => crate::socket::send_simple(u, a, n, nb),
             FileKind::Inet(s) => s.send(a, n, None, nb, NO_DEADLINE),
+            FileKind::Netlink(q) => {
+                crate::socket::netlink(q, &mm::read_vec(a, n.min(65536))?);
+                Ok(n)
+            }
             FileKind::Event(e) => {
                 let v: u64 = mm::get(a)?;
                 if v == u64::MAX {
@@ -387,6 +399,7 @@ impl File {
             FileKind::Ponte => crate::ponte::write(a, n),
             FileKind::Finestra(c) => c.write(a, n),
             FileKind::Input(i) => i.write(a, n),
+            FileKind::Fuse(_) => Ok(n),
             FileKind::Audio => crate::audio::write(a, n, nb),
             FileKind::Console => {
                 let v = mm::read_vec(a, n.min(8192))?;
@@ -416,7 +429,10 @@ impl File {
             }
             FileKind::Unix(u) => u.poll(w),
             FileKind::Inet(s) => s.poll(w),
-            FileKind::Netlink(q) => OUT | if q.g().is_empty() { 0 } else { IN },
+            FileKind::Netlink(q) => {
+                add(&q.w);
+                OUT | if q.q.g().is_empty() { 0 } else { IN }
+            }
             FileKind::Event(e) => {
                 add(&e.q);
                 (if *e.v.g() > 0 { IN } else { 0 }) | OUT
@@ -450,6 +466,7 @@ impl File {
             FileKind::Audio => crate::audio::poll(w),
             FileKind::Binder(p) => p.poll(w),
             FileKind::Input(i) => i.poll(w),
+            FileKind::Fuse(x) => OUT | if *x.sent.g() { 0 } else { IN },
             FileKind::Inotify => 0,
             FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
             FileKind::PidFd(p) => {
@@ -467,6 +484,7 @@ impl File {
             FileKind::PipeW(p) => e(&p.wq),
             FileKind::Unix(u) => e(&u.rq) + e(&u.wq) + u.i.g().peer.upgrade().map(|p| e(&p.wq)).unwrap_or(0),
             FileKind::Inet(s) => s.events(),
+            FileKind::Netlink(q) => e(&q.w),
             FileKind::Event(x) => e(&x.q),
             FileKind::Timer(t) => e(&t.q),
             FileKind::Input(i) => e(&i.q),

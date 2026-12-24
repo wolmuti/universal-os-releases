@@ -4,11 +4,14 @@ use crate::errno::*;
 use crate::file::{self, File, FileKind};
 use crate::inet::{Addr, Inet};
 use crate::mm::{self, get, put};
-use crate::process::{NO_DEADLINE, cur_proc, proc};
+use crate::process::{NO_DEADLINE, WaitQueue, Wake, cur_proc, proc};
+use crate::smp::Bkl;
 use crate::unix::{self, Unix};
 use alloc::sync::Arc;
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::net::Ipv4Addr;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 const MSG_PEEK: u32 = 2;
 const MSG_TRUNC: u32 = 0x20;
@@ -36,8 +39,16 @@ pub fn socket(dom: u32, ty: u32, proto: u32) -> R {
         2 if t == 1 => FileKind::Inet(Inet::new(true)),
         2 if t == 2 && proto != 1 => FileKind::Inet(Inet::new(false)),
         2 => return Err(EPERM),
+        // Java di Android apre solo socket IPv6 e raggiunge IPv4 con gli indirizzi ::ffff:a.b.c.d.
+        10 if proc().droid && matches!(t, 1 | 2) && proto != 58 => {
+            let i = Inet::new(t == 1);
+            i.v6.store(true, Ordering::Relaxed);
+            FileKind::Inet(i)
+        }
+        // Ascolto dei pacchetti e chiavi di IPsec: Android li apre sempre; qui non arriva mai nulla.
+        15 | 17 if proc().droid => FileKind::Netlink(Netlink::new(u32::MAX)),
         // Android ascolta anche uevent, netfilter e altri: accettati, senza eventi.
-        16 if proto == 0 || proc().droid && proto < 22 => FileKind::Netlink(crate::smp::Bkl::new(Default::default())),
+        16 if proto == 0 || proc().droid && proto < 22 => FileKind::Netlink(Netlink::new(proto)),
         1 => return Err(ESOCKTNOSUPPORT),
         16 => return Err(EPROTONOSUPPORT),
         _ => return Err(EAFNOSUPPORT),
@@ -74,6 +85,16 @@ fn inet_addr(a: u64, len: u32) -> Result<Addr, i32> {
         return Err(EINVAL);
     }
     let b: [u8; 8] = get(a)?;
+    if u16::from_le_bytes([b[0], b[1]]) == 10 && len >= 24 && proc().droid {
+        let v: [u8; 16] = get(a + 8)?;
+        let port = u16::from_be_bytes([b[2], b[3]]);
+        return match (&v[..12], &v[12..]) {
+            ([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF], x) => Ok((Ipv4Addr::new(x[0], x[1], x[2], x[3]), port)),
+            ([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0]) => Ok((Ipv4Addr::UNSPECIFIED, port)),
+            ([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 1]) => Ok((Ipv4Addr::LOCALHOST, port)),
+            _ => Err(ENETUNREACH),
+        };
+    }
     if u16::from_le_bytes([b[0], b[1]]) != 2 {
         return Err(EAFNOSUPPORT);
     }
@@ -103,7 +124,16 @@ fn enc_unix(p: &[u8]) -> Vec<u8> {
     }
     v
 }
-fn enc_inet(a: Addr) -> Vec<u8> {
+fn enc_inet(i: &Inet, a: Addr) -> Vec<u8> {
+    if i.v6.load(Ordering::Relaxed) {
+        let mut v = alloc::vec![10u8, 0];
+        v.extend_from_slice(&a.1.to_be_bytes());
+        v.extend_from_slice(&[0; 4]);
+        v.extend_from_slice(&if a.0.is_unspecified() { [0; 12] } else { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF] });
+        v.extend_from_slice(&a.0.octets());
+        v.extend_from_slice(&[0; 4]);
+        return v;
+    }
     let mut v = alloc::vec![2u8, 0];
     v.extend_from_slice(&a.1.to_be_bytes());
     v.extend_from_slice(&a.0.octets());
@@ -116,6 +146,9 @@ pub fn bind(fd: i32, a: u64, len: u32) -> R {
     match &f.kind {
         FileKind::Unix(u) => u.bind(&unix_addr(a, len)?)?,
         FileKind::Inet(i) => i.bind(inet_addr(a, len)?)?,
+        FileKind::Netlink(q) if len >= 12 => {
+            q.groups.fetch_or(get::<u32>(a + 8)?, Ordering::Relaxed);
+        }
         _ => {}
     }
     Ok(0)
@@ -165,7 +198,11 @@ pub fn accept(fd: i32, a: u64, lenp: u64, flags: u32) -> R {
         FileKind::Inet(i) => {
             let c = i.accept(f.nonblock())?;
             let r = c.remote.g().unwrap_or((Ipv4Addr::UNSPECIFIED, 0));
-            (FileKind::Inet(c), enc_inet(r))
+            {
+                c.v6.store(i.v6.load(Ordering::Relaxed), Ordering::Relaxed);
+                let e = enc_inet(i, r);
+                (FileKind::Inet(c), e)
+            }
         }
         _ => return Err(EOPNOTSUPP),
     };
@@ -185,7 +222,7 @@ pub fn getname(fd: i32, a: u64, lenp: u64, peer: bool) -> R {
                 enc_unix(&u.i.g().addr)
             }
         }
-        FileKind::Inet(i) => enc_inet(if peer { i.remote.g().ok_or(ENOTCONN)? } else { *i.local.g() }),
+        FileKind::Inet(i) => enc_inet(i, if peer { i.remote.g().ok_or(ENOTCONN)? } else { *i.local.g() }),
         _ => {
             let mut v = alloc::vec![16u8, 0, 0, 0];
             v.extend_from_slice(&cur_proc().pid.to_le_bytes());
@@ -362,7 +399,7 @@ pub fn sendto(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alen: u32) -> R 
             i.send(a, n, to, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
         }
         FileKind::Netlink(q) => {
-            netlink(q.g(), &mm::read_vec(a, n.min(4096))?);
+            netlink(q, &mm::read_vec(a, n.min(4096))?);
             Ok(n as u64)
         }
         _ => Err(ENOTSOCK),
@@ -390,7 +427,7 @@ pub fn recvfrom(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alenp: u64) ->
                     Ok(x) => x,
                 };
                 if let Some(x) = from {
-                    put_addr(addr, alenp, &enc_inet(x))?;
+                    put_addr(addr, alenp, &enc_inet(i, x))?;
                 }
                 done += k;
                 if k == 0 || done >= n || !i.stream || flags & MSG_WAITALL == 0 {
@@ -399,7 +436,12 @@ pub fn recvfrom(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alenp: u64) ->
             }
             Ok(done as u64)
         }
-        FileKind::Netlink(_) => f.read(a, n, None).map(|n| n as u64),
+        FileKind::Netlink(q) => {
+            let (g, v) = q.pop(nb, peek)?;
+            mm::copy_out(a, &v[..v.len().min(n)])?;
+            put_addr(addr, alenp, &[[16u32, 0, g].map(|x| x.to_le_bytes())].concat().concat())?;
+            Ok(if flags & MSG_TRUNC != 0 { v.len() } else { v.len().min(n) } as u64)
+        }
         _ => Err(ENOTSOCK),
     }
 }
@@ -461,7 +503,7 @@ pub fn sendmsg(fd: i32, mp: u64, flags: u32) -> R {
         }
         FileKind::Netlink(q) => {
             let v = gather(&iov)?;
-            netlink(q.g(), &v);
+            netlink(q, &v);
             Ok(v.len() as u64)
         }
         _ => Err(ENOTSOCK),
@@ -533,9 +575,9 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
                 match i.recv(a, l, nb || k > 0 && done > 0, NO_DEADLINE, peek) {
                     Ok((c, from)) => {
                         if let (Some(x), true) = (from, m.name != 0) {
-                            let e = enc_inet(x);
+                            let e = enc_inet(i, x);
                             mm::copy_out(m.name, &e[..e.len().min(m.namelen as usize)])?;
-                            m.namelen = 16;
+                            m.namelen = e.len() as u32;
                         }
                         done += c;
                         if c < l || !i.stream {
@@ -549,12 +591,17 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
             done
         }
         FileKind::Netlink(q) => {
-            let v = if peek { q.g().front().cloned() } else { q.g().pop_front() }.ok_or(EAGAIN)?;
+            let (g, v) = q.pop(nb, peek)?;
             let t: usize = iov.iter().map(|x| x.1).sum();
             scatter(&iov, 0, &v[..v.len().min(t)])?;
             if m.name != 0 {
-                put(m.name, [16u32, 0, 0])?;
+                put(m.name, [16u32, 0, g])?;
                 m.namelen = 12;
+            }
+            // Mittente: il nucleo (numero 0, utente 0).
+            if q.passcred.load(Ordering::Relaxed) != 0 && m.control != 0 && m.controllen >= 28 {
+                put(m.control, [28u32, 0, 1, 2, 0, 0, 0])?;
+                out = 32.min(m.controllen as usize);
             }
             if v.len() > t {
                 m.flags |= MSG_TRUNC;
@@ -568,8 +615,105 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
     Ok(n as u64)
 }
 
+/// Un socket netlink: messaggi da leggere e gruppi di avvisi seguiti.
+pub struct Netlink {
+    /// Gruppo a cui era diretto (0: risposta a questo socket) e contenuto.
+    pub q: Bkl<VecDeque<(u32, Vec<u8>)>>,
+    pub w: WaitQueue,
+    passcred: AtomicU32,
+    groups: AtomicU32,
+    route: bool,
+}
+static LISTENERS: Bkl<Vec<alloc::sync::Weak<Netlink>>> = Bkl::new(Vec::new());
+
+impl Netlink {
+    fn new(proto: u32) -> Arc<Netlink> {
+        let n = Arc::new(Netlink { q: Bkl::new(VecDeque::new()), w: WaitQueue::new(), passcred: AtomicU32::new(0), groups: AtomicU32::new(0), route: proto == 0 });
+        let l = LISTENERS.g();
+        l.retain(|x| x.strong_count() > 0);
+        l.push(Arc::downgrade(&n));
+        n
+    }
+    fn push(&self, group: u32, v: Vec<u8>) {
+        if self.q.g().len() < 512 {
+            self.q.g().push_back((group, v));
+            self.w.wake_all();
+        }
+    }
+    pub fn pop(&self, nonblock: bool, peek: bool) -> Result<(u32, Vec<u8>), i32> {
+        loop {
+            if let Some(m) = if peek { self.q.g().front().cloned() } else { self.q.g().pop_front() } {
+                return Ok(m);
+            }
+            if nonblock {
+                return Err(EAGAIN);
+            }
+            if self.w.wait(NO_DEADLINE, || !self.q.g().is_empty()) == Wake::Signal {
+                return Err(ERESTART);
+            }
+        }
+    }
+}
+
+/// Un indirizzo aggiunto o tolto da Android: chi segue gli avvisi lo viene a sapere, come su Linux.
+fn announce(req: &[u8]) {
+    let ty = u16::from_le_bytes([req[4], req[5]]);
+    if !matches!(ty, 20 | 21) || req.len() < 24 || req[16] != 2 {
+        return;
+    }
+    let (mut o, mut ip) = (24, None);
+    while o + 4 <= req.len() {
+        let n = u16::from_le_bytes([req[o], req[o + 1]]) as usize;
+        if n < 4 || o + n > req.len() {
+            break;
+        }
+        if n == 8 && matches!(req[o + 2], 1 | 2) {
+            ip = Some([req[o + 4], req[o + 5], req[o + 6], req[o + 7]]);
+        }
+        o += (n + 3) & !3;
+    }
+    let Some(ip) = ip else { return };
+    let mut m = Vec::from(68u32.to_le_bytes());
+    m.extend_from_slice(&ty.to_le_bytes());
+    m.extend_from_slice(&[0; 10]);
+    m.extend_from_slice(&[2, req[17], 0x80, 0]);
+    m.extend_from_slice(&req[20..24]);
+    for t in [1u8, 2] {
+        m.extend_from_slice(&[8, 0, t, 0]);
+        m.extend_from_slice(&ip);
+    }
+    // Validita' (senza scadenza) e stato: permanente.
+    m.extend_from_slice(&[20, 0, 6, 0]);
+    m.extend_from_slice(&[0xFF; 8]);
+    m.extend_from_slice(&[0; 8]);
+    m.extend_from_slice(&[8, 0, 8, 0, 0x80, 0, 0, 0]);
+    for l in LISTENERS.g().iter().filter_map(|l| l.upgrade()) {
+        // Gruppo 5: indirizzi IPv4.
+        if l.route && l.groups.load(Ordering::Relaxed) & 0x10 != 0 {
+            l.push(0x10, m.clone());
+        }
+    }
+}
+
+/// Avvisa che il cavo e' collegato.
+pub fn link_up() {
+    let mut m = Vec::from(44u32.to_le_bytes());
+    m.extend_from_slice(&[16, 0]);
+    m.extend_from_slice(&[0; 10]);
+    m.extend_from_slice(&[0, 0, 1, 0, 2, 0, 0, 0]);
+    m.extend_from_slice(&0x1_1043u32.to_le_bytes());
+    m.extend_from_slice(&[0xFF; 4]);
+    m.extend_from_slice(&[9, 0, 3, 0]);
+    m.extend_from_slice(b"eth0\0\0\0\0");
+    for l in LISTENERS.g().iter().filter_map(|l| l.upgrade()) {
+        if l.route && l.groups.load(Ordering::Relaxed) & 1 != 0 {
+            l.push(1, m.clone());
+        }
+    }
+}
+
 /// Una spedizione puo' contenere piu' richieste, ognuna con la sua risposta.
-fn netlink(q: &mut alloc::collections::VecDeque<Vec<u8>>, mut req: &[u8]) {
+pub fn netlink(q: &Netlink, mut req: &[u8]) {
     while req.len() >= 16 {
         let n = u32::from_le_bytes(req[..4].try_into().unwrap()) as usize;
         if n < 16 || n > req.len() {
@@ -581,17 +725,19 @@ fn netlink(q: &mut alloc::collections::VecDeque<Vec<u8>>, mut req: &[u8]) {
 }
 
 /// Risposte minime di rtnetlink: elenco di interfacce (lo, eth0) e indirizzi.
-fn netlink_one(q: &mut alloc::collections::VecDeque<Vec<u8>>, req: &[u8]) {
+fn netlink_one(q: &Netlink, req: &[u8]) {
     let ty = u16::from_le_bytes([req[4], req[5]]);
     let seq = &req[8..12];
     // Android configura la rete da se': gli si dice di si', la rete vera la gestisce il nucleo.
-    if proc().droid && u16::from_le_bytes([req[6], req[7]]) & 0x304 == 4 {
+    let flags = u16::from_le_bytes([req[6], req[7]]);
+    if proc().droid && flags & 4 != 0 && (flags & 0x300 == 0 || q.route && ty & 3 != 2) {
         let mut o = Vec::from(36u32.to_le_bytes());
         o.extend_from_slice(&[2, 0, 0, 0]);
         o.extend_from_slice(seq);
         o.extend_from_slice(&[0; 8]);
         o.extend_from_slice(&req[..16]);
-        q.push_back(o);
+        q.push(0, o);
+        announce(req);
         return;
     }
     let pid = cur_proc().pid.to_le_bytes();
@@ -618,7 +764,7 @@ fn netlink_one(q: &mut alloc::collections::VecDeque<Vec<u8>>, req: &[u8]) {
     let ip = crate::net::NET.lock().as_ref().and_then(|n| n.ip);
     match ty {
         18 => {
-            for (idx, name, fl, t) in [(1i32, "lo", 0x1_0049u32, 772u16), (2, "eth0", 0x1_1043, 1)] {
+            for (idx, name, fl, t) in [(1i32, "lo", 0x1_0049u32, 772u16), (2, "eth0", crate::android::link_flags(), 1)] {
                 let mut b = alloc::vec![0u8, 0];
                 b.extend_from_slice(&t.to_le_bytes());
                 b.extend_from_slice(&idx.to_le_bytes());
@@ -647,7 +793,7 @@ fn netlink_one(q: &mut alloc::collections::VecDeque<Vec<u8>>, req: &[u8]) {
         _ => {}
     }
     msg(3, &[0; 4]);
-    q.push_back(out);
+    q.push(0, out);
 }
 
 pub fn setsockopt(fd: i32, level: u32, opt: u32, a: u64, len: u32) -> R {
@@ -655,6 +801,15 @@ pub fn setsockopt(fd: i32, level: u32, opt: u32, a: u64, len: u32) -> R {
     if let FileKind::Unix(u) = &f.kind {
         if level == 1 && opt == 16 && len >= 4 {
             u.i.g().passcred = get::<u32>(a)? != 0;
+        }
+    }
+    if let (FileKind::Netlink(q), 1, 16, 4..) = (&f.kind, level, opt, len) {
+        q.passcred.store(get(a)?, Ordering::Relaxed);
+    }
+    if let (FileKind::Netlink(q), 270, 1, 4..) = (&f.kind, level, opt, len) {
+        let g: u32 = get(a)?;
+        if (1..=32).contains(&g) {
+            q.groups.fetch_or(1 << (g - 1), Ordering::Relaxed);
         }
     }
     Ok(0)
@@ -694,7 +849,7 @@ pub fn getsockopt(fd: i32, level: u32, opt: u32, a: u64, lenp: u64) -> R {
         (1, 38) => 0u32.to_le_bytes().to_vec(),
         (1, 39) => (match &f.kind {
             FileKind::Unix(_) => 1u32,
-            FileKind::Inet(_) => 2,
+            FileKind::Inet(i) => if i.v6.load(Ordering::Relaxed) { 10 } else { 2 },
             _ => 16,
         })
         .to_le_bytes()

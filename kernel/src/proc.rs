@@ -90,12 +90,17 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Finestra(_) => "/dev/finestra".into(),
         FileKind::Audio => "/dev/audio-osu".into(),
         FileKind::Bpf(_) => "anon_inode:bpf-map".into(),
+        FileKind::Fuse(_) => "/dev/fuse".into(),
         FileKind::Input(_) => "/dev/input/event".into(),
         FileKind::Console | FileKind::Domanda(_) => "/dev/console".into(),
     }
 }
 
 pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
+    // Impostazioni di rete che Android puo' scrivere: file veri, preparati al suo avvio.
+    if base == "sys/net" && matches!(name, "ipv4" | "ipv6") {
+        return crate::fs::lookup(&format!("/sys/kernel/net/{name}"));
+    }
     if base.is_empty() {
         if let Ok(pid) = name.parse::<u32>() {
             owner(pid)?;
@@ -120,7 +125,7 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
         return SYS.iter().any(|(p, _)| p.starts_with(&pre)).then(|| dir(full));
     }
     if base == "net" {
-        return ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp"].contains(&name).then(|| file(full));
+        return ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp", "if_inet6", "psched"].contains(&name).then(|| file(full));
     }
     let mut parts = base.split('/');
     let pid: u32 = parts.next()?.parse().ok()?;
@@ -203,7 +208,7 @@ pub fn list(base: &str) -> Vec<(String, u64, u32)> {
         return v;
     }
     if base == "net" {
-        for n in ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp"] {
+        for n in ["dev", "route", "tcp", "udp", "unix", "arp", "wireless", "pnp", "if_inet6", "psched"] {
             add(n, S_IFREG);
         }
         return v;
@@ -375,7 +380,19 @@ pub fn content(path: &str) -> Vec<u8> {
             }
         }
         "net/dev" => s.push_str("Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n  eth0:    1000      10    0    0    0     0          0         0     1000      10    0    0    0     0       0          0\n"),
-        "net/route" => s.push_str("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0202000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"),
+        "net/route" => {
+            s.push_str("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n");
+            let n = crate::net::NET.lock().as_ref().map(|n| (n.ip, n.gateway));
+            if let Some((Some(ip), gw)) = n {
+                let hex = |a: core::net::Ipv4Addr| u32::from_le_bytes(a.octets());
+                if let Some(g) = gw {
+                    s.push_str(&format!("eth0\t00000000\t{:08X}\t0003\t0\t0\t100\t00000000\t0\t0\t0\n", hex(g)));
+                }
+                s.push_str(&format!("eth0\t{:08X}\t00000000\t0001\t0\t0\t100\t{:08X}\t0\t0\t0\n", hex(ip.network().address()), hex(ip.netmask())));
+            }
+        }
+        "net/psched" => s.push_str("000003e8 00000040 000f4240 3b9aca00\n"),
+        "net/if_inet6" => {}
         "net/tcp" | "net/udp" => s.push_str("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"),
         "net/unix" => s.push_str("Num       RefCount Protocol Flags    Type St Inode Path\n"),
         "net/arp" => s.push_str("IP address       HW type     Flags       HW address            Mask     Device\n"),
