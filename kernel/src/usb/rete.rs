@@ -1,5 +1,7 @@
 //! Adattatori di rete USB con i protocolli comuni: CDC ECM e NCM (anche i Realtek, nella loro
 //! seconda configurazione) e RNDIS, usato dai telefoni Android che condividono la connessione.
+//! In piu' il protocollo proprio degli ASIX AX88179, ricavato dal driver di Linux (GPL versione 2):
+//! QEMU non lo imita, quindi aspetta una prova su un adattatore vero.
 
 use super::{Handle, wait};
 use crate::audio::low;
@@ -14,6 +16,7 @@ pub enum Kind {
     Ecm,
     Ncm,
     Rndis,
+    Asix,
 }
 
 pub struct Spec {
@@ -50,6 +53,9 @@ struct UsbNet {
     seq: u16,
     /// NCM: allineamento dei pacchetti in uscita (divisore, resto).
     align: (usize, usize),
+    /// ASIX: quando ricontrollare il cavo, e cosa ha detto l'ultima volta.
+    check: u64,
+    cable: u16,
 }
 
 fn u16a(b: &[u8], o: usize) -> usize {
@@ -75,6 +81,11 @@ fn ask(dev: &Handle, face: u8, words: &[u32]) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+/// Registri ASIX: 1 la scheda, 2 il cavo.
+fn asix_set(dev: &Handle, what: u8, at: u8, index: u8, v: &[u8]) -> Option<usize> {
+    dev.control([0x40, what, at, 0, index, 0, v.len() as u8, 0], &mut v.to_vec())
 }
 
 /// Accende l'adattatore. Da chiamare senza tenere bloccati i controller.
@@ -103,17 +114,37 @@ pub fn start(dev: Handle, mut s: Spec) -> Option<alloc::boxed::Box<dyn Card>> {
             want = most;
         }
         Kind::Ecm => want = 2048,
+        Kind::Asix => {
+            asix_set(&dev, 1, 0x26, 2, &[0, 0])?;
+            asix_set(&dev, 1, 0x26, 2, &[0x20, 0])?;
+            wait(500);
+            asix_set(&dev, 1, 0x33, 1, &[3])?;
+            wait(200);
+            let mut m = [0u8; 6];
+            dev.control([0xC0, 1, 0x10, 0, 6, 0, 6, 0], &mut m).filter(|n| *n == 6)?;
+            mac = Some(m);
+            asix_set(&dev, 1, 0x55, 1, &[0x34]);
+            asix_set(&dev, 1, 0x54, 1, &[0x52]);
+            // Controlli dei pacchetti: li facciamo noi.
+            asix_set(&dev, 1, 0x34, 1, &[0]);
+            asix_set(&dev, 1, 0x35, 1, &[0]);
+            asix_set(&dev, 1, 0x0B, 2, &0x03AAu16.to_le_bytes())?;
+            asix_set(&dev, 1, 0x24, 1, &[0x64]);
+            asix_set(&dev, 1, 0x22, 2, &0x0133u16.to_le_bytes());
+            asix_set(&dev, 2, 3, 0, &0x1200u16.to_le_bytes());
+            want = want.min(14 * 1024);
+        }
     }
     if s.data.1 > 0 {
         dev.control([1, 11, s.data.1, 0, s.data.0, 0, 0, 0], &mut [])?;
     }
-    if s.kind != Kind::Rndis {
+    if matches!(s.kind, Kind::Ecm | Kind::Ncm) {
         dev.control([0x21, 0x43, 0x0E, 0, s.control, 0, 0, 0], &mut []);
     }
     s.packet = s.packet.max(8);
     let mac = mac.filter(|m| *m != [0; 6] && m[0] & 1 == 0)?;
     let (rx, tx) = (low(ORDER)?, low(ORDER)?);
-    Some(alloc::boxed::Box::new(UsbNet { dev, s, mac, rx, tx, ask: want, listening: false, sending: false, empty: false, ready: VecDeque::new(), queue: VecDeque::new(), failures: 0, seq: 0, align }))
+    Some(alloc::boxed::Box::new(UsbNet { dev, s, mac, rx, tx, ask: want, listening: false, sending: false, empty: false, ready: VecDeque::new(), queue: VecDeque::new(), failures: 0, seq: 0, align, check: 0, cable: 0 }))
 }
 
 impl UsbNet {
@@ -124,6 +155,26 @@ impl UsbNet {
             }
         };
         match self.s.kind {
+            Kind::Asix => {
+                // In coda: quanti pacchetti e dove comincia l'elenco delle lunghezze.
+                let Some(end) = b.len().checked_sub(4) else { return };
+                let (count, list) = (u16a(b, end), u16a(b, end + 2));
+                if list + count * 4 > end {
+                    return;
+                }
+                let mut at = 0;
+                for i in 0..count {
+                    let h = u32a(b, list + i * 4);
+                    let n = h >> 16 & 0x1FFF;
+                    if at + n > list {
+                        break;
+                    }
+                    if n > 16 && h & (1 << 29 | 1 << 31) == 0 {
+                        take(at + 2, n - 2);
+                    }
+                    at += n.next_multiple_of(8);
+                }
+            }
             Kind::Ecm => take(0, b.len()),
             Kind::Rndis => {
                 let mut at = 0;
@@ -160,6 +211,12 @@ impl UsbNet {
         let mut v = Vec::with_capacity(d.len() + 64);
         match self.s.kind {
             Kind::Ecm => v.extend(d),
+            Kind::Asix => {
+                let pad = (d.len() + 8) % self.s.packet == 0;
+                v.extend((d.len() as u32).to_le_bytes());
+                v.extend(if pad { 0x8000_8000u32 } else { 0 }.to_le_bytes());
+                v.extend(d);
+            }
             Kind::Rndis => {
                 let n = (d.len() + RNDIS_HEAD) as u32;
                 [1, n, 36, d.len() as u32, 0, 0, 0, 0, 0, 0, 0].iter().for_each(|w: &u32| v.extend(w.to_le_bytes()));
@@ -190,9 +247,45 @@ impl UsbNet {
         v
     }
 
+    /// La velocita' va detta alla scheda ogni volta che il cavo la ridecide.
+    fn asix_cable(&mut self) {
+        let now = crate::time::mono_ns();
+        if now < self.check {
+            return;
+        }
+        self.check = now + 1_000_000_000;
+        let mut b = [0u8; 2];
+        if self.dev.control([0xC0, 2, 3, 0, 0x11, 0, 2, 0], &mut b) != Some(2) {
+            return;
+        }
+        let s = u16::from_le_bytes(b) & 0xE400;
+        if s == self.cable {
+            return;
+        }
+        self.cable = s;
+        if s & 0x400 == 0 {
+            return;
+        }
+        let (mut mode, q) = match s & 0xC000 {
+            0x8000 => (0x0139u16, [7, 0x4F, 0, 12, 0xFF]),
+            0x4000 => (0x0330, [7, 0xAE, 7, 12, 0xFF]),
+            _ => (0x0130, [7, 0xCC, 0x4C, 12, 8]),
+        };
+        if s & 0x2000 != 0 {
+            mode |= 2;
+        }
+        asix_set(&self.dev, 1, 0x0B, 2, &[0, 0]);
+        asix_set(&self.dev, 1, 0x0B, 2, &0x03AAu16.to_le_bytes());
+        asix_set(&self.dev, 1, 0x2E, 5, &q);
+        asix_set(&self.dev, 1, 0x22, 2, &mode.to_le_bytes());
+    }
+
     fn pump(&mut self) {
         if self.failures > 20 {
             return;
+        }
+        if self.s.kind == Kind::Asix {
+            self.asix_cable();
         }
         if self.sending {
             match self.dev.done(self.s.output) {
@@ -242,7 +335,7 @@ impl Card for UsbNet {
         self.mac
     }
     fn link(&self) -> bool {
-        self.failures <= 20 && self.dev.here()
+        self.failures <= 20 && self.dev.here() && (self.s.kind != Kind::Asix || self.cable & 0x400 != 0)
     }
     fn gone(&self) -> bool {
         !self.dev.here()

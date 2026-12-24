@@ -398,7 +398,7 @@ impl Bus {
         for i in 0..d[17].clamp(1, 4) {
             let Some(c) = self.config(id, i) else { continue };
             let f = faces(&c);
-            let good = d[4] == 9 || f.iter().any(|f| matches!((f.class, f.sub), (3 | 8, _) | (2, 6 | 0x0D)));
+            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 8, _) | (2, 6 | 0x0D)));
             let fair = f.iter().any(Face::rndis);
             if good || conf.is_empty() || fair && !faces(&conf).iter().any(Face::rndis) {
                 conf = c;
@@ -428,6 +428,7 @@ impl Bus {
                     let luns = self.host.control(id, [0xA1, 0xFE, 0, 0, f.number, 0, 1, 0], &mut l).map_or(1, |_| l[0].min(7) + 1);
                     found.push(Found::Disk(me, massa::Spec { face: f.number, input, output, ends: (i.addr, o.addr), luns }));
                 }
+                (0xFF, 0xFF, _) if f.alt == 0 && asix(&d) => found.extend(self.open_net(id, me, f, &all, rete::Kind::Asix)),
                 (2, 6 | 0x0D, _) => found.extend(self.open_net(id, me, f, &all, if f.sub == 6 { rete::Kind::Ecm } else { rete::Kind::Ncm })),
                 _ if f.rndis() => found.extend(self.open_net(id, me, f, &all, rete::Kind::Rndis)),
                 _ => {}
@@ -449,7 +450,8 @@ impl Bus {
 
     fn open_net(&mut self, id: usize, me: Handle, f: &Face, all: &[Face], kind: rete::Kind) -> Option<Found> {
         // I dati stanno nell'interfaccia seguente, nella variante che ha i due canali.
-        let d = all.iter().find(|d| d.class == 0x0A && d.number > f.number && d.eps.iter().filter(|e| e.kind == 2).count() == 2)?;
+        let own = kind == rete::Kind::Asix;
+        let d = all.iter().find(|d| (if own { d.number == f.number && d.alt == f.alt } else { d.class == 0x0A && d.number > f.number }) && d.eps.iter().filter(|e| e.kind == 2).count() == 2)?;
         let one = |dir: u8| d.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == dir);
         let (i, o) = (one(0x80)?, one(0)?);
         let mac = self.text(id, f.mac).and_then(|s| {
@@ -502,6 +504,12 @@ impl Bus {
         wait((b[5] as u64 * 2).clamp(100, 500));
         Some(ports)
     }
+}
+
+/// Adattatori da un gigabit con chip ASIX AX88179 e AX88178A, anche con altri marchi.
+fn asix(d: &[u8; 18]) -> bool {
+    let id = (u16::from_le_bytes([d[8], d[9]]), u16::from_le_bytes([d[10], d[11]]));
+    matches!(id, (0x0B95, 0x1790 | 0x178A) | (0x04B4, 0x3610) | (0x2001, 0x4A00) | (0x0DF6, 0x0072) | (0x04E8, 0xA100) | (0x17EF, 0x304B) | (0x050D, 0x0128) | (0x0930, 0x0A13) | (0x0711, 0x0179) | (0x07C9, 0x000E..=0x0010))
 }
 
 /// Un'interfaccia letta dalla configurazione.
