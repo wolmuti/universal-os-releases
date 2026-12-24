@@ -24,6 +24,10 @@ pub trait Card: Send {
     fn speed(&self) -> u32 {
         1000
     }
+    /// Staccata dal computer.
+    fn gone(&self) -> bool {
+        false
+    }
     /// Un pacchetto arrivato; vuoto se era rovinato.
     fn recv(&mut self) -> Option<Vec<u8>>;
     fn can_send(&self) -> bool;
@@ -47,6 +51,9 @@ impl Nic {
     }
     pub fn link_up(&self) -> bool {
         self.card.link()
+    }
+    pub fn gone(&self) -> bool {
+        self.card.gone()
     }
     pub fn speed_mbps(&self) -> u32 {
         self.card.speed()
@@ -73,13 +80,13 @@ impl Nic {
 /// Il driver giusto per una scheda, se c'e'.
 pub fn supported(d: &Device) -> Option<&'static str> {
     Some(match (d.vendor, d.device) {
-        (0x8086, _) => return crate::e1000::supported(d),
+        (0x8086, _) => return crate::e1000::supported(d).or_else(|| crate::cavo::supported(d)),
         (0x1AF4, 0x1000 | 0x1041) => "virtio (KVM, Proxmox)",
         (0x15AD, 0x07B0) => "VMware vmxnet3",
         (0x1022, 0x2000) => "AMD PCnet",
         (0x10EC, 0x8139) => "Realtek RTL8139",
         (0x1011, 0x0009 | 0x0019) => "DEC 21140 (Hyper-V legacy)",
-        _ => return None,
+        _ => return crate::cavo::supported(d),
     })
 }
 
@@ -88,6 +95,7 @@ pub fn init(d: &Device) -> Option<Nic> {
     pci::enable_bus_master(d);
     pci::write32(d, 4, pci::read32(d, 4) & 0xFFFF | 1); // anche le porte
     let card: Box<dyn Card> = match (d.vendor, d.device) {
+        _ if crate::cavo::supported(d).is_some() => crate::cavo::init(d)?,
         (0x8086, _) => Box::new(E1000::init(d)?),
         (0x1AF4, _) => Box::new(Virtio::new(d)?),
         (0x15AD, _) => Box::new(Vmxnet3::new(d)?),
@@ -117,7 +125,7 @@ fn outw(p: u16, v: u16) {
     unsafe { Port::<u16>::new(p).write(v) }
 }
 /// Circa `n` microsecondi, senza bisogno del timer.
-fn pause(n: u32) {
+pub fn pause(n: u32) {
     for _ in 0..n {
         outb(0x80, 0);
     }
@@ -126,33 +134,33 @@ fn ports(d: &Device) -> Option<u16> {
     let b = pci::read32(d, 0x10);
     (b & 1 != 0 && b & 0xFFFC != 0).then_some((b & 0xFFFC) as u16)
 }
-fn copy(from: u64, len: usize) -> Vec<u8> {
+pub fn copy(from: u64, len: usize) -> Vec<u8> {
     unsafe { core::slice::from_raw_parts(phys_to_virt(from), len) }.to_vec()
 }
-fn paste(to: u64, d: &[u8]) {
+pub fn paste(to: u64, d: &[u8]) {
     unsafe { core::ptr::copy_nonoverlapping(d.as_ptr(), phys_to_virt(to), d.len()) }
 }
 
 /// Memoria contigua con parole da 32 bit condivise con la scheda.
 #[derive(Clone, Copy)]
-struct Ring {
-    phys: u64,
+pub struct Ring {
+    pub phys: u64,
 }
 impl Ring {
-    fn get(&self, i: usize) -> u32 {
+    pub fn get(&self, i: usize) -> u32 {
         unsafe { read_volatile((phys_to_virt(self.phys) as *const u32).add(i)) }
     }
-    fn set(&self, i: usize, v: u32) {
+    pub fn set(&self, i: usize, v: u32) {
         unsafe { write_volatile((phys_to_virt(self.phys) as *mut u32).add(i), v) }
     }
-    fn set64(&self, i: usize, v: u64) {
+    pub fn set64(&self, i: usize, v: u64) {
         self.set(i, v as u32);
         self.set(i + 1, (v >> 32) as u32);
     }
 }
 
 /// `n` buffer da 2 KiB, due per pagina.
-fn buffers(n: usize) -> Option<Vec<u64>> {
+pub fn buffers(n: usize) -> Option<Vec<u64>> {
     let mut v = Vec::new();
     for _ in 0..n / 2 {
         let p = crate::memory::alloc_zeroed()?;

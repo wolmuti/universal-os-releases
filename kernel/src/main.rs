@@ -12,6 +12,7 @@ extern crate alloc;
 mod acpi;
 mod ahci;
 mod audio;
+mod cavo;
 mod comandi;
 mod console;
 mod copia;

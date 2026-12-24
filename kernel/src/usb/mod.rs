@@ -6,6 +6,7 @@ mod ehci;
 pub mod hid;
 mod massa;
 mod ohci;
+mod rete;
 mod uhci;
 mod xhci;
 
@@ -124,6 +125,7 @@ pub struct Handle {
 /// Cio' che la ricerca ha trovato e che un altro modulo deve prendere in carico.
 enum Found {
     Disk(Handle, massa::Spec),
+    Net(Handle, rete::Spec),
     Gone(Handle),
 }
 
@@ -208,6 +210,10 @@ fn look() -> bool {
     for f in found {
         match f {
             Found::Disk(h, s) => massa::add(h, s),
+            Found::Net(h, s) => match rete::start(h, s) {
+                Some(card) => crate::net::offer(crate::nic::Nic::new(card, &h.name())),
+                None => crate::serial_log(format_args!("[usb] rete non avviata: {}", h.name())),
+            },
             Found::Gone(h) => massa::gone(h),
         }
     }
@@ -385,16 +391,33 @@ impl Bus {
         }
         self.host.control(id, [0x80, 6, 0, 1, 0, 0, 18, 0], &mut d)?;
         let name = self.text(id, d[15]).unwrap_or_else(|| alloc::format!("{:02x}{:02x}:{:02x}{:02x}", d[9], d[8], d[11], d[10]));
-        let conf = self.config(id, 0)?;
+        // Con piu' configurazioni vale la prima che sappiamo usare; RNDIS solo se non c'e' di meglio.
+        let mut conf = Vec::new();
+        for i in 0..d[17].clamp(1, 4) {
+            let Some(c) = self.config(id, i) else { continue };
+            let f = faces(&c);
+            let good = d[4] == 9 || f.iter().any(|f| matches!((f.class, f.sub), (3 | 8, _) | (2, 6 | 0x0D)));
+            let fair = f.iter().any(Face::rndis);
+            if good || conf.is_empty() || fair && !faces(&conf).iter().any(Face::rndis) {
+                conf = c;
+            }
+            if good {
+                break;
+            }
+        }
+        if conf.len() < 9 {
+            return None;
+        }
         self.host.control(id, [0, 9, conf[5], 0, 0, 0, 0, 0], &mut [])?;
         let mut dev = Dev { uid: me.uid, id, parent, place, hids: Vec::new(), hub: 0, name };
         if d[4] == 9 {
             dev.hub = self.open_hub(id, place)?;
             return Some(dev);
         }
-        for f in faces(&conf) {
+        let all = faces(&conf);
+        for f in &all {
             match (f.class, f.sub, f.proto) {
-                (3, _, _) if f.alt == 0 => self.open_hid(id, &f, &mut dev.hids),
+                (3, _, _) if f.alt == 0 => self.open_hid(id, f, &mut dev.hids),
                 (8, 6 | 5 | 2, 0x50) if f.alt == 0 => {
                     let one = |dir: u8| f.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == dir);
                     let (Some(i), Some(o)) = (one(0x80), one(0)) else { continue };
@@ -403,6 +426,8 @@ impl Bus {
                     let luns = self.host.control(id, [0xA1, 0xFE, 0, 0, f.number, 0, 1, 0], &mut l).map_or(1, |_| l[0].min(7) + 1);
                     found.push(Found::Disk(me, massa::Spec { face: f.number, input, output, ends: (i.addr, o.addr), luns }));
                 }
+                (2, 6 | 0x0D, _) => found.extend(self.open_net(id, me, f, &all, if f.sub == 6 { rete::Kind::Ecm } else { rete::Kind::Ncm })),
+                _ if f.rndis() => found.extend(self.open_net(id, me, f, &all, rete::Kind::Rndis)),
                 _ => {}
             }
         }
@@ -418,6 +443,23 @@ impl Bus {
         let n = self.host.control(id, [0x80, 6, i, 2, 0, 0, lo, hi], &mut conf).filter(|n| *n >= 9)?;
         conf.truncate(n);
         Some(conf)
+    }
+
+    fn open_net(&mut self, id: usize, me: Handle, f: &Face, all: &[Face], kind: rete::Kind) -> Option<Found> {
+        // I dati stanno nell'interfaccia seguente, nella variante che ha i due canali.
+        let d = all.iter().find(|d| d.class == 0x0A && d.number > f.number && d.eps.iter().filter(|e| e.kind == 2).count() == 2)?;
+        let one = |dir: u8| d.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == dir);
+        let (i, o) = (one(0x80)?, one(0)?);
+        let mac = self.text(id, f.mac).and_then(|s| {
+            let mut m = [0u8; 6];
+            m.iter_mut().enumerate().try_for_each(|(k, b)| {
+                *b = u8::from_str_radix(s.get(k * 2..k * 2 + 2)?, 16).ok()?;
+                Some(())
+            })?;
+            Some(m)
+        });
+        let (input, output) = (self.host.open(id, i)?, self.host.open(id, o)?);
+        Some(Found::Net(me, rete::Spec { kind, control: f.number, data: (d.number, d.alt), input, output, ends: (i.addr, o.addr), packet: o.size as usize, mac }))
     }
 
     fn open_hid(&mut self, id: usize, f: &Face, out: &mut Vec<Hid>) {
@@ -469,7 +511,15 @@ struct Face {
     proto: u8,
     /// Lunghezza della descrizione dei rapporti (mouse e tastiere).
     report: u16,
+    /// Testo con l'indirizzo della scheda di rete.
+    mac: u8,
     eps: Vec<Endpoint>,
+}
+
+impl Face {
+    fn rndis(&self) -> bool {
+        matches!((self.class, self.sub, self.proto), (2, 2, 0xFF) | (0xE0, 1, 3) | (0xEF, 4, 1))
+    }
 }
 
 fn faces(conf: &[u8]) -> Vec<Face> {
@@ -483,8 +533,9 @@ fn faces(conf: &[u8]) -> Vec<Face> {
         let e = &conf[at..at + len];
         at += len;
         match (e[1], out.last_mut()) {
-            (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, eps: Vec::new() }),
+            (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, mac: 0, eps: Vec::new() }),
             (0x21, Some(f)) if len >= 9 && f.class == 3 => f.report = u16::from_le_bytes([e[7], e[8]]),
+            (0x24, Some(f)) if len >= 13 && e[2] == 0x0F => f.mac = e[3],
             (5, Some(f)) if len >= 7 => f.eps.push(Endpoint { addr: e[2], kind: e[3] & 3, size: u16::from_le_bytes([e[4], e[5]]) & 0x7FF, interval: e[6], burst: 0 }),
             (0x30, Some(f)) if len >= 6 => {
                 if let Some(p) = f.eps.last_mut() {
@@ -536,6 +587,22 @@ impl Handle {
                 return Ok(n);
             }
         }
+    }
+    pub fn here(&self) -> bool {
+        self.with(|_, _| ()).is_some()
+    }
+    pub fn most(&self) -> Option<usize> {
+        self.with(|h, _| h.most())
+    }
+    /// Un trasferimento lasciato in corso: l'esito si chiede con `done`.
+    pub fn start(&self, pipe: usize, phys: u64, len: usize) {
+        self.with(|h, _| h.start(pipe, phys, len));
+    }
+    pub fn done(&self, pipe: usize) -> Option<Result<usize, Fault>> {
+        self.with(|h, _| h.done(pipe)).unwrap_or(Some(Err(Fault::Broken)))
+    }
+    pub fn cancel(&self, pipe: usize) {
+        self.with(|h, _| h.cancel(pipe));
     }
     pub fn unhalt(&self, pipe: usize, addr: u8) {
         self.with(|h, id| {

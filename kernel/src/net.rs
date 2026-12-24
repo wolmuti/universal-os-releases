@@ -18,6 +18,8 @@ use spin::Mutex;
 
 pub struct Net {
     nic: Nic,
+    /// Altre schede pronte: si passa a una di queste se il cavo in uso si stacca.
+    spare: Vec<Nic>,
     iface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
@@ -30,6 +32,7 @@ pub struct Net {
     /// Indirizzo scelto a mano: quello del DHCP non conta.
     pub fixed: bool,
     closing: Vec<(SocketHandle, u64)>,
+    checked: u64,
 }
 
 pub static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -88,33 +91,57 @@ impl Device for Nic {
     }
 }
 
-/// Cerca una scheda di rete supportata e avvia lo stack. Restituisce le righe di stato.
+/// Schede arrivate da altrove (USB) e non ancora in uso.
+static OFFERS: Mutex<Vec<Nic>> = Mutex::new(Vec::new());
+
+pub fn offer(nic: Nic) {
+    crate::serial_log(format_args!("[rete] {} {}", nic.name, mac_str(&nic.mac)));
+    OFFERS.lock().push(nic);
+}
+
+/// Cerca le schede di rete supportate e avvia lo stack con quella che ha il cavo collegato.
+/// Restituisce le righe di stato.
 pub fn init() -> Vec<(bool, String)> {
     let mut out = Vec::new();
-    let devs = pci::scan();
-    let nics: Vec<_> = devs.iter().filter(|d| d.class == 0x02).collect();
-    let Some((d, name)) = nics.iter().find_map(|d| nic::supported(d).map(|n| (*d, n))) else {
-        if let Some(d) = nics.first() {
-            out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata", "Network: card {:04x}:{:04x} not supported", d.vendor, d.device)));
-        } else {
+    let mut all: Vec<Nic> = Vec::new();
+    for d in pci::scan().iter().filter(|d| d.class == 0x02) {
+        match (nic::supported(d), if nic::supported(d).is_some() { nic::init(d) } else { None }) {
+            (_, Some(n)) => all.push(n),
+            (Some(name), None) => out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}"))),
+            (None, _) if d.subclass == 0x80 => out.push((false, crate::tf!("Rete: Wi-Fi {:04x}:{:04x} senza driver", "Network: Wi-Fi {:04x}:{:04x} without a driver", d.vendor, d.device))),
+            (None, _) => out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata", "Network: card {:04x}:{:04x} not supported", d.vendor, d.device))),
+        }
+    }
+    all.append(&mut OFFERS.lock());
+    if all.is_empty() {
+        if out.is_empty() {
             out.push((false, String::from(crate::lingua::t("Rete: nessuna scheda di rete trovata", "Network: no network card found"))));
         }
         return out;
-    };
-    let Some(mut nic) = nic::init(d) else {
-        out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}")));
-        return out;
-    };
-    let mac = nic.mac;
-    let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
+    }
+    // Il cavo ci mette fino a qualche secondo a farsi sentire: si aspetta solo se c'e' da scegliere.
+    if all.len() > 1 {
+        crate::scsi::until(3000, || all.iter().any(|n| n.link_up()));
+    }
+    for n in &all {
+        out.push((true, crate::tf!("Rete: {} ({}), MAC {}", "Network: {} ({}), MAC {}", n.name, if n.link_up() { crate::lingua::t("cavo collegato", "cable connected") } else { crate::lingua::t("cavo scollegato", "cable disconnected") }, mac_str(&n.mac))));
+    }
+    let i = all.iter().position(|n| n.link_up()).unwrap_or(0);
+    let nic = all.remove(i);
+    begin(nic, all);
+    out
+}
+
+fn begin(mut nic: Nic, spare: Vec<Nic>) {
+    let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(nic.mac)));
     cfg.random_seed = crate::random::u64();
     let iface = Interface::new(cfg, &mut nic, now());
     let mut sockets = SocketSet::new(vec![]);
     let dhcp = sockets.add(dhcpv4::Socket::new());
     let dns = sockets.add(dns::Socket::new(&[], vec![]));
-    out.push((true, crate::tf!("Rete: {} ({}), MAC {}", "Network: {} ({}), MAC {}", name, if nic.link_up() { crate::lingua::t("cavo collegato", "cable connected") } else { crate::lingua::t("cavo scollegato", "cable disconnected") }, mac_str(&mac))));
     *NET.lock() = Some(Net {
         nic,
+        spare,
         iface,
         sockets,
         dhcp,
@@ -126,8 +153,8 @@ pub fn init() -> Vec<(bool, String)> {
         dhcp_since: interrupts::uptime_ms(),
         fixed: false,
         closing: Vec::new(),
+        checked: 0,
     });
-    out
 }
 
 pub fn mac() -> [u8; 6] {
@@ -154,8 +181,36 @@ impl Net {
         self.closing.push((h, interrupts::uptime_ms() + 20_000));
     }
 
+    /// Una volta al secondo: schede nuove, schede staccate, cavo spostato.
+    fn choose(&mut self) {
+        let ms = interrupts::uptime_ms();
+        if ms < self.checked {
+            return;
+        }
+        self.checked = ms + 1000;
+        if let Some(mut o) = OFFERS.try_lock() {
+            self.spare.append(&mut o);
+        }
+        self.spare.retain(|n| !n.gone());
+        if self.nic.link_up() {
+            return;
+        }
+        if let Some(i) = self.spare.iter().position(|n| n.link_up()) {
+            let new = self.spare.remove(i);
+            crate::serial_log(format_args!("[rete] passo a {}", new.name));
+            self.iface.set_hardware_addr(HardwareAddress::Ethernet(EthernetAddress(new.mac)));
+            self.spare.push(core::mem::replace(&mut self.nic, new));
+            if !self.fixed {
+                self.ip = None;
+                self.dhcp_since = ms;
+                self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).reset();
+            }
+        }
+    }
+
     /// Fa avanzare la rete; true se qualche socket ha cambiato stato.
     pub fn poll(&mut self) -> bool {
+        self.choose();
         let t = now();
         let mut changed = false;
         // Finche' arrivano pacchetti si continua, ma senza esagerare.
@@ -221,6 +276,13 @@ impl Net {
 
 /// Da chiamare spesso dal ciclo principale.
 pub fn poll() {
+    if !available() {
+        let n = OFFERS.lock().pop();
+        if let Some(n) = n {
+            begin(n, Vec::new());
+            set_address(&crate::settings::SETTINGS.lock().address.clone());
+        }
+    }
     let changed = NET.try_lock().as_mut().and_then(|g| g.as_mut()).map(|n| n.poll()).unwrap_or(false);
     if WAKE.swap(false, core::sync::atomic::Ordering::AcqRel) || changed {
         crate::smp::with_bkl(|| crate::inet::NETWQ.wake_all());
