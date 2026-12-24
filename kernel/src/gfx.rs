@@ -87,6 +87,27 @@ impl Canvas {
     }
 
     #[allow(dead_code)]
+    /// Ombra morbida attorno a un riquadro arrotondato: si disegna solo fuori, prima del riquadro.
+    pub fn shadow(&mut self, x: i32, y: i32, w: i32, h: i32, size: i32, a: u32) {
+        let r = 12;
+        for yy in (y - size).max(self.clip.1)..(y + h + size).min(self.clip.3) {
+            let dy = (y + r - yy).max(yy - (y + h - 1 - r)).max(0);
+            for xx in (x - size).max(self.clip.0)..(x + w + size).min(self.clip.2) {
+                let dx = (x + r - xx).max(xx - (x + w - 1 - r)).max(0);
+                // L'interno lo copre la finestra, tranne in fondo: l'ombra e' spostata in basso.
+                if (dx == 0 && dy < r || dy == 0 && dx < r) && yy < y + h - 24 {
+                    continue;
+                }
+                let d = if dx == 0 { dy * 16 } else if dy == 0 { dx * 16 } else { ((dx * dx + dy * dy) as u32 * 256).isqrt() as i32 } - r * 16;
+                let k = (size * 16 - d.max(0)).max(0) as u32;
+                if k > 0 {
+                    let i = yy as usize * self.w + xx as usize;
+                    self.px[i] = blend(self.px[i], 0, a * k / (size as u32 * 16) * k / (size as u32 * 16));
+                }
+            }
+        }
+    }
+
     pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         self.fill(x, y, w, 1, c);
         self.fill(x, y + h - 1, w, 1, c);
@@ -333,6 +354,17 @@ pub enum Icon {
     Calendar,
     Printer,
     Shield,
+    Cable,
+    Wifi,
+    Bluetooth,
+    Sound,
+    Trash,
+    Disk,
+    Person,
+    Search,
+    Close,
+    Lock,
+    Bag,
 }
 
 fn table(f: Font) -> Table {

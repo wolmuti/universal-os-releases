@@ -88,8 +88,8 @@ fn file() -> String {
 }
 
 impl State {
-    pub const fn new() -> State {
-        State { day: (1970, 1, 1), events: Vec::new(), text: String::new(), message: (String::new(), C_DIM), minute: 0, scroll: 0 }
+    pub fn new() -> State {
+        State { day: (1970, 1, 1), events: Vec::new(), text: String::new(), message: (String::new(), C_DIM()), minute: 0, scroll: 0 }
     }
 
     /// Gli appuntamenti dell'utente appena entrato.
@@ -116,8 +116,8 @@ impl State {
         }
         let r = vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(&file(), crate::ufs::ROOT_CRED, s.as_bytes()));
         self.message = match r {
-            Ok(()) => (t("Salvato.", "Saved.").into(), C_OK),
-            Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
+            Ok(()) => (t("Salvato.", "Saved.").into(), C_OK()),
+            Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR()),
         };
     }
 
@@ -145,7 +145,7 @@ impl State {
             Ca::Add => {
                 let (at, text) = parse(&self.text);
                 if text.is_empty() {
-                    self.message = (t("Scrivi che cosa ricordare, per esempio: 15:30 Dentista", "Type what to remember, for example: 15:30 Dentist").into(), C_WARN);
+                    self.message = (t("Scrivi che cosa ricordare, per esempio: 15:30 Dentista", "Type what to remember, for example: 15:30 Dentist").into(), C_WARN());
                     return;
                 }
                 self.events.push(Event { day: self.day, at, text: text.into() });
@@ -179,24 +179,24 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     let mut hit = |x: i32, y: i32, w: i32, h: i32, a: Ca| hits.push(Hit { x, y, w, h, a: Action::Cal(a) });
     let (y, m, _) = st.day;
     let name = MONTHS[m as usize - 1];
     let grid = 7 * 58;
-    c.write(Font::Title, 24, 16, &format!("{} {}", t(name.0, name.1), y), C_TEXT);
+    c.write(Font::Title, 24, 16, &format!("{} {}", t(name.0, name.1), y), C_TEXT());
     let mut x = 24 + grid;
     for (s, a) in [("→", Ca::Month(1)), (t("Oggi", "Today"), Ca::Today), ("←", Ca::Month(-1))] {
         let bw = text_width(s) + 20;
         x -= bw;
-        c.round_rect(x, 16, bw, 26, 6, C_TITLE_ON);
-        c.text(x + 10, 21, s, C_TEXT);
+        c.round_rect(x, 16, bw, 26, 6, C_TITLE_ON());
+        c.text(x + 10, 21, s, C_TEXT());
         hit(x, 16, bw, 26, a);
         x -= 6;
     }
     for (i, d) in WEEK.iter().enumerate() {
         let s = t(d.0, d.1);
-        c.write(Font::Small, 24 + i as i32 * 58 + 29 - width(Font::Small, s) / 2, 58, s, if i > 4 { acc } else { C_DIM });
+        c.write(Font::Small, 24 + i as i32 * 58 + 29 - width(Font::Small, s) / 2, 58, s, if i > 4 { acc } else { C_DIM() });
     }
     // Sei settimane, dal lunedi' che precede il primo del mese.
     let first = plus((y, m, 1), -weekday((y, m, 1)));
@@ -206,40 +206,40 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let d = plus(first, i);
         let (x, y) = (24 + (i as i32 % 7) * 58, 78 + i as i32 / 7 * rh);
         if d == st.day {
-            c.round_rect(x + 2, y + 1, 54, rh - 3, 8, blend(C_PANEL, acc, 70));
+            c.round_rect(x + 2, y + 1, 54, rh - 3, 8, blend(C_PANEL(), acc, 70));
         }
         let s = format!("{}", d.2);
         let (cx, cy) = (x + 29, y + rh / 2 - 3);
         if d == now {
             c.circle(cx * 4, cy * 4, 14 * 4, 0, acc);
         }
-        let col = if d == now { 0x0B1018 } else if d.1 != m { C_BORDER } else { C_TEXT };
+        let col = if d == now { ink() } else if d.1 != m { C_BORDER() } else { C_TEXT() };
         c.write(Font::Bold, cx - width(Font::Bold, &s) / 2, cy - 8, &s, col);
         if st.events.iter().any(|e| e.day == d) {
-            c.circle(cx * 4, (y + rh - 9) * 4, 10, 0, if d == st.day { C_TEXT } else { acc });
+            c.circle(cx * 4, (y + rh - 9) * 4, 10, 0, if d == st.day { C_TEXT() } else { acc });
         }
         hit(x, y, 58, rh, Ca::Day(d.0, d.1, d.2));
     }
     // Il giorno scelto.
     let x = 24 + grid + 24;
-    c.fill(x - 12, 0, w, h, C_SIDE);
+    c.fill(x - 12, 0, w, h, C_SIDE());
     let week = WEEK[weekday(st.day) as usize];
     let room = w - x - 16;
     c.write(Font::Bold, x, 22, &format!("{} {} {}", t(week.0, week.1), st.day.2, t(name.0, name.1)), acc);
     let n = ((h - 58 - 106) / 26).max(1) as usize;
     let list: Vec<(usize, &Event)> = st.events.iter().enumerate().filter(|(_, e)| e.day == st.day).collect();
     if list.is_empty() {
-        c.text(x, 56, t("Niente in programma.", "Nothing planned."), C_DIM);
+        c.text(x, 56, t("Niente in programma.", "Nothing planned."), C_DIM());
     }
     for (k, (i, e)) in list.iter().skip(st.scroll.min(list.len().saturating_sub(n))).take(n).enumerate() {
         let y = 54 + k as i32 * 26;
         let tw = c.text(x, y + 2, &clock(e.at), acc);
-        c.text(x + tw, y + 2, &gfx::fit(Font::Ui, &e.text, room - tw - 26), C_TEXT);
-        c.text(x + room - 12, y + 2, "×", C_DIM);
+        c.text(x + tw, y + 2, &gfx::fit(Font::Ui, &e.text, room - tw - 26), C_TEXT());
+        c.text(x + room - 12, y + 2, "×", C_DIM());
         hit(x + room - 22, y, 26, 24, Ca::Remove(*i));
     }
     let y = h - 104;
-    c.write(Font::Small, x, y, t("Nuovo (l'ora all'inizio dà un promemoria)", "New (a time at the start sets a reminder)"), C_DIM);
+    c.write(Font::Small, x, y, t("Nuovo (l'ora all'inizio dà un promemoria)", "New (a time at the start sets a reminder)"), C_DIM());
     textbox(c, hits, x, y + 18, room, &st.text, false, true, Action::Cal(Ca::Text));
     button(c, hits, x, y + 54, t("Aggiungi", "Add"), Action::Cal(Ca::Add), true);
     c.write(Font::Small, 24, h - 28, &gfx::fit(Font::Small, &st.message.0, grid), st.message.1);

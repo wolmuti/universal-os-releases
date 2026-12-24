@@ -59,7 +59,7 @@ impl State {
     pub fn new() -> State {
         State {
             path: String::new(), name: t("Nota.txt", "Note.txt").into(), naming: false, lines: alloc::vec![String::new()], at: (0, 0), mark: None, rows: alloc::vec![(0, 0, 0)], cols: 80,
-            top: 0, dirty: false, crlf: false, message: (String::new(), C_DIM), undo: Vec::new(), typing: false, next: None, selecting: false, warned: false,
+            top: 0, dirty: false, crlf: false, message: (String::new(), C_DIM()), undo: Vec::new(), typing: false, next: None, selecting: false, warned: false,
         }
     }
 
@@ -70,7 +70,7 @@ impl State {
             Ok(s) => s,
             Err(e) => {
                 // I vecchi file di Windows: ogni byte e' una lettera.
-                st.message = (t("Era in un vecchio formato di Windows: salvando diventa UTF-8.", "It was in an old Windows format: saving turns it into UTF-8.").into(), C_DIM);
+                st.message = (t("Era in un vecchio formato di Windows: salvando diventa UTF-8.", "It was in an old Windows format: saving turns it into UTF-8.").into(), C_DIM());
                 e.into_bytes().iter().map(|&b| if b == 0x80 { '€' } else { b as char }).collect()
             }
         };
@@ -234,11 +234,11 @@ impl State {
             Ok(()) => {
                 self.name = self.path.rsplit('/').next().unwrap_or("").into();
                 (self.dirty, self.naming, self.typing) = (false, false, false);
-                self.message = (tf!("Salvato in {}", "Saved in {}", vfs::parent(&self.path)), C_OK);
+                self.message = (tf!("Salvato in {}", "Saved in {}", vfs::parent(&self.path)), C_OK());
                 true
             }
             Err(e) => {
-                self.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR);
+                self.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR());
                 if new {
                     self.path.clear();
                 }
@@ -256,7 +256,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     let mut x = 12;
     let a = Action::Note;
     x += button(c, hits, x, 10, t("Nuovo", "New"), a(No::New), false) + 6;
@@ -268,13 +268,13 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     x += button(c, hits, x, 10, t("Tutto", "All"), a(No::All), false) + 6;
     button(c, hits, x, 10, t("Stampa", "Print"), a(No::Print), false);
     if st.path.is_empty() {
-        let e = c.text(14, 48, t("Nome del file:", "File name:"), C_DIM);
+        let e = c.text(14, 48, t("Nome del file:", "File name:"), C_DIM());
         textbox(c, hits, 22 + e, 42, 280, &st.name, false, st.naming, a(No::Name));
-        c.write(Font::Small, 312 + e, 50, t("in Documenti", "in Documents"), C_DIM);
+        c.write(Font::Small, 312 + e, 50, t("in Documenti", "in Documents"), C_DIM());
     } else {
-        c.text(14, 48, &gfx::fit(Font::Ui, &format!("{}{}", if st.dirty { "• " } else { "" }, st.path), w - 28), if st.dirty { C_TEXT } else { C_DIM });
+        c.text(14, 48, &gfx::fit(Font::Ui, &format!("{}{}", if st.dirty { "• " } else { "" }, st.path), w - 28), if st.dirty { C_TEXT() } else { C_DIM() });
     }
-    c.fill(0, TOP - 4, w, h - TOP - 24, C_SIDE);
+    c.fill(0, TOP - 4, w, h - TOP - 24, C_SIDE());
     hits.push(Hit { x: 0, y: TOP - 4, w, h: h - TOP - 24, a: a(No::Text) });
     let n = visible(h);
     let sel = st.selection();
@@ -283,11 +283,11 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         if let Some((a, b)) = sel.filter(|(a, b)| *a <= (l, to) && *b > (l, from)) {
             let col = |p: Pos| if p.0 < l { 0 } else if p.0 > l { st.lines[l][from..to].chars().count() + 1 } else { st.lines[l][from..p.1.clamp(from, to)].chars().count() };
             let (a, b) = (col(a) as i32, col(b) as i32);
-            c.fill(12 + a * 8, y, (b - a) * 8, LINE, blend(C_SIDE, acc, 90));
+            c.fill(12 + a * 8, y, (b - a) * 8, LINE, blend(C_SIDE(), acc, 90));
         }
         // I tabulatori occupano una colonna sola: qui contano i caratteri.
         let s: String = st.lines[l][from..to].chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        c.mono(12, y + 1, &s, C_TEXT);
+        c.mono(12, y + 1, &s, C_TEXT());
     }
     let (row, col) = st.seen(st.at);
     if (st.top..st.top + n).contains(&row) && !st.naming {
@@ -297,10 +297,10 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let full = n as i32 * LINE;
         let bh = (full * n as i32 / st.rows.len() as i32).max(24);
         let by = ((full - bh) as i64 * st.top as i64 / (st.rows.len() - n) as i64) as i32;
-        c.round_rect(w - 9, TOP + by, 5, bh, 2, C_BORDER);
+        c.round_rect(w - 9, TOP + by, 5, bh, 2, C_BORDER());
     }
     if st.message.0.is_empty() {
-        c.write(Font::Small, 14, h - 21, &tf!("Riga {}, colonna {}. Righe: {}. Ctrl+S salva, Ctrl+Z annulla.", "Line {}, column {}. Lines: {}. Ctrl+S saves, Ctrl+Z undoes.", st.at.0 + 1, st.lines[st.at.0][..st.at.1].chars().count() + 1, st.lines.len()), C_DIM);
+        c.write(Font::Small, 14, h - 21, &tf!("Riga {}, colonna {}. Righe: {}. Ctrl+S salva, Ctrl+Z annulla.", "Line {}, column {}. Lines: {}. Ctrl+S saves, Ctrl+Z undoes.", st.at.0 + 1, st.lines[st.at.0][..st.at.1].chars().count() + 1, st.lines.len()), C_DIM());
     } else {
         c.text(14, h - 22, &gfx::fit(Font::Ui, &st.message.0, w - 28), st.message.1);
     }
@@ -308,9 +308,9 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let (bw, bx, by) = (w - 120, 60, 130);
         hits.clear();
         hits.push(Hit { x: 0, y: 0, w, h, a: Action::Nothing });
-        c.round_rect(bx - 1, by - 1, bw + 2, 112, 8, C_BORDER);
-        c.round_rect(bx, by, bw, 110, 8, C_PANEL);
-        c.text(bx + 18, by + 18, &gfx::fit(Font::Ui, &tf!("Il testo di '{}' non è ancora salvato.", "The text of '{}' is not saved yet.", st.name), bw - 36), C_TEXT);
+        c.round_rect(bx - 1, by - 1, bw + 2, 112, 8, C_BORDER());
+        c.round_rect(bx, by, bw, 110, 8, C_PANEL());
+        c.text(bx + 18, by + 18, &gfx::fit(Font::Ui, &tf!("Il testo di '{}' non è ancora salvato.", "The text of '{}' is not saved yet.", st.name), bw - 36), C_TEXT());
         let mut x = bx + 18;
         x += button(c, hits, x, by + 62, t("Salva e continua", "Save and go on"), a(No::KeepAndGo), true) + 8;
         x += button(c, hits, x, by + 62, t("Non salvare", "Don't save"), a(No::DropAndGo), false) + 8;
@@ -332,7 +332,7 @@ impl Gui {
             self.note = if path.is_empty() {
                 State { cols, ..State::new() }
             } else {
-                State::open(path, cols).unwrap_or_else(|e| State { cols, message: (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", path, err(e)), C_ERR), ..State::new() })
+                State::open(path, cols).unwrap_or_else(|e| State { cols, message: (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", path, err(e)), C_ERR()), ..State::new() })
             };
         }
         self.show(Kind::Notes);
@@ -344,7 +344,7 @@ impl Gui {
             return false;
         }
         self.note.warned = true;
-        self.note.message = (t("Questo testo non è salvato. Salvalo, oppure ripeti il comando per lasciarlo perdere.", "This text is not saved. Save it, or repeat the command to discard it.").into(), C_WARN);
+        self.note.message = (t("Questo testo non è salvato. Salvalo, oppure ripeti il comando per lasciarlo perdere.", "This text is not saved. Save it, or repeat the command to discard it.").into(), C_WARN());
         self.show(Kind::Notes);
         true
     }
@@ -398,7 +398,7 @@ impl Gui {
             No::Copy | No::Cut => {
                 let s = st.selected();
                 if s.is_empty() {
-                    st.message = (t("Prima seleziona il testo, con il mouse o con Maiusc e le frecce.", "First select the text, with the mouse or with Shift and the arrows.").into(), C_WARN);
+                    st.message = (t("Prima seleziona il testo, con il mouse o con Maiusc e le frecce.", "First select the text, with the mouse or with Shift and the arrows.").into(), C_WARN());
                 } else {
                     crate::ospite::copy(&s);
                     if a == No::Cut {
@@ -433,7 +433,7 @@ impl Gui {
             No::Stay => st.next = None,
             No::Print => {
                 let (name, text) = (st.name.clone(), st.text());
-                st.message = (t("Mando il testo alla stampante…", "Sending the text to the printer…").into(), C_DIM);
+                st.message = (t("Mando il testo alla stampante…", "Sending the text to the printer…").into(), C_DIM());
                 crate::servizi::push(crate::servizi::Job::Print(crate::stampa::What::Text(name, text)));
             }
         }
@@ -441,7 +441,7 @@ impl Gui {
     }
 
     pub(super) fn note_say(&mut self, m: &str, ok: bool) {
-        self.note.message = (m.into(), if ok { C_OK } else { C_ERR });
+        self.note.message = (m.into(), if ok { C_OK() } else { C_ERR() });
         self.stale(Kind::Notes);
     }
 

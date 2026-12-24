@@ -73,6 +73,7 @@ pub const PROGRAMS: usize = 2;
 const PERMITS: usize = 3;
 const PROTECT: usize = 4;
 pub const NETWORK: usize = 5;
+pub const SOUND: usize = 7;
 pub const DISKS: usize = 8;
 const BACKUP: usize = 11;
 const PRINTERS: usize = 12;
@@ -100,8 +101,12 @@ pub struct PanelState {
 }
 
 impl PanelState {
+    /// Schede Wi-Fi e Bluetooth trovate all'avvio.
+    pub fn radio(&self) -> (&[String], &[String]) {
+        (&self.radio.wifi, &self.radio.bluetooth)
+    }
     pub fn new() -> PanelState {
-        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM()), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
     }
 }
 
@@ -122,36 +127,36 @@ fn lines(l: &[Program]) -> Vec<Line> {
 
 fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
     let w = width(Font::Small, s) + 14;
-    c.round_rect(x, y, w, 18, 9, blend(C_PANEL, color, 70));
+    c.round_rect(x, y, w, 18, 9, blend(C_PANEL(), color, 70));
     c.write(Font::Small, x + 7, y + 3, s, color);
     w
 }
 
 fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
-    c.round_rect(x, y, 40, 22, 11, if on { settings::accent() } else { C_BORDER });
-    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { 0x0B1018 } else { C_TEXT });
+    c.round_rect(x, y, 40, 22, 11, if on { settings::accent() } else { C_BORDER() });
+    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
 }
 
 /// Riga con spiegazione e interruttore a destra.
 fn option(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, maxw: i32, title: &str, text: &str, on: bool, a: Pa) -> i32 {
-    c.write(Font::Bold, x, y, title, C_TEXT);
+    c.write(Font::Bold, x, y, title, C_TEXT());
     toggle(c, hits, x + maxw - 40, y, on, a);
-    sentence(c, hits, x, y + 22, maxw - 60, &[(text, None)], C_DIM) + 12
+    sentence(c, hits, x, y + 22, maxw - 60, &[(text, None)], C_DIM()) + 12
 }
 
 /// Riga "nome: valore".
 fn fact(c: &mut Canvas, x: i32, y: i32, maxw: i32, k: &str, v: &str) -> i32 {
-    c.text(x, y, k, C_DIM);
-    c.text(x + 190, y, &gfx::fit(Font::Ui, v, maxw - 190), C_TEXT);
+    c.text(x, y, k, C_DIM());
+    c.text(x + 190, y, &gfx::fit(Font::Ui, v, maxw - 190), C_TEXT());
     y + 26
 }
 
 /// Valore con i pulsanti per andare indietro e avanti.
 fn stepper(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, v: &str, back: Pa, next: Pa) -> i32 {
     button(c, hits, x, y, "<", Action::Panel(back), false);
-    c.round_rect(x + 36, y, w, 26, 6, C_SIDE);
-    c.text(x + 36 + (w - text_width(v)) / 2, y + 5, v, C_TEXT);
+    c.round_rect(x + 36, y, w, 26, 6, C_SIDE());
+    c.text(x + 36 + (w - text_width(v)) / 2, y + 5, v, C_TEXT());
     button(c, hits, x + w + 44, y, ">", Action::Panel(next), false);
     y + 40
 }
@@ -164,7 +169,7 @@ fn scrollbar(c: &mut Canvas, st: &PanelState, top: i32, bottom: i32, total: usiz
         let full = bottom - top;
         let h = (full * n as i32 / total as i32).max(24);
         let y = (full - h) * st.scroll.min(total - n) as i32 / (total - n) as i32;
-        c.round_rect(c.w as i32 - 9, top + y, 5, h, 2, C_BORDER);
+        c.round_rect(c.w as i32 - 9, top + y, 5, h, 2, C_BORDER());
     }
     n
 }
@@ -174,25 +179,25 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
     st.rows.set((0, 1));
-    c.fill(0, 0, w, h, C_PANEL);
-    c.fill(0, 0, SIDE, h, C_SIDE);
+    c.fill(0, 0, w, h, C_PANEL());
+    c.fill(0, 0, SIDE, h, C_SIDE());
     let step = ((h - 60) / SECTIONS.len() as i32).min(42);
     for (i, (name, icon)) in SECTIONS.iter().enumerate() {
         let y = 10 + i as i32 * step;
         let on = st.section == i;
         if on {
-            c.round_rect(8, y, SIDE - 16, step - 4, 7, blend(C_SIDE, acc, 50));
+            c.round_rect(8, y, SIDE - 16, step - 4, 7, blend(C_SIDE(), acc, 50));
         }
-        c.icon(*icon, 16, y + (step - 4) / 2 - 12, if on { acc } else { C_DIM });
-        c.text(48, y + (step - 4) / 2 - 8, t(name.0, name.1), if on { C_TEXT } else { C_DIM });
+        c.icon(*icon, 16, y + (step - 4) / 2 - 12, if on { acc } else { C_DIM() });
+        c.text(48, y + (step - 4) / 2 - 8, t(name.0, name.1), if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x: 8, y, w: SIDE - 16, h: step, a: Action::Panel(Pa::Section(i)) });
     }
-    c.write(Font::Small, 18, h - 26, &format!("by wolmuti - {}", install::VERSION), C_DIM);
-    c.write(Font::Small, 18, h - 42, "Universal OS beta", C_DIM);
+    c.write(Font::Small, 18, h - 26, &format!("by wolmuti - {}", install::VERSION), C_DIM());
+    c.write(Font::Small, 18, h - 42, "Universal OS beta", C_DIM());
     let x = SIDE + 24;
     let maxw = w - x - 24;
     let title = SECTIONS[st.section].0;
-    c.write(Font::Title, x, 14, t(title.0, title.1), C_TEXT);
+    c.write(Font::Title, x, 14, t(title.0, title.1), C_TEXT());
     let y = 58;
     let bottom = h - 34;
     match st.section {
@@ -234,9 +239,9 @@ fn general(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
             (t(speed.0, speed.1), Some(Action::MouseSpeed)), (t("e in alto vedo", "and the top bar shows"), None),
             (if clock { t("data e ora", "date and time") } else { t("da quanto è acceso", "how long it has been on") }, Some(Action::Clock)), (".", None),
         ],
-        C_TEXT,
+        C_TEXT(),
     );
-    c.text(x, y, t("Tocca le parole colorate per cambiarle.", "Click the coloured words to change them."), C_DIM);
+    c.text(x, y, t("Tocca le parole colorate per cambiarle.", "Click the coloured words to change them."), C_DIM());
     y += 34;
     y = heading(c, x, y, t("Spegnimento", "Power"));
     let mut bx = x;
@@ -245,7 +250,7 @@ fn general(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     }
     y += 44;
     y = heading(c, x, y, t("Aiutaci a migliorare", "Help us improve"));
-    y = sentence(c, hits, x, y, maxw, &[(t("Segnala un problema, manda un parere o un'idea a wolmuti.", "Report a problem, send feedback or an idea to wolmuti."), None)], C_TEXT);
+    y = sentence(c, hits, x, y, maxw, &[(t("Segnala un problema, manda un parere o un'idea a wolmuti.", "Report a problem, send feedback or an idea to wolmuti."), None)], C_TEXT());
     button(c, hits, x, y, t("Invia feedback", "Send feedback"), Action::Open(Kind::Feedback), true);
 }
 
@@ -255,15 +260,15 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         c.circle((x + 15) * 4, (y + 15) * 4, 60, 0, avatar(u.uid));
         let letter: String = u.name.chars().take(1).flat_map(|c| c.to_uppercase()).collect();
         c.write(Font::Bold, x + 15 - width(Font::Bold, &letter) / 2, y + 7, &letter, 0x0B1018);
-        let mut tx = x + 40 + c.write(Font::Bold, x + 40, y + 7, &gfx::fit(Font::Bold, &u.name, 170), C_TEXT) + 10;
+        let mut tx = x + 40 + c.write(Font::Bold, x + 40, y + 7, &gfx::fit(Font::Bold, &u.name, 170), C_TEXT()) + 10;
         if u.uid == me.uid {
-            tx += pill(c, tx, y + 6, t("tu", "you"), C_OK) + 6;
+            tx += pill(c, tx, y + 6, t("tu", "you"), C_OK()) + 6;
         }
         if u.admin {
-            tx += pill(c, tx, y + 6, t("amministratore", "administrator"), C_WARN) + 6;
+            tx += pill(c, tx, y + 6, t("amministratore", "administrator"), C_WARN()) + 6;
         }
         if !u.locked() {
-            pill(c, tx, y + 6, t("senza password", "no password"), C_DIM);
+            pill(c, tx, y + 6, t("senza password", "no password"), C_DIM());
         }
         y += 38;
         if me.admin || u.uid == me.uid {
@@ -278,7 +283,7 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
             }
             y += 38;
         }
-        c.fill(x, y - 4, maxw, 1, C_BORDER);
+        c.fill(x, y - 4, maxw, 1, C_BORDER());
         y += 6;
         if y > c.h as i32 - 130 {
             break;
@@ -292,7 +297,7 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     }
     bx += button(c, hits, bx, y + 4, t("Blocca", "Lock"), Action::Panel(Pa::Lock), false) + 8;
     button(c, hits, bx, y + 4, t("Esci", "Sign out"), Action::Panel(Pa::Logout), false);
-    sentence(c, hits, x, y + 44, maxw, &[(t("Ogni utente ha i suoi documenti, le sue impostazioni e i suoi programmi. La partizione Dati si legge anche da altri sistemi: lì le cartelle degli utenti non sono protette da password.", "Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password."), None)], C_DIM);
+    sentence(c, hits, x, y + 44, maxw, &[(t("Ogni utente ha i suoi documenti, le sue impostazioni e i suoi programmi. La partizione Dati si legge anche da altri sistemi: lì le cartelle degli utenti non sono protette da password.", "Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password."), None)], C_DIM());
 }
 
 pub fn avatar(uid: u32) -> u32 {
@@ -301,7 +306,7 @@ pub fn avatar(uid: u32) -> u32 {
 
 fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32, maxw: i32, bottom: i32) {
     let Some(l) = &st.programs else {
-        c.text(x, y, t("Leggo l'elenco dei programmi…", "Reading the list of programs…"), C_DIM);
+        c.text(x, y, t("Leggo l'elenco dei programmi…", "Reading the list of programs…"), C_DIM());
         return;
     };
     let (auto, wine) = {
@@ -312,7 +317,7 @@ fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32
     sentence(
         c, hits, x, bottom + 10, maxw,
         &[(t("I programmi Windows si aprono con il nostro strato; se non basta,", "Windows programs open with our own layer; if it is not enough,"), None), (if wine { t("si prova con Wine", "Wine is tried") } else { t("non si aprono", "they do not open") }, Some(Action::Panel(Pa::Wine))), (".", None)],
-        C_DIM,
+        C_DIM(),
     );
     let rows = lines(l);
     let n = scrollbar(c, st, y, bottom, rows.len());
@@ -322,8 +327,8 @@ fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32
             Line::Head(o) => {
                 let some = l.iter().filter(|p| p.origin == *o).count();
                 let hw = c.write(Font::Bold, x, yy + 14, &tf!("Programmi {}", "{} programs", o.name()), o.color());
-                c.write(Font::Small, x + hw + 10, yy + 16, &if some == 0 { t("nessuno installato", "none installed").into() } else { format!("{some}") }, C_DIM);
-                c.fill(x, yy + 34, maxw, 1, C_BORDER);
+                c.write(Font::Small, x + hw + 10, yy + 16, &if some == 0 { t("nessuno installato", "none installed").into() } else { format!("{some}") }, C_DIM());
+                c.fill(x, yy + 34, maxw, 1, C_BORDER());
                 continue;
             }
             Line::Item(i) => *i,
@@ -351,34 +356,34 @@ fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32
         if p.size > 0 {
             let s = human(p.size);
             right -= width(Font::Small, &s) + 10;
-            c.write(Font::Small, right, yy + 14, &s, C_DIM);
+            c.write(Font::Small, right, yy + 14, &s, C_DIM());
         }
-        c.text(x + 24, yy + 11, &gfx::fit(Font::Ui, &p.name, right - x - 34), if p.hidden { C_DIM } else { C_TEXT });
+        c.text(x + 24, yy + 11, &gfx::fit(Font::Ui, &p.name, right - x - 34), if p.hidden { C_DIM() } else { C_TEXT() });
     }
 }
 
 fn permits(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32, bottom: i32) {
-    y = sentence(c, hits, x, y, maxw, &[(t("Ogni programma vede solo le cartelle che gli concedi. Un clic cambia il permesso: verde concesso, rosso negato, grigio chiede la prossima volta.", "Each program only sees the folders you allow. Click to change: green allowed, red denied, grey asks next time."), None)], C_DIM) + 4;
+    y = sentence(c, hits, x, y, maxw, &[(t("Ogni programma vede solo le cartelle che gli concedi. Un clic cambia il permesso: verde concesso, rosso negato, grigio chiede la prossima volta.", "Each program only sees the folders you allow. Click to change: green allowed, red denied, grey asks next time."), None)], C_DIM()) + 4;
     let l = guardia::table();
     if l.is_empty() {
-        c.text(x, y, t("Nessun programma ha ancora chiesto permessi.", "No program has asked for permissions yet."), C_TEXT);
+        c.text(x, y, t("Nessun programma ha ancora chiesto permessi.", "No program has asked for permissions yet."), C_TEXT());
         return;
     }
     // Ogni programma occupa due righe: nome e permessi.
     let n = scrollbar(c, st, y, bottom, l.len() * 2) / 2;
     for (k, (_, name, grants)) in l.iter().enumerate().skip(st.scroll / 2).take(n) {
         let yy = y + (k - st.scroll / 2) as i32 * ROW * 2;
-        c.write(Font::Bold, x, yy + 8, &gfx::fit(Font::Bold, name, maxw - 120), C_TEXT);
+        c.write(Font::Bold, x, yy + 8, &gfx::fit(Font::Bold, name, maxw - 120), C_TEXT());
         let label = t("Dimentica", "Forget");
         button(c, hits, x + maxw - text_width(label) - 20, yy + 4, label, Action::Panel(Pa::Forget(k)), false);
         let mut bx = x;
         for (j, (it, en)) in guardia::PERMITS.iter().enumerate() {
-            let color = [C_DIM, C_OK, C_ERR][grants[j] as usize % 3];
+            let color = [C_DIM(), C_OK(), C_ERR()][grants[j] as usize % 3];
             let w = pill(c, bx, yy + 38, t(it, en), color);
             hits.push(Hit { x: bx, y: yy + 32, w, h: 28, a: Action::Panel(Pa::Grant(k, j)) });
             bx += w + 6;
         }
-        c.fill(x, yy + 2 * ROW - 6, maxw, 1, C_BORDER);
+        c.fill(x, yy + 2 * ROW - 6, maxw, 1, C_BORDER());
     }
 }
 
@@ -396,7 +401,7 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     }
     y = heading(c, x, y, t("Copie dei documenti", "Document copies"));
     if st.copies.is_empty() {
-        c.text(x, y, t("Nessuna copia per ora.", "No copies yet."), C_DIM);
+        c.text(x, y, t("Nessuna copia per ora.", "No copies yet."), C_DIM());
         return;
     }
     let n = scrollbar(c, st, y, bottom, st.copies.len());
@@ -408,8 +413,8 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
         let bx = x + maxw - text_width(label) - 20;
         button(c, hits, bx, yy + 5, label, Action::Panel(Pa::Restore(k)), false);
         let ww = width(Font::Small, &when);
-        c.write(Font::Small, bx - ww - 12, yy + 12, &when, C_DIM);
-        c.text(x, yy + 10, gfx::fit_tail(f.path.trim_start_matches("/dati/"), bx - ww - x - 24), C_TEXT);
+        c.write(Font::Small, bx - ww - 12, yy + 12, &when, C_DIM());
+        c.text(x, yy + 10, gfx::fit_tail(f.path.trim_start_matches("/dati/"), bx - ww - x - 24), C_TEXT());
     }
 }
 
@@ -445,7 +450,7 @@ impl Radio {
 pub fn net_label() -> (String, bool) {
     match net::status() {
         Some(n) if n.link => match n.ip {
-            Some(ip) => (tf!("Rete {}", "Network {}", ip.address()), true),
+            Some(_) => (t("Rete", "Network").into(), true),
             None => (t("Rete: attendo…", "Network: waiting…").into(), false),
         },
         _ => (t("Rete assente", "No network").into(), false),
@@ -464,13 +469,13 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
             let l = &st.radio.wifi;
             y = heading(c, x, y, t("Schede Wi-Fi", "Wi-Fi cards"));
             if l.is_empty() {
-                y = sentence(c, hits, x, y, maxw, &[(t("Nessuna scheda Wi-Fi trovata. Una macchina virtuale non ne ha: usa il Wi-Fi del computer che la ospita, e qui si vede come rete via cavo.", "No Wi-Fi card found. A virtual machine has none: it uses the Wi-Fi of the computer that hosts it, shown here as a wired network."), None)], C_TEXT) + 10;
+                y = sentence(c, hits, x, y, maxw, &[(t("Nessuna scheda Wi-Fi trovata. Una macchina virtuale non ne ha: usa il Wi-Fi del computer che la ospita, e qui si vede come rete via cavo.", "No Wi-Fi card found. A virtual machine has none: it uses the Wi-Fi of the computer that hosts it, shown here as a wired network."), None)], C_TEXT()) + 10;
             }
             for n in l {
                 y = fact(c, x, y, maxw, n, t("riconosciuta, senza driver", "recognised, no driver"));
             }
             y = heading(c, x, y + 6, t("Reti senza fili", "Wireless networks"));
-            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta mancano ancora i driver delle schede Wi-Fi: l'elenco delle reti, la password e il collegamento automatico arriveranno con loro. Per ora usa il cavo.", "This beta version has no Wi-Fi card drivers yet: the list of networks, passwords and automatic connection will come with them. For now use a cable."), None)], C_WARN);
+            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta mancano ancora i driver delle schede Wi-Fi: l'elenco delle reti, la password e il collegamento automatico arriveranno con loro. Per ora usa il cavo.", "This beta version has no Wi-Fi card drivers yet: the list of networks, passwords and automatic connection will come with them. For now use a cable."), None)], C_WARN());
         }
         _ => {
             let r = &st.radio;
@@ -480,25 +485,25 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
             }
             if r.bluetooth.is_empty() {
                 let text = if r.usb > 0 { t("Quasi tutte le schede Bluetooth sono collegate alle porte USB, che questa versione non legge ancora: se c'è, non si può vedere.", "Almost all Bluetooth adapters are connected to the USB ports, which this version cannot read yet: if there is one, it cannot be seen.") } else { t("Nessuna scheda Bluetooth trovata.", "No Bluetooth adapter found.") };
-                y = sentence(c, hits, x, y, maxw, &[(text, None)], C_TEXT) + 10;
+                y = sentence(c, hits, x, y, maxw, &[(text, None)], C_TEXT()) + 10;
             }
             y = heading(c, x, y + 6, t("Dispositivi", "Devices"));
-            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta il Bluetooth non è ancora disponibile: cuffie, mouse e tastiere senza fili arriveranno con i driver USB e Bluetooth.", "Bluetooth is not available yet in this beta version: wireless headphones, mice and keyboards will come with the USB and Bluetooth drivers."), None)], C_WARN);
+            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta il Bluetooth non è ancora disponibile: cuffie, mouse e tastiere senza fili arriveranno con i driver USB e Bluetooth.", "Bluetooth is not available yet in this beta version: wireless headphones, mice and keyboards will come with the USB and Bluetooth drivers."), None)], C_WARN());
         }
     }
 }
 
 fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let Some(n) = net::status() else {
-        sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_WARN);
+        sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_WARN());
         return;
     };
     let state = if !n.link {
-        (t("Cavo scollegato: controlla la rete nelle impostazioni della macchina virtuale.", "Cable disconnected: check the network settings of the virtual machine."), C_WARN)
+        (t("Cavo scollegato: controlla la rete nelle impostazioni della macchina virtuale.", "Cable disconnected: check the network settings of the virtual machine."), C_WARN())
     } else if n.ip.is_some() {
-        (t("Collegato alla rete.", "Connected to the network."), C_OK)
+        (t("Collegato alla rete.", "Connected to the network."), C_OK())
     } else {
-        (t("Chiedo un indirizzo alla rete…", "Asking the network for an address…"), C_DIM)
+        (t("Chiedo un indirizzo alla rete…", "Asking the network for an address…"), C_DIM())
     };
     y = sentence(c, hits, x, y, maxw, &[(state.0, None)], state.1) + 8;
     let none = String::from("-");
@@ -511,7 +516,7 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let fixed = !SETTINGS.lock().address.is_empty();
     let bw = button(c, hits, x, y, t("Indirizzo automatico", "Automatic address"), Action::Panel(Pa::AutoAddress), !fixed);
     button(c, hits, x + bw + 8, y, t("Indirizzo fisso…", "Fixed address…"), Action::Panel(Pa::Address), fixed);
-    sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM);
+    sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM());
 }
 
 fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
@@ -522,9 +527,9 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
     let installed = vfs::with(|v| v.installed);
-    y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM) + 10;
+    y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM()) + 10;
     y = heading(c, x, y, t("Aspetto", "Appearance"));
-    y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT);
+    y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT());
     button(c, hits, x, y, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), true);
 }
 
@@ -533,15 +538,15 @@ fn sound(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     y = heading(c, x, y, t("Volume generale", "Master volume"));
     let bw = maxw - 160;
     button(c, hits, x, y, "-", Action::Panel(Pa::Volume(false)), false);
-    c.round_rect(x + 44, y + 9, bw, 8, 4, C_BORDER);
+    c.round_rect(x + 44, y + 9, bw, 8, 4, C_BORDER());
     c.round_rect(x + 44, y + 9, (bw * v as i32 / 100).max(8), 8, 4, settings::accent());
     button(c, hits, x + bw + 56, y, "+", Action::Panel(Pa::Volume(true)), false);
-    c.text(x + bw + 96, y + 5, &format!("{v}%"), C_TEXT);
+    c.text(x + bw + 96, y + 5, &format!("{v}%"), C_TEXT());
     y += 50;
     let card = &st.card;
     y = fact(c, x, y, maxw, t("Scheda audio", "Sound card"), card.as_deref().unwrap_or(t("nessuna riconosciuta", "none recognised")));
     if card.is_none() {
-        sentence(c, hits, x, y, maxw, &[(t("Nella macchina virtuale scegli una scheda Intel HD Audio.", "In the virtual machine choose an Intel HD Audio card."), None)], C_WARN);
+        sentence(c, hits, x, y, maxw, &[(t("Nella macchina virtuale scegli una scheda Intel HD Audio.", "In the virtual machine choose an Intel HD Audio card."), None)], C_WARN());
     }
 }
 
@@ -549,12 +554,12 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     let (installed, sys, data) = vfs::with(|v| (v.installed, v.system.as_ref().and_then(|f| f.usage().ok()), v.data.as_ref().map(|d| (d.total_bytes(), d.total_bytes() - d.free_bytes()))));
     for (name, u) in [(t("Sistema e programmi installati", "System and installed programs"), sys), (t("Dati", "Data"), data)] {
         let Some((total, used)) = u else { continue };
-        c.text(x, y, name, C_TEXT);
+        c.text(x, y, name, C_TEXT());
         let s = tf!("{} usati su {}", "{} of {} used", human(used), human(total));
-        c.text(x + maxw - text_width(&s), y, &s, C_DIM);
-        c.round_rect(x, y + 24, maxw, 8, 4, C_BORDER);
+        c.text(x + maxw - text_width(&s), y, &s, C_DIM());
+        c.round_rect(x, y + 24, maxw, 8, 4, C_BORDER());
         let pct = (used * 100 / total.max(1)) as i32;
-        c.round_rect(x, y + 24, (maxw * pct / 100).max(8), 8, 4, if pct > 90 { C_ERR } else { settings::accent() });
+        c.round_rect(x, y + 24, (maxw * pct / 100).max(8), 8, 4, if pct > 90 { C_ERR() } else { settings::accent() });
         y += 48;
     }
     y = heading(c, x, y, t("Dischi collegati", "Connected disks"));
@@ -565,45 +570,45 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     y += 8;
     y = heading(c, x, y, t("Installazione", "Installation"));
     if installed {
-        sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK);
+        sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK());
         return;
     }
-    y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD o dalla chiavetta: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD or USB stick: what you save stays in memory and is lost at shutdown."), None)], C_WARN);
+    y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD o dalla chiavetta: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD or USB stick: what you save stays in memory and is lost at shutdown."), None)], C_WARN());
     let Some(d) = install::target_disk() else {
-        sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM);
+        sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM());
         return;
     };
     if let Some((text, pct)) = install::progress_text() {
-        y = sentence(c, hits, x, y, maxw, &[(&text, None)], if pct == 0 { C_ERR } else if pct == 100 { C_OK } else { C_TEXT });
+        y = sentence(c, hits, x, y, maxw, &[(&text, None)], if pct == 0 { C_ERR() } else if pct == 100 { C_OK() } else { C_TEXT() });
         if pct > 0 && pct < 100 {
-            c.round_rect(x, y, maxw, 10, 5, C_BORDER);
+            c.round_rect(x, y, maxw, 10, 5, C_BORDER());
             c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
         }
         if pct == 100 {
             button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
         }
     } else if st.confirm {
-        y = sentence(c, hits, x, y, maxw, &[(&tf!("Tutto il contenuto di {} ({}) verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on {} ({}) will be erased, including other systems and their documents.", d.model.trim(), human(d.sectors * 512)), None)], C_WARN);
-        y = sentence(c, hits, x, y, maxw, &[(t("Questa è una versione beta, solo per studio e test, senza garanzia: può perdere dati o smettere di funzionare. Installandola accetti l'", "This is a beta version, for study and testing only, without warranty: it may lose data or stop working. By installing it you accept the "), None), (t("avviso legale", "legal notice"), Some(Action::Page("about:avviso"))), (".", None)], C_TEXT);
+        y = sentence(c, hits, x, y, maxw, &[(&tf!("Tutto il contenuto di {} ({}) verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on {} ({}) will be erased, including other systems and their documents.", d.model.trim(), human(d.sectors * 512)), None)], C_WARN());
+        y = sentence(c, hits, x, y, maxw, &[(t("Questa è una versione beta, solo per studio e test, senza garanzia: può perdere dati o smettere di funzionare. Installandola accetti l'", "This is a beta version, for study and testing only, without warranty: it may lose data or stop working. By installing it you accept the "), None), (t("avviso legale", "legal notice"), Some(Action::Page("about:avviso"))), (".", None)], C_TEXT());
         let bw = button(c, hits, x, y, t("Accetto, installa", "I accept, install"), Action::InstallYes, true);
         button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
     } else {
         if let Some((_, v)) = install::installed_version() {
-            y = sentence(c, hits, x, y, maxw, &[(&tf!("Sul disco c'è già Universal OS {}. Puoi portarlo alla {} tenendo documenti, impostazioni e utenti. I programmi Linux si riprendono poi dallo Store; la versione vecchia resta nel menu di avvio.", "Universal OS {} is already on the disk. You can bring it to {} and keep documents, settings and users. Linux programs then come from the Store; the old version stays in the boot menu.", v, install::VERSION), None)], C_TEXT);
+            y = sentence(c, hits, x, y, maxw, &[(&tf!("Sul disco c'è già Universal OS {}. Puoi portarlo alla {} tenendo documenti, impostazioni e utenti. I programmi Linux si riprendono poi dallo Store; la versione vecchia resta nel menu di avvio.", "Universal OS {} is already on the disk. You can bring it to {} and keep documents, settings and users. Linux programs then come from the Store; the old version stays in the boot menu.", v, install::VERSION), None)], C_TEXT());
             button(c, hits, x, y, t("Aggiorna il sistema sul disco", "Update the system on the disk"), Action::UpgradeDisk, true);
             y += 44;
-            y = sentence(c, hits, x, y, maxw, &[(t("Oppure cancella tutto e installa da capo:", "Or erase everything and install from scratch:"), None)], C_DIM);
+            y = sentence(c, hits, x, y, maxw, &[(t("Oppure cancella tutto e installa da capo:", "Or erase everything and install from scratch:"), None)], C_DIM());
         }
         // Con piu' dischi si tocca quello giusto.
         let all = install::targets();
         if all.len() > 1 {
             for k in all.iter().take(5) {
                 let what = format!("{} {}, {}", k.bus_name(), k.model.trim(), human(k.sectors * 512));
-                y = sentence(c, hits, x, y, maxw, &if k.id == d.id { [(what.as_str(), None), (t(" (scelto)", " (chosen)"), None)] } else { [(what.as_str(), Some(Action::Panel(Pa::Disk(k.id)))), ("", None)] }, C_TEXT);
+                y = sentence(c, hits, x, y, maxw, &if k.id == d.id { [(what.as_str(), None), (t(" (scelto)", " (chosen)"), None)] } else { [(what.as_str(), Some(Action::Panel(Pa::Disk(k.id)))), ("", None)] }, C_TEXT());
             }
             y += 6;
         }
-        y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT);
+        y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT());
         button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, install::installed_version().is_none());
     }
 }
@@ -618,7 +623,7 @@ fn clock(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         (time::ZONES[s.zone], s.clock_server.clone())
     };
     y = stepper(c, hits, x, y, 280, t(zone.1, zone.2), Pa::Zone(false), Pa::Zone(true));
-    y = sentence(c, hits, x, y, maxw, &[(t("L'ora legale cambia da sola.", "Daylight saving time changes by itself."), None)], C_DIM) + 10;
+    y = sentence(c, hits, x, y, maxw, &[(t("L'ora legale cambia da sola.", "Daylight saving time changes by itself."), None)], C_DIM()) + 10;
     y = heading(c, x, y, t("Ora esatta da internet", "Exact time from the internet"));
     let text = if server.is_empty() {
         t("Spenta: vale l'orologio del computer.", "Off: the computer clock is used.").into()
@@ -627,7 +632,7 @@ fn clock(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     } else {
         tf!("Server: {server}. Non ancora aggiornata: vale l'orologio del computer.", "Server: {server}. Not updated yet: the computer clock is used.")
     };
-    y = sentence(c, hits, x, y, maxw, &[(&text, None)], C_TEXT);
+    y = sentence(c, hits, x, y, maxw, &[(&text, None)], C_TEXT());
     let bw = button(c, hits, x, y, t("Aggiorna l'ora adesso", "Update time now"), Action::Panel(Pa::SyncNow), !server.is_empty());
     button(c, hits, x + bw + 8, y, t("Cambia server…", "Change server…"), Action::Panel(Pa::Server), false);
 }
@@ -640,16 +645,16 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = sentence(
         c, hits, x, y, maxw,
         &[(t("Il controllo quotidiano è", "The daily check is"), None), (if daily { t("acceso", "on") } else { t("spento", "off") }, Some(Action::Daily)), (t(". Si installano solo aggiornamenti firmati, e si può tornare alla versione precedente.", ". Only signed updates are installed, and you can go back to the previous version."), None)],
-        C_TEXT,
+        C_TEXT(),
     ) + 6;
     button(c, hits, x, y, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true);
 }
 
 fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let nw = c.write(Font::Title, x, y, "Universal OS", settings::accent());
-    c.text(x + nw + 10, y + 7, "by wolmuti", C_TEXT);
+    c.text(x + nw + 10, y + 7, "by wolmuti", C_TEXT());
     y += 34;
-    c.text(x, y, crate::pagine::tag(), C_WARN);
+    c.text(x, y, crate::pagine::tag(), C_WARN());
     y += 30;
     y = fact(c, x, y, maxw, t("Versione", "Version"), &format!("{} beta", install::VERSION));
     let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
@@ -661,8 +666,8 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let ms = interrupts::uptime_ms() / 1000;
     y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
     y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD o chiavetta, in prova", "CD or USB stick, trial mode") }) + 8;
-    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM);
-    y = sentence(c, hits, x, y, maxw, &[(t("Viene fornito senza garanzia: usalo su computer o macchine virtuali di prova.", "It comes without warranty: use it on test computers or virtual machines."), None)], C_DIM) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM());
+    y = sentence(c, hits, x, y, maxw, &[(t("Viene fornito senza garanzia: usalo su computer o macchine virtuali di prova.", "It comes without warranty: use it on test computers or virtual machines."), None)], C_DIM()) + 8;
     let mut bx = x;
     bx += button(c, hits, bx, y, t("Licenze open source", "Open source licences"), Action::Page("about:licenze"), true) + 8;
     bx += button(c, hits, bx, y, t("Avviso legale", "Legal notice"), Action::Page("about:avviso"), false) + 8;
@@ -673,18 +678,18 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
 fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     use crate::backup;
     let b = backup::config();
-    y = sentence(c, hits, x, y, maxw, &[(t("Copia i tuoi documenti su una chiavetta, un disco esterno o una cartella di rete. Dopo la prima volta copia solo ciò che è cambiato, e di ogni file cambiato tiene anche la versione di prima.", "Copies your documents to a USB stick, an external disk or a network folder. After the first time it copies only what changed, and it also keeps the previous version of each changed file."), None)], C_TEXT) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Copia i tuoi documenti su una chiavetta, un disco esterno o una cartella di rete. Dopo la prima volta copia solo ciò che è cambiato, e di ogni file cambiato tiene anche la versione di prima.", "Copies your documents to a USB stick, an external disk or a network folder. After the first time it copies only what changed, and it also keeps the previous version of each changed file."), None)], C_TEXT()) + 8;
     y = heading(c, x, y, t("Dove", "Where"));
     if st.places.is_empty() {
-        y = sentence(c, hits, x, y, maxw, &[(t("Collega una chiavetta o un disco. Per una cartella di rete aprila prima in Esplora, poi torna qui.", "Plug in a USB stick or disk. For a network folder, open it in the file manager first, then come back here."), None)], C_WARN);
+        y = sentence(c, hits, x, y, maxw, &[(t("Collega una chiavetta o un disco. Per una cartella di rete aprila prima in Esplora, poi torna qui.", "Plug in a USB stick or disk. For a network folder, open it in the file manager first, then come back here."), None)], C_WARN());
     }
     for (i, p) in st.places.iter().take(4).enumerate() {
         let on = *p == b.place;
-        c.circle((x + 9) * 4, (y + 9) * 4, 28, 6, if on { settings::accent() } else { C_DIM });
+        c.circle((x + 9) * 4, (y + 9) * 4, 28, 6, if on { settings::accent() } else { C_DIM() });
         if on {
             c.circle((x + 9) * 4, (y + 9) * 4, 14, 0, settings::accent());
         }
-        c.text(x + 28, y + 1, &gfx::fit(Font::Ui, p, maxw - 28), if on { C_TEXT } else { C_DIM });
+        c.text(x + 28, y + 1, &gfx::fit(Font::Ui, p, maxw - 28), if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x, y: y - 4, w: maxw, h: 26, a: Action::Panel(Pa::Place(i)) });
         y += 28;
     }
@@ -706,10 +711,10 @@ fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i
 }
 
 fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
-    y = sentence(c, hits, x, y, maxw, &[(t("Le stampanti in rete degli ultimi anni (AirPrint, IPP Everywhere o Mopria) funzionano senza driver. Quelle collegate solo con il cavo USB ancora no.", "Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. Those connected only by USB cable do not yet."), None)], C_TEXT) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Le stampanti in rete degli ultimi anni (AirPrint, IPP Everywhere o Mopria) funzionano senza driver. Quelle collegate solo con il cavo USB ancora no.", "Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. Those connected only by USB cable do not yet."), None)], C_TEXT()) + 8;
     let l = crate::stampa::printers();
     for (i, p) in l.iter().take(6).enumerate() {
-        c.icon(Icon::Printer, x, y - 2, if i == 0 { settings::accent() } else { C_DIM });
+        c.icon(Icon::Printer, x, y - 2, if i == 0 { settings::accent() } else { C_DIM() });
         let mut rx = x + maxw;
         let mut put = |c: &mut Canvas, s: &str, a: Pa| {
             rx -= text_width(s) + 20;
@@ -720,17 +725,17 @@ fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) 
         if i > 0 {
             put(c, t("Usa questa", "Use this one"), Pa::Prefer(i));
         }
-        c.text(x + 34, y - 3, &gfx::fit(Font::Ui, &p.name, rx - x - 40), C_TEXT);
-        c.write(Font::Small, x + 34, y + 15, &if i == 0 { tf!("Predefinita - {}", "Default - {}", p.at) } else { p.at.clone() }, C_DIM);
+        c.text(x + 34, y - 3, &gfx::fit(Font::Ui, &p.name, rx - x - 40), C_TEXT());
+        c.write(Font::Small, x + 34, y + 15, &if i == 0 { tf!("Predefinita - {}", "Default - {}", p.at) } else { p.at.clone() }, C_DIM());
         y += 44;
     }
     if l.is_empty() {
-        y = sentence(c, hits, x, y, maxw, &[(t("Nessuna stampante.", "No printers."), None)], C_DIM);
+        y = sentence(c, hits, x, y, maxw, &[(t("Nessuna stampante.", "No printers."), None)], C_DIM());
     }
     let bw = button(c, hits, x, y, t("Cerca nella rete", "Search the network"), Action::Panel(Pa::FindPrinters), l.is_empty());
     button(c, hits, x + bw + 8, y, t("Aggiungi con l'indirizzo…", "Add by address…"), Action::Panel(Pa::AddPrinter), false);
     y += 44;
-    sentence(c, hits, x, y, maxw, &[(t("Per stampare: in Esplora scegli un'immagine, un PDF o un testo e premi Stampa. Dagli altri programmi salva in PDF e stampa quello.", "To print: in the file manager pick an image, a PDF or a text and press Print. From other programs, save as PDF and print that."), None)], C_DIM);
+    sentence(c, hits, x, y, maxw, &[(t("Per stampare: in Esplora scegli un'immagine, un PDF o un testo e premi Stampa. Dagli altri programmi salva in PDF e stampa quello.", "To print: in the file manager pick an image, a PDF or a text and press Print. From other programs, save as PDF and print that."), None)], C_DIM());
 }
 
 // ---------------- azioni ----------------
@@ -763,9 +768,9 @@ impl Gui {
     /// Salva le impostazioni e lo dice.
     pub(super) fn save_settings(&mut self) {
         self.panel.message = match settings::save() {
-            Ok(_) if vfs::with(|v| v.installed) => (t("Salvato.", "Saved.").into(), C_OK),
-            Ok(_) => (t("Salvato in memoria: finché non installi il sistema non resta dopo lo spegnimento.", "Saved in memory: until you install the system it is lost at shutdown.").into(), C_DIM),
-            Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
+            Ok(_) if vfs::with(|v| v.installed) => (t("Salvato.", "Saved.").into(), C_OK()),
+            Ok(_) => (t("Salvato in memoria: finché non installi il sistema non resta dopo lo spegnimento.", "Saved in memory: until you install the system it is lost at shutdown.").into(), C_DIM()),
+            Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR()),
         };
     }
 
@@ -817,7 +822,7 @@ impl Gui {
                 self.dialog_open(d);
             }
             Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) => {
-                self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN);
+                self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {
                 if let Some(p) = program(self, i) {
@@ -889,7 +894,7 @@ impl Gui {
             Pa::Backup | Pa::Recover => {
                 let r = if matches!(a, Pa::Backup) { crate::backup::start() } else { crate::backup::restore() };
                 if let Err(e) = r {
-                    self.panel.message = (e, C_ERR);
+                    self.panel.message = (e, C_ERR());
                 }
             }
             Pa::AddPrinter => {
@@ -899,7 +904,7 @@ impl Gui {
                 self.dialog_open(d);
             }
             Pa::FindPrinters => {
-                self.panel.message = (t("Cerco le stampanti della rete…", "Looking for printers on the network…").into(), C_DIM);
+                self.panel.message = (t("Cerco le stampanti della rete…", "Looking for printers on the network…").into(), C_DIM());
                 servizi::push(Job::FindPrinters);
             }
             Pa::Prefer(i) => self.panel_say(crate::stampa::prefer(i), t("Ora è la predefinita.", "It is now the default.")),
@@ -943,7 +948,7 @@ impl Gui {
                 self.save_settings();
             }
             Pa::SyncNow => {
-                self.panel.message = (t("Chiedo l'ora…", "Asking for the time…").into(), C_DIM);
+                self.panel.message = (t("Chiedo l'ora…", "Asking for the time…").into(), C_DIM());
                 servizi::push(Job::Clock);
             }
             Pa::Volume(up) => {
@@ -965,7 +970,7 @@ impl Gui {
                 self.jobs.resize = settings::RESOLUTIONS[SETTINGS.lock().resolution].split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 if let Some(s) = install::read_slots() {
                     if let Err(e) = install::write_boot_config(&s) {
-                        self.panel.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR);
+                        self.panel.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR());
                     }
                 }
             }
@@ -974,8 +979,8 @@ impl Gui {
 
     pub(super) fn panel_say(&mut self, r: Result<(), &'static str>, ok: &str) {
         self.panel.message = match r {
-            Ok(_) => (ok.into(), C_OK),
-            Err(e) => (tf!("Non riuscito: {}", "Failed: {}", err(e)), C_ERR),
+            Ok(_) => (ok.into(), C_OK()),
+            Err(e) => (tf!("Non riuscito: {}", "Failed: {}", err(e)), C_ERR()),
         };
         self.stale(Kind::Panel);
     }

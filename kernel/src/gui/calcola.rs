@@ -389,20 +389,20 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
-    c.fill(0, 0, w, h, C_PANEL);
-    c.round_rect(14, 14, w - 28, 126, 8, C_SIDE);
+    c.fill(0, 0, w, h, C_PANEL());
+    c.round_rect(14, 14, w - 28, 126, 8, C_SIDE());
     let right = |c: &mut Canvas, f: Font, y: i32, s: &str, col: u32| c.write(f, w - 26 - width(f, s), y, s, col);
     for (i, (a, b)) in st.past.iter().rev().take(2).enumerate() {
         let s = gfx::fit(Font::Small, &format!("{} = {}", shown(a), shown(b)), w - 60);
-        right(c, Font::Small, 42 - i as i32 * 18, &s, C_DIM);
+        right(c, Font::Small, 42 - i as i32 * 18, &s, C_DIM());
     }
     let full = shown(&st.text);
     let big = width(Font::Title, &full) <= w - 56;
     let s = if big { full.as_str() } else { gfx::fit_tail(&full, w - 56) };
-    right(c, if big { Font::Title } else { Font::Ui }, if big { 72 } else { 78 }, if s.is_empty() { "0" } else { s }, C_TEXT);
+    right(c, if big { Font::Title } else { Font::Ui }, if big { 72 } else { 78 }, if s.is_empty() { "0" } else { s }, C_TEXT());
     // Il risultato si vede gia' mentre si scrive.
     if !st.error.is_empty() {
-        right(c, Font::Small, 112, &gfx::fit(Font::Small, &err(st.error), w - 60), C_ERR);
+        right(c, Font::Small, 112, &gfx::fit(Font::Small, &err(st.error), w - 60), C_ERR());
     } else if let (false, Ok(v)) = (st.done || st.text.is_empty(), eval(&st.text, st.ans)) {
         right(c, Font::Ui, 112, &format!("= {}", shown(&v.text())), acc);
     }
@@ -410,12 +410,12 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     for (i, k) in KEYS.iter().enumerate() {
         let (x, y) = (14 + i as i32 % 4 * (bw + 8), 154 + i as i32 / 4 * (bh + 8));
         let digit = k.is_ascii_digit() || *k == ',';
-        let bg = if *k == '=' { acc } else if digit { C_TITLE_ON } else { C_TITLE_OFF };
+        let bg = if *k == '=' { acc } else if digit { C_TITLE_ON() } else { C_TITLE_OFF() };
         c.round_rect(x, y, bw, bh, 8, bg);
         let label = shown(k.encode_utf8(&mut [0; 4]));
         let f = if *k == 'A' { Font::Ui } else { Font::Title };
         let (lw, lh) = (width(f, &label), if *k == 'A' { 16 } else { 26 });
-        c.write(f, x + (bw - lw) / 2, y + (bh - lh) / 2, &label, if *k == '=' { 0x0B1018 } else if digit { C_TEXT } else { acc });
+        c.write(f, x + (bw - lw) / 2, y + (bh - lh) / 2, &label, if *k == '=' { 0x0B1018 } else if digit { C_TEXT() } else { acc });
         hits.push(Hit { x, y, w: bw, h: bh, a: Action::Calc(i) });
     }
 }

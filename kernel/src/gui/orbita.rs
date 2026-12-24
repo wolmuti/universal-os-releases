@@ -47,7 +47,7 @@ impl State {
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
         let native: [(&str, u32, Icon, Kind); 12] = [
-            ("Store", 0xFF7A7A, Icon::Update, Kind::Shop),
+            ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
             (t("Navigatore", "Navigator"), 0x7CB8FF, Icon::Globe, Kind::Browser),
@@ -151,9 +151,6 @@ const SEARCH_H: i32 = 76;
 const FOOT_H: i32 = 60;
 const ROW: i32 = 38;
 const LEFT_W: i32 = 176;
-const C_BG: u32 = 0x121722;
-const C_COL: u32 = 0x0F131C;
-const C_LINE: u32 = 0x2A3446;
 
 pub fn size(sw: i32, sh: i32) -> (i32, i32) {
     let (l, top, b) = settings::bars();
@@ -164,7 +161,7 @@ fn rows(c: &Canvas) -> usize {
     ((c.h as i32 - SEARCH_H - FOOT_H - 46) / ROW).max(1) as usize
 }
 
-fn day() -> String {
+pub fn day() -> String {
     let d = crate::time::now_local();
     // Il 1/1/1970 era giovedi'.
     let w = (crate::time::unix(&rtc::DateTime { hour: 12, ..d }) / 86400 + 4) as usize % 7;
@@ -173,81 +170,97 @@ fn day() -> String {
     format!("{} {} {}", t(week.0, week.1), d.day, t(month.0, month.1))
 }
 
-pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
+pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State, open: &[(usize, String)]) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
     hits.push(Hit { x: 0, y: 0, w, h, a: Action::Nothing });
-    c.fill(0, 0, w, h, C_BG);
+    c.fill(0, 0, w, h, C_PANEL());
     // Ricerca.
     c.round_rect(18, 16, w - 36, 44, 8, acc);
-    c.round_rect(19, 17, w - 38, 42, 7, 0x0C1018);
+    c.round_rect(19, 17, w - 38, 42, 7, C_FIELD());
+    c.icon(Icon::Search, 30, 26, C_DIM());
     if st.text.is_empty() {
-        c.text(35, 30, t("Scrivi: programma, file o comando", "Type a program, a file or a command"), C_DIM);
-        c.fill(33, 28, 1, 20, C_TEXT);
+        c.text(65, 30, t("Cerca un programma, un file o un comando", "Search for a program, a file or a command"), C_DIM());
+        c.fill(63, 28, 1, 20, C_TEXT());
     } else {
-        let s = gfx::fit_tail(&st.text, w - 80);
-        let e = c.text(35, 30, s, C_TEXT);
-        c.fill(37 + e, 28, 1, 20, C_TEXT);
+        let s = gfx::fit_tail(&st.text, w - 110);
+        let e = c.text(65, 30, s, C_TEXT());
+        c.fill(67 + e, 28, 1, 20, C_TEXT());
     }
-    c.fill(0, SEARCH_H, w, 1, C_LINE);
+    c.fill(0, SEARCH_H, w, 1, C_BORDER());
     // Luoghi.
     let bottom = h - FOOT_H;
-    c.fill(0, SEARCH_H + 1, LEFT_W, bottom - SEARCH_H - 1, C_COL);
-    c.write(Font::Bold, 18, SEARCH_H + 14, t("Luoghi", "Places"), acc);
-    let step = ((bottom - SEARCH_H - 46) / PLACES.len() as i32).min(46);
+    c.fill(0, SEARCH_H + 1, LEFT_W, bottom - SEARCH_H - 1, C_SIDE());
+    // Prima le finestre aperte: la barra non le elenca piu'.
+    let mut y0 = SEARCH_H;
+    if !open.is_empty() {
+        c.write(Font::Bold, 18, y0 + 14, t("Aperti adesso", "Open now"), acc);
+        let n = open.len().min(((bottom - y0 - 46 - PLACES.len() as i32 * 26 - 46) / 30).max(1) as usize);
+        for (k, (i, name)) in open.iter().take(n).enumerate() {
+            let y = y0 + 38 + k as i32 * 30;
+            c.text(18, y + 7, &gfx::fit(Font::Ui, name, LEFT_W - 50), C_TEXT());
+            c.icon(Icon::Close, LEFT_W - 30, y + 3, C_DIM());
+            hits.push(Hit { x: 6, y, w: LEFT_W - 38, h: 30, a: Action::OrbOpen(*i) });
+            hits.push(Hit { x: LEFT_W - 32, y, w: 28, h: 30, a: Action::OrbShut(*i) });
+        }
+        y0 += 38 + n as i32 * 30;
+    }
+    c.write(Font::Bold, 18, y0 + 14, t("Luoghi", "Places"), acc);
+    let step = ((bottom - y0 - 46) / PLACES.len() as i32).min(40);
     for (i, (name, _)) in PLACES.iter().enumerate() {
-        let y = SEARCH_H + 40 + i as i32 * step;
-        c.text(18, y + (step - 16) / 2, t(name.0, name.1), C_TEXT);
+        let y = y0 + 40 + i as i32 * step;
+        c.text(18, y + (step - 16) / 2, t(name.0, name.1), C_TEXT());
         hits.push(Hit { x: 6, y, w: LEFT_W - 12, h: step, a: Action::OrbPlace(i) });
     }
     // Tutti i programmi, o i risultati della ricerca.
     let rw = 272.min(w / 3);
     let rx = w - rw;
-    c.fill(rx, SEARCH_H, 1, bottom - SEARCH_H, C_LINE);
+    c.fill(rx, SEARCH_H, 1, bottom - SEARCH_H, C_BORDER());
     c.write(Font::Bold, rx + 20, SEARCH_H + 14, if st.text.trim().is_empty() { t("Tutti i programmi", "All programs") } else { t("Risultati", "Results") }, acc);
     let n = rows(c);
     for (k, it) in st.shown.iter().enumerate().skip(st.scroll).take(n) {
         let y = SEARCH_H + 40 + (k - st.scroll) as i32 * ROW;
         if k == st.sel && !st.text.trim().is_empty() {
-            c.round_rect(rx + 10, y, rw - 20, ROW - 2, 6, blend(C_BG, acc, 60));
+            c.round_rect(rx + 10, y, rw - 20, ROW - 2, 6, blend(C_PANEL(), acc, 60));
         }
         c.circle((rx + 25) * 4, (y + ROW / 2 - 1) * 4, 20, 0, it.color);
         let gw = c_right(c, w - 20, y + 11, &it.group);
-        c.text(rx + 40, y + 10, &gfx::fit(Font::Ui, &it.name, rw - 68 - gw), C_TEXT);
+        c.text(rx + 40, y + 10, &gfx::fit(Font::Ui, &it.name, rw - 68 - gw), C_TEXT());
         hits.push(Hit { x: rx + 10, y, w: rw - 20, h: ROW, a: Action::OrbItem(k) });
     }
     if st.shown.len() > n {
         let full = n as i32 * ROW;
         let bh = (full * n as i32 / st.shown.len() as i32).max(24);
         let by = (full - bh) * st.scroll as i32 / (st.shown.len() - n) as i32;
-        c.round_rect(w - 7, SEARCH_H + 40 + by, 4, bh, 2, C_BORDER);
+        c.round_rect(w - 7, SEARCH_H + 40 + by, 4, bh, 2, C_BORDER());
     }
     // Il cerchio dei preferiti.
     let (cx, cy) = ((LEFT_W + rx) / 2, (SEARCH_H + bottom) / 2);
     let r = 172.min((rx - LEFT_W) / 2 - 46).min((bottom - SEARCH_H) / 2 - 44);
-    c.circle(cx * 4, cy * 4, r * 4, 5, 0x2F3B50);
-    c.circle(cx * 4, cy * 4, r * 4 * 102 / 172, 4, 0x222B3B);
+    c.circle(cx * 4, cy * 4, r * 4, 5, C_BORDER());
+    c.circle(cx * 4, cy * 4, r * 4 * 102 / 172, 4, C_TITLE_ON());
     c.circle(cx * 4, cy * 4, 240.min(r * 2), 0, acc);
     let ink = 0x0B1018;
+    let hour = super::ink();
     let now = crate::time::now_local();
     let clock = format!("{:02}:{:02}", now.hour, now.minute);
-    c.write(Font::Title, cx - width(Font::Title, &clock) / 2, cy - 20, &clock, ink);
+    c.write(Font::Title, cx - width(Font::Title, &clock) / 2, cy - 20, &clock, hour);
     let d = day();
-    c.text(cx - text_width(&d) / 2, cy + 6, &d, ink);
+    c.text(cx - text_width(&d) / 2, cy + 6, &d, hour);
     for (i, it) in favorites(st).iter().enumerate() {
         let (x, y) = (cx + r * RING[i].0 / 1000, cy + r * RING[i].1 / 1000);
         // Il nome copre il cerchio disegnato sotto.
-        c.round_rect(x - 44, y - 34, 88, 72, 10, C_BG);
+        c.round_rect(x - 44, y - 34, 88, 72, 10, C_PANEL());
         c.circle(x * 4, (y - 8) * 4, 23 * 4, 0, it.color);
         c.icon(it.icon, x - 12, y - 20, ink);
-        let name = gfx::fit(Font::Small, &it.name, 96);
-        c.write(Font::Small, x - width(Font::Small, &name) / 2, y + 20, &name, C_TEXT);
+        let name = gfx::fit(Font::Small, &it.name, 124);
+        c.write(Font::Small, x - width(Font::Small, &name) / 2, y + 20, &name, C_TEXT());
         hits.push(Hit { x: x - 44, y: y - 34, w: 88, h: 74, a: Action::OrbFavorite(i) });
     }
     // In basso: aggiornamento, aspetto e spegnimento.
-    c.fill(0, bottom, w, FOOT_H, C_COL);
-    c.fill(0, bottom, w, 1, C_LINE);
+    c.fill(0, bottom, w, FOOT_H, C_SIDE());
+    c.fill(0, bottom, w, 1, C_BORDER());
     let mut x = 14;
     x += big_button(c, hits, x, bottom + 11, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true) + 8;
     x += big_button(c, hits, x, bottom + 11, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), false) + 8;
@@ -265,7 +278,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
 
 fn c_right(c: &mut Canvas, x: i32, y: i32, s: &str) -> i32 {
     let w = width(Font::Small, s);
-    c.write(Font::Small, x - w, y, s, C_DIM);
+    c.write(Font::Small, x - w, y, s, C_DIM());
     w
 }
 
@@ -278,18 +291,13 @@ impl Gui {
         }
         self.dismiss();
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
-        let (l, top, _) = settings::bars();
         let (w, h) = size(sw, sh);
         let win = &mut self.windows[i];
         if (win.cw, win.ch) != (w, h) {
-            win.content = Canvas::new(w as usize, h as usize, C_BG);
+            win.content = Canvas::new(w as usize, h as usize, C_PANEL());
             (win.cw, win.ch) = (w, h);
         }
-        (win.x, win.y) = match SETTINGS.lock().bar {
-            1 => (l + 10, top + 10),
-            2 => (24, top + 6),
-            _ => (24, sh - settings::DOCK_H - h - 6),
-        };
+        (win.x, win.y) = (14, sh - settings::DOCK_H - h - 6);
         win.visible = true;
         self.orbita.text.clear();
         self.orbita.rebuild();
@@ -443,7 +451,7 @@ pub fn title(k: Kind) -> String {
         Kind::Notes => t("Blocco note", "Notepad"),
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),
-        Kind::Login | Kind::Dialog | Kind::App => "",
+        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Hello => "",
     };
     s.into()
 }

@@ -21,6 +21,17 @@ const icone = [
   'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01', // Calendario
   'M7 9V3h10v6M7 17H4V9h16v8h-3M7 14h10v7H7z', // Stampante
   'M12 3l8 3v6c0 5-4 8-8 9c-4-1-8-4-8-9V6zM8.500 12l2.500 2.500l4.500-5', // Copia di sicurezza
+  'M9 3h6v6H9zM12 9v5M5 14h14M5 14v4M19 14v4M3 20h4M17 20h4', // Rete via cavo
+  'M3 9.500a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9 16.500a4.200 4.200 0 0 1 6 0M12 20h.01', // Wi-Fi
+  'M7 7.500l10 9l-5 4.500v-18l5 4.500l-10 9', // Bluetooth
+  'M4 9.500v5h3.500l5 4v-13l-5 4zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11', // Suono
+  'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6', // Cestino
+  'M4 5h16v14H4zM4 14h16M16 16.500h.01', // Disco
+  'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500', // Persona
+  'M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 1 0 0-13M15.500 15.500l5 5', // Cerca
+  'M7 7l10 10M17 7l-10 10', // Chiudi
+  'M7 11h10v9H7zM9 11V7.500a3 3 0 0 1 6 0V11', // Lucchetto
+  'M5 8h14l-1 12H6zM9 10V7a3 3 0 0 1 6 0v3', // Borsa dello Store
 ];
 (async () => {
   const b = await chromium.launch();

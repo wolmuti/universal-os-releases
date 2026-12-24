@@ -6,20 +6,20 @@ use crate::{sfondi, time, ufs};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicBool, Ordering};
 use spin::Mutex;
 
 pub struct Settings {
     pub accent: usize,
     pub wallpaper: usize,
+    /// Scritta sullo sfondo: posizione in `sfondi::TEXTS`.
+    pub lettering: usize,
     /// Immagine scelta dall'utente (sfondo `sfondi::OWN`).
     pub picture: String,
     pub mouse_speed: usize,
     pub real_clock: bool,
     /// 0 italiana, 1 americana
     pub keyboard: usize,
-    /// Barra dei programmi: 0 in basso, 1 a sinistra, 2 in alto.
-    pub bar: usize,
     /// Se un programma Windows chiede funzioni che ci mancano, lo si prova con Wine.
     pub wine: bool,
     /// Controllo quotidiano degli aggiornamenti.
@@ -45,7 +45,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, bar: 0, wine: true, daily: true,
+        accent: 0, wallpaper: 0, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(),
     }
@@ -58,7 +58,7 @@ pub const RESOLUTIONS: [&str; 7] = ["", "1024x768", "1280x720", "1280x800", "136
 
 /// Nome italiano, nome inglese, colore.
 pub const ACCENTS: [(&str, &str, u32); 5] = [
-    ("Blu", "Blue", rgb(0x5A, 0xB4, 0xFF)),
+    ("Blu", "Blue", rgb(0x5B, 0xB8, 0xFF)),
     ("Verde", "Green", rgb(0x4C, 0xD1, 0x8C)),
     ("Viola", "Purple", rgb(0xB0, 0x8C, 0xFF)),
     ("Arancio", "Orange", rgb(0xFF, 0xA9, 0x4D)),
@@ -66,24 +66,26 @@ pub const ACCENTS: [(&str, &str, u32); 5] = [
 ];
 pub const KEYBOARDS: [(&str, &str); 2] = [("italiana", "Italian"), ("americana", "American")];
 pub const SPEEDS: [(&str, &str, i32); 3] = [("lenta", "slow", 1), ("normale", "normal", 2), ("veloce", "fast", 3)];
-pub const BARS: [(&str, &str); 3] = [("In basso", "Bottom"), ("A sinistra", "Left"), ("In alto", "Top")];
 
-/// Altezza della barra superiore, altezza e larghezza della barra dei programmi.
+/// Tema chiaro. Sta fuori da `SETTINGS` perche' i colori si chiedono anche mentre e' bloccato.
+pub static LIGHT: AtomicBool = AtomicBool::new(false);
+pub fn light() -> bool {
+    LIGHT.load(Ordering::Relaxed)
+}
+
+/// Altezza della barra superiore e della fascia in basso, dove sta il pulsante Orbita.
 pub const TOPBAR: i32 = 28;
 pub const DOCK_H: i32 = 62;
-pub const DOCK_W: i32 = 132;
 
 pub fn accent() -> u32 {
-    ACCENTS[SETTINGS.lock().accent % ACCENTS.len()].2
+    let c = ACCENTS[SETTINGS.lock().accent % ACCENTS.len()].2;
+    // Sul chiaro serve lo stesso colore piu' scuro, altrimenti le scritte non si leggono.
+    if light() { crate::gfx::blend(c, 0x004A9C, 120) } else { c }
 }
 
 /// Spazio che le barre tolgono alle finestre: a sinistra, in alto, in basso.
 pub fn bars() -> (i32, i32, i32) {
-    match SETTINGS.lock().bar {
-        1 => (DOCK_W, TOPBAR, 0),
-        2 => (0, TOPBAR + DOCK_H, 0),
-        _ => (0, TOPBAR, DOCK_H),
-    }
+    (0, TOPBAR, DOCK_H)
 }
 pub fn bars_packed() -> i32 {
     let (l, t, b) = bars();
@@ -105,6 +107,7 @@ pub fn load() {
     let Ok(text) = core::str::from_utf8(&raw) else { return };
     let mut s = SETTINGS.lock();
     *s = fresh(s.keyboard);
+    LIGHT.store(false, Ordering::Relaxed);
     s.clock_server = CLOCK_SERVER.to_string();
     let list = |v: &str| v.split('|').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect::<Vec<_>>();
     for line in text.lines() {
@@ -112,12 +115,19 @@ pub fn load() {
         let n: usize = v.trim().parse().unwrap_or(0);
         match k.trim() {
             "colore" => s.accent = n % ACCENTS.len(),
-            "sfondo" => s.wallpaper = n % sfondi::NAMES.len(),
+            "fondo" => s.wallpaper = n % sfondi::NAMES.len(),
+            // Fino alla 0.9 gli sfondi erano altri: chi non aveva scelto riceve quello nuovo.
+            "sfondo" => s.wallpaper = match n {
+                0 => 0,
+                7 => sfondi::OWN,
+                n => (n + 2) % sfondi::OWN,
+            },
+            "scritta" => s.lettering = n % sfondi::TEXTS.len(),
+            "chiaro" => LIGHT.store(n == 1, Ordering::Relaxed),
             "immagine" => s.picture = v.trim().into(),
             "mouse" => s.mouse_speed = n % SPEEDS.len(),
             "tastiera" => s.keyboard = n % KEYBOARDS.len(),
             "orologio" => s.real_clock = n == 1,
-            "barra" => s.bar = n % BARS.len(),
             "lingua" => lingua::ENGLISH.store(n == 1, Ordering::Relaxed),
             "wine" => s.wine = n == 1,
             "controllo" => s.daily = n == 1,
@@ -139,8 +149,8 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nsfondo={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nbarra={}\nlingua={}\nwine={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\n",
-        s.accent, s.wallpaper, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.bar, lingua::en() as u8, s.wine as u8, s.daily as u8, s.protect as u8, s.warn as u8,
+        "colore={}\nfondo={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\n",
+        s.accent, s.wallpaper, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|")
     )
 }

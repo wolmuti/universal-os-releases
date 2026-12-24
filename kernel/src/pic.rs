@@ -198,6 +198,56 @@ fn lzw(d: &[u8], min: u32, want: usize) -> Vec<u8> {
 }
 
 impl Pic {
+    /// Ridimensiona pesando ogni pixel per quanto ne serve davvero: bordi netti anche quando la
+    /// misura cambia di poco. Per immagini senza trasparenza.
+    pub fn smooth(&self, w: usize, h: usize) -> Vec<u32> {
+        // Per ogni punto d'arrivo: primo punto di partenza e pesi, che sommano 256.
+        fn weights(from: usize, to: usize) -> Vec<(usize, Vec<u32>)> {
+            (0..to)
+                .map(|i| {
+                    let (a, b) = if from > to { (i * from * 256 / to, (i + 1) * from * 256 / to) } else {
+                        // Ingrandire: media dei due vicini.
+                        let c = ((2 * i + 1) * from * 128 / to).max(128).min(from * 256 - 128);
+                        (c - 128, c + 128)
+                    };
+                    let (first, last) = (a / 256, (b - 1) / 256);
+                    let mut v: Vec<u32> = (first..=last.min(from - 1)).map(|k| (((k + 1) * 256).min(b) - (k * 256).max(a)) as u32 * 256 / (b - a) as u32).collect();
+                    let sum: u32 = v.iter().sum();
+                    let mid = v.len() / 2;
+                    v[mid] += 256 - sum;
+                    (first, v)
+                })
+                .collect()
+        }
+        let (wx, wy) = (weights(self.w, w), weights(self.h, h));
+        let mut mid: Vec<[u16; 3]> = Vec::with_capacity(w * self.h);
+        for row in self.px.chunks_exact(self.w) {
+            for (first, v) in &wx {
+                let mut s = [0u32; 3];
+                for (k, p) in v.iter().zip(&row[*first..]) {
+                    s[0] += (p >> 16 & 255) * k;
+                    s[1] += (p >> 8 & 255) * k;
+                    s[2] += (p & 255) * k;
+                }
+                mid.push(s.map(|x| x as u16));
+            }
+        }
+        let mut out = Vec::with_capacity(w * h);
+        for (first, v) in &wy {
+            for x in 0..w {
+                let mut s = [0x8000u32; 3];
+                for (i, k) in v.iter().enumerate() {
+                    let p = mid[(first + i) * w + x];
+                    for j in 0..3 {
+                        s[j] += p[j] as u32 * k;
+                    }
+                }
+                out.push((s[0] >> 16).min(255) << 16 | (s[1] >> 16).min(255) << 8 | (s[2] >> 16).min(255));
+            }
+        }
+        out
+    }
+
     /// Ridimensiona (media dei pixel) e appoggia su uno sfondo.
     pub fn scaled(&self, w: usize, h: usize, bg: u32) -> Vec<u32> {
         let (w, h) = (w.max(1), h.max(1));

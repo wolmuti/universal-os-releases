@@ -74,13 +74,13 @@ pub fn paragraphs(c: &mut Canvas, x: i32, mut y: i32, w: i32, text: &str, color:
 
 /// Casella di testo con il cursore.
 pub(super) fn textbox(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, text: &str, secret: bool, focus: bool, a: Action) {
-    c.round_rect(x, y, w, 28, 6, if focus { settings::accent() } else { C_BORDER });
-    c.round_rect(x + 1, y + 1, w - 2, 26, 5, C_SIDE);
+    c.round_rect(x, y, w, 28, 6, if focus { settings::accent() } else { C_BORDER() });
+    c.round_rect(x + 1, y + 1, w - 2, 26, 5, C_SIDE());
     let stars: String = text.chars().map(|_| '•').collect();
     let s = gfx::fit_tail(if secret { &stars } else { text }, w - 24);
-    let e = c.text(x + 9, y + 6, s, C_TEXT);
+    let e = c.text(x + 9, y + 6, s, C_TEXT());
     if focus {
-        c.fill(x + 10 + e, y + 5, 1, 18, C_TEXT);
+        c.fill(x + 10 + e, y + 5, 1, 18, C_TEXT());
     }
     hits.push(Hit { x, y, w, h: 28, a });
 }
@@ -96,19 +96,19 @@ pub(super) fn type_in(text: &mut String, c: char, max: usize) {
 pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, d: Option<&Dialog>) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     let Some(d) = d else { return };
     let mut y = 20;
     if !d.text.is_empty() {
-        y = paragraphs(c, 24, y, w - 48, &d.text, C_TEXT);
+        y = paragraphs(c, 24, y, w - 48, &d.text, C_TEXT());
     }
     for (i, f) in d.fields.iter().enumerate() {
-        c.write(Font::Small, 24, y, &f.label, C_DIM);
+        c.write(Font::Small, 24, y, &f.label, C_DIM());
         textbox(c, hits, 24, y + 17, w - 48, &f.text, f.secret, i == d.focus, Action::DlgField(i));
         y += 54;
     }
     if !d.error.is_empty() {
-        c.text(24, y, &gfx::fit(Font::Ui, &d.error, w - 48), C_ERR);
+        c.text(24, y, &gfx::fit(Font::Ui, &d.error, w - 48), C_ERR());
     }
     // Pulsanti da destra, il principale per primo a sinistra.
     let total: i32 = d.buttons.iter().map(|b| text_width(b) + 28).sum();
@@ -159,7 +159,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         let w = &mut self.windows[i];
         (w.cw, w.ch) = (DIALOG_W, d.height().min(sh - 80));
-        w.content = Canvas::new(w.cw as usize, w.ch as usize, C_PANEL);
+        w.content = Canvas::new(w.cw as usize, w.ch as usize, C_PANEL());
         (w.x, w.y) = ((sw - w.cw) / 2, ((sh - w.ch) / 2 - 40).max(TOPBAR + 6));
         w.title = d.title.clone();
         self.dialog = Some(d);
@@ -264,7 +264,7 @@ impl Gui {
                 What::Admin => servizi::push(Job::BecomeAdmin(d.fields[0].text.clone())),
                 What::Logout => servizi::push(Job::Logout),
                 What::Uninstall(p) => {
-                    self.panel.message = (tf!("Tolgo {}…", "Removing {}…", p.name), C_DIM);
+                    self.panel.message = (tf!("Tolgo {}…", "Removing {}…", p.name), C_DIM());
                     servizi::push(Job::Remove(p.clone()));
                 }
                 What::Address => {
@@ -280,7 +280,7 @@ impl Gui {
                     self.save_settings();
                 }
                 What::Printer => {
-                    self.panel.message = (t("Chiedo alla stampante…", "Asking the printer…").into(), C_DIM);
+                    self.panel.message = (t("Chiedo alla stampante…", "Asking the printer…").into(), C_DIM());
                     servizi::push(Job::AddPrinter(d.value(0).into()));
                 }
                 What::ClockServer => {
@@ -312,7 +312,7 @@ impl Gui {
         if vfs::with(|v| v.cred.uid == 0) {
             vfs::with(|v| v.cred = utenti::cred());
         } else if !u.admin {
-            self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN);
+            self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
         } else if u.locked() {
             let mut d = Dialog::new(What::Admin, t("Amministratore", "Administrator"), t("Da amministratore puoi cambiare anche i file di sistema. Scrivi la tua password.", "As administrator you can also change system files. Type your password."));
             d.field(t("Password", "Password"), "", true);
@@ -350,12 +350,12 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
     c.px.copy_from_slice(&back.px);
     let Some(l) = l else { return };
     let (w, h) = (c.w as i32, c.h as i32);
-    c.fill_alpha(0, 0, w, h, 0x0A0D14, 150);
+    c.fill_alpha(0, 0, w, h, C_SIDE(), 165);
     let d = crate::time::now_local();
     let clock = format!("{:02}:{:02}", d.hour, d.minute);
-    c.write(Font::Title, (w - width(Font::Title, &clock)) / 2, 60, &clock, C_TEXT);
+    c.write(Font::Title, (w - width(Font::Title, &clock)) / 2, 60, &clock, C_TEXT());
     let brand = format!("{} - {}", crate::pagine::BRAND, crate::pagine::tag());
-    c.text((w - text_width(&brand)) / 2, h - 44, &brand, C_DIM);
+    c.text((w - text_width(&brand)) / 2, h - 44, &brand, C_DIM());
     // A sessione aperta entra solo chi l'ha aperta.
     let me = utenti::uid();
     let users: Vec<_> = utenti::list().into_iter().enumerate().filter(|(_, u)| !session || u.uid == me).collect();
@@ -372,7 +372,7 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
         let letter: String = u.name.chars().take(1).flat_map(|c| c.to_uppercase()).collect();
         c.write(Font::Title, x - width(Font::Title, &letter) / 2, y - 14, &letter, 0x0B1018);
         let name = gfx::fit(Font::Bold, &u.name, step - 10);
-        c.write(Font::Bold, x - width(Font::Bold, &name) / 2, y + 52, &name, if on { C_TEXT } else { C_DIM });
+        c.write(Font::Bold, x - width(Font::Bold, &name) / 2, y + 52, &name, if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x: x - step / 2, y: y - 44, w: step, h: 120, a: Action::LogUser(*i) });
         x += step;
     }
@@ -385,7 +385,7 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
     let bw = big_width(label);
     big_button(c, hits, (w - bw) / 2, y + 42, label, Action::LogOk, true);
     let msg = if l.checking { t("Un momento…", "One moment…") } else { &l.error };
-    c.text((w - text_width(msg)) / 2, y + 96, msg, if l.checking { C_DIM } else { C_ERR });
+    c.text((w - text_width(msg)) / 2, y + 96, msg, if l.checking { C_DIM() } else { C_ERR() });
     let off = t("Spegni", "Shut down");
     button(c, hits, w - text_width(off) - 44, h - 50, off, Action::PowerOff, false);
 }
@@ -462,7 +462,7 @@ pub struct FeedState {
 
 impl FeedState {
     pub fn new() -> FeedState {
-        FeedState { kind: 0, text: Default::default(), focus: 2, tech: true, report: String::new(), preview: false, sending: false, failed: None, message: (String::new(), C_DIM) }
+        FeedState { kind: 0, text: Default::default(), focus: 2, tech: true, report: String::new(), preview: false, sending: false, failed: None, message: (String::new(), C_DIM()) }
     }
     fn build(&self) -> Feedback {
         let [name, mail, message] = self.text.each_ref().map(|s| String::from(s.trim()));
@@ -500,18 +500,18 @@ pub(super) fn wrap(text: &str, w: i32) -> Vec<String> {
 pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     let x = 24;
     let maxw = w - 48;
     if st.preview {
         c.write(Font::Bold, x, 18, t("Ecco tutto ciò che viene inviato a wolmuti", "This is everything that is sent to wolmuti"), settings::accent());
-        c.round_rect(x, 46, maxw, h - 110, 6, C_SIDE);
+        c.round_rect(x, 46, maxw, h - 110, 6, C_SIDE());
         for (i, l) in wrap(&st.build().text, maxw - 24).iter().enumerate() {
             let y = 56 + i as i32 * 18;
             if y > h - 90 {
                 break;
             }
-            c.text(x + 12, y, l, C_TEXT);
+            c.text(x + 12, y, l, C_TEXT());
         }
         button(c, hits, x, h - 44, t("Torna indietro", "Go back"), Action::FbPreview, true);
         return;
@@ -523,13 +523,13 @@ pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
     let half = (maxw - 12) / 2;
     for (i, label) in [t("Nome (facoltativo)", "Name (optional)"), t("Email per ricevere risposta (facoltativa)", "Email to get an answer (optional)")].iter().enumerate() {
         let fx = x + i as i32 * (half + 12);
-        c.write(Font::Small, fx, 58, label, C_DIM);
+        c.write(Font::Small, fx, 58, label, C_DIM());
         textbox(c, hits, fx, 75, half, &st.text[i], false, st.focus == i, Action::FbField(i));
     }
-    c.write(Font::Small, x, 114, t("Messaggio", "Message"), C_DIM);
+    c.write(Font::Small, x, 114, t("Messaggio", "Message"), C_DIM());
     let bh = h - 131 - 118 - 56;
-    c.round_rect(x, 131, maxw, bh, 6, if st.focus == 2 { settings::accent() } else { C_BORDER });
-    c.round_rect(x + 1, 132, maxw - 2, bh - 2, 5, C_SIDE);
+    c.round_rect(x, 131, maxw, bh, 6, if st.focus == 2 { settings::accent() } else { C_BORDER() });
+    c.round_rect(x + 1, 132, maxw - 2, bh - 2, 5, C_SIDE());
     hits.push(Hit { x, y: 131, w: maxw, h: bh, a: Action::FbField(2) });
     let lines = wrap(&st.text[2], maxw - 24);
     let room = ((bh - 14) / 18).max(1) as usize;
@@ -537,22 +537,22 @@ pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
     let mut end = (x + 11, 138);
     for (i, l) in lines.iter().skip(skip).enumerate() {
         let y = 138 + i as i32 * 18;
-        end = (x + 12 + c.text(x + 11, y, l, C_TEXT), y);
+        end = (x + 12 + c.text(x + 11, y, l, C_TEXT()), y);
     }
     if st.focus == 2 {
-        c.fill(end.0, end.1, 1, 17, C_TEXT);
+        c.fill(end.0, end.1, 1, 17, C_TEXT());
     }
     let y = h - 162;
-    c.round_rect(x, y, 20, 20, 5, C_BORDER);
-    c.round_rect(x + 1, y + 1, 18, 18, 4, if st.tech { settings::accent() } else { C_SIDE });
-    c.text(x + 30, y + 2, t("Aggiungi i dati tecnici (versione, memoria, schede: nessun documento)", "Add technical data (version, memory, cards: no documents)"), C_TEXT);
+    c.round_rect(x, y, 20, 20, 5, C_BORDER());
+    c.round_rect(x + 1, y + 1, 18, 18, 4, if st.tech { settings::accent() } else { C_SIDE() });
+    c.text(x + 30, y + 2, t("Aggiungi i dati tecnici (versione, memoria, schede: nessun documento)", "Add technical data (version, memory, cards: no documents)"), C_TEXT());
     hits.push(Hit { x, y: y - 4, w: maxw, h: 28, a: Action::FbTech });
     let privacy = t(
         "Privacy: il messaggio arriva a wolmuti (support@wolmuti.com) attraverso il sito wolmuti.com e serve solo a risponderti e a migliorare il sistema. Nome ed email sono facoltativi; per farli cancellare scrivi allo stesso indirizzo.",
         "Privacy: the message goes to wolmuti (support@wolmuti.com) through the wolmuti.com website and is used only to answer you and improve the system. Name and email are optional; to have them deleted, write to the same address.",
     );
     for (i, l) in wrap(privacy, maxw * 100 / 90).iter().take(3).enumerate() {
-        c.write(Font::Small, x, h - 132 + i as i32 * 15, l, C_DIM);
+        c.write(Font::Small, x, h - 132 + i as i32 * 15, l, C_DIM());
     }
     c.text(x, h - 74, &gfx::fit(Font::Ui, &st.message.0, maxw), st.message.1);
     let mut bx = x + button(c, hits, x, h - 44, t("Invia", "Send"), Action::FbSend, true) + 8;
@@ -584,20 +584,20 @@ impl Gui {
             Action::FbSend if !f.sending => {
                 let b = f.build();
                 if b.message.chars().count() < 5 {
-                    f.message = (t("Scrivi almeno qualche parola.", "Write at least a few words.").into(), C_WARN);
+                    f.message = (t("Scrivi almeno qualche parola.", "Write at least a few words.").into(), C_WARN());
                 } else if !b.mail.is_empty() && (!b.mail.contains('@') || b.mail.contains(' ')) {
-                    f.message = (t("L'indirizzo email non è valido.", "The email address is not valid.").into(), C_WARN);
+                    f.message = (t("L'indirizzo email non è valido.", "The email address is not valid.").into(), C_WARN());
                 } else {
                     (f.sending, f.failed) = (true, None);
-                    f.message = (t("Invio…", "Sending…").into(), C_DIM);
+                    f.message = (t("Invio…", "Sending…").into(), C_DIM());
                     servizi::push(Job::Feedback(b));
                 }
             }
             Action::FbSave => {
                 if let Some(b) = &f.failed {
                     f.message = match servizi::save_feedback(b) {
-                        Ok(p) => (tf!("Salvato in {p}: puoi spedirlo a support@wolmuti.com.", "Saved in {p}: you can email it to support@wolmuti.com."), C_OK),
-                        Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
+                        Ok(p) => (tf!("Salvato in {p}: puoi spedirlo a support@wolmuti.com.", "Saved in {p}: you can email it to support@wolmuti.com."), C_OK()),
+                        Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR()),
                     };
                 }
             }
@@ -613,11 +613,11 @@ impl Gui {
             Ok(_) => {
                 f.text[2].clear();
                 f.failed = None;
-                f.message = (t("Inviato. Grazie!", "Sent. Thank you!").into(), C_OK);
+                f.message = (t("Inviato. Grazie!", "Sent. Thank you!").into(), C_OK());
             }
             Err(e) => {
                 f.failed = Some(f.build());
-                f.message = (tf!("Non inviato: {e}. Il messaggio resta qui.", "Not sent: {e}. Your message is still here."), C_ERR);
+                f.message = (tf!("Non inviato: {e}. Il messaggio resta qui.", "Not sent: {e}. Your message is still here."), C_ERR());
             }
         }
         self.stale(Kind::Feedback);

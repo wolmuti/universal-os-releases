@@ -10,11 +10,12 @@ mod negozio;
 mod orbita;
 mod pannello;
 mod personalizza;
+mod tendine;
 
 use crate::console::{self, Console};
 use crate::gfx::{self, Canvas, FONT_H, Font, blend, rgb, text_width, width};
 use crate::lingua::{err, t};
-use crate::settings::{self, DOCK_H, DOCK_W, SETTINGS, TOPBAR};
+use crate::settings::{self, DOCK_H, SETTINGS, TOPBAR};
 use crate::sfondi;
 use crate::pic::{self, Pic};
 use crate::ponte::{self, Ev, F_FIXED, F_FULL, F_NOFRAME, F_OVERRIDE, Msg};
@@ -36,19 +37,38 @@ static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
 const TITLE: i32 = 30;
 const ROW_H: i32 = 22;
+/// Lato del pulsante Orbita.
+const ORB: i32 = 52;
+static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
+/// Posti dei puntini lungo l'orbita del simbolo (tools/mksimbolo.py).
+const DOTS: [(i32, i32); 12] = [(45, 19), (43, 22), (40, 25), (35, 28), (29, 31), (22, 33), (16, 35), (10, 35), (6, 34), (4, 33), (3, 30), (5, 27)];
 
-const C_TOP: u32 = rgb(0x0E, 0x12, 0x1A);
-const C_TEXT: u32 = rgb(0xE6, 0xE6, 0xE6);
-const C_DIM: u32 = rgb(0x9A, 0xA4, 0xB2);
-const C_TITLE_ON: u32 = rgb(0x26, 0x30, 0x42);
-const C_TITLE_OFF: u32 = rgb(0x1C, 0x22, 0x2E);
-const C_BORDER: u32 = rgb(0x3A, 0x46, 0x5C);
-const C_PANEL: u32 = rgb(0x16, 0x1B, 0x25);
-const C_SIDE: u32 = rgb(0x12, 0x16, 0x1F);
-const C_CLOSE: u32 = rgb(0xFF, 0x5F, 0x57);
-const C_WARN: u32 = rgb(0xFF, 0xC8, 0x57);
-const C_ERR: u32 = rgb(0xFF, 0x6B, 0x6B);
-const C_OK: u32 = rgb(0x6C, 0xD4, 0x8A);
+/// I colori del desktop: scuro, chiaro.
+/// Scritte sopra il colore scelto dall'utente.
+fn ink() -> u32 {
+    if settings::light() { 0xFFFFFF } else { 0x0B1018 }
+}
+macro_rules! colours {
+    ($($n:ident $d:literal $l:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::light() { $l } else { $d } })* };
+}
+colours! {
+    C_TOP 0x0B1A30 0xF4F7FB,
+    C_TEXT 0xE9EEF6 0x14233A,
+    C_DIM 0x97A6BC 0x566781,
+    C_TITLE_ON 0x1D3657 0xDBE7F4,
+    C_TITLE_OFF 0x142743 0xE8EEF5,
+    C_BORDER 0x2E4666 0xBFCBDA,
+    C_PANEL 0x0F1F37 0xFFFFFF,
+    C_SIDE 0x0A172A 0xEFF3F8,
+    C_FIELD 0x07111F 0xF6F8FB,
+    C_CLOSE 0xFF5F57 0xF0504A,
+    C_WARN 0xFFC857 0x9A5B00,
+    C_ERR 0xFF6B6B 0xC22F2F,
+    C_OK 0x6CD48A 0x1E7A43,
+    C_LINK 0x7CB8FF 0x1B67B5,
+    C_PRE 0xB8E0A0 0x3F6B1F,
+}
+
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -59,7 +79,11 @@ pub enum Kind {
     Browser,
     /// Il menu principale.
     Orbita,
-    /// Personalizza: sfondo, colore, barra.
+    /// Menu a tendina della rete.
+    Net,
+    /// Benvenuto di chi avvia dalla ISO.
+    Hello,
+    /// Personalizza: sfondo, scritta, colore, tema.
     Custom,
     /// Aggiorna ora.
     Update,
@@ -82,11 +106,19 @@ pub enum Kind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Nothing,
+    Folder(&'static str),
     /// Una pagina inclusa nel sistema, nel Navigatore.
     Page(&'static str),
     Accent(usize),
     Wallpaper(usize),
-    Bar(usize),
+    Lettering(usize),
+    Theme(bool),
+    NetBrowse,
+    NetSettings,
+    HelloInstall,
+    HelloTry,
+    OrbOpen(usize),
+    OrbShut(usize),
     Language(bool),
     MouseSpeed,
     Clock,
@@ -359,7 +391,7 @@ pub struct Gui {
     keys: crate::keyboard::Raw,
     damage: Option<(i32, i32, i32, i32)>,
     cursor_at: (i32, i32),
-    hover: usize,
+    hover: bool,
     todo: Vec<Vec<String>>,
     /// 1 = spegnere, 2 = riavviare (fuori dal blocco del desktop).
     power: u8,
@@ -378,6 +410,8 @@ pub struct Gui {
     shop: negozio::ShopState,
     /// Posizione della scritta della rete nella barra in alto.
     net_at: (i32, i32),
+    sound_at: i32,
+    lang_at: i32,
     /// Dove comincia l'orologio: un clic apre il calendario.
     clock_at: i32,
     calc: calcola::State,
@@ -391,20 +425,20 @@ pub struct Gui {
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
 fn wallpaper(w: usize, h: usize) -> Canvas {
-    let (style, path) = {
+    let (style, text, path) = {
         let s = SETTINGS.lock();
-        (s.wallpaper, s.picture.clone())
+        (s.wallpaper, s.lettering, s.picture.clone())
     };
     if style == sfondi::OWN {
         return match vfs::with(|v| v.read(&path)).and_then(|d| pic::decode(&d)) {
             Ok(p) => sfondi::cover(&p, w, h),
             Err(e) => {
                 message(&tf!("Lo sfondo {} non si apre: {}", "The wallpaper {} cannot be opened: {}", path, err(e)));
-                sfondi::draw(w, h, 0)
+                sfondi::draw(w, h, 0, text)
             }
         };
     }
-    sfondi::draw(w, h, style)
+    sfondi::draw(w, h, style, text)
 }
 
 pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
@@ -435,12 +469,12 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         ch,
         xid: 0,
         flags: match kind {
-            Kind::Orbita => F_NOFRAME,
+            Kind::Orbita | Kind::Net | Kind::Hello => F_NOFRAME,
             Kind::Login => F_NOFRAME | F_FULL,
             _ => 0,
         },
         parent: 0,
-        content: Canvas::new(cw as usize, ch as usize, C_PANEL),
+        content: Canvas::new(cw as usize, ch as usize, C_PANEL()),
         visible,
         hits: Vec::new(),
         stale: true,
@@ -452,12 +486,11 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let windows = alloc::vec![
         mk(Kind::Processes, wi - 600 - bar_x, TOPBAR + 60, 540, 330, false),
         mk(Kind::Terminal, 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
-        mk(Kind::Files, 24, TOPBAR + 16, fw, avail_h.min(470), !live),
-        // Dal CD la prima cosa da vedere e' l'installazione.
-        mk(Kind::Panel, (wi - bar_x - pw) / 2, TOPBAR + 16, pw, avail_h.min(620), live),
+        mk(Kind::Files, 24, TOPBAR + 16, fw, avail_h.min(470), false),
+        mk(Kind::Panel, (wi - bar_x - pw) / 2, TOPBAR + 16, pw, avail_h.min(620), false),
         mk(Kind::Browser, 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
         mk(Kind::Orbita, 24, TOPBAR + 40, 1, 1, false),
-        mk(Kind::Custom, (wi - 780) / 2, TOPBAR + 34, 780.min(wi - 20), 430, false),
+        mk(Kind::Custom, (wi - 780) / 2, TOPBAR + 34, 780.min(wi - 20), avail_h.min(594), false),
         mk(Kind::Update, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
         mk(Kind::Feedback, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
         mk(Kind::Shop, (wi - 880.min(wi - 20)) / 2, TOPBAR + 20, 880.min(wi - 20), avail_h.min(600), false),
@@ -466,6 +499,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Calc, wi - calcola::SIZE.0 - 60 - bar_x, TOPBAR + 40, calcola::SIZE.0, calcola::SIZE.1, false),
         mk(Kind::Calendar, (wi - agenda::SIZE.0) / 2, TOPBAR + 30, agenda::SIZE.0, agenda::SIZE.1, false),
         mk(Kind::Notes, 70, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
+        mk(Kind::Net, 0, 0, 1, 1, false),
+        // Dal CD una finestra sola: installa oppure prova.
+        mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -479,7 +515,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         back: Canvas::new(w, h, 0),
         wallpaper: wallpaper(w, h),
         windows,
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 10],
+        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 10],
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -496,7 +532,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         keys: crate::keyboard::Raw::new(),
         damage: None,
         cursor_at: (0, 0),
-        hover: usize::MAX,
+        hover: false,
         todo: Vec::new(),
         power: 0,
         toast: (String::new(), 0),
@@ -504,7 +540,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false), searched: false },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM()), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false), searched: false },
         panel: pannello::PanelState::new(),
         dialog: None,
         login: None,
@@ -512,6 +548,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         feed: dialogo::FeedState::new(),
         shop: negozio::ShopState::new(),
         net_at: (0, 0),
+        sound_at: i32::MIN / 2,
+        lang_at: i32::MIN / 2,
         clock_at: i32::MAX,
         calc: calcola::State::new(),
         agenda: agenda::State::load(),
@@ -521,7 +559,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             focus: None,
             page: None,
             scroll: 0,
-            status: (String::new(), C_DIM),
+            status: (String::new(), C_DIM()),
             history: Vec::new(),
             current: String::new(),
             pending: Some((String::from(HOME), false)),
@@ -560,7 +598,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
 fn chip(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action) -> i32 {
     let acc = settings::accent();
     let w = text_width(label) + 12;
-    c.round_rect(x, y - 2, w, 20, 6, blend(C_PANEL, acc, 60));
+    c.round_rect(x, y - 2, w, 20, 6, blend(C_PANEL(), acc, 60));
     c.text(x + 6, y, label, acc);
     hits.push(Hit { x, y: y - 2, w, h: 20, a });
     w
@@ -571,11 +609,11 @@ fn button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: A
     let w = text_width(label) + 20;
     if primary {
         c.round_rect(x, y, w, 26, 6, acc);
-        c.text(x + 10, y + 5, label, rgb(0x0C, 0x10, 0x18));
+        c.text(x + 10, y + 5, label, ink());
     } else {
-        c.round_rect(x, y, w, 26, 6, C_BORDER);
-        c.round_rect(x + 1, y + 1, w - 2, 24, 5, C_TITLE_OFF);
-        c.text(x + 10, y + 5, label, C_TEXT);
+        c.round_rect(x, y, w, 26, 6, C_BORDER());
+        c.round_rect(x + 1, y + 1, w - 2, 24, 5, C_TITLE_OFF());
+        c.text(x + 10, y + 5, label, C_TEXT());
     }
     hits.push(Hit { x, y, w, h: 26, a });
     w
@@ -590,10 +628,10 @@ fn big_button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, 
     if primary {
         c.round_rect(x, y, w, 38, 8, settings::accent());
     } else {
-        c.round_rect(x, y, w, 38, 8, C_BORDER);
-        c.round_rect(x + 1, y + 1, w - 2, 36, 7, C_TITLE_OFF);
+        c.round_rect(x, y, w, 38, 8, C_BORDER());
+        c.round_rect(x + 1, y + 1, w - 2, 36, 7, C_TITLE_OFF());
     }
-    c.write(Font::Bold, x + 16, y + 11, label, if primary { rgb(0x0B, 0x10, 0x18) } else { C_TEXT });
+    c.write(Font::Bold, x + 16, y + 11, label, if primary { ink() } else { C_TEXT() });
     hits.push(Hit { x, y, w, h: 38, a });
     w
 }
@@ -636,7 +674,7 @@ fn sentence(c: &mut Canvas, hits: &mut Vec<Hit>, x0: i32, mut y: i32, maxw: i32,
 
 fn heading(c: &mut Canvas, x: i32, y: i32, t: &str) -> i32 {
     c.write(Font::Bold, x, y, t, settings::accent());
-    c.fill(x, y + 19, c.w as i32 - x - 24, 1, C_BORDER);
+    c.fill(x, y + 19, c.w as i32 - x - 24, 1, C_BORDER());
     y + 28
 }
 
@@ -692,9 +730,9 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     // Barra laterale con i luoghi.
-    c.fill(0, 0, 150, h, C_SIDE);
+    c.fill(0, 0, 150, h, C_SIDE());
     let mut y = 12;
     for (i, (name, desc, path)) in PLACES.iter().enumerate() {
         let mounted = vfs::with(|v| match i {
@@ -710,10 +748,10 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
         let active = st.cwd.starts_with(path) && (i > 0 || !st.cwd.starts_with(vfs::TRASH));
         if active {
-            c.round_rect(6, y - 4, 138, 42, 6, blend(C_SIDE, acc, 50));
+            c.round_rect(6, y - 4, 138, 42, 6, blend(C_SIDE(), acc, 50));
         }
-        c.text(16, y, t(name.0, name.1), if active { acc } else { C_TEXT });
-        c.write(Font::Small, 16, y + 18, t(desc.0, desc.1), C_DIM);
+        c.text(16, y, t(name.0, name.1), if active { acc } else { C_TEXT() });
+        c.write(Font::Small, 16, y + 18, t(desc.0, desc.1), C_DIM());
         hits.push(Hit { x: 6, y: y - 4, w: 138, h: 42, a: Action::Place(i as u8) });
         y += 50;
     }
@@ -740,7 +778,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         if d.usb {
             bx += button(c, hits, bx, 8, t("Rimuovi in sicurezza", "Remove safely"), Action::Eject, false) + 12;
         }
-        c.text(bx, 13, &tf!("Disco {}: si può solo leggere.", "{} disk: read only.", d.kind), C_DIM);
+        c.text(bx, 13, &tf!("Disco {}: si può solo leggere.", "{} disk: read only.", d.kind), C_DIM());
     } else {
         bx += button(c, hits, bx, 8, t("+ Cartella", "+ Folder"), Action::NewFolder, false) + 8;
         bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;
@@ -784,8 +822,8 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             put(c, t("Copia", "Copy"), Action::FilePick(false), false);
         }
     }
-    c.text(x0, 44, &gfx::fit(Font::Ui, &st.cwd, rx - x0), C_DIM);
-    c.fill(x0, 68, w - x0 - 12, 1, C_BORDER);
+    c.text(x0, 44, &gfx::fit(Font::Ui, &st.cwd, rx - x0), C_DIM());
+    c.fill(x0, 68, w - x0 - 12, 1, C_BORDER());
     let list_top = 76;
     let list_bottom = h - 28;
     if let Some((name, lines)) = &st.preview {
@@ -795,7 +833,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             if yy > list_bottom - 18 {
                 break;
             }
-            c.text(x0, yy, l, C_TEXT);
+            c.text(x0, yy, l, C_TEXT());
         }
     } else {
         let show_perm = st.cwd.starts_with("/sistema");
@@ -805,12 +843,12 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             let full = list_bottom - list_top;
             let bh = (full * rows as i32 / st.entries.len() as i32).max(24);
             let by = (full - bh) * st.scroll as i32 / (st.entries.len() - rows) as i32;
-            c.round_rect(w - 9, list_top + by, 5, bh, 2, C_BORDER);
+            c.round_rect(w - 9, list_top + by, 5, bh, 2, C_BORDER());
         }
         for (i, e) in st.entries.iter().enumerate().skip(st.scroll).take(rows) {
             let yy = list_top + (i - st.scroll) as i32 * ROW_H;
             if st.selected == Some(i) {
-                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL, acc, 60));
+                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL(), acc, 60));
             }
             if e.is_dir {
                 c.fill(x0, yy + 3, 7, 3, 0xE8C06A);
@@ -818,9 +856,9 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             } else {
                 let (color, _) = orbita::file_look(&e.name);
                 c.round_rect(x0 + 2, yy + 1, 12, 16, 2, color);
-                c.fill(x0 + 5, yy + 6, 6, 1, C_PANEL);
-                c.fill(x0 + 5, yy + 9, 6, 1, C_PANEL);
-                c.fill(x0 + 5, yy + 12, 4, 1, C_PANEL);
+                c.fill(x0 + 5, yy + 6, 6, 1, C_PANEL());
+                c.fill(x0 + 5, yy + 9, 6, 1, C_PANEL());
+                c.fill(x0 + 5, yy + 12, 4, 1, C_PANEL());
             }
             let right = if show_perm {
                 format!("{}   {}   {}", e.perm.clone().unwrap_or_default(), vfs::user_name(e.owner.unwrap_or(0)), if e.is_dir { String::new() } else { human(e.size) })
@@ -830,12 +868,12 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
                 human(e.size)
             };
             let rw = text_width(&right);
-            c.text(w - 16 - rw, yy + 2, &right, C_DIM);
-            c.text(x0 + 24, yy + 2, &gfx::fit(Font::Ui, shown_name(&st.cwd, &e.name), w - x0 - 56 - rw), C_TEXT);
+            c.text(w - 16 - rw, yy + 2, &right, C_DIM());
+            c.text(x0 + 24, yy + 2, &gfx::fit(Font::Ui, shown_name(&st.cwd, &e.name), w - x0 - 56 - rw), C_TEXT());
             hits.push(Hit { x: x0 - 4, y: yy - 2, w: w - x0 - 8, h: ROW_H, a: Action::Row(i) });
         }
         if st.entries.is_empty() {
-            c.text(x0, list_top, if st.cwd == "/rete" { t("Nessun computer: premi Cerca, oppure Aggiungi per scriverne il nome o l'indirizzo.", "No computers: press Find, or Add to type a name or address.") } else { t("Questa cartella è vuota.", "This folder is empty.") }, C_DIM);
+            c.text(x0, list_top, if st.cwd == "/rete" { t("Nessun computer: premi Cerca, oppure Aggiungi per scriverne il nome o l'indirizzo.", "No computers: press Find, or Add to type a name or address.") } else { t("Questa cartella è vuota.", "This folder is empty.") }, C_DIM());
         }
     }
     if let Some(a) = &st.ask {
@@ -849,29 +887,29 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         let (bw, bx, by) = ((w - x0 - 40).min(460), x0 + 8, list_top + 16);
         hits.clear();
         hits.push(Hit { x: 0, y: 0, w, h, a: Action::AskField(a.field) });
-        c.round_rect(bx - 1, by - 1, bw + 2, bh + 2, 8, C_BORDER);
-        c.round_rect(bx, by, bw, bh, 8, C_SIDE);
+        c.round_rect(bx - 1, by - 1, bw + 2, bh + 2, 8, C_BORDER());
+        c.round_rect(bx, by, bw, bh, 8, C_SIDE());
         c.text(bx + 14, by + 10, title, acc);
         for (i, l) in labels.iter().enumerate() {
             let fy = by + 36 + i as i32 * 34;
-            c.text(bx + 14, fy + 5, l, C_DIM);
+            c.text(bx + 14, fy + 5, l, C_DIM());
             let fx = bx + 178;
-            c.round_rect(fx, fy, bw - 192, 28, 4, if a.field == i { acc } else { C_BORDER });
-            c.round_rect(fx + 1, fy + 1, bw - 194, 26, 4, C_PANEL);
+            c.round_rect(fx, fy, bw - 192, 28, 4, if a.field == i { acc } else { C_BORDER() });
+            c.round_rect(fx + 1, fy + 1, bw - 194, 26, 4, C_PANEL());
             let t: String = if a.what == AskKind::Login && i == 1 { a.text[1].chars().map(|_| '•').collect() } else { a.text[i].clone() };
-            let end = c.text(fx + 7, fy + 5, gfx::fit_tail(&t, bw - 212), C_TEXT);
+            let end = c.text(fx + 7, fy + 5, gfx::fit_tail(&t, bw - 212), C_TEXT());
             if a.field == i {
-                c.fill(fx + 8 + end, fy + 5, 1, 17, C_TEXT);
+                c.fill(fx + 8 + end, fy + 5, 1, 17, C_TEXT());
             }
             hits.push(Hit { x: fx, y: fy, w: bw - 192, h: 28, a: Action::AskField(i) });
         }
         let bw2 = button(c, hits, bx + 14, by + bh - 38, t("Conferma", "OK"), Action::AskOk, true);
         button(c, hits, bx + 22 + bw2, by + bh - 38, t("Annulla", "Cancel"), Action::AskCancel, false);
     }
-    c.fill(150, h - 26, w - 150, 1, C_BORDER);
+    c.fill(150, h - 26, w - 150, 1, C_BORDER());
     let (status, col) = match crate::copia::progress() {
         Some(p) => (p, settings::accent()),
-        None if st.message.0.is_empty() => (orbita::count_text(st.entries.len()), C_DIM),
+        None if st.message.0.is_empty() => (orbita::count_text(st.entries.len()), C_DIM()),
         None => st.message.clone(),
     };
     c.text(x0, h - 21, &gfx::fit(Font::Ui, &status, w - x0 - 12), col);
@@ -879,7 +917,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
 
 fn draw_processes(c: &mut Canvas) {
     let (w, h) = (c.w as i32, c.h as i32);
-    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, w, h, C_PANEL());
     let right = |c: &mut Canvas, x: i32, y: i32, s: &str, col: u32| {
         c.text(x - text_width(s), y, s, col);
     };
@@ -889,19 +927,19 @@ fn draw_processes(c: &mut Canvas) {
     c.text(w - 310, 10, t("Stato", "State"), acc);
     right(c, w - 120, 10, "CPU", acc);
     right(c, w - 18, 10, t("Memoria", "Memory"), acc);
-    c.fill(16, 32, w - 32, 1, C_BORDER);
+    c.fill(16, 32, w - 32, 1, C_BORDER());
     let mut l = process::list();
     l.sort_by(|a, b| b.cpu_ms.cmp(&a.cpu_ms));
     for (i, p) in l.iter().take(((h - 74) / 20).max(1) as usize).enumerate() {
         let y = 40 + i as i32 * 20;
-        right(c, 56, y, &format!("{}", p.pid), C_DIM);
-        c.text(76, y, &gfx::fit(Font::Ui, &p.name, w - 400), C_TEXT);
-        c.text(w - 310, y, &err(&format!("{}", p.state)), C_DIM);
-        right(c, w - 120, y, &format!("{}.{} s", p.cpu_ms / 1000, p.cpu_ms / 100 % 10), C_TEXT);
-        right(c, w - 18, y, &format!("{} MB", p.mem_kb / 1024), C_TEXT);
+        right(c, 56, y, &format!("{}", p.pid), C_DIM());
+        c.text(76, y, &gfx::fit(Font::Ui, &p.name, w - 400), C_TEXT());
+        c.text(w - 310, y, &err(&format!("{}", p.state)), C_DIM());
+        right(c, w - 120, y, &format!("{}.{} s", p.cpu_ms / 1000, p.cpu_ms / 100 % 10), C_TEXT());
+        right(c, w - 18, y, &format!("{} MB", p.mem_kb / 1024), C_TEXT());
     }
     let foot = tf!("Processi: {}. Acceso da {} minuti.", "Processes: {}. On for {} minutes.", l.len(), interrupts::uptime_ms() / 60_000);
-    c.text(16, h - 26, &foot, C_DIM);
+    c.text(16, h - 26, &foot, C_DIM());
 }
 
 const CURSOR: [&str; 19] = [
@@ -1023,55 +1061,41 @@ fn cursor_image(shape: u32) -> ([u32; 24], [u32; 24]) {
 }
 
 impl Gui {
-    fn dock_items(&self) -> Vec<DockItem> {
-        let item = |what, label: String| DockItem { x: 0, y: 0, w: 0, h: 44, what, label };
-        let win = |k: Kind| item(Dock::Window(self.index_of(k)), orbita::title(k));
-        let mut v = alloc::vec![item(Dock::Orbita, String::new()), win(Kind::Files)];
-        let apps: Vec<usize> = (0..self.windows.len())
+    /// Il pulsante Orbita, solo in basso a sinistra.
+    fn orb(&self) -> (i32, i32) {
+        (14, self.fb.h as i32 - DOCK_H + 3)
+    }
+    fn on_orb(&self) -> bool {
+        let (x, y) = self.orb();
+        (x..x + ORB).contains(&self.mx) && (y..y + ORB).contains(&self.my)
+    }
+
+    /// Le finestre da elencare in Orbita, dalla piu' recente.
+    fn open_windows(&self) -> Vec<usize> {
+        self.order
+            .iter()
+            .rev()
+            .copied()
             .filter(|&i| {
                 let w = &self.windows[i];
-                w.is_app() && w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent)
+                if w.is_app() {
+                    return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
+                }
+                w.visible && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Hello | Kind::Login | Kind::Dialog)
             })
-            .collect();
-        v.push(win(Kind::Shop));
-        v.push(win(Kind::Terminal));
-        v.push(win(Kind::Custom));
-        v.push(item(Dock::Window(self.index_of(Kind::Update)), t("Aggiorna", "Update").into()));
-        // Le altre finestre del sistema compaiono solo quando sono aperte.
-        for k in [Kind::Panel, Kind::Browser, Kind::Processes, Kind::Feedback, Kind::Notes, Kind::Calc, Kind::Calendar] {
-            if self.windows[self.index_of(k)].mapped && self.windows[self.index_of(k)].visible {
-                v.push(win(k));
-            }
+            .collect()
+    }
+
+    /// Riporta davanti una finestra aperta, anche se ridotta.
+    fn bring(&mut self, i: usize) {
+        if finestre::mine(self.windows[i].xid) && !self.windows[i].visible {
+            finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
         }
-        v.extend(apps.iter().map(|&i| item(Dock::Window(i), self.windows[i].title.clone())));
-        let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
-        if SETTINGS.lock().bar == 1 {
-            // In verticale: i pulsanti si stringono se sono tanti.
-            let n = v.len() as i32;
-            let room = sh - TOPBAR - 30;
-            let bh = ((room - 6 * (n - 1)) / n).clamp(20, 44);
-            let mut y = TOPBAR + (room + 30 - n * (bh + 6) + 6) / 2;
-            for d in v.iter_mut() {
-                (d.x, d.y, d.w, d.h) = (12, y, DOCK_W - 20, bh);
-                y += bh + 6;
-            }
-            return v;
-        }
-        for d in v.iter_mut() {
-            d.w = if d.what == Dock::Orbita { 52 } else { (text_width(&d.label) + 28).min(170) };
-        }
-        let room = sw - 60 - 6 * (v.len() as i32 - 1);
-        let total: i32 = v.iter().map(|d| d.w).sum();
-        let mut x = 30;
-        for d in v.iter_mut() {
-            if total > room {
-                d.w = (d.w * room / total).max(24);
-            }
-            d.x = x;
-            d.y = if SETTINGS.lock().bar == 2 { TOPBAR + 10 } else { sh - DOCK_H + 6 };
-            x += d.w + 6;
-        }
-        v
+        self.windows[i].visible = true;
+        self.windows[i].stale = true;
+        self.raise(i);
+        self.sync_focus();
+        DIRTY.store(true, Ordering::Release);
     }
 
     /// Mostra una finestra del sistema e la porta davanti.
@@ -1104,7 +1128,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
-            if w.kind == Kind::Orbita || w.xid != 0 && (!w.frame() || !w.visible) {
+            if matches!(w.kind, Kind::Orbita | Kind::Net) || w.xid != 0 && (!w.frame() || !w.visible) {
                 continue;
             }
             let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
@@ -1627,8 +1651,9 @@ impl Gui {
         }
         let w = &self.windows;
         self.order.sort_by_key(|&k| match w[k].kind {
-            Kind::Login => 3,
-            Kind::Dialog => 2,
+            Kind::Login => 4,
+            Kind::Dialog => 3,
+            Kind::Orbita | Kind::Net => 2,
             _ => (w[k].flags & F_OVERRIDE != 0) as u8,
         });
     }
@@ -1659,10 +1684,10 @@ impl Gui {
             }
             AskKind::Find => {
                 crate::cerca::start(&self.files.cwd, &t);
-                self.files.message = (tf!("Cerco '{t}'…", "Searching for '{t}'…"), C_DIM);
+                self.files.message = (tf!("Cerco '{t}'…", "Searching for '{t}'…"), C_DIM());
             }
             AskKind::AddHost => {
-                self.files.message = (tf!("Cerco {t}...", "Looking for {t}..."), C_DIM);
+                self.files.message = (tf!("Cerco {t}...", "Looking for {t}..."), C_DIM());
                 crate::smb::add(&t);
             }
             AskKind::Login => {
@@ -1716,7 +1741,7 @@ impl Gui {
                 if e == crate::smb::NEED_LOGIN {
                     self.ask(AskKind::Login, "");
                 }
-                self.files.message = (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", cwd, err(e)), C_ERR);
+                self.files.message = (tf!("Impossibile aprire {}: {}", "Cannot open {}: {}", cwd, err(e)), C_ERR());
             }
         }
         self.files.selected = None;
@@ -1730,8 +1755,8 @@ impl Gui {
 
     fn files_msg(&mut self, r: Result<String, &'static str>) {
         self.files.message = match r {
-            Ok(m) => (m, C_OK),
-            Err(e) => (tf!("Non riuscito: {}", "Failed: {}", err(&e)), C_ERR),
+            Ok(m) => (m, C_OK()),
+            Err(e) => (tf!("Non riuscito: {}", "Failed: {}", err(&e)), C_ERR()),
         };
     }
 
@@ -1749,13 +1774,14 @@ impl Gui {
         let now = interrupts::uptime_ms();
         match a {
             Action::Nothing => {}
-            Action::Accent(_) | Action::Wallpaper(_) | Action::Bar(_) | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
+            Action::Accent(_) | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
                         Action::Accent(i) => s.accent = i,
                         Action::Wallpaper(i) => s.wallpaper = i,
-                        Action::Bar(i) => s.bar = i,
+                        Action::Lettering(i) => s.lettering = i,
+                        Action::Theme(l) => settings::LIGHT.store(l, Ordering::Relaxed),
                         Action::MouseSpeed => s.mouse_speed = (s.mouse_speed + 1) % settings::SPEEDS.len(),
                         Action::Keyboard => {
                             s.keyboard = (s.keyboard + 1) % settings::KEYBOARDS.len();
@@ -1771,11 +1797,10 @@ impl Gui {
                         // Ancora nessuna immagine: si sceglie in Esplora.
                         SETTINGS.lock().wallpaper = 0;
                         self.go_to("/dati/Immagini");
-                        self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN);
+                        self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN());
                         self.show(Kind::Files);
                     }
-                    Action::Wallpaper(_) => self.jobs.wallpaper = true,
-                    Action::Bar(_) => self.bars_moved(),
+                    Action::Wallpaper(_) | Action::Lettering(_) => self.jobs.wallpaper = true,
                     Action::Language(_) => {
                         for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
                             w.title = orbita::title(w.kind);
@@ -1795,9 +1820,43 @@ impl Gui {
                 self.windows[i].visible = false; // il fuoco lo sistema `show`
                 self.show(k);
             }
+            Action::Folder(p) => {
+                self.go_to(p);
+                self.show(Kind::Files);
+            }
             Action::Page(p) => {
                 self.browser.pending = Some((p.into(), true));
                 self.show(Kind::Browser);
+            }
+            Action::NetBrowse => {
+                self.close_net();
+                self.go_to("/rete");
+                self.show(Kind::Files);
+            }
+            Action::NetSettings => {
+                self.close_net();
+                self.panel_section(pannello::NETWORK);
+                self.show(Kind::Panel);
+            }
+            Action::HelloTry | Action::HelloInstall => {
+                let i = self.index_of(Kind::Hello);
+                self.windows[i].visible = false;
+                if a == Action::HelloInstall {
+                    self.panel_section(pannello::DISKS);
+                    self.show(Kind::Panel);
+                }
+            }
+            Action::OrbOpen(i) => {
+                self.close_orbita();
+                if self.windows.get(i).is_some_and(|w| w.visible || w.mapped) {
+                    self.bring(i);
+                }
+            }
+            Action::OrbShut(i) => {
+                if i < self.windows.len() {
+                    self.close(i);
+                }
+                self.stale(Kind::Orbita);
             }
             Action::OrbItem(i) => self.orbita_run(i),
             Action::OrbFavorite(i) => self.orbita_favorite(i),
@@ -1826,9 +1885,9 @@ impl Gui {
                 Some(e) => {
                     let m = if cut { tf!("'{}' è pronto da spostare: apri la cartella di arrivo e premi Incolla.", "'{}' is ready to move: open the destination folder and press Paste.", e.name) } else { tf!("'{}' è copiato: apri la cartella di arrivo e premi Incolla.", "'{}' is copied: open the destination folder and press Paste.", e.name) };
                     self.files.held = (alloc::vec![vfs::join(&self.files.cwd, &e.name)], cut);
-                    self.files.message = (m, C_DIM);
+                    self.files.message = (m, C_DIM());
                 }
-                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN),
+                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
             },
             Action::FilePaste => {
                 let (l, cut) = self.files.held.clone();
@@ -1841,14 +1900,14 @@ impl Gui {
             Action::FileStop => {
                 crate::copia::cancel();
                 self.files_refresh();
-                self.files.message = (String::from(t("Copia interrotta.", "Copy stopped.")), C_WARN);
+                self.files.message = (String::from(t("Copia interrotta.", "Copy stopped.")), C_WARN());
             }
             Action::Eject => {
                 if let Some(d) = outside(&self.files.cwd) {
                     self.files.preview = None;
                     self.files.message = match crate::esterni::eject(&d.name) {
-                        Ok(()) => (tf!("Ora puoi staccare {}.", "You can now unplug {}.", d.name), C_OK),
-                        Err(e) => (String::from(crate::lingua::err(e)), C_ERR),
+                        Ok(()) => (tf!("Ora puoi staccare {}.", "You can now unplug {}.", d.name), C_OK()),
+                        Err(e) => (String::from(crate::lingua::err(e)), C_ERR()),
                     };
                     let m = self.files.message.clone();
                     self.go_to(if crate::esterni::any() { "/esterni" } else { "/dati" });
@@ -1858,7 +1917,7 @@ impl Gui {
             Action::FileFind => self.ask(AskKind::Find, ""),
             Action::FilePrint => {
                 if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
-                    self.files.message = (tf!("Mando '{}' alla stampante…", "Sending '{}' to the printer…", e.name), C_DIM);
+                    self.files.message = (tf!("Mando '{}' alla stampante…", "Sending '{}' to the printer…", e.name), C_DIM());
                     crate::servizi::push(crate::servizi::Job::Print(crate::stampa::What::File(vfs::join(&self.files.cwd, &e.name))));
                 }
             }
@@ -1867,7 +1926,7 @@ impl Gui {
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
             Action::Up if self.files.searched => {
-                self.files.message = (String::new(), C_DIM);
+                self.files.message = (String::new(), C_DIM());
                 self.files_refresh();
             }
             Action::Up => {
@@ -1875,19 +1934,19 @@ impl Gui {
                 let p = vfs::parent(&self.files.cwd);
                 self.files.ask = None;
                 self.files.cwd = p;
-                self.files.message = (String::new(), C_DIM);
+                self.files.message = (String::new(), C_DIM());
                 self.files_refresh();
             }
             Action::ClosePreview => self.files.preview = None,
             Action::NetSearch => {
-                self.files.message = (String::from(t("Cerco i computer della rete...", "Looking for computers on the network...")), C_DIM);
+                self.files.message = (String::from(t("Cerco i computer della rete...", "Looking for computers on the network...")), C_DIM());
                 crate::smb::search();
             }
             Action::NetAdd => self.ask(AskKind::AddHost, ""),
             Action::NetLogin => self.ask(AskKind::Login, ""),
             Action::Rename => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
                 Some(n) => self.ask(AskKind::Rename, &n),
-                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN),
+                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
             },
             Action::AskField(i) => {
                 if let Some(a) = &mut self.files.ask {
@@ -1919,7 +1978,7 @@ impl Gui {
                         }
                         return;
                     }
-                    self.browser.status = (tf!("Apro {u}", "Opening {u}"), C_DIM);
+                    self.browser.status = (tf!("Apro {u}", "Opening {u}"), C_DIM());
                     self.browser.pending = Some((u, true));
                 }
             }
@@ -1955,7 +2014,7 @@ impl Gui {
                     self.files_refresh();
                     self.files_msg(r);
                 } else {
-                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN);
+                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN());
                 }
             }
             Action::Untrash => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
@@ -1964,7 +2023,7 @@ impl Gui {
                     self.files_refresh();
                     self.files_msg(r);
                 }
-                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN),
+                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
             },
             Action::EmptyTrash => {
                 let r = vfs::with(|v| v.list(vfs::TRASH)?.iter().try_for_each(|e| v.remove(&vfs::join(vfs::TRASH, &e.name))));
@@ -2000,14 +2059,14 @@ impl Gui {
                     self.files.selected = sel;
                     self.files_msg(r);
                 } else {
-                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN);
+                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN());
                 }
             }
             Action::Row(i) => {
                 let double = self.files.last_click.0 == i && now - self.files.last_click.1 < 500;
                 self.files.last_click = (i, now);
                 self.files.selected = Some(i);
-                self.files.message = (String::new(), C_DIM);
+                self.files.message = (String::new(), C_DIM());
                 if double {
                     self.open_entry(i);
                 }
@@ -2042,7 +2101,7 @@ impl Gui {
             } else if text_like(&lower) && e.size <= blocco::MAX {
                 self.note_open(&path);
             } else if e.size > 32 << 20 {
-                self.files.message = (tf!("'{}' è grande ({}) e di un tipo che non so aprire.", "'{}' is large ({}) and of a type I cannot open.", e.name, human(e.size)), C_WARN);
+                self.files.message = (tf!("'{}' è grande ({}) e di un tipo che non so aprire.", "'{}' is large ({}) and of a type I cannot open.", e.name, human(e.size)), C_WARN());
             } else {
                 let name = e.name.clone();
                 match vfs::with(|v| v.read(&path)) {
@@ -2062,7 +2121,7 @@ impl Gui {
                         };
                         self.files.preview = Some((name, lines));
                     }
-                    Err(e) => self.files.message = (tf!("Impossibile aprire '{}': {}", "Cannot open '{}': {}", name, err(e)), C_ERR),
+                    Err(e) => self.files.message = (tf!("Impossibile aprire '{}': {}", "Cannot open '{}': {}", name, err(e)), C_ERR()),
                 }
             }
         }
@@ -2073,7 +2132,7 @@ impl Gui {
         self.files.cwd = path.into();
         self.files.ask = None;
         self.files.preview = None;
-        self.files.message = (String::new(), C_DIM);
+        self.files.message = (String::new(), C_DIM());
         self.files_refresh();
     }
 
@@ -2157,7 +2216,7 @@ impl Gui {
         self.buttons = (ev.left, ev.middle, ev.right);
         let pressed = ev.left && !old.0;
         let released = !ev.left && old.0;
-        let hover = self.dock_items().iter().position(|d| self.in_dock(d)).unwrap_or(usize::MAX);
+        let hover = self.on_orb();
         if hover != self.hover {
             self.hover = hover;
             DIRTY.store(true, Ordering::Release);
@@ -2215,15 +2274,18 @@ impl Gui {
             self.drag = None;
         }
 
-        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover != usize::MAX);
+        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover);
         let over = if bars && self.window_at(self.mx, self.my).map(|i| self.windows[i].flags & F_OVERRIDE == 0).unwrap_or(true) { None } else { self.window_at(self.mx, self.my) };
         let inside = over.filter(|&i| {
             let win = &self.windows[i];
             let (cx, cy) = win.origin();
             win.is_app() && self.mx >= cx && self.my >= cy && self.mx < cx + win.cw && self.my < cy + win.ch
         });
-        if pressed && over != Some(self.index_of(Kind::Orbita)) && self.dock_items().get(self.hover).map(|d| d.what) != Some(Dock::Orbita) {
+        if pressed && over != Some(self.index_of(Kind::Orbita)) && !self.hover {
             self.close_orbita();
+        }
+        if pressed && over != Some(self.index_of(Kind::Net)) && !(self.my < TOPBAR && self.on_net()) {
+            self.close_net();
         }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
@@ -2289,40 +2351,28 @@ impl Gui {
         if bars {
             // Un clic fuori chiude i menu aperti delle applicazioni.
             self.dismiss();
-            if self.my < TOPBAR && (self.net_at.0..self.net_at.0 + self.net_at.1).contains(&self.mx) {
-                self.panel_section(pannello::NETWORK);
+            if self.my < TOPBAR && self.on_net() {
+                return self.toggle_net();
+            }
+            if self.my < TOPBAR && (self.sound_at..self.sound_at + 30).contains(&self.mx) {
+                self.panel_section(pannello::SOUND);
                 return self.show(Kind::Panel);
+            }
+            if self.my < TOPBAR && (self.lang_at..self.lang_at + 30).contains(&self.mx) {
+                return self.act(Action::Language(!crate::lingua::en()));
             }
             if self.my < TOPBAR && self.mx >= self.clock_at {
                 return self.show(Kind::Calendar);
             }
-            if let Some(d) = self.dock_items().into_iter().find(|d| self.in_dock(d)) {
-                let i = match d.what {
-                    Dock::Orbita => return self.toggle_orbita(),
-                    Dock::Window(i) => i,
-                };
-                if self.windows[i].xid == 0 && !self.windows[i].visible {
-                    let k = self.windows[i].kind;
-                    return self.show(k);
-                }
-                if self.windows[i].visible && self.top() == Some(i) {
-                    self.minimize(i);
-                } else {
-                    if finestre::mine(self.windows[i].xid) && !self.windows[i].visible {
-                        finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
-                    }
-                    self.windows[i].visible = true;
-                    self.windows[i].stale = true;
-                    self.raise(i);
-                }
-                self.sync_focus();
+            if self.hover {
+                self.toggle_orbita();
             }
             return;
         }
         let Some(i) = over else {
             self.dismiss();
             if let Some(d) = self.desktop_icons().iter().find(|d| (d.0..d.0 + 84).contains(&self.mx) && (d.1..d.1 + 84).contains(&self.my)) {
-                self.act(Action::Page(d.3));
+                self.act(d.4);
             }
             return;
         };
@@ -2375,8 +2425,8 @@ impl Gui {
         }
     }
 
-    fn in_dock(&self, d: &DockItem) -> bool {
-        self.mx >= d.x && self.mx < d.x + d.w && self.my >= d.y && self.my < d.y + d.h
+    fn on_net(&self) -> bool {
+        (self.net_at.0 - 34..self.net_at.0 + self.net_at.1 + 8).contains(&self.mx)
     }
 
     /// Se un'applicazione ha un menu aperto, un clic altrove deve chiuderlo.
@@ -2414,7 +2464,12 @@ impl Gui {
                 Kind::Panel => pannello::draw(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
                 Kind::Processes => draw_processes(&mut self.windows[i].content),
-                Kind::Orbita => orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita),
+                Kind::Orbita => {
+                    let open: Vec<_> = self.open_windows().into_iter().map(|i| (i, self.windows[i].title.clone())).collect();
+                    orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita, &open)
+                }
+                Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio()),
+                Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
                 Kind::Custom => personalizza::draw(&mut self.windows[i].content, &mut hits, &self.thumbs),
                 Kind::Update => aggiorna::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Browser => draw_browser(&mut self.windows[i].content, &mut hits, &self.browser),
@@ -2434,35 +2489,31 @@ impl Gui {
     fn draw_window(back: &mut Canvas, win: &Window, focused: bool) {
         let (x, y, w, h) = (win.x, win.y, win.w(), win.h());
         if win.frame() {
-            // L'ombra si vede solo a destra e in basso: sotto la finestra non serve.
-            back.fill_alpha(x + w - 8, y + 8, 14, h - 16, 0, 70);
-            back.fill_alpha(x + 6, y + h - 8, w, 16, 0, 70);
-            back.round_rect(x, y, w, h, 8, C_BORDER);
-            let tc = if focused { C_TITLE_ON } else { C_TITLE_OFF };
+            back.shadow(x, y + 5, w, h, if focused { 18 } else { 11 }, if settings::light() { 60 } else { 110 });
+            back.round_rect(x, y, w, h, 8, C_BORDER());
+            let tc = if focused { C_TITLE_ON() } else { C_TITLE_OFF() };
             back.round_rect(x + 1, y + 1, w - 2, TITLE, 7, tc);
             back.fill(x + 1, y + TITLE - 6, w - 2, 6, tc);
             if focused {
                 back.fill(x + 12, y + TITLE - 2, 28, 2, settings::accent());
             }
             let title = gfx::fit(Font::Ui, &win.title, (w - if win.is_app() { 170 } else { 90 }).max(20));
-            back.text(x + (w - text_width(&title)) / 2, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT } else { C_DIM });
-            let mut dot = |(cx, cy): (i32, i32), col: u32| back.circle(cx * 4, cy * 4, 25, 0, if focused { col } else { C_BORDER });
-            dot(win.close_center(), C_CLOSE);
+            back.text(x + (w - text_width(&title)) / 2, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT() } else { C_DIM() });
+            let mut dot = |(cx, cy): (i32, i32), col: u32| back.circle(cx * 4, cy * 4, 25, 0, if focused { col } else { C_BORDER() });
+            dot(win.close_center(), C_CLOSE());
             if win.is_app() {
                 if win.flags & F_NOMIN == 0 {
-                    dot(win.min_center(), C_WARN);
+                    dot(win.min_center(), C_WARN());
                 }
                 if win.flags & (F_FIXED | F_NOMAX) == 0 {
-                    dot(win.max_center(), C_OK);
+                    dot(win.max_center(), C_OK());
                 }
             }
         }
         let (cx, cy) = win.origin();
-        if win.kind == Kind::Orbita {
-            for k in (4..=20).step_by(4) {
-                back.fill_alpha(x - k / 2, y + 6 - k / 4, w + k, h + k / 2, 0, 18);
-            }
-            back.round_rect(x - 1, y - 1, w + 2, h + 2, 14, C_BORDER);
+        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Hello) {
+            back.shadow(x, y + 6, w, h, 20, if settings::light() { 70 } else { 130 });
+            back.round_rect(x - 1, y - 1, w + 2, h + 2, 14, C_BORDER());
             back.blit_round(&win.content, x, y, 13);
             return;
         }
@@ -2507,7 +2558,7 @@ impl Gui {
         }
         for &i in &self.order {
             let win = &self.windows[i];
-            let hit = win.x - 12 < r.2 && win.y < r.3 && win.x + win.w() + 12 > r.0 && win.y + win.h() + 16 > r.1;
+            let hit = win.x - 20 < r.2 && win.y - 14 < r.3 && win.x + win.w() + 20 > r.0 && win.y + win.h() + 26 > r.1;
             if win.visible && hit && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
                 Self::draw_window(&mut self.back, win, Some(i) == top);
             }
@@ -2572,21 +2623,34 @@ impl Gui {
     }
 
     /// Le icone sul desktop: posizione e nome.
-    fn desktop_icons(&self) -> [(i32, i32, &'static str, &'static str); 2] {
+    fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 4] {
         // A destra: le finestre si aprono a sinistra e le coprirebbero.
-        let (x, top) = (self.fb.w as i32 - 104, settings::bars().1);
-        [(x, top + 18, "Manuale", "about:manuale"), (x, top + 110, "Manual", "about:manual")]
+        let (x, top) = (self.fb.w as i32 - 104, settings::bars().1 + 18);
+        let at = |i: i32, name, icon, a| (x, top + i * 92, name, icon, a);
+        [
+            at(0, "Manuale", gfx::Icon::Book, Action::Page("about:manuale")), at(1, "Manual", gfx::Icon::Book, Action::Page("about:manual")),
+            at(2, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(3, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),
+        ]
     }
 
     fn draw_desktop(&mut self) {
-        for (x, y, name, page) in self.desktop_icons() {
+        let acc = settings::accent();
+        for (x, y, name, icon, _) in self.desktop_icons() {
             let over = self.window_at(self.mx, self.my).is_none() && self.mx >= x && self.mx < x + 84 && self.my >= y && self.my < y + 84;
-            self.back.round_rect(x, y, 84, 84, 10, if over { C_TITLE_ON } else { C_TOP });
-            self.back.circle((x + 42) * 4, (y + 32) * 4, 22 * 4, 0, settings::accent());
-            self.back.icon(gfx::Icon::Book, x + 30, y + 20, 0x0B1018);
-            self.back.write(Font::Small, x + 42 - gfx::width(Font::Small, name) / 2, y + 62, name, C_TEXT);
-            // La lingua, per chi non riconosce la parola.
-            self.back.write(Font::Small, x + 64, y + 4, if page == "about:manuale" { "IT" } else { "EN" }, C_DIM);
+            self.back.round_rect(x + 17, y, 50, 50, 12, C_BORDER());
+            self.back.round_rect(x + 18, y + 1, 48, 48, 11, if over { C_TITLE_ON() } else { C_TOP() });
+            self.back.icon(icon, x + 30, y + 13, acc);
+            // Il nome sta sullo sfondo: scuro sul chiaro, altrimenti bianco con un'ombra.
+            let nx = x + 42 - width(Font::Ui, name) / 2;
+            let p = self.wallpaper.px[(y + 64).clamp(0, self.wallpaper.h as i32 - 1) as usize * self.wallpaper.w + x as usize + 42];
+            if (p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255) > 640 {
+                self.back.text(nx, y + 56, name, 0x14233A);
+                continue;
+            }
+            for (dx, dy) in [(1, 1), (0, 1), (1, 2), (-1, 1), (0, 2)] {
+                self.back.text(nx + dx, y + 56 + dy, name, 0x0A1424);
+            }
+            self.back.text(nx, y + 56, name, 0xFFFFFF);
         }
     }
 
@@ -2594,67 +2658,70 @@ impl Gui {
         let w = self.fb.w as i32;
         let acc = settings::accent();
         if r.1 < TOPBAR {
-            self.back.fill(0, 0, w, TOPBAR, C_TOP);
-            let mut x = 12 + self.back.write(Font::Bold, 12, 6, "Universal OS", acc) + 6;
-            x += self.back.text(x, 6, &format!("by wolmuti - {}", crate::pagine::tag()), C_DIM) + 14;
+            self.back.fill(0, 0, w, TOPBAR, C_TOP());
+            self.back.fill(0, TOPBAR - 1, w, 1, C_BORDER());
+            let mut x = 14 + self.back.write(Font::Bold, 14, 6, "Universal OS", acc) + 6;
+            x += self.back.text(x, 6, &format!("by wolmuti - {}", crate::pagine::tag()), C_DIM()) + 14;
             let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
             if admin {
-                x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN) + 14;
+                x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN()) + 14;
             } else if !installed {
-                x += self.back.text(x, 6, t("in prova, non installato", "trial, not installed"), C_DIM) + 14;
+                x += self.back.text(x, 6, t("in prova, non installato", "trial, not installed"), C_DIM()) + 14;
             }
             let clock = if SETTINGS.lock().real_clock {
                 let d = crate::time::now_local();
-                format!("{:02}/{:02}/{}  {:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute)
+                format!("{}  {:02}:{:02}", orbita::day(), d.hour, d.minute)
             } else {
                 let ms = interrupts::uptime_ms();
                 tf!("acceso da {:02}:{:02}:{:02}", "on for {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
             };
-            let cw = text_width(&clock);
-            self.back.text(w - cw - 12, 6, &clock, C_TEXT);
-            self.clock_at = w - cw - 20;
-            // La rete: un clic apre la sua pagina del pannello.
+            let mut e = w - text_width(&clock) - 14;
+            self.back.text(e, 6, &clock, C_TEXT());
+            self.clock_at = e - 8;
+            let lang = if crate::lingua::en() { "EN" } else { "IT" };
+            e -= 20 + text_width(lang);
+            self.back.text(e, 6, lang, C_TEXT());
+            self.lang_at = e - 7;
+            e -= 38;
+            self.back.icon(gfx::Icon::Sound, e, 2, C_TEXT());
+            self.sound_at = e - 3;
+            // La rete: un clic apre il suo menu.
             let (label, ok) = pannello::net_label();
             let nw = text_width(&label);
-            let nx = w - cw - 24 - nw;
-            self.back.text(nx, 6, &label, if ok { C_OK } else { C_WARN });
-            self.net_at = (nx, nw);
-            let cw = cw + nw + 12;
-            let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM) };
+            e -= 16 + nw;
+            self.net_at = (e, nw);
+            if self.windows[self.index_of(Kind::Net)].visible || self.my < TOPBAR && self.on_net() {
+                self.back.round_rect(e - 34, 2, nw + 42, TOPBAR - 5, 6, C_TITLE_ON());
+            }
+            self.back.text(e, 6, &label, if ok { C_TEXT() } else { C_WARN() });
+            self.back.icon(gfx::Icon::Cable, e - 28, 2, if ok { C_TEXT() } else { C_WARN() });
+            e -= 48;
+            let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN()) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM()) };
             // Al centro, ma senza coprire quello che c'e' ai lati.
-            let room = w - cw - 24 - x;
-            let info = gfx::fit(Font::Ui, info, room.max(40));
+            let info = gfx::fit(Font::Ui, info, (e - x).max(40));
             let iw = text_width(&info);
-            self.back.text((w / 2 - iw / 2).min(w - cw - 24 - iw).max(x), 6, &info, col);
+            self.back.text((w / 2 - iw / 2).min(e - iw).max(x), 6, &info, col);
         }
-        let items = self.dock_items();
-        let (first, last) = (&items[0], &items[items.len() - 1]);
-        let (dx, dy, dr, db) = (first.x - 6, first.y - 6, last.x + last.w + 6, last.y + last.h + 6);
-        if dx >= r.2 || dy >= r.3 || dr <= r.0 || db <= r.1 {
+        let (x, y) = self.orb();
+        if x - 8 >= r.2 || y - 8 >= r.3 || x + ORB + 8 <= r.0 || y + ORB + 8 <= r.1 {
             return;
         }
-        self.back.round_rect(dx, dy, dr - dx, db - dy, 12, C_TOP);
-        let top = self.top();
-        for (k, d) in items.iter().enumerate() {
-            if d.what == Dock::Orbita {
-                self.back.round_rect(d.x, d.y, d.w, d.h, 8, acc);
-                let (cx, cy) = ((d.x + d.w / 2) * 4, (d.y + d.h / 2) * 4);
-                let s = d.h.min(44);
-                self.back.circle(cx, cy, s, 8 * s / 44, 0x0B1018);
-                self.back.circle(cx, cy, 16 * s / 44, 0, 0x0B1018);
-                self.back.circle(cx + 32 * s / 44, cy - 30 * s / 44, 12 * s / 44, 0, 0x0B1018);
-                continue;
-            }
-            let win = if let Dock::Window(i) = d.what { Some(i) } else { None };
-            let open = win.is_some_and(|i| self.windows[i].visible);
-            if self.hover == k || win.is_some() && win == top {
-                self.back.round_rect(d.x, d.y, d.w, d.h, 8, if self.hover == k { C_TITLE_ON } else { C_TITLE_OFF });
-            }
-            let label = gfx::fit(Font::Ui, &d.label, d.w - 12);
-            self.back.text(d.x + (d.w - text_width(&label)) / 2, d.y + (d.h - 18) / 2, &label, if open || self.hover == k { C_TEXT } else { C_DIM });
-            if open && d.h > 30 {
-                self.back.round_rect(d.x + d.w / 2 - 9, d.y + d.h - 6, 18, 3, 1, acc);
-            }
+        let open = self.windows[self.index_of(Kind::Orbita)].visible;
+        self.back.shadow(x, y + 3, ORB, ORB, 8, if settings::light() { 60 } else { 110 });
+        let edge = if open { 2 } else { 1 };
+        self.back.round_rect(x, y, ORB, ORB, 14, if open || self.hover { acc } else { C_BORDER() });
+        self.back.round_rect(x + edge, y + edge, ORB - 2 * edge, ORB - 2 * edge, 13, if self.hover { C_TITLE_ON() } else { C_TOP() });
+        for (i, p) in SYMBOL.chunks_exact(4).enumerate() {
+            let (px, py) = (x + 2 + i as i32 % 48, y + 2 + i as i32 / 48);
+            // La luce del simbolo e' bianca: sul tema chiaro diventa blu.
+            let c = rgb(p[0], p[1], p[2]);
+            let c = if settings::light() { blend(c, 0x0B1F3A, if p[0] > 200 { 255 } else { 70 }) } else { c };
+            self.back.fill_alpha(px, py, 1, 1, c, p[3] as u32);
+        }
+        // Un puntino per ogni programma aperto, oltre al pianeta del simbolo.
+        for &(dx, dy) in DOTS.iter().skip(1).step_by(2).take(self.open_windows().len()) {
+            self.back.circle((x + 2 + dx) * 4, (y + 2 + dy) * 4, 12, 0, C_TOP());
+            self.back.circle((x + 2 + dx) * 4, (y + 2 + dy) * 4, 9, 0, if settings::light() { 0x0B1F3A } else { 0xFFFFFF });
         }
     }
 
@@ -2849,7 +2916,7 @@ pub fn poll() {
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
                 g.toast = (m, now + 60_000);
             }
-            for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Login] {
+            for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
             }
@@ -2919,7 +2986,7 @@ pub fn resize(w: usize, h: usize) -> bool {
     if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 12 {
         return false;
     }
-    let (mut back, mut wall) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE)));
+    let (mut back, mut wall) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE())));
     let ok = without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return false };
@@ -2932,7 +2999,7 @@ pub fn resize(w: usize, h: usize) -> bool {
         for win in g.windows.iter_mut().filter(|x| !x.is_app()) {
             if win.kind == Kind::Login {
                 (win.cw, win.ch) = (wi, hi);
-                win.content = Canvas::new(w, h, C_PANEL);
+                win.content = Canvas::new(w, h, C_PANEL());
                 win.stale = true;
                 continue;
             }
@@ -3044,8 +3111,8 @@ pub fn active() -> bool {
 pub fn panel_result(r: Result<String, String>) {
     change(|g| {
         g.panel.message = match r {
-            Ok(s) => (s, C_OK),
-            Err(s) => (s, C_ERR),
+            Ok(s) => (s, C_OK()),
+            Err(s) => (s, C_ERR()),
         };
         g.stale(Kind::Panel);
     });
@@ -3158,7 +3225,7 @@ pub fn network_changed(msg: String) {
         if let Some(g) = GUI.lock().as_mut() {
             if g.files.cwd == "/rete" {
                 g.files_refresh();
-                g.files.message = (msg, C_DIM);
+                g.files.message = (msg, C_DIM());
                 g.stale(Kind::Files);
             }
         }
@@ -3194,8 +3261,8 @@ pub fn copy_changed(end: Option<Result<String, String>>) {
             if let Some(r) = end {
                 g.files_refresh();
                 g.files.message = match r {
-                    Ok(m) => (m, C_OK),
-                    Err(e) => (tf!("Non riuscito: {}", "Failed: {}", e), C_ERR),
+                    Ok(m) => (m, C_OK()),
+                    Err(e) => (tf!("Non riuscito: {}", "Failed: {}", e), C_ERR()),
                 };
             }
             g.stale(Kind::Panel);
@@ -3214,11 +3281,11 @@ pub fn found(root: &str, list: Vec<vfs::VEntry>, seen: usize, done: bool) {
         let n = list.len();
         (g.files.entries, g.files.searched) = (list, true);
         g.files.message = if !done {
-            (tf!("Cerco… trovati {} su {} file.", "Searching… found {} of {} files.", n, seen), C_DIM)
+            (tf!("Cerco… trovati {} su {} file.", "Searching… found {} of {} files.", n, seen), C_DIM())
         } else if n == 0 {
-            (tf!("Niente trovato, guardati {} file. Premi Su per tornare alla cartella.", "Nothing found, {} files checked. Press Up to go back to the folder.", seen), C_WARN)
+            (tf!("Niente trovato, guardati {} file. Premi Su per tornare alla cartella.", "Nothing found, {} files checked. Press Up to go back to the folder.", seen), C_WARN())
         } else {
-            (tf!("Trovati: {}. Premi Su per tornare alla cartella.", "Found: {}. Press Up to go back to the folder.", n), C_OK)
+            (tf!("Trovati: {}. Premi Su per tornare alla cartella.", "Found: {}. Press Up to go back to the folder.", n), C_OK())
         };
         g.stale(Kind::Files);
     });
@@ -3231,7 +3298,7 @@ pub fn printed(r: Result<String, String>) {
             Ok(m) => (m, true),
             Err(e) => (err(&e), false),
         };
-        g.files.message = (m.clone(), if ok { C_OK } else { C_ERR });
+        g.files.message = (m.clone(), if ok { C_OK() } else { C_ERR() });
         g.note_say(&m, ok);
         g.stale(Kind::Files);
         g.toast = (m, interrupts::uptime_ms() + 9000);
@@ -3262,8 +3329,6 @@ const HOME: &str = "about:inizio";
 const TOOL_H: i32 = 42;
 const STATUS_H: i32 = 26;
 const LINE_H: i32 = 18;
-const C_LINK: u32 = rgb(0x7C, 0xB8, 0xFF);
-const C_PRE: u32 = rgb(0xB8, 0xE0, 0xA0);
 const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
 const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
@@ -3333,28 +3398,28 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     let (w, h) = (c.w as i32, c.h as i32);
     let fw = crate::gfx::FONT_W as i32;
     let acc = settings::accent();
-    c.fill(0, 0, w, h, C_SIDE);
+    c.fill(0, 0, w, h, C_SIDE());
     // Barra degli strumenti.
-    c.fill(0, 0, w, TOOL_H, C_TITLE_OFF);
+    c.fill(0, 0, w, TOOL_H, C_TITLE_OFF());
     let mut x = 8;
     x += button(c, hits, x, 8, "<", Action::BrBack, false) + 6;
     x += button(c, hits, x, 8, t("Ricarica", "Reload"), Action::BrReload, false) + 6;
     x += button(c, hits, x, 8, t("Inizio", "Home"), Action::BrHome, false) + 10;
     let bw = w - x - 10;
     let focused = st.focus == Some(Focus::Address);
-    c.round_rect(x, 8, bw, 26, 6, if focused { acc } else { C_BORDER });
-    c.round_rect(x + 1, 9, bw - 2, 24, 5, C_PANEL);
+    c.round_rect(x, 8, bw, 26, 6, if focused { acc } else { C_BORDER() });
+    c.round_rect(x + 1, 9, bw - 2, 24, 5, C_PANEL());
     let mut tx = x + 8;
     if !focused && st.secure {
-        tx += c.text(tx, 13, t("sicuro", "secure"), C_OK) + 8;
+        tx += c.text(tx, 13, t("sicuro", "secure"), C_OK()) + 8;
     }
     let room = (x + bw - 10 - tx).max(20);
     if focused {
         let t = format!("{}_", st.address);
-        c.text(tx, 13, gfx::fit_tail(&t, room), C_TEXT);
+        c.text(tx, 13, gfx::fit_tail(&t, room), C_TEXT());
     } else {
         let t = if st.current == HOME { String::from(t("Pagina iniziale", "Home page")) } else { st.current.clone() };
-        c.text(tx, 13, &gfx::fit(Font::Ui, &t, room), C_DIM);
+        c.text(tx, 13, &gfx::fit(Font::Ui, &t, room), C_DIM());
     }
     hits.push(Hit { x, y: 8, w: bw, h: 26, a: Action::BrAddress });
 
@@ -3376,13 +3441,13 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                 (at, col) = (sx + sw, sp.col + n);
                 match sp.style {
                     html::Style::Text => {
-                        c.text(sx, y, &sp.text, C_TEXT);
+                        c.text(sx, y, &sp.text, C_TEXT());
                     }
                     html::Style::Dim => {
-                        c.text(sx, y, &sp.text, C_DIM);
+                        c.text(sx, y, &sp.text, C_DIM());
                     }
                     html::Style::Pre => {
-                        c.mono(sx, y, &sp.text, C_PRE);
+                        c.mono(sx, y, &sp.text, C_PRE());
                     }
                     html::Style::Bold => {
                         c.write(Font::Bold, sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
@@ -3391,23 +3456,23 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                         c.write(Font::Bold, sx, y, &sp.text, acc);
                     }
                     html::Style::Link(i) => {
-                        c.text(sx, y, &sp.text, C_LINK);
+                        c.text(sx, y, &sp.text, C_LINK());
                         if !sp.text.trim().is_empty() {
-                            c.fill(sx, y + 16, sw, 1, C_LINK);
+                            c.fill(sx, y + 16, sw, 1, C_LINK());
                         }
                         hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrLink(i) });
                     }
                     html::Style::Input(f) => {
                         let on = st.focus == Some(Focus::Field(f));
-                        c.round_rect(sx, y - 1, sw, LINE_H, 4, if on { acc } else { C_BORDER });
-                        c.fill(sx + 1, y, sw - 2, LINE_H - 2, C_PANEL);
+                        c.round_rect(sx, y - 1, sw, LINE_H, 4, if on { acc } else { C_BORDER() });
+                        c.fill(sx + 1, y, sw - 2, LINE_H - 2, C_PANEL());
                         let v = p.forms.get(f).map(|f| f.value.clone()).unwrap_or_default();
                         let v = if on { format!("{v}_") } else { v };
-                        c.text(sx + 4, y, gfx::fit_tail(&v, sw - 8), C_TEXT);
+                        c.text(sx + 4, y, gfx::fit_tail(&v, sw - 8), C_TEXT());
                         hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrField(f) });
                     }
                     html::Style::Button(f) => {
-                        c.round_rect(sx, y - 1, sw, LINE_H, 4, blend(C_SIDE, acc, 90));
+                        c.round_rect(sx, y - 1, sw, LINE_H, 4, blend(C_SIDE(), acc, 90));
                         c.text(sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
                         hits.push(Hit { x: sx, y, w: sw, h: LINE_H, a: Action::BrSubmit(f) });
                     }
@@ -3430,7 +3495,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                 if (pic.w, pic.h) == (b.w, b.h) {
                     c.blit_raw(pic.px.as_ptr(), pic.w, b.w as i32, b.h as i32, x, y);
                 } else {
-                    let px = pic.scaled(b.w, b.h, C_SIDE);
+                    let px = pic.scaled(b.w, b.h, C_SIDE());
                     c.blit_raw(px.as_ptr(), b.w, b.w as i32, b.h as i32, x, y);
                 }
             }
@@ -3443,7 +3508,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     }
 
     // Barra di stato.
-    c.fill(0, sy, w, STATUS_H, C_TITLE_OFF);
+    c.fill(0, sy, w, STATUS_H, C_TITLE_OFF());
     let total = st.page.as_ref().map(|p| p.lines.len()).unwrap_or(0);
     let pos = if total > rows { format!("{}%", ((st.scroll + rows).min(total) * 100 / total.max(1))) } else { String::new() };
     let mut rx = w - 8;
@@ -3454,8 +3519,8 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
         rx -= 6;
     }
     rx -= text_width(&pos) + 8;
-    c.text(rx, sy + 5, &pos, C_DIM);
-    let (msg, col) = if st.loading { (st.status.0.clone(), C_WARN) } else { st.status.clone() };
+    c.text(rx, sy + 5, &pos, C_DIM());
+    let (msg, col) = if st.loading { (st.status.0.clone(), C_WARN()) } else { st.status.clone() };
     c.text(10, sy + 5, &gfx::fit(Font::Ui, &msg, (rx - 20).max(20)), col);
 }
 
@@ -3570,7 +3635,7 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     let r = http::get(&url, &mut |n| {
         if n / 16384 != last {
             last = n / 16384;
-            set_browser_status(tf!("Ricevo... {} KB", "Receiving... {} KB", n / 1024), C_WARN);
+            set_browser_status(tf!("Ricevo... {} KB", "Receiving... {} KB", n / 1024), C_WARN());
         }
     });
     match r {
@@ -3614,7 +3679,7 @@ fn render_with(src: &str, base: &http::Url, cols: usize, pics: &[(String, Pic)])
 fn shrink(p: Pic, cols: usize) -> Pic {
     let max = cols * crate::gfx::FONT_W;
     let (w, h) = if p.w > max { (max, (p.h * max / p.w).max(1)) } else { (p.w, p.h) };
-    Pic { w, h, px: p.scaled(w, h, C_SIDE).into_iter().map(|c| c | 0xFF00_0000).collect() }
+    Pic { w, h, px: p.scaled(w, h, C_SIDE()).into_iter().map(|c| c | 0xFF00_0000).collect() }
 }
 
 /// Carica le immagini della pagina aperta, una alla volta, finche' non se ne chiede un'altra.
@@ -3636,7 +3701,7 @@ fn load_pictures() {
     let total = list.len();
     let mut ready = 0;
     for (k, u) in list.into_iter().enumerate() {
-        set_browser_status(tf!("Immagini: {} di {}", "Images: {} of {}", k + 1, total), C_WARN);
+        set_browser_status(tf!("Immagini: {} di {}", "Images: {} of {}", k + 1, total), C_WARN());
         let data = if page.starts_with("file:") {
             http::Url::parse(&u).ok().and_then(|u| vfs::with(|v| v.read(&html::unescape(&u.path))).ok())
         } else {
@@ -3678,7 +3743,7 @@ fn load_pictures() {
         }
     }
     if total > 0 {
-        set_browser_status(tf!("Pronto, {ready} immagini su {total}", "Ready, {ready} of {total} images"), C_DIM);
+        set_browser_status(tf!("Pronto, {ready} immagini su {total}", "Ready, {ready} of {total} images"), C_DIM());
     }
 }
 
@@ -3696,7 +3761,7 @@ pub fn browser_tick() {
         let i = g.index_of(Kind::Browser);
         let cols = browser_cols(&g.windows[i].content);
         g.browser.loading = true;
-        g.browser.status = (tf!("Carico {}...", "Loading {}...", gfx::fit(Font::Ui, &url, 500)), C_WARN);
+        g.browser.status = (tf!("Carico {}...", "Loading {}...", gfx::fit(Font::Ui, &url, 500)), C_WARN());
         g.stale(Kind::Browser);
         DIRTY.store(true, Ordering::Release);
         Some((url, push, cols))
@@ -3724,7 +3789,7 @@ pub fn browser_tick() {
             b.loading = false;
             b.status = (
                 if page.title.is_empty() { tf!("Pronto ({} ms)", "Ready ({} ms)", ms) } else { format!("{} ({} ms)", page.title, ms) },
-                C_DIM,
+                C_DIM(),
             );
             b.current = final_url.clone();
             b.address = final_url;

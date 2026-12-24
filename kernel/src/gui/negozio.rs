@@ -53,24 +53,24 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     let acc = settings::accent();
     let s = negozio::state();
     let linux = launch::linux();
-    c.fill(0, 0, w, h, C_PANEL);
-    c.fill(0, 0, SIDE, h, C_SIDE);
+    c.fill(0, 0, w, h, C_PANEL());
+    c.fill(0, 0, SIDE, h, C_SIDE());
     for i in 0..=SEARCH {
         let y = 12 + i as i32 * 36 + if i == SEARCH { 14 } else { 0 };
         let on = st.group == i;
         if on {
-            c.round_rect(8, y, SIDE - 16, 32, 7, blend(C_SIDE, acc, 50));
+            c.round_rect(8, y, SIDE - 16, 32, 7, blend(C_SIDE(), acc, 50));
         }
         let name = if i == SEARCH { t("Cerca ovunque", "Search all") } else { t(GROUPS[i].0, GROUPS[i].1) };
-        c.text(20, y + 8, name, if on { C_TEXT } else { C_DIM });
+        c.text(20, y + 8, name, if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x: 8, y, w: SIDE - 16, h: 32, a: Action::Shop(Sh::Group(i)) });
     }
     let x = SIDE + 22;
     let maxw = w - x - 22;
     let mut y = 16;
-    c.write(Font::Title, x, y - 2, "Store", C_TEXT);
+    c.write(Font::Title, x, y - 2, "Store", C_TEXT());
     let brand = "by wolmuti - beta";
-    c.write(Font::Small, w - 22 - width(Font::Small, brand), y + 8, brand, C_DIM);
+    c.write(Font::Small, w - 22 - width(Font::Small, brand), y + 8, brand, C_DIM());
     y += 34;
     let note = match st.group {
         SEARCH => t("Cerca fra tutti i programmi degli archivi di Ubuntu. Non li abbiamo provati uno per uno: alcuni potrebbero non aprirsi.", "Search all the programs in the Ubuntu archives. We have not tried them one by one: some may not open."),
@@ -80,7 +80,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
         _ => t("Non sono inclusi nel sistema: arrivano dai siti ufficiali di chi li fa, senza modifiche.", "They are not included in the system: they come unchanged from their makers' official sites."),
     };
     for l in wrap(note, maxw) {
-        c.text(x, y, &l, C_DIM);
+        c.text(x, y, &l, C_DIM());
         y += 18;
     }
     y += 8;
@@ -105,7 +105,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
             }
             Err(i) => (s.found[*i].0.as_str(), s.found[*i].0.as_str(), s.found[*i].1.as_str(), String::from("Ubuntu"), false),
         };
-        c.round_rect(x, yy, maxw, ROW - 8, 8, C_SIDE);
+        c.round_rect(x, yy, maxw, ROW - 8, 8, C_SIDE());
         let color = pannello::avatar(id.bytes().map(|b| b as u32).sum());
         c.circle((x + 32) * 4, (yy + 33) * 4, 76, 0, color);
         let letter: String = name.chars().take(1).flat_map(|c| c.to_uppercase()).collect();
@@ -121,26 +121,26 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
         let bw = text_width(label) + 20;
         button(c, hits, x + maxw - bw - 14, yy + 20, label, a, primary);
         let room = maxw - 64 - bw - 30;
-        let nw = c.write(Font::Bold, x + 62, yy + 9, &gfx::fit(Font::Bold, name, room), C_TEXT);
-        c.write(Font::Small, x + 72 + nw, yy + 12, &gfx::fit(Font::Small, &small, (room - nw - 10).max(0)), C_DIM);
+        let nw = c.write(Font::Bold, x + 62, yy + 9, &gfx::fit(Font::Bold, name, room), C_TEXT());
+        c.write(Font::Small, x + 72 + nw, yy + 12, &gfx::fit(Font::Small, &small, (room - nw - 10).max(0)), C_DIM());
         for (i, l) in wrap(about, room).iter().take(2).enumerate() {
-            c.text(x + 62, yy + 28 + i as i32 * 17, l, C_DIM);
+            c.text(x + 62, yy + 28 + i as i32 * 17, l, C_DIM());
         }
     }
     if list.len() > n {
         let full = n as i32 * ROW - 8;
         let bh = (full * n as i32 / list.len() as i32).max(24);
-        c.round_rect(w - 10, y + (full - bh) * st.scroll.min(list.len() - n) as i32 / (list.len() - n) as i32, 5, bh, 2, C_BORDER);
+        c.round_rect(w - 10, y + (full - bh) * st.scroll.min(list.len() - n) as i32 / (list.len() - n) as i32, 5, bh, 2, C_BORDER());
     }
     // In basso: che cosa sta succedendo.
-    c.fill(SIDE, bottom, w - SIDE, 1, C_BORDER);
+    c.fill(SIDE, bottom, w - SIDE, 1, C_BORDER());
     let up = if linux { t("Aggiorna tutto", "Update all") } else { t("Installa i componenti", "Install the components") };
     let bw = text_width(up) + 20;
     let room = maxw - bw - 14;
-    let color = if s.failed { C_ERR } else { C_TEXT };
+    let color = if s.failed { C_ERR() } else { C_TEXT() };
     if s.now.is_some() {
-        c.text(x, bottom + 12, &gfx::fit(Font::Ui, if s.text.is_empty() { t("Comincio…", "Starting…") } else { &s.text }, room), C_TEXT);
-        c.round_rect(x, bottom + 36, room, 8, 4, C_BORDER);
+        c.text(x, bottom + 12, &gfx::fit(Font::Ui, if s.text.is_empty() { t("Comincio…", "Starting…") } else { &s.text }, room), C_TEXT());
+        c.round_rect(x, bottom + 36, room, 8, 4, C_BORDER());
         c.round_rect(x, bottom + 36, (room * s.percent as i32 / 100).max(8), 8, 4, acc);
     } else {
         let text = if !s.text.is_empty() {
@@ -151,7 +151,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
             t("I programmi Linux usano i componenti di Ubuntu: circa 100 MB, scaricati una volta sola con il primo programma.", "Linux programs use Ubuntu components: about 100 MB, downloaded only once with the first program.")
         };
         for (i, l) in wrap(text, room).iter().take(2).enumerate() {
-            c.text(x, bottom + 14 + i as i32 * 18, l, if s.text.is_empty() { C_DIM } else { color });
+            c.text(x, bottom + 14 + i as i32 * 18, l, if s.text.is_empty() { C_DIM() } else { color });
         }
         button(c, hits, x + maxw - bw, bottom + 18, up, Action::Shop(if linux { Sh::Upgrade } else { Sh::Base }), false);
     }
