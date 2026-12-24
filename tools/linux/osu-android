@@ -22,4 +22,4 @@ mkdir -p "$ANDROID_APP_DATA_DIR" ~/.cache/art/x86_64
 find ~/.cache/art/x86_64 -xtype l -lname '/var/pronta/*' 2>/dev/null | while read -r l; do [ -e "$A$(readlink "$l")" ] || rm -f "$l"; done
 for g in $A/var/pronta/.cache/art/x86_64/*; do l=~/.cache/art/x86_64/$(basename "$g"); [ -L "$l" ] || ln -sf "${g#$A}" "$l"; done 2>/dev/null
 export PATH=/usr/bin:/bin
-exec /usr/sbin/chroot $A /usr/bin/android-translation-layer "$f" -w 470 -h 660 "$@"
+exec /usr/sbin/chroot $A /usr/bin/env LD_PRELOAD=/usr/lib/osu-dito.so /usr/bin/android-translation-layer "$f" -w 470 -h 660 "$@"

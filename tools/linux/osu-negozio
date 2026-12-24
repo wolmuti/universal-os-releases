@@ -103,7 +103,7 @@ android_prepara() {
   in_android gdk-pixbuf-query-loaders --update-cache
   in_android fc-cache -f
   for i in $D/usr/share/icons/*/index.theme; do i=${i%/index.theme}; in_android gtk-update-icon-cache -q -t -f "${i#$D}" || in_android gtk4-update-icon-cache -q -t -f "${i#$D}"; done
-  mkdir -p $D/usr/share/themes/Osu/gtk-4.0; cp $O/android.css $D/usr/share/themes/Osu/gtk-4.0/gtk.css
+  mkdir -p $D/usr/share/themes/Osu/gtk-4.0; cp $O/android.css $D/usr/share/themes/Osu/gtk-4.0/gtk.css; cp $O/osu-dito.so $D/usr/lib/
   rm -rf $D/var/pronta; mkdir -p $D/var/pronta/.cache
   traduci $g/api-impl.jar:$g/ghax.jar
   chmod -R go+rX $D/var/pronta

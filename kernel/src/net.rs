@@ -27,6 +27,8 @@ pub struct Net {
     pub ip: Option<Ipv4Cidr>,
     pub gateway: Option<Ipv4Addr>,
     pub dns_servers: Vec<Ipv4Addr>,
+    /// I DNS scelti a mano non si cambiano quando il DHCP rinnova l'indirizzo.
+    dns_chosen: bool,
     next_port: u16,
     pub dhcp_since: u64,
     /// Indirizzo scelto a mano: quello del DHCP non conta.
@@ -150,6 +152,7 @@ fn begin(mut nic: Nic, spare: Vec<Nic>) {
         ip: None,
         gateway: None,
         dns_servers: Vec::new(),
+        dns_chosen: false,
         next_port: 49152 + (crate::random::u64() % 10000) as u16,
         dhcp_since: interrupts::uptime_ms(),
         fixed: false,
@@ -252,7 +255,9 @@ impl Net {
                 } else {
                     self.iface.routes_mut().remove_default_ipv4_route();
                 }
-                self.dns_servers = dns_list;
+                if !self.dns_chosen {
+                    self.dns_servers = dns_list;
+                }
                 if self.dns_servers.is_empty() {
                     self.dns_servers.push(Ipv4Addr::new(1, 1, 1, 1));
                 }
@@ -366,6 +371,7 @@ pub fn set_address(s: &str) {
     let Some((address, router, dns_server)) = parse_address(s) else {
         if core::mem::take(&mut n.fixed) {
             n.ip = None;
+            n.dns_chosen = false;
             n.dhcp_since = interrupts::uptime_ms();
             let h = n.dhcp;
             n.sockets.get_mut::<dhcpv4::Socket>(h).reset();
@@ -426,6 +432,7 @@ pub fn set_dns(list: &[Ipv4Addr]) -> Result<(), &'static str> {
     let mut g = NET.lock();
     let n = g.as_mut().ok_or("nessuna rete")?;
     n.dns_servers = list.to_vec();
+    n.dns_chosen = true;
     let servers: Vec<IpAddress> = list.iter().map(|&a| IpAddress::Ipv4(a)).collect();
     let h = n.dns;
     n.sockets.get_mut::<dns::Socket>(h).update_servers(&servers);

@@ -10,6 +10,7 @@ mkdir -p $R/usr/local/bin $R/usr/lib/osu-windows $R/usr/share/osu $R/usr/share/f
 
 gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixes
 gcc -O2 -s -o $R/usr/local/bin/osu-mac $O/tools/mac/{carica,sys,rete}.c -lm
+gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c
 install -m755 $QUI/osu-* $R/usr/local/bin/
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
