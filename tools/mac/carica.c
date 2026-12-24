@@ -7,6 +7,7 @@
 //   osu-mac --prova <programma>       dice se si puo' aprire: motivo in italiano, poi in inglese
 //   osu-mac --principale <cartella .app>  scrive il percorso del programma principale
 #include "osu-mac.h"
+#include "cocoa.h"
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -39,6 +40,11 @@ static int nimg;
 static char manca[4096];    // funzioni che non ci sono
 static int nmanca;
 static char motivo[2][512];
+
+// La libreria per i programmi con finestre (cocoa.m), caricata solo se servono.
+static int vuole_cocoa;
+static void *(*c_trova)(const char *);
+static void (*c_registra)(const struct cocoa_img *, int);
 
 int inglese(void) {
     const char *l = getenv("LANGUAGE");
@@ -73,10 +79,13 @@ static void *cerca(const struct nome *t, const char *n) {
 
 void *trova(const char *n) {
     char b[1024]; void *p;
+    if (c_trova && (!strncmp(n, "OBJC_", 5) || !strncmp(n, "dispatch_", 9)) && (p = c_trova(n))) return p;
     if ((p = cerca(funzioni, n)) || (p = cerca(funzioni_rete, n))) return p;
+    if (c_trova && (p = c_trova(n))) return p;
     snprintf(b, sizeof b, "%s", n);
     char *d = strchr(b + 1, '$');
     if (d) { *d = 0; if ((p = cerca(funzioni, b)) || (p = cerca(funzioni_rete, b))) return p; }
+    if (c_trova) return c_trova(b);
     if (!strncmp(b, "CF", 2) || !strncmp(b, "Sec", 3) || !strncmp(b, "objc_", 5) || !strncmp(b, "dispatch_", 9)) return 0;
     return dlsym(RTLD_DEFAULT, b);
 }
@@ -233,10 +242,10 @@ static struct img *carica(const char *path, struct img *from) {
         case 0x0C: case 0x18: case 0x1F: case 0x23: {
             if (m->ndep == 128) return errore("troppe librerie", "too many libraries");
             char *n = (char *)c + w[2]; int j = m->ndep++; m->sys[j] = n;
-            static const char *const gui[] = { "/AppKit", "/Cocoa", "/SwiftUI", "/UIKit", "/Carbon", "/Electron Framework", "/libswiftAppKit", 0 };
-            for (int g = 0; gui[g]; g++) if (strstr(n, gui[g]) && k != 0x80000018) no("usa le finestre di macOS (Cocoa), che qui non ci sono: si aprono solo i programmi da terminale", "it uses macOS windows (Cocoa), which are not available here: only command-line programs open");
-            if (strstr(n, "/Foundation") || strstr(n, "libswiftCore")) no("è scritto con Objective-C o Swift, che qui non ci sono ancora", "it is written with Objective-C or Swift, which are not available here yet");
-            if (strstr(n, "/libc++")) no("usa la libreria C++ di macOS, che qui non c'è ancora", "it uses the macOS C++ library, which is not available here yet");
+            static const char *const gui[] = { "/AppKit", "/Cocoa", "/Foundation", "/CoreFoundation", "/libobjc", 0 }, *const no_qui[] = { "/SwiftUI", "/UIKit", "/Electron Framework", "libswift", 0 };
+            for (int g = 0; gui[g]; g++) if (strstr(n, gui[g])) vuole_cocoa = 1;
+            for (int g = 0; no_qui[g]; g++) if (strstr(n, no_qui[g]) && k != 0x80000018) no("è scritto con Swift, UIKit o Electron, che qui non ci sono ancora", "it is written with Swift, UIKit or Electron, which are not available here yet");
+            if (strstr(n, "/usr/lib/libc++") && !dlopen("libc++.so.1", RTLD_NOW | RTLD_GLOBAL)) no("usa la libreria C++ di macOS: installa \"Componenti Mac\" dallo Store", "it uses the macOS C++ library: install \"Mac components\" from the Store");
             char lib[64]; int ver = 0;   // zlib, curl e simili: le nostre hanno le stesse funzioni
             if (sscanf(n, "/usr/lib/%50[a-z0-9A-Z].%d", lib, &ver) >= 1 && strcmp(lib, "libSystem") && strcmp(lib, "libiconv") && strcmp(lib, "libobjc")) {
                 snprintf(lib + strlen(lib), 12, ".so.%d", strcmp(lib, "libsqlite3") ? ver : 0); dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
@@ -420,6 +429,31 @@ static void vecchio_stile(struct img *m) {
     }
 }
 
+void *cocoa_sezione(int j, const char *seg, const char *sez, uint64_t *n) {
+    struct img *m = &imgs[j]; u8 *c = m->file + 32; *n = 0;
+    for (u32 i = 0; i < *(u32 *)(m->file + 16); i++, c += *(u32 *)(c + 4)) {
+        if (*(u32 *)c != 0x19) continue;
+        u8 *s = c + 72;
+        for (u32 k = 0; k < *(u32 *)(c + 64); k++, s += 80) if (!strncmp((char *)s, sez, 16) && !strncmp((char *)s + 16, seg, 16)) { *n = *(u64 *)(s + 40); return (void *)(*(u64 *)(s + 32) + m->slide); }
+    }
+    return 0;
+}
+int cocoa_dentro(const void *p) {
+    for (int i = 0; i < nimg; i++) for (int k = 0; k < imgs[i].nseg; k++) { struct seg *s = &imgs[i].seg[k]; if (strcmp(s->name, "__PAGEZERO") && (u64)p - (s->addr + imgs[i].slide) < s->size) return 1; }
+    return 0;
+}
+static int finestre(int argc, char **argv, char **envp, const char *exe) {
+    static const char *const dove[] = { 0, "/usr/local/lib/osu-cocoa.so", "/opt/mac/lib/osu-cocoa.so", 0 };
+    void *h = 0; const char *v = getenv("OSU_COCOA");
+    if (v) h = dlopen(v, RTLD_NOW | RTLD_GLOBAL);
+    for (int i = 1; dove[i] && !h; i++) h = dlopen(dove[i], RTLD_NOW | RTLD_GLOBAL);
+    if (!h) { if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: %s\n", dlerror()); return 0; }
+    int (*avvia)(int, char **, char **, const char *) = dlsym(h, "cocoa_avvia");
+    c_registra = dlsym(h, "cocoa_registra");
+    avvia(argc, argv, envp, exe); c_trova = dlsym(h, "cocoa_trova");
+    return 1;
+}
+
 static void completa(int from) {
     for (int i = from; i < nimg; i++) {
         struct img *m = &imgs[i];
@@ -429,8 +463,13 @@ static void completa(int from) {
         sezioni(m, lega_tls);
         for (int k = 0; k < m->nseg; k++) {
             struct seg *s = &m->seg[k];
-            if (s->size && strcmp(s->name, "__PAGEZERO")) mprotect((void *)(s->addr + m->slide), (s->size + 4095) & ~4095ull, s->prot & 7);
+            if (s->size && strcmp(s->name, "__PAGEZERO") && !(c_registra && s->prot & 2)) mprotect((void *)(s->addr + m->slide), (s->size + 4095) & ~4095ull, s->prot & 7);
         }
+    }
+    if (c_registra && nimg > from) {
+        struct cocoa_img l[MAXIMG]; int n = 0;
+        for (int i = nimg - 1; i >= from; i--) l[n++] = (struct cocoa_img){ i, imgs[i].base };   // prima le librerie
+        c_registra(l, n);
     }
 }
 
@@ -496,6 +535,11 @@ int main(int argc, char **argv, char **envp) {
         return 126;
     }
     char **av = argv + first; prepara_sistema(argc - first, av, envp, m->path);
+    for (int i = 0; i < nimg && !vuole_cocoa; i++) { uint64_t n; for (int d = 0; d < 2; d++) if (cocoa_sezione(i, d ? "__DATA" : "__DATA_CONST", "__objc_imageinfo", &n)) vuole_cocoa = 1; }
+    if (vuole_cocoa && !finestre(argc - first, av, envp, m->path)) {
+        fprintf(prova ? stdout : stderr, "%s", prova ? "serve \"Componenti Mac\", che si installa dallo Store\nit needs \"Mac components\", installed from the Store\n" : inglese() ? "osu-mac: install \"Mac components\" from the Store.\n" : "osu-mac: installa \"Componenti Mac\" dallo Store.\n");
+        return 126;
+    }
     prepara_thread();
     completa(0);
     if (prova) {
