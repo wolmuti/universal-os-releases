@@ -2596,7 +2596,7 @@ impl Gui {
             if admin {
                 x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN) + 14;
             } else if !installed {
-                x += self.back.text(x, 6, t("in prova dal CD", "running from the CD"), C_DIM) + 14;
+                x += self.back.text(x, 6, t("in prova, non installato", "trial, not installed"), C_DIM) + 14;
             }
             let clock = if SETTINGS.lock().real_clock {
                 let d = crate::time::now_local();

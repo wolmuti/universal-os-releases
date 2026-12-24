@@ -23,7 +23,7 @@
 </ul>
 
 <h2 id="avvio">1. Primo avvio e installazione</h2>
-<p>All'avvio dal CD scegli <b>italiano</b> o <b>English</b>. Dal CD puoi guardare tutto, ma ciò che salvi resta in memoria e si perde allo spegnimento. Per tenerlo, installa il sistema.</p>
+<p>All'avvio dal CD o dalla chiavetta scegli <b>italiano</b> o <b>English</b>. Da lì puoi guardare tutto, ma ciò che salvi resta in memoria e si perde allo spegnimento. Per tenerlo, installa il sistema.</p>
 <p>La macchina virtuale consigliata:</p>
 <ul>
 <li>tipo: altro sistema a 64 bit; memoria: 4 GB; processori: 2 o più;</li>
@@ -36,19 +36,33 @@
 <li><b>VirtualBox</b> (dalla 6.1): il mouse è preciso ed entra ed esce dalla finestra senza clic, lo schermo segue la finestra. Per copiare e incollare con il tuo computer scegli Dispositivi, Appunti condivisi, Bidirezionale. Le <b>cartelle condivise</b> di VirtualBox compaiono in <code>/condivise</code>. Non servono le Guest Additions.</li>
 <li><b>VMware</b>: mouse preciso, schermo che segue la finestra e testo copiato. Per i file usa le cartelle di rete, voce Rete di Esplora.</li>
 <li><b>Proxmox, KVM e QEMU</b>: mouse preciso con la tavoletta USB, che è già accesa; dischi e rete virtio. Il copia e incolla con il tuo computer manca.</li>
-<li><b>Hyper-V</b>: crea una macchina di <b>prima generazione</b> con la "scheda di rete legacy". La seconda generazione non funziona ancora.</li>
+<li><b>Hyper-V</b>: vanno bene la <b>prima</b> e la <b>seconda generazione</b>. Nella seconda spegni l'<b>avvio protetto</b> (Secure Boot) nelle impostazioni della macchina, voce Sicurezza.</li>
+</ul>
+<h3>Su un computer vero</h3>
+<p>È una prova: usa un computer e un disco <b>senza dati importanti</b>, e stacca gli altri dischi se puoi.</p>
+<ol>
+<li>Scrivi il file ISO su una chiavetta con un programma come balenaEtcher o Rufus (in Rufus scegli la modalità "DD"). La chiavetta viene cancellata.</li>
+<li>Nelle impostazioni del BIOS o UEFI spegni <b>Secure Boot</b>. Se i dischi sono in modalità <b>RAID, RST o VMD</b>, il sistema non li vede: serve <b>AHCI</b>. Con Windows sullo stesso computer, cambiare questa voce può bloccarne l'avvio.</li>
+<li>Avvia dalla chiavetta e prova prima mouse, tastiera, schermo e rete. Se qualcosa non va, basta togliere la chiavetta e riavviare: il disco non è stato toccato.</li>
+</ol>
+<p>Funzionano le tastiere e i mouse USB, i dischi SATA e NVMe e molte schede di rete via cavo Intel e Realtek. Senza rete via cavo puoi collegare un <b>telefono Android</b> con il cavo USB e attivare il <b>tethering USB</b>.</p>
+<h3>Su un Mac con processore Intel</h3>
+<ul>
+<li>Tieni premuto <b>Alt (Option)</b> all'accensione e scegli la chiavetta, di solito chiamata "EFI Boot".</li>
+<li>I Mac dal 2018 circa hanno il chip <b>T2</b>: può bloccare l'avvio da chiavetta, e il disco interno non si vede. Meglio i modelli più vecchi.</li>
+<li>Usa tastiera e mouse USB: quelli interni dei portatili dal 2015 in poi spesso non rispondono. La presa di rete dei Mac non funziona ancora: usa un adattatore USB o il telefono.</li>
 </ul>
 <h3>Installare</h3>
 <ol>
 <li>apri <b>Pannello di controllo</b>, voce <b>Dischi</b>;</li>
 <li>premi il pulsante per installare e leggi l'avviso: <b>tutto il contenuto del disco verrà cancellato</b>;</li>
 <li>premi <b>Accetto, installa</b>;</li>
-<li>alla fine togli il CD e riavvia.</li>
+<li>alla fine togli il CD o la chiavetta e riavvia.</li>
 </ol>
 <p>Il disco viene diviso in quattro parti: l'avvio con due copie del sistema, i file del sistema e dei programmi, i tuoi <b>Dati</b> (leggibili anche da Windows, Linux e Mac) e due copie dello strato per i programmi.</p>
 <p>Spegni sempre da Orbita o dal Pannello: i file cambiati dai programmi vengono scritti sul disco a intervalli e allo spegnimento.</p>
-<h3>Hai già Universal OS 0.7</h3>
-<p>Avvia dal CD della versione nuova, apri <b>Pannello di controllo</b>, voce <b>Dischi</b>, e premi <b>Aggiorna il sistema sul disco</b>. Documenti, impostazioni e utenti restano. I programmi Linux che prima erano inclusi si riprendono dallo Store, con le loro impostazioni. La versione vecchia resta nel menu di avvio. Prima fai comunque una copia di ciò che conta.</p>
+<h3>Hai già Universal OS 0.7 o 0.8</h3>
+<p>Avvia dal CD o dalla chiavetta della versione nuova, apri <b>Pannello di controllo</b>, voce <b>Dischi</b>, e premi <b>Aggiorna il sistema sul disco</b>. Documenti, impostazioni e utenti restano. I programmi Linux che prima erano inclusi si riprendono dallo Store, con le loro impostazioni. La versione vecchia resta nel menu di avvio. Prima fai comunque una copia di ciò che conta.</p>
 <p>Sul disco della 0.7 lo spazio per i programmi è più piccolo: se vuoi installarne molti, conviene copiare altrove i documenti e installare da capo.</p>
 
 <h2 id="desktop">2. Il desktop e Orbita</h2>
@@ -59,8 +73,16 @@
 <li>I pallini nel titolo di una finestra: giallo la riduce, verde la ingrandisce, rosso la chiude.</li>
 <li><b>Ctrl+C</b> e <b>Ctrl+V</b> copiano e incollano il testo tra programmi Windows, programmi Linux e desktop. Nel Terminale Ctrl+V incolla la prima riga e non preme Invio al posto tuo; <code>appunti</code> mostra il testo copiato.</li>
 <li><b>Alt+Tab</b> passa da una finestra all'altra, <b>Alt+F4</b> chiude quella attiva.</li>
-<li>In alto a destra ci sono la rete e l'ora: un clic sulla rete apre le sue impostazioni.</li>
+<li>Il tasto <b>Stamp</b> salva una foto dello schermo in Immagini.</li>
+<li>In alto a destra ci sono la rete e l'ora: un clic sulla rete apre le sue impostazioni, un clic sull'ora apre il calendario.</li>
 <li><b>Personalizza</b> cambia sfondo, colore e posizione della barra. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
+</ul>
+
+<h3>I programmi inclusi</h3>
+<ul>
+<li><b>Blocco note</b>: per i testi. <b>Ctrl+S</b> salva, <b>Ctrl+Z</b> annulla, <b>Ctrl+P</b> stampa. Allo spegnimento ti avvisa se c'è un testo non salvato.</li>
+<li><b>Calcolatrice</b>: scrivi anche espressioni intere, per esempio <code>(12+3)*4</code>.</li>
+<li><b>Calendario</b>: scegli il giorno e scrivi l'appuntamento. Se comincia con l'ora, per esempio <code>15:30 dentista</code>, a quell'ora compare un promemoria nella barra in alto.</li>
 </ul>
 
 <h2 id="file">3. File, cartelle e Cestino</h2>
@@ -70,9 +92,16 @@
 <li><b>Sistema</b>: file del sistema, protetti da permessi;</li>
 <li><b>Avvio</b>: i file di avvio, solo da leggere;</li>
 <li><b>Rete</b>: i computer che condividono cartelle;</li>
+<li><b>Esterni</b>: chiavette e dischi USB, e gli altri dischi del computer;</li>
 <li><b>Cestino</b>: ciò che hai eliminato da Dati.</li>
 </ul>
-<p>Un doppio clic apre il file con il programma adatto. Se manca, il sistema propone lo Store. I pulsanti in alto creano, rinominano ed eliminano.</p>
+<p>Un doppio clic apre il file con il programma adatto. Se manca, il sistema propone lo Store. I pulsanti in alto creano, rinominano ed eliminano; quelli sotto copiano, tagliano, incollano e stampano. Valgono anche <b>Ctrl+C</b>, <b>Ctrl+X</b> e <b>Ctrl+V</b>.</p>
+<h3>Cercare</h3>
+<p>Premi <b>Cerca</b> o <b>Ctrl+F</b> e scrivi una parola: la ricerca guarda i nomi dei file nella cartella aperta e in quelle dentro, e anche il contenuto dei testi. <b>Su</b> torna alla cartella.</p>
+<h3>Chiavette e dischi esterni</h3>
+<p>Quando ne colleghi uno, lo trovi alla voce <b>Esterni</b>. Su FAT ed exFAT si legge e si scrive; NTFS (Windows) ed ext4 (Linux) si possono solo leggere. Prima di staccarlo premi <b>Rimuovi</b>.</p>
+<h3>Stampare</h3>
+<p>In Esplora scegli un testo, un'immagine o un PDF e premi <b>Stampa</b>. La stampante va aggiunta una volta sola, in <b>Pannello di controllo</b>, voce <b>Stampanti</b>: premi <b>Cerca nella rete</b> oppure scrivi il suo indirizzo. Funzionano le stampanti di rete con AirPrint, IPP Everywhere o Mopria; quelle collegate solo con il cavo USB no. Dagli altri programmi salva in PDF e stampa quello.</p>
 
 <h2 id="recupero">4. Recuperare un file cancellato o rovinato</h2>
 <h3>L'ho eliminato</h3>
@@ -86,13 +115,15 @@
 </ol>
 <p>Dal Terminale: <code>ripristina</code> mostra l'elenco, <code>ripristina 3</code> recupera la copia numero 3, <code>ripristina tutti</code> recupera gli ultimi cambiati insieme.</p>
 <p>La versione che sostituisci diventa a sua volta una copia, così puoi tornare indietro.</p>
-<h3>Che cosa non è coperto</h3>
+<h3>La copia di sicurezza</h3>
+<p>In <b>Pannello di controllo</b>, voce <b>Copia di sicurezza</b>, scegli una chiavetta, un disco esterno o una cartella di rete aperta in Esplora, e se farla a mano, ogni giorno o ogni settimana. Dopo la prima volta si copia solo ciò che è cambiato; di ogni file cambiato resta anche la versione di prima. <b>Riprendi i file mancanti</b> riporta quelli che non hai più, senza toccare gli altri. Dal Terminale: <code>backup</code> e <code>backup riprendi</code>.</p>
+<h3>Che cosa non è coperto dalle copie automatiche</h3>
 <ul>
 <li>Le copie durano 30 giorni e sono al massimo 8 per ogni documento.</li>
 <li>Se salvi più volte in dieci minuti, resta la copia della prima.</li>
 <li>I file oltre 32 MB, quelli nascosti e quelli provvisori non vengono copiati.</li>
 <li>Tutte le copie insieme occupano al massimo un decimo della partizione Dati; le più vecchie lasciano il posto alle nuove.</li>
-<li>Le copie stanno sullo stesso disco: se si rompe il disco si perdono. Ciò che conta va copiato anche altrove.</li>
+<li>Le copie stanno sullo stesso disco: se si rompe il disco si perdono. Per questo serve la copia di sicurezza.</li>
 <li>La difesa si spegne e si accende in Protezione: da spenta, niente copie.</li>
 </ul>
 
@@ -134,6 +165,8 @@
 <li><b>Dischi</b>: spazio, dischi collegati, installazione.</li>
 <li><b>Data e ora</b>: fuso orario e ora esatta da Internet.</li>
 <li><b>Aggiornamenti</b>: controllo quotidiano e Aggiorna ora.</li>
+<li><b>Copia di sicurezza</b>: dove e ogni quanto salvare i documenti.</li>
+<li><b>Stampanti</b>: cercarle, aggiungerle, scegliere quella predefinita.</li>
 <li><b>Informazioni</b>: versione, computer, licenze, avviso legale e questo manuale.</li>
 </ul>
 <p>Le parole colorate dentro le frasi si toccano per cambiarle.</p>
@@ -157,7 +190,7 @@
 
 <h2 id="sicurezza">10. Sicurezza</h2>
 <ul>
-<li><b>Permessi</b>: un programma scaricato chiede la prima volta che vuole vedere Documenti, Immagini, Musica, Scaricati, altri file, cartelle di rete o Internet. Nel Pannello, voce Permessi, cambi idea quando vuoi. I programmi dello Store partono con i permessi concessi.</li>
+<li><b>Permessi</b>: un programma scaricato chiede la prima volta che vuole vedere Documenti, Immagini, Musica, Scaricati, altri file, cartelle di rete, dischi esterni o Internet. Togliere Internet a un programma vale come un firewall solo per lui. Nel Pannello, voce Permessi, cambi idea quando vuoi. I programmi dello Store partono con i permessi concessi.</li>
 <li><b>Programmi senza firma</b>: prima di aprirne uno scaricato compare un avviso. Se non sai da dove viene, non aprirlo.</li>
 <li><b>Ransomware</b>: un programma che cambia 12 documenti in un minuto viene fermato finché non decidi tu.</li>
 <li><b>Store</b>: i pacchetti di Ubuntu e Mozilla si installano solo se la loro firma è valida.</li>
@@ -187,6 +220,7 @@
 <ul>
 <li><code>ls</code>, <code>cd</code>, <code>cat</code>: guardare cartelle e file;</li>
 <li><code>copia</code>, <code>rinomina</code>, <code>mkdir</code>, <code>cestina</code>, <code>ripristina</code>: gestire i file;</li>
+<li><code>cerca fattura</code>, <code>modifica nota.txt</code>, <code>stampa nota.txt</code>, <code>calcola 12*7</code>, <code>schermata</code>: ricerca, testi, stampa, conti e foto dello schermo;</li>
 <li><code>store</code>, <code>store cerca scacchi</code>, <code>store installa firefox</code>: programmi;</li>
 <li><code>apri lettera.odt</code>: aprire un file;</li>
 <li><code>rete</code>, <code>ping example.com</code>: controllare la rete;</li>
@@ -202,7 +236,8 @@
 <ul>
 <li><b>Il mouse è lento o non si muove</b>: fai clic dentro la finestra. In Informazioni, "Macchina virtuale" dice quale programma il sistema ha riconosciuto.</li>
 <li><b>Parte solo in modalità testo</b>: il messaggio sullo schermo dice il motivo. Di solito basta dare più memoria alla scheda video della macchina virtuale.</li>
-<li><b>Niente rete</b>: scegli la scheda Intel PRO/1000 (e1000), in Hyper-V la scheda legacy, e controlla che il cavo virtuale sia collegato.</li>
+<li><b>Niente rete</b>: in una macchina virtuale scegli la scheda Intel PRO/1000 (e1000) e controlla che il cavo virtuale sia collegato. Su un computer vero prova un adattatore USB o il tethering USB del telefono.</li>
+<li><b>Non vede il disco</b>: nel BIOS metti i dischi in modalità AHCI invece di RAID, RST o VMD, con l'avvertenza del capitolo 1.</li>
 <li><b>Niente audio</b>: scegli Intel HD Audio; in VMware aggiungi al file .vmx la riga <code>sound.virtualDev = "hdaudio"</code>.</li>
 <li><b>Lo Store si ferma</b>: controlla la rete e riprova, riprende da dove era arrivato. I dettagli sono in <code>/var/log/negozio.txt</code>.</li>
 <li><b>Un programma non risponde</b>: apri Processi da Orbita e chiudilo.</li>
@@ -213,13 +248,14 @@
 <h2 id="limiti">15. Che cosa manca</h2>
 <ul>
 <li>Wi-Fi e Bluetooth: mancano i driver.</li>
-<li>USB: funzionano mouse, tavolette e tastiere collegati direttamente, non chiavette, stampanti o hub.</li>
-<li>Hyper-V di seconda generazione e driver per molti computer veri.</li>
+<li>Il motivo è pratico: ogni scheda Wi-Fi vuole un driver suo e un file chiuso del produttore. Intanto il cavo, un adattatore USB o il telefono in tethering USB danno Internet.</li>
+<li>USB: funzionano tastiere, mouse, hub, chiavette, dischi e adattatori di rete, non stampanti, audio o webcam.</li>
+<li>I touchpad e le tastiere interni di molti portatili recenti, e molti altri componenti dei computer veri.</li>
 <li>Grafica 3D: giochi e programmi 3D non funzionano.</li>
 <li>App Mac con finestre e app Android.</li>
 <li>Molti programmi Windows, anche con Wine.</li>
-<li>Avvio con Secure Boot, stampa, webcam e microfono.</li>
-<li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri non è stato provato.</li>
+<li>Avvio con Secure Boot, webcam e microfono.</li>
+<li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri e su Mac non è ancora stato provato da noi.</li>
 </ul>
 
 <h2 id="licenze">16. Licenze e responsabilità</h2>

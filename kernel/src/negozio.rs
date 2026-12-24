@@ -326,7 +326,7 @@ fn download(url: &str, sum: &str, name: &str) -> Result<String, String> {
 fn base() -> Result<(), String> {
     let mem = crate::memory::STATS.lock().total_usable >> 20;
     if !vfs::with(|v| v.installed) && mem < 3000 {
-        return Err(t("Dal CD i programmi restano in memoria, e qui ce n'è poca: installa prima il sistema sul disco, o dai almeno 4 GB alla macchina virtuale.", "From the CD programs stay in memory, and there is little here: install the system on the disk first, or give the virtual machine at least 4 GB.").into());
+        return Err(t("Senza installare, i programmi restano in memoria, e qui ce n'è poca: installa prima il sistema sul disco, o dai almeno 4 GB alla macchina virtuale.", "Without installing, programs stay in memory, and there is little here: install the system on the disk first, or give the virtual machine at least 4 GB.").into());
     }
     if smp::with_bkl(|| fs::lookup("/usr/bin/bash")).is_none() {
         let mut last = String::new();

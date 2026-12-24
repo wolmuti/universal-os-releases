@@ -78,7 +78,7 @@ cmds! {
     3 "aggiorna" "update", "[installa|app|indietro]" "[install|app|back]", "cerca aggiornamenti; 'installa' li installa" "look for updates; 'install' installs them", "|installa|indietro" "|install|back", "aggiornamento versione nuova upgrade new version";
     3 "versioni" "versions", "" "", "mostra le due copie del sistema, in uso e di riserva" "show the two copies of the system, in use and spare", "" "", "slot copia riserva spare";
     3 "cambiaslot" "switchslot", "" "", "al prossimo avvio usa l'altra copia del sistema" "use the other copy of the system at the next start", "" "", "tornare precedente go back previous rollback";
-    3 "installa" "install", "[aggiorna]" "[update]", "dal CD installa Universal OS sul disco (chiede conferma); 'aggiorna' rinnova quello già installato e tiene i file" "from the CD, install Universal OS on the disk (asks first); 'update' renews the installed one and keeps the files", "|aggiorna" "|update", "installare disco setup disk";
+    3 "installa" "install", "[aggiorna]" "[update]", "dal CD o dalla chiavetta installa Universal OS sul disco (chiede conferma); 'aggiorna' rinnova quello già installato e tiene i file" "from the CD or USB stick, install Universal OS on the disk (asks first); 'update' renews the installed one and keeps the files", "|aggiorna" "|update", "installare disco setup disk";
     3 "pulisci" "clear", "" "", "pulisce lo schermo del Terminale" "clear the Terminal screen", "" "", "cls cancellare schermo screen";
     3 "riavvia" "reboot", "" "", "riavvia il computer" "restart the computer", "" "", "riavviare restart";
     3 "spegni" "shutdown", "" "", "spegne il computer" "turn the computer off", "" "", "spegnere chiudere turn off power";

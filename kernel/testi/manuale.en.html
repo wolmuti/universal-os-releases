@@ -23,7 +23,7 @@
 </ul>
 
 <h2 id="avvio">1. First start and installation</h2>
-<p>When starting from the CD choose <b>italiano</b> or <b>English</b>. From the CD you can look at everything, but what you save stays in memory and is lost at shutdown. To keep it, install the system.</p>
+<p>When starting from the CD or USB stick choose <b>italiano</b> or <b>English</b>. From there you can look at everything, but what you save stays in memory and is lost at shutdown. To keep it, install the system.</p>
 <p>The recommended virtual machine:</p>
 <ul>
 <li>type: other 64-bit system; memory: 4 GB; processors: 2 or more;</li>
@@ -36,19 +36,33 @@
 <li><b>VirtualBox</b> (6.1 or later): the mouse is precise and moves in and out of the window without a click, and the screen follows the window. To copy and paste with your computer choose Devices, Shared Clipboard, Bidirectional. VirtualBox <b>shared folders</b> appear in <code>/condivise</code>. Guest Additions are not needed.</li>
 <li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Explorer.</li>
 <li><b>Proxmox, KVM and QEMU</b>: precise mouse with the USB tablet, which is on by default; virtio disks and network. Copy and paste with your computer is missing.</li>
-<li><b>Hyper-V</b>: create a <b>generation 1</b> machine with the "legacy network adapter". Generation 2 does not work yet.</li>
+<li><b>Hyper-V</b>: both <b>generation 1</b> and <b>generation 2</b> work. For generation 2 turn off <b>Secure Boot</b> in the settings of the machine, Security section.</li>
+</ul>
+<h3>On a real computer</h3>
+<p>This is a test: use a computer and a disk <b>without important data</b>, and disconnect the other disks if you can.</p>
+<ol>
+<li>Write the ISO file to a USB stick with a program such as balenaEtcher or Rufus (in Rufus choose "DD" mode). The stick is erased.</li>
+<li>In the BIOS or UEFI settings turn off <b>Secure Boot</b>. If the disks are in <b>RAID, RST or VMD</b> mode the system does not see them: <b>AHCI</b> is needed. With Windows on the same computer, changing this setting can stop it from starting.</li>
+<li>Start from the stick and first try mouse, keyboard, screen and network. If something is wrong, remove the stick and restart: the disk has not been touched.</li>
+</ol>
+<p>USB keyboards and mice, SATA and NVMe disks and many Intel and Realtek wired network cards work. Without a wired network you can connect an <b>Android phone</b> with the USB cable and turn on <b>USB tethering</b>.</p>
+<h3>On a Mac with an Intel processor</h3>
+<ul>
+<li>Hold <b>Alt (Option)</b> while switching on and choose the stick, usually called "EFI Boot".</li>
+<li>Macs from about 2018 have the <b>T2</b> chip: it can block starting from a stick, and the internal disk is not seen. Older models are better.</li>
+<li>Use a USB keyboard and mouse: the built-in ones of laptops from 2015 on often do not respond. The network port of Macs does not work yet: use a USB adapter or the phone.</li>
 </ul>
 <h3>Installing</h3>
 <ol>
 <li>open the <b>Control panel</b>, <b>Disks</b> section;</li>
 <li>press the install button and read the warning: <b>everything on the disk will be erased</b>;</li>
 <li>press the button to accept and install;</li>
-<li>at the end remove the CD and restart.</li>
+<li>at the end remove the CD or USB stick and restart.</li>
 </ol>
 <p>The disk is split into four parts: the boot part with two copies of the system, the system and program files, your <b>Data</b> (also readable by Windows, Linux and Mac) and two copies of the layer for programs.</p>
 <p>Always shut down from Orbit or the Control panel: files changed by programs are written to the disk at intervals and at shutdown.</p>
-<h3>You already have Universal OS 0.7</h3>
-<p>Start from the CD of the new version, open the <b>Control panel</b>, <b>Disks</b> section, and press <b>Update the system on the disk</b>. Documents, settings and users stay. The Linux programs that used to be included come back from the Store, with their settings. The old version stays in the boot menu. Make a copy of what matters first anyway.</p>
+<h3>You already have Universal OS 0.7 or 0.8</h3>
+<p>Start from the CD or USB stick of the new version, open the <b>Control panel</b>, <b>Disks</b> section, and press <b>Update the system on the disk</b>. Documents, settings and users stay. The Linux programs that used to be included come back from the Store, with their settings. The old version stays in the boot menu. Make a copy of what matters first anyway.</p>
 <p>On a 0.7 disk the space for programs is smaller: to install many of them, it is better to copy your documents elsewhere and install from scratch.</p>
 
 <h2 id="desktop">2. The desktop and Orbit</h2>
@@ -59,8 +73,16 @@
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
 <li><b>Ctrl+C</b> and <b>Ctrl+V</b> copy and paste text between Windows programs, Linux programs and the desktop. In the Terminal Ctrl+V pastes the first line and does not press Enter for you; <code>clipboard</code> shows the copied text.</li>
 <li><b>Alt+Tab</b> moves between windows, <b>Alt+F4</b> closes the active one.</li>
-<li>At the top right are network and time: a click on the network opens its settings.</li>
+<li>The <b>Print Screen</b> key saves a picture of the screen in Pictures.</li>
+<li>At the top right are network and time: a click on the network opens its settings, a click on the time opens the calendar.</li>
 <li><b>Customise</b> changes wallpaper, colour and bar position. In Explorer, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
+</ul>
+
+<h3>The included programs</h3>
+<ul>
+<li><b>Notepad</b>: for texts. <b>Ctrl+S</b> saves, <b>Ctrl+Z</b> undoes, <b>Ctrl+P</b> prints. At shutdown it warns you about unsaved text.</li>
+<li><b>Calculator</b>: you can type whole expressions, for example <code>(12+3)*4</code>.</li>
+<li><b>Calendar</b>: choose the day and type the appointment. If it starts with the time, for example <code>15:30 dentist</code>, a reminder appears in the top bar at that time.</li>
 </ul>
 
 <h2 id="file">3. Files, folders and Trash</h2>
@@ -70,9 +92,16 @@
 <li><b>System</b>: system files, protected by permissions;</li>
 <li><b>Boot</b>: the boot files, read only;</li>
 <li><b>Network</b>: computers that share folders;</li>
+<li><b>External</b>: USB sticks and disks, and the other disks of the computer;</li>
 <li><b>Trash</b>: what you deleted from Data.</li>
 </ul>
-<p>A double click opens a file with the right program. If it is missing, the system suggests the Store. The buttons at the top create, rename and delete.</p>
+<p>A double click opens a file with the right program. If it is missing, the system suggests the Store. The buttons at the top create, rename and delete; those below copy, cut, paste and print. <b>Ctrl+C</b>, <b>Ctrl+X</b> and <b>Ctrl+V</b> work too.</p>
+<h3>Searching</h3>
+<p>Press <b>Search</b> or <b>Ctrl+F</b> and type a word: the search looks at file names in the open folder and the folders inside it, and also inside text files. <b>Up</b> goes back to the folder.</p>
+<h3>USB sticks and external disks</h3>
+<p>When you connect one, you find it under <b>External</b>. FAT and exFAT can be read and written; NTFS (Windows) and ext4 (Linux) can only be read. Press <b>Eject</b> before unplugging it.</p>
+<h3>Printing</h3>
+<p>In Explorer choose a text, a picture or a PDF and press <b>Print</b>. The printer is added only once, in the <b>Control panel</b>, <b>Printers</b> section: press <b>Search the network</b> or type its address. Network printers with AirPrint, IPP Everywhere or Mopria work; those connected only by USB cable do not. From other programs save as PDF and print that.</p>
 
 <h2 id="recupero">4. Getting back a deleted or damaged file</h2>
 <h3>I deleted it</h3>
@@ -86,13 +115,15 @@
 </ol>
 <p>From the Terminal: <code>restore</code> shows the list, <code>restore 3</code> restores copy number 3, <code>restore all</code> restores the last ones changed together.</p>
 <p>The version you replace becomes a copy itself, so you can go back.</p>
-<h3>What is not covered</h3>
+<h3>The backup</h3>
+<p>In the <b>Control panel</b>, <b>Backup</b> section, choose a USB stick, an external disk or a network folder open in Explorer, and whether to do it by hand, every day or every week. After the first time only what changed is copied; of every changed file the previous version is kept too. <b>Restore missing files</b> returns those you no longer have, without touching the others. From the Terminal: <code>backup</code> and <code>backup restore</code>.</p>
+<h3>What the automatic copies do not cover</h3>
 <ul>
 <li>Copies last 30 days, with at most 8 for each document.</li>
 <li>If you save several times within ten minutes, the copy of the first one is kept.</li>
 <li>Files over 32 MB, hidden files and temporary files are not copied.</li>
 <li>All copies together take at most one tenth of the Data partition; the oldest make room for the new ones.</li>
-<li>The copies are on the same disk: if the disk breaks they are lost. Keep what matters somewhere else too.</li>
+<li>The copies are on the same disk: if the disk breaks they are lost. That is what the backup is for.</li>
 <li>The defence can be turned off and on in Protection: when it is off, no copies are made.</li>
 </ul>
 
@@ -134,6 +165,8 @@
 <li><b>Disks</b>: space, connected disks, installation.</li>
 <li><b>Date and time</b>: time zone and exact time from the Internet.</li>
 <li><b>Updates</b>: daily check and Update now.</li>
+<li><b>Backup</b>: where and how often to save your documents.</li>
+<li><b>Printers</b>: find them, add them, choose the default one.</li>
 <li><b>About</b>: version, computer, licences, legal notice and this manual.</li>
 </ul>
 <p>Press the coloured words inside sentences to change them.</p>
@@ -157,7 +190,7 @@
 
 <h2 id="sicurezza">10. Security</h2>
 <ul>
-<li><b>Permissions</b>: a downloaded program asks the first time it wants to see Documents, Pictures, Music, Downloads, other files, network folders or the Internet. In the Control panel, Permissions section, you can change your mind at any time. Store programs start with permissions granted.</li>
+<li><b>Permissions</b>: a downloaded program asks the first time it wants to see Documents, Pictures, Music, Downloads, other files, network folders, external disks or the Internet. Taking the Internet away from a program works as a firewall just for it. In the Control panel, Permissions section, you can change your mind at any time. Store programs start with permissions granted.</li>
 <li><b>Unsigned programs</b>: a warning appears before opening a downloaded one. If you do not know where it comes from, do not open it.</li>
 <li><b>Ransomware</b>: a program that changes 12 documents in one minute is stopped until you decide.</li>
 <li><b>Store</b>: packages from Ubuntu and Mozilla are installed only if their signature is valid.</li>
@@ -187,6 +220,7 @@
 <ul>
 <li><code>ls</code>, <code>cd</code>, <code>cat</code>: look at folders and files;</li>
 <li><code>copy</code>, <code>rename</code>, <code>mkdir</code>, <code>trash</code>, <code>restore</code>: manage files;</li>
+<li><code>find invoice</code>, <code>edit note.txt</code>, <code>print note.txt</code>, <code>calc 12*7</code>, <code>screenshot</code>: search, texts, printing, sums and pictures of the screen;</li>
 <li><code>store</code>, <code>store search chess</code>, <code>store install firefox</code>: programs;</li>
 <li><code>open letter.odt</code>: open a file;</li>
 <li><code>network</code>, <code>ping example.com</code>: check the network;</li>
@@ -202,7 +236,8 @@
 <ul>
 <li><b>The mouse is slow or does not move</b>: click inside the window. In About, "Virtual machine" tells which program the system recognised.</li>
 <li><b>It starts in text mode only</b>: the message on the screen tells why. Usually it is enough to give more memory to the video card of the virtual machine.</li>
-<li><b>No network</b>: choose the Intel PRO/1000 (e1000) card, in Hyper-V the legacy one, and check that the virtual cable is connected.</li>
+<li><b>No network</b>: in a virtual machine choose the Intel PRO/1000 (e1000) card and check that the virtual cable is connected. On a real computer try a USB adapter or the USB tethering of the phone.</li>
+<li><b>The disk is not seen</b>: in the BIOS set the disks to AHCI instead of RAID, RST or VMD, with the warning of chapter 1.</li>
 <li><b>No sound</b>: choose Intel HD Audio; in VMware add the line <code>sound.virtualDev = "hdaudio"</code> to the .vmx file.</li>
 <li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
 <li><b>A program does not respond</b>: open Processes from Orbit and close it.</li>
@@ -213,13 +248,14 @@
 <h2 id="limiti">15. What is missing</h2>
 <ul>
 <li>Wi-Fi and Bluetooth: the drivers are missing.</li>
-<li>USB: mice, tablets and keyboards connected directly work; sticks, printers and hubs do not.</li>
-<li>Hyper-V generation 2 and drivers for many real computers.</li>
+<li>The reason is practical: every Wi-Fi card needs its own driver and a closed file from its maker. Meanwhile a cable, a USB adapter or a phone with USB tethering give you the Internet.</li>
+<li>USB: keyboards, mice, hubs, sticks, disks and network adapters work; printers, audio and webcams do not.</li>
+<li>The built-in touchpads and keyboards of many recent laptops, and many other parts of real computers.</li>
 <li>3D graphics: 3D games and programs do not work.</li>
 <li>Mac apps with windows and Android apps.</li>
 <li>Many Windows programs, even with Wine.</li>
-<li>Secure Boot, printing, webcam and microphone.</li>
-<li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. It was not tested on real computers.</li>
+<li>Secure Boot, webcam and microphone.</li>
+<li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. We have not tested it on real computers or Macs yet.</li>
 </ul>
 
 <h2 id="licenze">16. Licences and responsibility</h2>

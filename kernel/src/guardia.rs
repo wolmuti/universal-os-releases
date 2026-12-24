@@ -24,7 +24,7 @@ pub const PERMITS: [(&str, &str); 7] = [
     ("Musica", "Music"),
     ("Scaricati", "Downloads"),
     ("Altri file in Dati", "Other files in Data"),
-    ("Cartelle di rete", "Network folders"),
+    ("Rete e dischi esterni", "Network and external disks"),
     ("Internet", "Internet"),
 ];
 pub const INTERNET: usize = 6;

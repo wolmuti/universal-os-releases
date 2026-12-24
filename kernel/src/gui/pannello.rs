@@ -522,7 +522,7 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
     let installed = vfs::with(|v| v.installed);
-    y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Dal CD si può scegliere solo dopo aver installato il sistema sul disco.", "From the CD this works only after installing the system on the disk.") }, None)], C_DIM) + 10;
+    y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM) + 10;
     y = heading(c, x, y, t("Aspetto", "Appearance"));
     y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT);
     button(c, hits, x, y, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), true);
@@ -568,7 +568,7 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
         sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK);
         return;
     }
-    y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD: what you save stays in memory and is lost at shutdown."), None)], C_WARN);
+    y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD o dalla chiavetta: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD or USB stick: what you save stays in memory and is lost at shutdown."), None)], C_WARN);
     let Some(d) = install::target_disk() else {
         sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM);
         return;
@@ -660,7 +660,7 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = fact(c, x, y, maxw, t("Memoria", "Memory"), &format!("{mem} MB"));
     let ms = interrupts::uptime_ms() / 1000;
     y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
-    y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD, in prova", "CD, trial mode") }) + 8;
+    y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD o chiavetta, in prova", "CD or USB stick, trial mode") }) + 8;
     y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM);
     y = sentence(c, hits, x, y, maxw, &[(t("Viene fornito senza garanzia: usalo su computer o macchine virtuali di prova.", "It comes without warranty: use it on test computers or virtual machines."), None)], C_DIM) + 8;
     let mut bx = x;
@@ -764,7 +764,7 @@ impl Gui {
     pub(super) fn save_settings(&mut self) {
         self.panel.message = match settings::save() {
             Ok(_) if vfs::with(|v| v.installed) => (t("Salvato.", "Saved.").into(), C_OK),
-            Ok(_) => (t("Salvato in memoria: dal CD non resta dopo lo spegnimento.", "Saved in memory: from the CD it is lost at shutdown.").into(), C_DIM),
+            Ok(_) => (t("Salvato in memoria: finché non installi il sistema non resta dopo lo spegnimento.", "Saved in memory: until you install the system it is lost at shutdown.").into(), C_DIM),
             Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
         };
     }
