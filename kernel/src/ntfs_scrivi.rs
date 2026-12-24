@@ -12,8 +12,8 @@ const EXISTS: &str = "esiste gia'";
 const MISSING: &str = "file non trovato";
 const FOLDER: &str = "e' una cartella";
 const WINDOWS: &str = "file speciale di Windows: non si puo' cambiare";
-const HIBERNATED: &str = "Windows e' ibernato o usa l'avvio rapido: spegnilo del tutto per scrivere su questo disco";
-const UNCLEAN: &str = "Windows non ha chiuso bene questo disco: controllalo da Windows per poterci scrivere";
+const HIBERNATED: &str = "Windows e' in sospeso: spegnilo del tutto per scrivere qui";
+const UNCLEAN: &str = "disco da controllare in Windows prima di scriverci";
 const OLD: &str = "versione di NTFS troppo vecchia per scriverci";
 const CROWDED: &str = "tabella dei file troppo frammentata: serve una deframmentazione da Windows";
 
@@ -1915,6 +1915,8 @@ impl Ntfs {
         let mut f = self.load(n)?;
         let mut l = Self::names(&f, dir, e.key())?;
         self.begin_more()?;
+        // Windows non aggiorna le dimensioni nel file, solo nella cartella: qui si rimettono giuste.
+        self.refresh(&mut f)?;
         let mut key = name_key(&w);
         key[..64].copy_from_slice(&f.attrs[l[0]].value()?[..64]);
         let mut t = self.tree(dir, true)?;

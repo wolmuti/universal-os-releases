@@ -1,0 +1,9 @@
+[package]
+name="h"
+version="0.1.0"
+edition="2024"
+[dependencies]
+spin="*"
+[profile.release]
+debug-assertions=true
+overflow-checks=true
