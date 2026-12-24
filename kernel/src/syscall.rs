@@ -1953,6 +1953,9 @@ fn sendfile(out: i32, inp: i32, offp: u64, n: usize) -> R {
 fn splice(inp: i32, ip: u64, out: i32, op: u64, n: usize) -> R {
     let (f, o) = (file::get(inp)?, file::get(out)?);
     let pipe = |f: &File| matches!(f.kind, FileKind::PipeR(_) | FileKind::PipeW(_));
+    if matches!(f.kind, FileKind::Fuse(_)) {
+        return f.read(0, 0, None).map(|n| n as u64);
+    }
     // Senza attese una scrittura a meta' perderebbe quello che e' gia' stato letto.
     if !pipe(&f) && !pipe(&o) || pipe(&o) && o.nonblock() {
         return Err(EINVAL);

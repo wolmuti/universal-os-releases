@@ -313,7 +313,7 @@ impl Fuse {
         if !core::mem::replace(self.sent.g(), true) {
             // Intestazione (56 byte in tutto, FUSE_INIT) e versione 7.31.
             let mut v = Vec::new();
-            for x in [56u32, 26, 1, 0, 0, 0, 0, 0, 0, 0, 7, 31, 131_072, 0] {
+            for x in [56u32, 26, 1, 0, 0, 0, 0, 0, 0, 0, 7, 31, 131_072, 0x3FFF_FFFF] {
                 v.extend_from_slice(&x.to_le_bytes());
             }
             if n < v.len() {
