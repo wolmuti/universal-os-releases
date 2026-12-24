@@ -137,7 +137,9 @@ android_app() {   # <id> <file di F-Droid> <impronta> <nome>
 # Con l'ultima app se ne vanno anche i componenti, a meno che siano stati scelti o servano a file .apk dell'utente.
 android_togli() {
   rm -f "$D/app/android-$1.apk" $D/var/pronta/.cache/art/*/"app@android-$1.apk@"*
-  ls $D/app/*.apk /home/*/.programmi/android-*.txt >/dev/null 2>&1 && return
+  # I componenti restano finche' c'e' un'altra app, anche se installata da un file .apk.
+  compgen -G "$D/app/*.apk" >/dev/null && return
+  compgen -G '/home/*/.programmi/android-*' >/dev/null && return
   grep -q "^android$(printf '\t')" $O/negozio.txt || rm -rf $D
 }
 
