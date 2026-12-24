@@ -241,7 +241,7 @@ pub fn pointer() -> Option<Pointer> {
     }
     let (x, y) = (r[1].min(65535), r[2].min(65535));
     let now = x << 16 | y;
-    (LAST.swap(now, Ordering::Relaxed) != now).then_some(Pointer { x, y, buttons: None, wheel: 0 })
+    (LAST.swap(now, Ordering::Relaxed) != now).then_some(Pointer { x, y, buttons: None, wheel: 0, step: None })
 }
 
 /// Il mouse PS/2 porta solo tasti e rotellina: la posizione la da' VirtualBox.

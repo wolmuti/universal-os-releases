@@ -42,6 +42,17 @@ static CTRL: AtomicBool = AtomicBool::new(false);
 /// Ctrl+C: ferma il comando Linux in corso.
 static STOP: AtomicBool = AtomicBool::new(false);
 
+/// Ctrl+V: la prima riga degli appunti, come se fosse scritta a mano. Mai l'Invio: chi incolla
+/// un comando deve poterlo leggere prima di eseguirlo.
+fn paste() {
+    let text = crate::ospite::clipboard();
+    for c in text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).take(1000) {
+        if !crate::gui::on_key(&DecodedKey::Unicode(c)) {
+            TYPED.lock().push_back(c);
+        }
+    }
+}
+
 /// Smista la tastiera: applicazioni e finestre del desktop ricevono subito i loro tasti, quelli
 /// della shell restano in coda. Si puo' chiamare anche mentre si aspetta la rete.
 pub fn pump_keys() -> bool {
@@ -53,6 +64,10 @@ pub fn pump_keys() -> bool {
             0x1D | 0x9D => CTRL.store(sc == 0x1D, Relaxed),
             0x2E if CTRL.load(Relaxed) && !taken => {
                 STOP.store(true, Relaxed);
+                continue;
+            }
+            0x2F if CTRL.load(Relaxed) && !taken => {
+                paste();
                 continue;
             }
             _ => {}
@@ -145,7 +160,7 @@ pub fn run(info: BootInfo) -> ! {
                     replace(&mut line, history.get(at).cloned().unwrap_or_default());
                 }
                 UP | DOWN => {}
-                c if !c.is_control() && line.len() < 200 => {
+                c if !c.is_control() && line.len() < 1000 => {
                     line.push(c);
                     kprint!("{}", c);
                 }
@@ -396,6 +411,11 @@ fn execute(cmd: &str, info: &BootInfo) {
             report(crate::vfs::with(|v| v.remove(&path(arg))))
         }
         "ripristina" => restore(arg),
+        "appunti" if arg.is_empty() => match crate::ospite::clipboard() {
+            s if s.is_empty() => say!("Gli appunti sono vuoti.", "The clipboard is empty."),
+            s => kprintln!("{}", s),
+        },
+        "appunti" => crate::ospite::copy(arg),
         "cestina" => match crate::vfs::with(|v| v.trash(&path(arg))) {
             Ok(true) => say!("Spostato nel Cestino.", "Moved to the Trash."),
             Ok(false) => say!("Eliminato.", "Deleted."),

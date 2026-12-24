@@ -42,6 +42,7 @@ mod syscall;
 mod time;
 mod tty;
 mod unix;
+mod usb;
 mod e1000;
 mod negozio;
 mod net;

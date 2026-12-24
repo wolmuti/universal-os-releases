@@ -29,6 +29,21 @@ pub fn pop_scancode() -> Option<u8> {
     Some(v)
 }
 
+/// Un tasto dalla tastiera PS/2 (dall'interrupt) o USB.
+pub fn push_scancode(sc: u8) {
+    static ONE: Mutex<()> = Mutex::new(());
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        let _g = ONE.lock();
+        let h = HEAD.load(Ordering::Acquire);
+        let next = (h + 1) % QLEN;
+        if next != TAIL.load(Ordering::Acquire) {
+            QUEUE[h].store(sc, Ordering::Relaxed);
+            HEAD.store(next, Ordering::Release);
+        }
+    });
+    crate::process::input_event();
+}
+
 // Un ingresso per ogni vettore: mette sullo stack codice di errore (0 se la CPU non lo
 // fornisce) e numero, poi va al codice comune. Ogni ingresso occupa 16 byte.
 core::arch::global_asm!(
@@ -101,13 +116,7 @@ pub fn irq(v: u8) {
         }
         1 => {
             let sc: u8 = unsafe { Port::new(0x60).read() };
-            let h = HEAD.load(Ordering::Acquire);
-            let next = (h + 1) % QLEN;
-            if next != TAIL.load(Ordering::Acquire) {
-                QUEUE[h].store(sc, Ordering::Relaxed);
-                HEAD.store(next, Ordering::Release);
-            }
-            crate::process::input_event();
+            push_scancode(sc);
         }
         12 => {
             let b: u8 = unsafe { Port::new(0x60).read() };

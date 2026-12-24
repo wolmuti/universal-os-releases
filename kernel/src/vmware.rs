@@ -82,7 +82,7 @@ pub fn pointer() -> Vec<Pointer> {
         let r = door(39, 4, 0, 0, 0);
         let k = r[0];
         let buttons = (k >> 5 & 1 | (k >> 4 & 1) << 1 | (k >> 3 & 1) << 2) as u8;
-        v.push(Pointer { x: r[1] & 0xFFFF, y: r[2] & 0xFFFF, buttons: Some(buttons), wheel: r[3] as i8 as i32 });
+        v.push(Pointer { x: r[1] & 0xFFFF, y: r[2] & 0xFFFF, buttons: Some(buttons), wheel: r[3] as i8 as i32, step: None });
     }
     v
 }

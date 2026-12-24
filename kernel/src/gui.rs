@@ -1967,7 +1967,8 @@ impl Gui {
         let (w, h) = (self.fb.w as i32, self.fb.h as i32);
         let k = settings::SPEEDS[SETTINGS.lock().mouse_speed].2;
         if let Some((x, y)) = ev.at {
-            (self.mx, self.my) = ((x as i32 * w) >> 16, (y as i32 * h) >> 16);
+            // Al punto piu' vicino: chi manda la posizione arrotonda per difetto o per eccesso.
+            (self.mx, self.my) = (((x as i32 * w + 0x8000) >> 16).min(w - 1), ((y as i32 * h + 0x8000) >> 16).min(h - 1));
         } else {
             // Il resto della divisione si tiene per il prossimo movimento: anche un punto conta.
             let (x, y) = (self.rest.0 + ev.dx * k, self.rest.1 + ev.dy * k);
@@ -2562,7 +2563,8 @@ pub fn poll() {
         g.guard_questions();
         for p in crate::ospite::pointer() {
             let (left, middle, right) = p.buttons.map(|b| (b & 1 != 0, b & 4 != 0, b & 2 != 0)).unwrap_or(g.buttons);
-            g.handle_mouse(mouse::Event { dx: 0, dy: 0, left, middle, right, wheel: p.wheel, at: Some((p.x, p.y)) });
+            let (dx, dy) = p.step.unwrap_or_default();
+            g.handle_mouse(mouse::Event { dx, dy, left, middle, right, wheel: p.wheel, at: p.step.is_none().then_some((p.x, p.y)) });
         }
         while let Some(mut ev) = g.decoder.next() {
             if crate::vmware::absolute() {

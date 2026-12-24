@@ -15,6 +15,8 @@ pub struct Pointer {
     /// Bit 0 sinistro, 1 destro, 2 centrale.
     pub buttons: Option<u8>,
     pub wheel: i32,
+    /// Mouse normale: di quanto si e' mosso, al posto della posizione.
+    pub step: Option<(i32, i32)>,
 }
 
 /// Cerca i dispositivi dell'ospite. Da chiamare dopo la scoperta dei dischi e della rete.
@@ -25,6 +27,7 @@ pub fn init() {
         }
     }
     crate::vmware::init();
+    crate::usb::init();
 }
 
 /// Il nome del programma di virtualizzazione, se ci siamo dentro.
@@ -47,17 +50,16 @@ pub fn name() -> Option<&'static str> {
         b"XenVMMXenVMM" => "Xen",
         b"bhyve bhyve " => "bhyve",
         b" lrpepyh  vr" | b"prl hyperv  " => "Parallels",
-        _ => "macchina virtuale",
+        _ => crate::lingua::t("di altro tipo", "another kind"),
     })
 }
 
-/// La posizione del puntatore, se l'ospite ne da' una. Lista vuota: vale il mouse PS/2.
+/// I movimenti arrivati dall'ospite e dai mouse USB; quelli del mouse PS/2 hanno la loro coda.
 pub fn pointer() -> Vec<Pointer> {
-    let v = crate::vmware::pointer();
-    if !v.is_empty() {
-        return v;
-    }
-    crate::vbox::pointer().into_iter().collect()
+    let mut v = crate::vmware::pointer();
+    v.extend(crate::vbox::pointer());
+    v.extend(crate::usb::pointer());
+    v
 }
 
 /// Dal ciclo principale.
@@ -78,19 +80,25 @@ pub fn tick() {
 
 // ---------------- appunti ----------------
 //
-// Il testo copiato sta in un file che leggono e scrivono i programmi Windows (il nostro strato),
-// quelli Linux (il ponte) e il desktop.
+// Il testo copiato sta in memoria e, quando il sistema e' installato, anche in un file che leggono e
+// scrivono i programmi Windows (il nostro strato) e quelli Linux (il ponte).
 
 const CLIP: &str = "/tmp/.osu-appunti";
 const MAX: usize = 4 << 20;
-static SEEN: Mutex<(u64, u64)> = Mutex::new((0, 0));
+struct Hub {
+    text: String,
+    /// Il file com'era l'ultima volta che l'abbiamo letto o scritto.
+    seen: (u64, u64),
+    /// Copiato qui dentro e non ancora raccontato all'ospite.
+    fresh: bool,
+}
+static HUB: Mutex<Hub> = Mutex::new(Hub { text: String::new(), seen: (0, 0), fresh: false });
 
 fn stamp() -> (u64, u64) {
     crate::fs::lookup(CLIP).map(|n| n.stamp()).unwrap_or((0, 0))
 }
 
-/// Il testo copiato, se ce n'e'.
-pub fn clipboard() -> Option<String> {
+fn read_file() -> Option<String> {
     let n = crate::fs::lookup(CLIP)?;
     let size = (n.stamp().1 as usize).min(MAX);
     let mut b = alloc::vec![0u8; size];
@@ -99,23 +107,49 @@ pub fn clipboard() -> Option<String> {
     Some(String::from_utf8_lossy(&b).into_owned()).filter(|s| !s.is_empty())
 }
 
+/// Il testo copiato, vuoto se non ce n'e'.
+pub fn clipboard() -> String {
+    HUB.lock().text.clone()
+}
+
 /// Testo copiato qui dentro dall'ultima volta: da raccontare all'ospite.
 fn changed() -> Option<String> {
-    let s = stamp();
-    let mut seen = SEEN.lock();
-    if s == *seen {
-        return None;
+    let s = if crate::fs::ready() { stamp() } else { (0, 0) };
+    if s != (0, 0) && s != HUB.lock().seen {
+        let new = read_file();
+        let mut h = HUB.lock();
+        h.seen = s;
+        if let Some(t) = new.filter(|t| *t != h.text) {
+            h.text = t;
+            h.fresh = true;
+        }
     }
-    *seen = s;
-    drop(seen);
-    clipboard()
+    let mut h = HUB.lock();
+    core::mem::take(&mut h.fresh).then(|| h.text.clone())
 }
 
 /// Testo in arrivo dall'ospite.
 pub fn set_clipboard(s: &str) {
-    if s.len() > MAX || !crate::fs::ready() || clipboard().as_deref() == Some(s) {
+    store(s, false);
+}
+
+/// Testo copiato nel desktop o nel Terminale.
+pub fn copy(s: &str) {
+    store(s, true);
+}
+
+fn store(s: &str, fresh: bool) {
+    if s.len() > MAX || HUB.lock().text == s {
         return;
     }
-    crate::smp::with_bkl(|| crate::fs::put_file(CLIP, s.as_bytes(), 0o666));
-    *SEEN.lock() = stamp();
+    {
+        let mut h = HUB.lock();
+        h.text = String::from(s);
+        h.fresh = fresh;
+    }
+    if crate::fs::ready() {
+        crate::smp::with_bkl(|| crate::fs::put_file(CLIP, s.as_bytes(), 0o666));
+        let now = stamp();
+        HUB.lock().seen = now;
+    }
 }

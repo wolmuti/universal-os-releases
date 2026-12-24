@@ -620,6 +620,9 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = fact(c, x, y, maxw, t("Versione", "Version"), &format!("{} beta", install::VERSION));
     let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
     y = fact(c, x, y, maxw, t("Processore", "Processor"), &tf!("{} core a {} MHz", "{} cores at {} MHz", crate::gdt::NCPU.load(Ordering::Relaxed), time::mhz()));
+    if let Some(n) = crate::ospite::name() {
+        y = fact(c, x, y, maxw, t("Macchina virtuale", "Virtual machine"), n);
+    }
     y = fact(c, x, y, maxw, t("Memoria", "Memory"), &format!("{mem} MB"));
     let ms = interrupts::uptime_ms() / 1000;
     y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
