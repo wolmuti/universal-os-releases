@@ -39,6 +39,8 @@ pub struct Page {
     pub title: String,
     pub lines: Vec<Line>,
     pub links: Vec<String>,
+    /// Punti della pagina a cui puntano gli indici (`#nome`), con la loro riga.
+    pub anchors: Vec<(String, usize)>,
     pub forms: Vec<Form>,
     /// Indirizzi delle immagini, senza ripetizioni.
     pub images: Vec<String>,
@@ -387,6 +389,7 @@ pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<
     let mut b = Builder { cols: cols.max(20), lines: Vec::new(), cur: Vec::new(), x: 0, indent: 0, space: false, blank_pending: 0 };
     let mut title = String::new();
     let mut links: Vec<String> = Vec::new();
+    let mut anchors: Vec<(String, usize)> = Vec::new();
     let mut forms: Vec<Form> = Vec::new();
     let mut cur_form: Option<usize> = None;
     let mut link: Option<usize> = None;
@@ -448,6 +451,12 @@ pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<
                 skip = None;
             }
             continue;
+        }
+        if !closing && attrs.contains("id=") {
+            if let Some(id) = attr(attrs, "id") {
+                // Il titolo comincia dopo la riga in corso e la riga vuota che lo stacca.
+                anchors.push((id, b.lines.len() + 1));
+            }
         }
         match name.as_str() {
             "script" | "style" | "svg" | "template" | "select" | "textarea" | "iframe" | "object" | "canvas" | "math" if !closing => {
@@ -566,7 +575,9 @@ pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<
                 if closing {
                     link = None;
                 } else if let Some(href) = attr(attrs, "href") {
-                    if let Some(u) = base.join(&href) {
+                    // Gli indici e le pagine incluse nel sistema non dipendono dal sito.
+                    let own = href.len() > 1 && href.starts_with('#') || href.starts_with("about:");
+                    if let Some(u) = if own { Some(href) } else { base.join(&href) } {
                         links.push(u);
                         link = Some(links.len() - 1);
                     }
@@ -668,7 +679,7 @@ pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<
     }
     let _ = quote;
     let title = String::from(title.split_whitespace().collect::<Vec<_>>().join(" "));
-    Page { title, lines: b.lines, links, forms, images, blocks }
+    Page { title, lines: b.lines, links, anchors, forms, images, blocks }
 }
 
 /// Testo semplice (text/plain): una riga per riga, a capo automatico.
@@ -684,5 +695,5 @@ pub fn plain(src: &str, cols: usize) -> Page {
             lines.push(alloc::vec![Span { col: 0, text: chunk.iter().collect(), style: Style::Pre }]);
         }
     }
-    Page { title: String::new(), lines, links: Vec::new(), forms: Vec::new(), images: Vec::new(), blocks: Vec::new() }
+    Page { title: String::new(), lines, links: Vec::new(), anchors: Vec::new(), forms: Vec::new(), images: Vec::new(), blocks: Vec::new() }
 }

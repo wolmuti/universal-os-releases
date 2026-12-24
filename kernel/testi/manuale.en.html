@@ -1,1 +1,213 @@
-<html><head><title>x</title></head><body><h1>x</h1></body></html>
+<html><head><title>Universal OS manual</title></head><body>
+<h1>Universal OS by wolmuti manual</h1>
+<p><b>Version {versione} beta, for study and testing only.</b> The system is free, is not sold and comes without warranty. Use it on a virtual machine or a test computer, and keep a copy of what you need somewhere else. Do not use it for banking, work or important data.</p>
+<p>This manual opens from the icon on the desktop, from Orbit and from the Terminal with <code>manual</code>. It works without Internet too.</p>
+<h2>Contents</h2>
+<ul>
+<li><a href="#avvio">1. First start and installation</a></li>
+<li><a href="#desktop">2. The desktop and Orbit</a></li>
+<li><a href="#file">3. Files, folders and Trash</a></li>
+<li><a href="#recupero">4. Getting back a deleted or damaged file</a></li>
+<li><a href="#store">5. The Store: browser and other programs</a></li>
+<li><a href="#programmi">6. Windows, Linux and Mac programs</a></li>
+<li><a href="#pannello">7. The Control panel</a></li>
+<li><a href="#utenti">8. Users and passwords</a></li>
+<li><a href="#rete">9. Network, Wi-Fi and Bluetooth</a></li>
+<li><a href="#sicurezza">10. Security</a></li>
+<li><a href="#aggiornamenti">11. Updates</a></li>
+<li><a href="#terminale">12. The Terminal</a></li>
+<li><a href="#feedback">13. Sending feedback</a></li>
+<li><a href="#problemi">14. If something goes wrong</a></li>
+<li><a href="#limiti">15. What is missing</a></li>
+<li><a href="#licenze">16. Licences and responsibility</a></li>
+</ul>
+
+<h2 id="avvio">1. First start and installation</h2>
+<p>When starting from the CD choose <b>italiano</b> or <b>English</b>. From the CD you can look at everything, but what you save stays in memory and is lost at shutdown. To keep it, install the system.</p>
+<p>The recommended virtual machine:</p>
+<ul>
+<li>type: other 64-bit system; memory: 4 GB; processors: 2 or more;</li>
+<li>disk: at least 16 GB if you want large programs such as LibreOffice; NVMe, SATA, IDE and, in VMware, "Paravirtualized" or "LSI Logic SAS" SCSI all work;</li>
+<li>network: Intel PRO/1000 (e1000) with NAT;</li>
+<li>in VirtualBox: "PS/2 Mouse" pointing device and "Intel HD Audio" sound.</li>
+</ul>
+<p>To install:</p>
+<ol>
+<li>open the <b>Control panel</b>, <b>Disks</b> section;</li>
+<li>press the install button and read the warning: <b>everything on the disk will be erased</b>;</li>
+<li>press the button to accept and install;</li>
+<li>at the end remove the CD and restart.</li>
+</ol>
+<p>The disk is split into four parts: the boot part with two copies of the system, the system and program files, your <b>Data</b> (also readable by Windows, Linux and Mac) and two copies of the layer for programs.</p>
+<p>Always shut down from Orbit or the Control panel: files changed by programs are written to the disk at intervals and at shutdown.</p>
+
+<h2 id="desktop">2. The desktop and Orbit</h2>
+<ul>
+<li><b>Orbit</b> is the main menu: open it with the round button on the bar or with the Windows key. Around the clock are the main programs, on the left your folders, on the right all programs with the system they come from.</li>
+<li>Just type to search for a program, a file or a command.</li>
+<li>At the bottom you find Update now, Customise, Control panel, Feedback, Sign out, Restart and Shut down.</li>
+<li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
+<li><b>Alt+Tab</b> moves between windows, <b>Alt+F4</b> closes the active one.</li>
+<li>At the top right are network and time: a click on the network opens its settings.</li>
+<li><b>Customise</b> changes wallpaper, colour and bar position. In Explorer, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
+</ul>
+
+<h2 id="file">3. Files, folders and Trash</h2>
+<p><b>Explorer</b> shows the places on the left:</p>
+<ul>
+<li><b>Data</b>: your documents, pictures, music and downloads;</li>
+<li><b>System</b>: system files, protected by permissions;</li>
+<li><b>Boot</b>: the boot files, read only;</li>
+<li><b>Network</b>: computers that share folders;</li>
+<li><b>Trash</b>: what you deleted from Data.</li>
+</ul>
+<p>A double click opens a file with the right program. If it is missing, the system suggests the Store. The buttons at the top create, rename and delete.</p>
+
+<h2 id="recupero">4. Getting back a deleted or damaged file</h2>
+<h3>I deleted it</h3>
+<p>Open Explorer, <b>Trash</b>, select the file and press <b>Restore</b>. The file goes back where it was. After <b>Empty the trash</b> it can no longer be taken back from there.</p>
+<h3>A program changed, damaged or deleted it</h3>
+<p>Before a program changes or deletes a document in Data, the system sets a copy aside.</p>
+<ol>
+<li>Open the <b>Control panel</b>, <b>Protection</b> section.</li>
+<li>Under <b>Document copies</b> you find date, time and name of every copy: press <b>Restore</b>.</li>
+<li>If many documents were changed together, for example by ransomware, a button appears that restores them all at once.</li>
+</ol>
+<p>From the Terminal: <code>restore</code> shows the list, <code>restore 3</code> restores copy number 3, <code>restore all</code> restores the last ones changed together.</p>
+<p>The version you replace becomes a copy itself, so you can go back.</p>
+<h3>What is not covered</h3>
+<ul>
+<li>Copies last 30 days, with at most 8 for each document.</li>
+<li>If you save several times within ten minutes, the copy of the first one is kept.</li>
+<li>Files over 32 MB, hidden files and temporary files are not copied.</li>
+<li>All copies together take at most one tenth of the Data partition; the oldest make room for the new ones.</li>
+<li>The copies are on the same disk: if the disk breaks they are lost. Keep what matters somewhere else too.</li>
+<li>The defence can be turned off and on in Protection: when it is off, no copies are made.</li>
+</ul>
+
+<h2 id="store">5. The Store: browser and other programs</h2>
+<p>Universal OS comes without programs by others. The <b>Store</b>, on the bar and in Orbit, downloads them from the official sites of those who publish them, when you decide. It needs Internet.</p>
+<ol>
+<li>The first time, the Store downloads the <b>Linux components</b> from Ubuntu, which programs need to work. It takes a few minutes and about 1 GB of space.</li>
+<li>Choose a category and press <b>Install</b>. The progress is shown below.</li>
+<li>The program appears in Orbit. Those without a window are used from the Terminal.</li>
+</ol>
+<ul>
+<li><b>For a full browser</b> install Firefox. The built-in Navigator reads only simple pages.</li>
+<li><b>Search everywhere</b> looks through all Ubuntu programs, not only those in the catalogue.</li>
+<li><b>Update all</b> brings components and programs to the latest version. Do it often, above all for the browser.</li>
+<li><b>Remove</b> uninstalls. You can also do it from the Control panel, Programs section.</li>
+</ul>
+<p>From the CD, programs stay in memory and are lost: it is better to install the system on the disk first.</p>
+
+<h2 id="programmi">6. Windows, Linux and Mac programs</h2>
+<p>In Orbit and in the Control panel, next to each program you can read which system it comes from.</p>
+<h3>Windows</h3>
+<p>Open the <code>.exe</code> file from Explorer with a double click. It opens with our own layer, written from scratch, 32 and 64 bit. Many programs use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. <code>.msi</code> packages always use Wine.</p>
+<h3>Linux</h3>
+<p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts.</p>
+<h3>Mac</h3>
+<p>Only <b>command-line programs</b> for Intel Macs open. Apps with windows, those for Apple processors only and programs in Swift or Objective-C do not work, and the system tells you so. The Store has two tested examples.</p>
+<h3>Uninstalling</h3>
+<p>Control panel, <b>Programs</b> section: they are grouped by system of origin, with buttons to uninstall them, remove them from the menu or open them at start.</p>
+
+<h2 id="pannello">7. The Control panel</h2>
+<ul>
+<li><b>General</b>: language, keyboard, mouse, bar, shutdown.</li>
+<li><b>Users</b>: people who use the computer, passwords, lock, administrator.</li>
+<li><b>Programs</b>: list, uninstall, automatic start.</li>
+<li><b>Permissions</b>: what each program may see.</li>
+<li><b>Protection</b>: warning about unsigned programs, ransomware defence, document copies.</li>
+<li><b>Network and Wi-Fi</b>: cable, IP address, Wi-Fi, Bluetooth.</li>
+<li><b>Screen</b>: resolution and look. <b>Sound</b>: volume and card.</li>
+<li><b>Disks</b>: space, connected disks, installation.</li>
+<li><b>Date and time</b>: time zone and exact time from the Internet.</li>
+<li><b>Updates</b>: daily check and Update now.</li>
+<li><b>About</b>: version, computer, licences, legal notice and this manual.</li>
+</ul>
+<p>Press the coloured words inside sentences to change them.</p>
+
+<h2 id="utenti">8. Users and passwords</h2>
+<p>In <b>Users</b> press <b>+ New user</b> and choose name and password. Every user has their own documents, settings and programs.</p>
+<ul>
+<li>The <b>administrator</b> creates and deletes users and changes system settings. For system files press <b>Work as administrator</b>, then go back to being a normal user.</li>
+<li><b>Lock</b> covers the screen and asks for the password. <b>Sign out</b> closes the programs and returns to the choice of user.</li>
+<li>The password protects entry to the system, not the disk: whoever connects the disk to another computer can read the Data partition.</li>
+</ul>
+
+<h2 id="rete">9. Network, Wi-Fi and Bluetooth</h2>
+<p>Control panel, <b>Network and Wi-Fi</b> section, or a click on the network at the top right.</p>
+<ul>
+<li><b>Cable</b>: usually the address arrives by itself. To choose it press <b>Static address</b> and enter IP address, mask, gateway and DNS, for example 192.168.1.50, 255.255.255.0, 192.168.1.1 and 1.1.1.1. <b>Automatic address</b> goes back.</li>
+<li><b>Wi-Fi</b>: the page recognises the card, but <b>the drivers are still missing</b> and you cannot connect. In a virtual machine the Wi-Fi of the host computer appears as a cable network, so the Internet works anyway.</li>
+<li><b>Bluetooth</b>: not available yet, for the same reason.</li>
+<li><b>Shared folders</b>: in Explorer, Network, press <b>Find computers</b> or <b>Add computer</b>. User name and password are those of the computer you open.</li>
+</ul>
+
+<h2 id="sicurezza">10. Security</h2>
+<ul>
+<li><b>Permissions</b>: a downloaded program asks the first time it wants to see Documents, Pictures, Music, Downloads, other files, network folders or the Internet. In the Control panel, Permissions section, you can change your mind at any time. Store programs start with permissions granted.</li>
+<li><b>Unsigned programs</b>: a warning appears before opening a downloaded one. If you do not know where it comes from, do not open it.</li>
+<li><b>Ransomware</b>: a program that changes 12 documents in one minute is stopped until you decide.</li>
+<li><b>Store</b>: packages from Ubuntu and Mozilla are installed only if their signature is valid.</li>
+<li><b>Safe sites</b>: the Navigator checks certificates and refuses invalid ones.</li>
+<li><b>Firefox</b> runs in a sandbox, but reports that some of its protections are weaker than on other systems.</li>
+</ul>
+<p>There is no antivirus. These defences reduce the risk, they do not remove it.</p>
+
+<h2 id="aggiornamenti">11. Updates</h2>
+<p><b>Update now</b> updates Universal OS; programs are updated from the Store.</p>
+<ul>
+<li>It looks on the CD, in Data, in Downloads, in network folders and on the Internet.</li>
+<li>It accepts only newer files with the right signature. Nothing is installed without your yes.</li>
+<li>The previous version stays on the disk: you can go back to it from there.</li>
+</ul>
+
+<h2 id="terminale">12. The Terminal</h2>
+<p>Type a command and press Enter. You do not need to know them:</p>
+<ul>
+<li><code>help</code> lists everything by topic;</li>
+<li><code>help copy</code> explains a command with an example;</li>
+<li><code>help how do I delete a file</code> looks for the command that answers a question;</li>
+<li><b>Tab</b> completes words, the up and down arrows bring back earlier commands.</li>
+</ul>
+<p>The most useful:</p>
+<ul>
+<li><code>ls</code>, <code>cd</code>, <code>cat</code>: look at folders and files;</li>
+<li><code>copy</code>, <code>rename</code>, <code>mkdir</code>, <code>trash</code>, <code>restore</code>: manage files;</li>
+<li><code>store</code>, <code>store search chess</code>, <code>store install firefox</code>: programs;</li>
+<li><code>open letter.odt</code>: open a file;</li>
+<li><code>network</code>, <code>ping example.com</code>: check the network;</li>
+<li><code>ps</code> and <code>kill 42</code>: close a stuck program;</li>
+<li><code>install</code>, <code>update</code>, <code>reboot</code>, <code>shutdown</code>: the system.</li>
+</ul>
+<p>With the Store components, Linux commands work too, for example <code>df -h</code>. Careful: <code>rm</code> deletes without using the Trash.</p>
+
+<h2 id="feedback">13. Sending feedback</h2>
+<p>In Orbit press <b>Feedback</b>. Choose whether it is a problem, an opinion or an idea and write the message. Name and email are optional: they are only used to answer you. Before sending you can see everything that leaves. It goes to support@wolmuti.com. Do not write passwords or private data.</p>
+
+<h2 id="problemi">14. If something goes wrong</h2>
+<ul>
+<li><b>The mouse does not move</b>: in VirtualBox choose "PS/2 Mouse"; in VMware click inside the window.</li>
+<li><b>No network</b>: choose the Intel PRO/1000 (e1000) card and check that the virtual cable is connected.</li>
+<li><b>No sound</b>: choose Intel HD Audio; in VMware add the line <code>sound.virtualDev = "hdaudio"</code> to the .vmx file.</li>
+<li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
+<li><b>A program does not respond</b>: open Processes from Orbit and close it.</li>
+<li><b>The new system does not start</b>: choose the other copy in the boot menu.</li>
+<li><b>Little memory</b>: give the virtual machine at least 4 GB, above all with Firefox.</li>
+</ul>
+
+<h2 id="limiti">15. What is missing</h2>
+<ul>
+<li>Wi-Fi, Bluetooth and USB: the drivers are missing.</li>
+<li>3D graphics: 3D games and programs do not work.</li>
+<li>Mac apps with windows and Android apps.</li>
+<li>Many Windows programs, even with Wine.</li>
+<li>Secure Boot, printing, webcam and microphone.</li>
+<li>The system was tested in a virtual machine, not on real computers.</li>
+</ul>
+
+<h2 id="licenze">16. Licences and responsibility</h2>
+<p>Universal OS is by wolmuti and is free, for study and testing only. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Universal OS contains no Microsoft or Apple files and is not affiliated with them.</p>
+<p><a href="about:avviso">Legal notice</a> - <a href="about:licenze">Open source licences</a></p>
+</body></html>

@@ -100,7 +100,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
         let (id, name, about, small, file) = match r {
             Ok(i) => {
                 let p = &CATALOG[*i];
-                (p.id, p.name, t(p.about.0, p.about.1), format!("{} - {}", p.maker, p.licence), matches!(p.how, How::File(_)))
+                (p.id, p.name, t(p.about.0, p.about.1), format!("{} - {}", p.maker, p.licence), matches!(p.how, How::File(..)))
             }
             Err(i) => (s.found[*i].0.as_str(), s.found[*i].0.as_str(), s.found[*i].1.as_str(), String::from("Ubuntu"), false),
         };

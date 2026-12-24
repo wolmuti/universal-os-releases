@@ -200,6 +200,7 @@ const ERRORS: &[(&str, &str)] = &[
     ("dati non montati", "data not mounted"),
     ("percorso inesistente", "the path does not exist"),
     ("non si puo' eliminare un disco", "a disk cannot be deleted"),
+    ("troppi file con lo stesso nome", "too many files with the same name"),
     ("il cestino e' pieno", "the trash is full"),
     ("exFAT non ha permessi: sono disponibili solo in /sistema", "exFAT has no permissions: they are only available in /sistema"),
     ("versione troppo vecchia", "version too old"),

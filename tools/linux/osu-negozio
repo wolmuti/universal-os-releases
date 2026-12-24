@@ -20,7 +20,7 @@ con_barra() {
     perc=${perc%%.*}
     case $tipo in
       dlstatus) passo $((da + (a - da) * perc / 200)) "$(t "Scarico" "Downloading")..." ;;
-      pmstatus) [ "$cosa" = dpkg-exec ] || passo $((da + (a - da) * (100 + perc) / 200)) "$(t "Installo" "Installing") ${cosa%%:*}..." ;;
+      pmstatus) [ "$cosa" = dpkg-exec ] || passo $((da + (a - da) * (100 + perc) / 200)) "$fare ${cosa%%:*}..." ;;
       esito) exit "$cosa" ;;
     esac
   done
@@ -38,13 +38,11 @@ firefox() {
   mkdir -p $T; cd $T || return 1
   metti 2 30 libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libxt6t64 curl gpgv || return 1
   passo 32 "$(t "Cerco l'ultima versione" "Looking for the latest version")..."
-  # Il sito di Mozilla dice qual e' l'ultima versione; se non risponde si guarda nel suo archivio.
+  # L'ultima versione la dice solo il sito di Mozilla: altrove si rischia di prenderne una vecchia.
   v=$(curl -sfIL --max-time 20 "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=$L" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/\([0-9.]*\)/.*|\1|p' | tail -1)
-  local G=storage.googleapis.com B=moz-fx-productdelivery-pr-38b5-productdelivery
-  [ -n "$v" ] || v=$(curl -sf --max-time 40 "https://$G/storage/v1/b/$B/o?prefix=pub/firefox/releases/&delimiter=/&fields=prefixes" | grep -oE 'releases/[0-9]+\.[0-9]+(\.[0-9]+)?/' | cut -d/ -f2 | sort -V | tail -1)
   [ -n "$v" ] || return 1
   [ "$(sed -n 's/^Version=//p' /opt/firefox/application.ini 2>/dev/null)" = "$v" ] && return 0
-  for b in https://archive.mozilla.org/pub "https://$G/$B/pub"; do
+  for b in https://archive.mozilla.org/pub https://download-installer.cdn.mozilla.net/pub; do
     u=$b/firefox/releases/$v
     curl -sfL --max-time 60 -o somme "$u/SHA256SUMS" && curl -sfL --max-time 60 -o somme.asc "$u/SHA256SUMS.asc" && break; u=
   done
@@ -88,6 +86,7 @@ segna() {   # <id> <pacchetti>: ricorda che cosa e' installato
 dimentica() { touch $O/negozio.txt; sed -i "/^$1\t/d" $O/negozio.txt; rm -f $O/schede/"$1"-*.txt; }
 
 azione=$1; shift
+fare=$(t "Installo" "Installing"); [ "$azione" = togli ] && fare=$(t "Tolgo" "Removing")
 case $azione in
   base)
     cat > /etc/apt/sources.list <<S

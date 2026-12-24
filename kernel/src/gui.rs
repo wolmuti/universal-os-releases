@@ -112,6 +112,7 @@ enum Action {
     NewFile,
     Delete,
     EmptyTrash,
+    Untrash,
     SetWallpaper,
     Private,
     Row(usize),
@@ -664,6 +665,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     } else if st.cwd == "/" {
         // L'elenco dei dischi: niente da creare o cancellare.
     } else if st.cwd == vfs::TRASH {
+        bx += button(c, hits, bx, 8, t("Ripristina", "Restore"), Action::Untrash, true) + 8;
         bx += button(c, hits, bx, 8, t("Elimina per sempre", "Delete forever"), Action::Delete, false) + 8;
         button(c, hits, bx, 8, t("Svuota il cestino", "Empty the trash"), Action::EmptyTrash, false);
     } else if st.cwd == "/rete" {
@@ -1726,6 +1728,13 @@ impl Gui {
             }
             Action::BrLink(i) => {
                 if let Some(u) = self.browser.page.as_ref().and_then(|p| p.links.get(i)).cloned() {
+                    if let Some(id) = u.strip_prefix('#') {
+                        if let Some(l) = self.browser.page.as_ref().and_then(|p| p.anchors.iter().find(|a| a.0 == id)).map(|a| a.1) {
+                            self.browser.scroll = 0;
+                            self.browser_scroll(l as i32);
+                        }
+                        return;
+                    }
                     self.browser.status = (tf!("Apro {u}", "Opening {u}"), C_DIM);
                     self.browser.pending = Some((u, true));
                 }
@@ -1765,6 +1774,14 @@ impl Gui {
                     self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN);
                 }
             }
+            Action::Untrash => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
+                Some(name) => {
+                    let r = vfs::with(|v| v.untrash(&name)).map(|p| tf!("Rimesso in {}", "Put back in {}", vfs::parent(&p)));
+                    self.files_refresh();
+                    self.files_msg(r);
+                }
+                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN),
+            },
             Action::EmptyTrash => {
                 let r = vfs::with(|v| v.list(vfs::TRASH)?.iter().try_for_each(|e| v.remove(&vfs::join(vfs::TRASH, &e.name))));
                 self.files_refresh();

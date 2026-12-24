@@ -29,7 +29,8 @@ pub enum How {
     /// Ha una procedura sua in osu-negozio.
     Own,
     /// Un file dal sito di chi lo fa: finisce in Scaricati e si apre come se l'avesse scaricato l'utente.
-    File(&'static str),
+    /// La somma SHA-256 c'e' quando la versione e' fissa; vuota quando il sito serve sempre l'ultima.
+    File(&'static str, &'static str),
 }
 
 pub struct Item {
@@ -70,9 +71,9 @@ pub static CATALOG: &[Item] = &[
     item("git", 5, "Git", ("Tiene la storia dei progetti (comando `git`).", "Keeps the history of projects (`git` command)."), "Git project", "GPL 2", How::Apt(&["git"])),
     item("gcc", 5, "GCC e make", ("Compilatore C e C++ (comandi `gcc`, `g++`, `make`).", "C and C++ compiler (`gcc`, `g++`, `make` commands)."), "GNU", "GPL 3", How::Apt(&["gcc", "g++", "make"])),
     item("wine", WINDOWS, "Wine", ("Riserva per i programmi Windows che il nostro strato non apre ancora.", "Fallback for Windows programs that our own layer cannot open yet."), "Wine project", "LGPL 2.1", How::Own),
-    item("putty", WINDOWS, "PuTTY", ("Collegamento a computer lontani con SSH.", "Connects to remote computers with SSH."), "Simon Tatham", "MIT", How::File("https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe")),
-    item("jq", MAC, "jq", ("Legge e trasforma dati JSON (programma Mac da terminale).", "Reads and transforms JSON data (Mac command-line program)."), "jq developers", "MIT", How::File("https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64")),
-    item("ripgrep", MAC, "ripgrep", ("Cerca nei file, velocissimo (programma Mac da terminale).", "Searches inside files, very fast (Mac command-line program)."), "Andrew Gallant", "MIT", How::File("https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-apple-darwin.tar.gz")),
+    item("putty", WINDOWS, "PuTTY", ("Collegamento a computer lontani con SSH.", "Connects to remote computers with SSH."), "Simon Tatham", "MIT", How::File("https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe", "")),
+    item("jq", MAC, "jq", ("Legge e trasforma dati JSON (programma Mac da terminale).", "Reads and transforms JSON data (Mac command-line program)."), "jq developers", "MIT", How::File("https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64", "4155822bbf5ea90f5c79cf254665975eb4274d426d0709770c21774de5407443")),
+    item("ripgrep", MAC, "ripgrep", ("Cerca nei file, velocissimo (programma Mac da terminale).", "Searches inside files, very fast (Mac command-line program)."), "Andrew Gallant", "MIT", How::File("https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-apple-darwin.tar.gz", "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3")),
 ];
 
 /// Ubuntu Base 24.04: la piu' recente per prima. Le impronte vengono da SHA256SUMS, firmato da Ubuntu.
@@ -222,8 +223,8 @@ fn run(op: &Op) -> Result<String, String> {
         return Err(t("Non c'è rete: controllala nel Pannello di controllo, alla voce Rete.", "There is no network: check it in the Control panel, under Network.").into());
     }
     if let Op::Install(id) = op {
-        if let Some(Item { how: How::File(url), name, .. }) = CATALOG.iter().find(|i| i.id == id) {
-            return download(url, name);
+        if let Some(Item { how: How::File(url, sum), name, .. }) = CATALOG.iter().find(|i| i.id == id) {
+            return download(url, sum, name);
         }
     }
     if !launch::linux() {
@@ -239,6 +240,10 @@ fn run(op: &Op) -> Result<String, String> {
                 None => v.push(id),
             }
             script(&v)?;
+            let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
+            if !icon {
+                return Ok(tf!("{} è installato: si usa dal Terminale.", "{} is installed: use it from the Terminal.", name_of(id)));
+            }
             Ok(tf!("{} è installato: lo trovi nel menu Orbita.", "{} is installed: find it in the Orbit menu.", name_of(id)))
         }
         Op::Remove(id) => {
@@ -253,6 +258,9 @@ fn run(op: &Op) -> Result<String, String> {
             st(|s| s.found.clear());
             script(&["cerca", q])?;
             let n = st(|s| s.found.len());
+            if n == 0 {
+                return Ok(t("Nessun programma trovato: le descrizioni di Ubuntu sono in inglese, prova con una parola inglese.", "No program found: try another word.").into());
+            }
             Ok(tf!("Trovati: {n}.", "Found: {n}."))
         }
     }
@@ -291,12 +299,15 @@ fn fetch(url: &str, from: u32, to: u32, what: &str, sink: &mut dyn FnMut(&[u8]) 
 }
 
 /// Un programma Windows o Mac: in Scaricati, poi si apre come ogni file scaricato.
-fn download(url: &str, name: &str) -> Result<String, String> {
+fn download(url: &str, sum: &str, name: &str) -> Result<String, String> {
     let mut data = Vec::new();
     fetch(url, 0, 95, &tf!("Scarico {name}", "Downloading {name}"), &mut |b| {
         data.extend_from_slice(b);
         if data.len() > 200 << 20 { Err("file troppo grande".into()) } else { Ok(()) }
     })?;
+    if !sum.is_empty() && Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect::<String>() != sum {
+        return Err(t("il file non è quello pubblicato da chi lo fa: non lo salvo", "the file is not the one its maker published: not saving it").into());
+    }
     let p = format!("/dati/Scaricati/{}", url.rsplit('/').next().unwrap_or("file"));
     vfs::with(|v| v.write(&p, &data)).map_err(|e| err(e))?;
     if launch::linux() {

@@ -456,6 +456,13 @@ fn write_index(l: &[Copy]) {
     let _ = vfs::with(|v| v.write(INDEX, s.as_bytes()));
 }
 
+/// Come `keep`, per i comandi del Terminale: solo i documenti in /dati.
+pub fn keep_before(path: &str) {
+    if protected() && path.starts_with("/dati/") && !path.starts_with(COPIES) && !path.starts_with(vfs::TRASH) {
+        keep(path);
+    }
+}
+
 /// Mette da parte il contenuto che `path` ha adesso sul disco.
 fn keep(path: &str) {
     let name = path.rsplit('/').next().unwrap_or("");

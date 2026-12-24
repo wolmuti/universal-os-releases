@@ -147,6 +147,8 @@ fn split_mount(path: &str) -> (&str, String) {
 
 /// Il cestino sta nei dati, cosi' svuotarlo o recuperare un file si fa anche da un altro sistema.
 pub const TRASH: &str = "/dati/Cestino";
+/// Per ogni elemento del cestino, il posto da cui viene: nome, tabulazione, percorso.
+const ORIGINS: &str = "/dati/Cestino/.origini.txt";
 
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
@@ -302,7 +304,39 @@ impl Vfs {
         let new = (1..10_000).map(|n| if n == 1 { String::from(name) } else { format!("{base} ({n}){ext}") }).find(|n| !taken.iter().any(|e| e.name.to_lowercase() == n.to_lowercase()));
         let new = new.ok_or("il cestino e' pieno")?;
         let (from, to) = (self.split(path).1, self.split(&format!("{TRASH}/{new}")).1);
-        self.data.as_mut().ok_or("dati non montati")?.move_to(&from, &to).map(|_| true)
+        self.data.as_mut().ok_or("dati non montati")?.move_to(&from, &to)?;
+        // Da dove veniva, per poterlo rimettere al suo posto.
+        let mut l = self.read(ORIGINS).unwrap_or_default();
+        l.extend_from_slice(format!("{new}\t{path}\n").as_bytes());
+        let _ = self.write(ORIGINS, &l);
+        Ok(true)
+    }
+
+    /// Rimette al suo posto un elemento del cestino. Restituisce il percorso.
+    pub fn untrash(&mut self, name: &str) -> Result<String, &'static str> {
+        let raw = self.read(ORIGINS).unwrap_or_default();
+        let list = String::from_utf8_lossy(&raw).into_owned();
+        let old = list.lines().rev().filter_map(|l| l.split_once('\t')).find(|x| x.0 == name).map(|x| String::from(x.1));
+        // Senza indicazioni (cestino di una versione precedente) torna nella cartella Dati.
+        let old = old.unwrap_or_else(|| join("/dati", name));
+        let mut dir = String::from("/dati");
+        for p in parent(&old).split('/').skip(2).filter(|p| !p.is_empty()) {
+            dir = join(&dir, p);
+            if !self.exists(&dir) {
+                self.mkdir(&dir)?;
+            }
+        }
+        let file = old.rsplit('/').next().unwrap_or(name);
+        let (base, ext) = match file.rfind('.') {
+            Some(i) if i > 0 => (&file[..i], &file[i..]),
+            _ => (file, ""),
+        };
+        let new = (1..10_000).map(|n| join(&dir, &if n == 1 { String::from(file) } else { format!("{base} ({n}){ext}") })).find(|p| !self.exists(p)).ok_or("troppi file con lo stesso nome")?;
+        let (from, to) = (self.split(&join(TRASH, name)).1, self.split(&new).1);
+        self.data.as_mut().ok_or("dati non montati")?.move_to(&from, &to)?;
+        let left: String = list.lines().filter(|l| l.split_once('\t').is_none_or(|x| x.0 != name)).map(|l| format!("{l}\n")).collect();
+        let _ = self.write(ORIGINS, left.as_bytes());
+        Ok(new)
     }
 
     pub fn chmod(&mut self, path: &str, perm: u16) -> Result<(), &'static str> {

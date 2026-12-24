@@ -12,7 +12,7 @@ pub fn tag() -> &'static str {
 }
 
 const LICENCE: &str = include_str!("../../LICENZA.txt");
-/// Licenze di cio' che sta nel nucleo, compresse (tools/licenze.py nucleo).
+/// Licenze di cio' che sta nel nucleo, compresse (tools/licenze.py).
 static KERNEL_LICENCES: &[u8] = include_bytes!("licenze.zst");
 const MANUAL_IT: &str = include_str!("../testi/manuale.it.html");
 const MANUAL_EN: &str = include_str!("../testi/manuale.en.html");
@@ -46,29 +46,19 @@ fn notice() -> String {
     for p in text.trim().split("\n\n") {
         s += &format!("<p>{}</p>", p.replace('\n', "<br>"));
     }
-    s + &format!("<p><a href=\"about:licenze\">{}</a></p></body></html>", t("Licenze open source dei programmi inclusi", "Open source licences of the included programs"))
+    s + &format!("<p><a href=\"about:licenze\">{}</a></p></body></html>", t("Licenze open source dei componenti", "Open source licences of the components"))
 }
 
 fn licences() -> String {
     let title = t("Licenze open source", "Open source licences");
-    let list = if en() { "/usr/share/licenze/en.html" } else { "/usr/share/licenze/it.html" };
-    let apps = if crate::fs::lookup(list).is_some() {
-        format!(
-            "<li><a href=\"{list}\">{}</a>: {}</li>",
-            t("Programmi e librerie della raccolta", "Programs and libraries of the collection"),
-            t("Firefox, LibreOffice, VLC, Wine e tutti gli altri, uno per uno, con versione, licenza, testo completo e sorgenti", "Firefox, LibreOffice, VLC, Wine and all the others, one by one, with version, licence, full text and source code")
-        )
-    } else {
-        String::new()
-    };
     format!(
-        "<html><head><title>{title}</title></head><body><h1>{title}</h1><p>{}</p><ul>{apps}<li><a href=\"about:licenze-nucleo\">{}</a>: {}</li><li><a href=\"about:avviso\">{}</a>: {}</li></ul><h2>{}</h2><p>{}</p></body></html>",
-        t("Universal OS by wolmuti include il lavoro di molte persone, distribuito con licenze open source. Qui trovi i testi completi, leggibili anche senza Internet.", "Universal OS by wolmuti includes the work of many people, distributed under open source licences. Here are the full texts, readable without Internet too."),
-        t("Componenti del nucleo", "Kernel components"),
-        t("librerie Rust, Limine, zstd e il carattere Inter", "Rust libraries, Limine, zstd and the Inter typeface"),
+        "<html><head><title>{title}</title></head><body><h1>{title}</h1><p>{}</p><ul><li><a href=\"about:licenze-nucleo\">{}</a>: {}</li><li><a href=\"about:avviso\">{}</a>: {}</li></ul><h2>{}</h2><p>{}</p></body></html>",
+        t("Universal OS by wolmuti non contiene programmi di altri: browser, ufficio e tutto il resto li scarichi tu dallo Store. Dentro il sistema ci sono solo alcune librerie e un carattere con licenze open source: qui trovi i testi completi, leggibili anche senza Internet.", "Universal OS by wolmuti contains no programs by others: browser, office and everything else you download yourself from the Store. Inside the system there are only some libraries and a typeface under open source licences: here are the full texts, readable without Internet too."),
+        t("Componenti di altri autori", "Components by other authors"),
+        t("librerie Rust, Limine, zstd, mingw-w64 e il carattere Inter", "Rust libraries, Limine, zstd, mingw-w64 and the Inter typeface"),
         t("Codice di Universal OS", "Universal OS code"),
         t("licenza di studio e prova, senza garanzia", "study and testing licence, no warranty"),
-        t("Codice sorgente", "Source code"),
-        t("Per ogni componente l'elenco indica dove si trovano i sorgenti della versione inclusa. Puoi anche chiederli, gratis, a support@wolmuti.com.", "For every component the list says where to find the source code of the included version. You can also ask for it, free of charge, at support@wolmuti.com."),
+        t("Programmi dello Store", "Store programs"),
+        t("Li scegli e li installi tu, sotto la tua responsabilità, e arrivano da chi li pubblica (Ubuntu, Mozilla e i siti dei loro autori). Ognuno resta sotto la propria licenza: dopo l'installazione il testo è in /usr/share/doc, nella cartella con il nome del programma.", "You choose and install them, under your own responsibility, and they come from those who publish them (Ubuntu, Mozilla and their authors' sites). Each stays under its own licence: once installed, the text is in /usr/share/doc, in the folder with the program's name."),
     )
 }

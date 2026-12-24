@@ -1,1 +1,213 @@
-<html><head><title>x</title></head><body><h1>x</h1></body></html>
+<html><head><title>Manuale di Universal OS</title></head><body>
+<h1>Manuale di Universal OS by wolmuti</h1>
+<p><b>Versione {versione} beta, solo per studio e test.</b> Il sistema è gratuito, non si vende e arriva senza garanzia. Usalo su una macchina virtuale o su un computer di prova, e tieni altrove una copia di ciò che ti serve. Non usarlo per la banca, il lavoro o dati importanti.</p>
+<p>Questo manuale si apre dall'icona sul desktop, da Orbita e dal Terminale con <code>manuale</code>. Si legge anche senza Internet.</p>
+<h2>Indice</h2>
+<ul>
+<li><a href="#avvio">1. Primo avvio e installazione</a></li>
+<li><a href="#desktop">2. Il desktop e Orbita</a></li>
+<li><a href="#file">3. File, cartelle e Cestino</a></li>
+<li><a href="#recupero">4. Recuperare un file cancellato o rovinato</a></li>
+<li><a href="#store">5. Lo Store: browser e altri programmi</a></li>
+<li><a href="#programmi">6. Programmi Windows, Linux e Mac</a></li>
+<li><a href="#pannello">7. Il Pannello di controllo</a></li>
+<li><a href="#utenti">8. Utenti e password</a></li>
+<li><a href="#rete">9. Rete, Wi-Fi e Bluetooth</a></li>
+<li><a href="#sicurezza">10. Sicurezza</a></li>
+<li><a href="#aggiornamenti">11. Aggiornamenti</a></li>
+<li><a href="#terminale">12. Il Terminale</a></li>
+<li><a href="#feedback">13. Inviare un feedback</a></li>
+<li><a href="#problemi">14. Se qualcosa non va</a></li>
+<li><a href="#limiti">15. Che cosa manca</a></li>
+<li><a href="#licenze">16. Licenze e responsabilità</a></li>
+</ul>
+
+<h2 id="avvio">1. Primo avvio e installazione</h2>
+<p>All'avvio dal CD scegli <b>italiano</b> o <b>English</b>. Dal CD puoi guardare tutto, ma ciò che salvi resta in memoria e si perde allo spegnimento. Per tenerlo, installa il sistema.</p>
+<p>La macchina virtuale consigliata:</p>
+<ul>
+<li>tipo: altro sistema a 64 bit; memoria: 4 GB; processori: 2 o più;</li>
+<li>disco: almeno 16 GB se vuoi installare programmi grandi come LibreOffice; vanno bene NVMe, SATA, IDE e, in VMware, SCSI "Paravirtualized" o "LSI Logic SAS";</li>
+<li>rete: Intel PRO/1000 (e1000) in NAT;</li>
+<li>in VirtualBox: puntatore "Mouse PS/2" e audio "Intel HD Audio".</li>
+</ul>
+<p>Per installare:</p>
+<ol>
+<li>apri <b>Pannello di controllo</b>, voce <b>Dischi</b>;</li>
+<li>premi il pulsante per installare e leggi l'avviso: <b>tutto il contenuto del disco verrà cancellato</b>;</li>
+<li>premi <b>Accetto, installa</b>;</li>
+<li>alla fine togli il CD e riavvia.</li>
+</ol>
+<p>Il disco viene diviso in quattro parti: l'avvio con due copie del sistema, i file del sistema e dei programmi, i tuoi <b>Dati</b> (leggibili anche da Windows, Linux e Mac) e due copie dello strato per i programmi.</p>
+<p>Spegni sempre da Orbita o dal Pannello: i file cambiati dai programmi vengono scritti sul disco a intervalli e allo spegnimento.</p>
+
+<h2 id="desktop">2. Il desktop e Orbita</h2>
+<ul>
+<li><b>Orbita</b> è il menu principale: si apre con il pulsante tondo della barra o con il tasto Windows. Attorno all'orologio ci sono i programmi principali, a sinistra le tue cartelle, a destra tutti i programmi con il sistema da cui vengono.</li>
+<li>Scrivi subito per cercare un programma, un file o un comando.</li>
+<li>In basso trovi Aggiorna ora, Personalizza, Pannello, Feedback, Esci, Riavvia e Spegni.</li>
+<li>I pallini nel titolo di una finestra: giallo la riduce, verde la ingrandisce, rosso la chiude.</li>
+<li><b>Alt+Tab</b> passa da una finestra all'altra, <b>Alt+F4</b> chiude quella attiva.</li>
+<li>In alto a destra ci sono la rete e l'ora: un clic sulla rete apre le sue impostazioni.</li>
+<li><b>Personalizza</b> cambia sfondo, colore e posizione della barra. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
+</ul>
+
+<h2 id="file">3. File, cartelle e Cestino</h2>
+<p><b>Esplora</b> mostra a sinistra i luoghi:</p>
+<ul>
+<li><b>Dati</b>: i tuoi documenti, immagini, musica e file scaricati;</li>
+<li><b>Sistema</b>: file del sistema, protetti da permessi;</li>
+<li><b>Avvio</b>: i file di avvio, solo da leggere;</li>
+<li><b>Rete</b>: i computer che condividono cartelle;</li>
+<li><b>Cestino</b>: ciò che hai eliminato da Dati.</li>
+</ul>
+<p>Un doppio clic apre il file con il programma adatto. Se manca, il sistema propone lo Store. I pulsanti in alto creano, rinominano ed eliminano.</p>
+
+<h2 id="recupero">4. Recuperare un file cancellato o rovinato</h2>
+<h3>L'ho eliminato</h3>
+<p>Apri Esplora, voce <b>Cestino</b>, seleziona il file e premi <b>Ripristina</b>. Il file torna dove stava. Dopo <b>Svuota il cestino</b> non si può più riprendere da lì.</p>
+<h3>Un programma lo ha cambiato, rovinato o cancellato</h3>
+<p>Prima che un programma modifichi o cancelli un documento in Dati, il sistema ne mette da parte una copia.</p>
+<ol>
+<li>Apri <b>Pannello di controllo</b>, voce <b>Protezione</b>.</li>
+<li>Sotto <b>Copie dei documenti</b> trovi data, ora e nome di ogni copia: premi <b>Recupera</b>.</li>
+<li>Se i documenti cambiati insieme sono molti, per esempio dopo un ransomware, compare il pulsante che li recupera tutti in una volta.</li>
+</ol>
+<p>Dal Terminale: <code>ripristina</code> mostra l'elenco, <code>ripristina 3</code> recupera la copia numero 3, <code>ripristina tutti</code> recupera gli ultimi cambiati insieme.</p>
+<p>La versione che sostituisci diventa a sua volta una copia, così puoi tornare indietro.</p>
+<h3>Che cosa non è coperto</h3>
+<ul>
+<li>Le copie durano 30 giorni e sono al massimo 8 per ogni documento.</li>
+<li>Se salvi più volte in dieci minuti, resta la copia della prima.</li>
+<li>I file oltre 32 MB, quelli nascosti e quelli provvisori non vengono copiati.</li>
+<li>Tutte le copie insieme occupano al massimo un decimo della partizione Dati; le più vecchie lasciano il posto alle nuove.</li>
+<li>Le copie stanno sullo stesso disco: se si rompe il disco si perdono. Ciò che conta va copiato anche altrove.</li>
+<li>La difesa si spegne e si accende in Protezione: da spenta, niente copie.</li>
+</ul>
+
+<h2 id="store">5. Lo Store: browser e altri programmi</h2>
+<p>Universal OS arriva senza programmi di altri. Lo <b>Store</b>, nella barra e in Orbita, li scarica dai siti ufficiali di chi li pubblica, quando lo decidi tu. Serve Internet.</p>
+<ol>
+<li>La prima volta lo Store scarica i <b>componenti Linux</b> da Ubuntu, che servono a far funzionare i programmi. Occorrono alcuni minuti e circa 1 GB di spazio.</li>
+<li>Scegli una categoria e premi <b>Installa</b>. Sotto vedi l'avanzamento.</li>
+<li>Il programma compare in Orbita. Quelli senza finestra si usano dal Terminale.</li>
+</ol>
+<ul>
+<li><b>Per avere un browser completo</b> installa Firefox. Il Navigatore incluso legge solo pagine semplici.</li>
+<li><b>Cerca ovunque</b> cerca fra tutti i programmi di Ubuntu, non solo quelli del catalogo.</li>
+<li><b>Aggiorna tutto</b> porta componenti e programmi all'ultima versione. Fallo spesso, soprattutto per il browser.</li>
+<li><b>Togli</b> disinstalla. Si può fare anche dal Pannello, voce Programmi.</li>
+</ul>
+<p>Dal CD i programmi restano in memoria e si perdono: conviene installare prima il sistema sul disco.</p>
+
+<h2 id="programmi">6. Programmi Windows, Linux e Mac</h2>
+<p>In Orbita e nel Pannello accanto a ogni programma c'è scritto da quale sistema viene.</p>
+<h3>Windows</h3>
+<p>Apri il file <code>.exe</code> da Esplora con un doppio clic. Si apre con il nostro strato, scritto da zero, a 32 e 64 bit. Molti programmi usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. I pacchetti <code>.msi</code> usano sempre Wine.</p>
+<h3>Linux</h3>
+<p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati.</p>
+<h3>Mac</h3>
+<p>Si aprono solo <b>programmi da terminale</b> per Mac con processore Intel. Le app con finestre, quelle per i soli processori Apple e i programmi in Swift o Objective-C non funzionano, e il sistema te lo dice. Nello Store trovi due esempi provati.</p>
+<h3>Disinstallare</h3>
+<p>Pannello di controllo, voce <b>Programmi</b>: sono divisi per sistema di origine, con il pulsante per disinstallarli, toglierli dal menu o aprirli all'avvio.</p>
+
+<h2 id="pannello">7. Il Pannello di controllo</h2>
+<ul>
+<li><b>Generale</b>: lingua, tastiera, mouse, barra, spegnimento.</li>
+<li><b>Utenti</b>: persone che usano il computer, password, blocco, amministratore.</li>
+<li><b>Programmi</b>: elenco, disinstallazione, avvio automatico.</li>
+<li><b>Permessi</b>: che cosa può vedere ogni programma.</li>
+<li><b>Protezione</b>: avviso sui programmi senza firma, difesa dai ransomware, copie dei documenti.</li>
+<li><b>Rete e Wi-Fi</b>: cavo, indirizzo IP, Wi-Fi, Bluetooth.</li>
+<li><b>Schermo</b>: risoluzione e aspetto. <b>Suono</b>: volume e scheda.</li>
+<li><b>Dischi</b>: spazio, dischi collegati, installazione.</li>
+<li><b>Data e ora</b>: fuso orario e ora esatta da Internet.</li>
+<li><b>Aggiornamenti</b>: controllo quotidiano e Aggiorna ora.</li>
+<li><b>Informazioni</b>: versione, computer, licenze, avviso legale e questo manuale.</li>
+</ul>
+<p>Le parole colorate dentro le frasi si toccano per cambiarle.</p>
+
+<h2 id="utenti">8. Utenti e password</h2>
+<p>In <b>Utenti</b> premi <b>+ Nuovo utente</b> e scegli nome e password. Ogni utente ha documenti, impostazioni e programmi propri.</p>
+<ul>
+<li>L'<b>amministratore</b> crea ed elimina utenti e cambia le impostazioni del sistema. Per i file di sistema premi <b>Lavora come amministratore</b>, poi torna utente normale.</li>
+<li><b>Blocca</b> copre lo schermo e chiede la password. <b>Esci</b> chiude i programmi e torna alla scelta dell'utente.</li>
+<li>La password protegge l'ingresso nel sistema, non il disco: chi collega il disco a un altro computer può leggere la partizione Dati.</li>
+</ul>
+
+<h2 id="rete">9. Rete, Wi-Fi e Bluetooth</h2>
+<p>Pannello di controllo, voce <b>Rete e Wi-Fi</b>, oppure un clic sulla rete in alto a destra.</p>
+<ul>
+<li><b>Via cavo</b>: di solito l'indirizzo arriva da solo. Per sceglierlo tu premi <b>Indirizzo fisso</b> e scrivi indirizzo IP, maschera, gateway e DNS, per esempio 192.168.1.50, 255.255.255.0, 192.168.1.1 e 1.1.1.1. <b>Indirizzo automatico</b> torna come prima.</li>
+<li><b>Wi-Fi</b>: la pagina riconosce la scheda, ma <b>i driver mancano ancora</b> e non ci si può collegare. In una macchina virtuale il Wi-Fi del computer che la ospita si vede come rete via cavo, quindi Internet funziona lo stesso.</li>
+<li><b>Bluetooth</b>: non è ancora disponibile, per lo stesso motivo.</li>
+<li><b>Cartelle condivise</b>: in Esplora, voce Rete, premi <b>Cerca computer</b> o <b>Aggiungi computer</b>. Nome utente e password sono quelli del computer da aprire.</li>
+</ul>
+
+<h2 id="sicurezza">10. Sicurezza</h2>
+<ul>
+<li><b>Permessi</b>: un programma scaricato chiede la prima volta che vuole vedere Documenti, Immagini, Musica, Scaricati, altri file, cartelle di rete o Internet. Nel Pannello, voce Permessi, cambi idea quando vuoi. I programmi dello Store partono con i permessi concessi.</li>
+<li><b>Programmi senza firma</b>: prima di aprirne uno scaricato compare un avviso. Se non sai da dove viene, non aprirlo.</li>
+<li><b>Ransomware</b>: un programma che cambia 12 documenti in un minuto viene fermato finché non decidi tu.</li>
+<li><b>Store</b>: i pacchetti di Ubuntu e Mozilla si installano solo se la loro firma è valida.</li>
+<li><b>Siti sicuri</b>: il Navigatore controlla i certificati e rifiuta quelli non validi.</li>
+<li><b>Firefox</b> gira in un recinto, ma segnala che alcune sue protezioni sono più deboli che su altri sistemi.</li>
+</ul>
+<p>Non c'è un antivirus. Queste difese riducono il rischio, non lo tolgono.</p>
+
+<h2 id="aggiornamenti">11. Aggiornamenti</h2>
+<p><b>Aggiorna ora</b> aggiorna Universal OS; i programmi si aggiornano dallo Store.</p>
+<ul>
+<li>Cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet.</li>
+<li>Accetta solo file con la firma giusta e più nuovi. Nulla si installa senza il tuo sì.</li>
+<li>La versione precedente resta sul disco: da lì si può tornare indietro.</li>
+</ul>
+
+<h2 id="terminale">12. Il Terminale</h2>
+<p>Scrivi un comando e premi Invio. Non serve conoscerli:</p>
+<ul>
+<li><code>aiuto</code> elenca tutto, diviso per argomento;</li>
+<li><code>aiuto copia</code> spiega un comando con un esempio;</li>
+<li><code>aiuto come elimino un file</code> cerca il comando adatto a una domanda;</li>
+<li><b>Tab</b> completa le parole, le frecce su e giù riprendono i comandi già scritti.</li>
+</ul>
+<p>I più utili:</p>
+<ul>
+<li><code>ls</code>, <code>cd</code>, <code>cat</code>: guardare cartelle e file;</li>
+<li><code>copia</code>, <code>rinomina</code>, <code>mkdir</code>, <code>cestina</code>, <code>ripristina</code>: gestire i file;</li>
+<li><code>store</code>, <code>store cerca scacchi</code>, <code>store installa firefox</code>: programmi;</li>
+<li><code>apri lettera.odt</code>: aprire un file;</li>
+<li><code>rete</code>, <code>ping example.com</code>: controllare la rete;</li>
+<li><code>ps</code> e <code>uccidi 42</code>: chiudere un programma bloccato;</li>
+<li><code>installa</code>, <code>aggiorna</code>, <code>riavvia</code>, <code>spegni</code>: il sistema.</li>
+</ul>
+<p>Con i componenti dello Store funzionano anche i comandi Linux, per esempio <code>df -h</code>. Attenzione: <code>rm</code> elimina senza passare dal Cestino.</p>
+
+<h2 id="feedback">13. Inviare un feedback</h2>
+<p>In Orbita premi <b>Feedback</b>. Scegli se è un problema, un parere o un'idea e scrivi il messaggio. Nome ed email sono facoltativi: servono solo per risponderti. Prima di inviare puoi vedere tutto ciò che parte. Arriva a support@wolmuti.com. Non scrivere password o dati privati.</p>
+
+<h2 id="problemi">14. Se qualcosa non va</h2>
+<ul>
+<li><b>Il mouse non si muove</b>: in VirtualBox scegli "Mouse PS/2"; in VMware fai clic dentro la finestra.</li>
+<li><b>Niente rete</b>: scegli la scheda Intel PRO/1000 (e1000) e controlla che il cavo virtuale sia collegato.</li>
+<li><b>Niente audio</b>: scegli Intel HD Audio; in VMware aggiungi al file .vmx la riga <code>sound.virtualDev = "hdaudio"</code>.</li>
+<li><b>Lo Store si ferma</b>: controlla la rete e riprova, riprende da dove era arrivato. I dettagli sono in <code>/var/log/negozio.txt</code>.</li>
+<li><b>Un programma non risponde</b>: apri Processi da Orbita e chiudilo.</li>
+<li><b>Il sistema nuovo non parte</b>: nel menu di avvio scegli l'altra copia.</li>
+<li><b>Poca memoria</b>: dai almeno 4 GB alla macchina virtuale, soprattutto con Firefox.</li>
+</ul>
+
+<h2 id="limiti">15. Che cosa manca</h2>
+<ul>
+<li>Wi-Fi, Bluetooth e USB: mancano i driver.</li>
+<li>Grafica 3D: giochi e programmi 3D non funzionano.</li>
+<li>App Mac con finestre e app Android.</li>
+<li>Molti programmi Windows, anche con Wine.</li>
+<li>Avvio con Secure Boot, stampa, webcam e microfono.</li>
+<li>Il sistema è stato provato in macchina virtuale, non su computer veri.</li>
+</ul>
+
+<h2 id="licenze">16. Licenze e responsabilità</h2>
+<p>Universal OS è di wolmuti ed è gratuito, solo per studio e test. I programmi che installi li scegli tu, sotto la tua responsabilità, e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.</p>
+<p><a href="about:avviso">Avviso legale</a> - <a href="about:licenze">Licenze open source</a></p>
+</body></html>

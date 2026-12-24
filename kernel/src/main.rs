@@ -217,9 +217,9 @@ extern "C" fn kmain() -> ! {
     utenti::enter(&utenti::current());
     settings::apply();
     if let Some(v) = launch::apps_version() {
-        boot!(true, "Applicazioni Linux e Windows: raccolta {}", "Linux and Windows apps: collection {}", v);
+        boot!(true, "Strato per programmi Linux, Windows e Mac: versione {}", "Layer for Linux, Windows and Mac programs: version {}", v);
     } else {
-        boot!(false, "Raccolta di applicazioni assente: niente app Linux e Windows", "App collection missing: no Linux and Windows apps");
+        boot!(false, "Strato per i programmi assente: niente programmi Linux, Windows e Mac", "Program layer missing: no Linux, Windows and Mac programs");
     }
 
     let mouse_ok = mouse::init();

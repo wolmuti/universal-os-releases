@@ -7,6 +7,7 @@ use alloc::collections::VecDeque;
 use crate::lingua::t;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use pc_keyboard::{DecodedKey, HandleControl, KeyCode, Keyboard, ScancodeSet1};
 use spin::Mutex;
 use x86_64::instructions::{interrupts as irq, port::Port};
@@ -37,6 +38,10 @@ const DOWN: char = '\u{F701}';
 static TYPED: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
 static KEYS: Mutex<Option<Keyboard<crate::keyboard::Layout, ScancodeSet1>>> = Mutex::new(None);
 
+static CTRL: AtomicBool = AtomicBool::new(false);
+/// Ctrl+C: ferma il comando Linux in corso.
+static STOP: AtomicBool = AtomicBool::new(false);
+
 /// Smista la tastiera: applicazioni e finestre del desktop ricevono subito i loro tasti, quelli
 /// della shell restano in coda. Si puo' chiamare anche mentre si aspetta la rete.
 pub fn pump_keys() -> bool {
@@ -44,6 +49,14 @@ pub fn pump_keys() -> bool {
     while let Some(sc) = interrupts::pop_scancode() {
         got = true;
         let taken = crate::gui::on_scancode(sc);
+        match sc {
+            0x1D | 0x9D => CTRL.store(sc == 0x1D, Relaxed),
+            0x2E if CTRL.load(Relaxed) && !taken => {
+                STOP.store(true, Relaxed);
+                continue;
+            }
+            _ => {}
+        }
         let key = {
             let mut g = KEYS.lock();
             let kb = g.get_or_insert_with(|| Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::Ignore));
@@ -208,7 +221,8 @@ const ALIASES: [(&str, &str); 12] = [
     ("?", "aiuto"), ("dir", "ls"), ("vai", "cd"), ("dove", "pwd"), ("leggi", "cat"), ("cp", "copia"), ("mv", "rinomina"), ("ren", "rinomina"),
     ("cls", "pulisci"), ("processes", "ps"), ("guida", "manuale"), ("guide", "manuale"),
 ];
-const WORDS_EN: [(&str, &str, &str); 20] = [
+const WORDS_EN: [(&str, &str, &str); 21] = [
+    ("ripristina", "all", "tutti"),
     ("store", "search", "cerca"), ("store", "install", "installa"), ("store", "remove", "togli"), ("store", "update", "aggiorna"), ("store", "components", "componenti"),
     ("rete", "search", "cerca"), ("rete", "add", "aggiungi"), ("rete", "login", "accedi"),
     ("pacchetti", "list", "elenco"), ("pacchetti", "install", "installa"), ("pacchetti", "remove", "rimuovi"), ("pacchetti", "installed", "installati"),
@@ -371,7 +385,11 @@ fn execute(cmd: &str, info: &BootInfo) {
         },
         "mkdir" | "rm" | "cestina" | "apri" if arg.is_empty() => crate::comandi::help(name),
         "mkdir" => report(crate::vfs::with(|v| v.mkdir(&path(arg)))),
-        "rm" => report(crate::vfs::with(|v| v.remove(&path(arg)))),
+        "rm" => {
+            crate::guardia::keep_before(&path(arg));
+            report(crate::vfs::with(|v| v.remove(&path(arg))))
+        }
+        "ripristina" => restore(arg),
         "cestina" => match crate::vfs::with(|v| v.trash(&path(arg))) {
             Ok(true) => say!("Spostato nel Cestino.", "Moved to the Trash."),
             Ok(false) => say!("Eliminato.", "Deleted."),
@@ -391,7 +409,10 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }
         "scrivi" => match arg.split_once(' ') {
-            Some((p, t)) => report(crate::vfs::with(|v| v.write(&path(p), alloc::format!("{t}\n").as_bytes()))),
+            Some((p, t)) => {
+                crate::guardia::keep_before(&path(p));
+                report(crate::vfs::with(|v| v.write(&path(p), alloc::format!("{t}\n").as_bytes())))
+            }
             None => err(t("uso: scrivi <percorso> <testo>", "usage: write <path> <text>")),
         },
         "permessi" | "chmod" => match arg.split_once(' ') {
@@ -475,6 +496,14 @@ fn execute(cmd: &str, info: &BootInfo) {
         "panico" => panic!("panico richiesto dall'utente (test del gestore errori)"),
         "int3" => x86_64::instructions::interrupts::int3(),
         // I comandi Linux si scrivono come gli altri.
+        // I programmi con finestre si aprono a parte: il Terminale resta libero.
+        _ if let Some(p) = crate::launch::programs().into_iter().find(|p| p.run.len() > 1 && p.run[0] == "osu-avvia" && p.run[1] == name) => {
+            let mut v = p.run;
+            v.truncate(2);
+            v.extend(arg.split_whitespace().map(|a| if a.starts_with('-') || a.contains("://") { String::from(a) } else { path(a) }));
+            say!("Apro {}.", "Opening {}.", p.name);
+            crate::gui::run_later(v);
+        }
         _ if is_linux(name) => linux(cmd),
         _ => crate::comandi::unknown(name),
     }
@@ -501,6 +530,29 @@ fn copy(from: &str, to: &str) {
         v.write(&to, &d)
     });
     report(r)
+}
+
+fn restore(arg: &str) {
+    use crate::guardia;
+    let l = guardia::copies();
+    let r = match arg {
+        "" => {
+            for (i, c) in l.iter().enumerate() {
+                let d = crate::time::local(c.when);
+                kprintln!("  {:>3}  {:02}/{:02} {:02}:{:02}  {:>8}  {}", i + 1, d.day, d.month, d.hour, d.minute, crate::gui::human(c.size), c.path);
+            }
+            return if l.is_empty() { say!("Nessuna copia per ora. I file eliminati da Esplora sono nel Cestino.", "No copies yet. Files deleted in Explorer are in the Trash.") } else { say!("Per recuperarne uno: ripristina <numero>.", "To restore one: restore <number>.") };
+        }
+        "tutti" => guardia::restore_wave().map(|n| tf!("Documenti recuperati: {n}.", "Documents restored: {n}.")),
+        n => match n.parse::<usize>().ok().and_then(|n| l.get(n.wrapping_sub(1))) {
+            Some(c) => guardia::restore(&c.file).map(|p| tf!("Recuperato: {p}", "Restored: {p}")),
+            None => return err(t("numero non in elenco: scrivi 'ripristina' per vederlo", "number not in the list: type 'restore' to see it")),
+        },
+    };
+    match r {
+        Ok(s) => kprintln!("{}", s),
+        Err(e) => err(e),
+    }
 }
 
 fn store(arg: &str) {
@@ -552,7 +604,13 @@ fn linux(cmd: &str) {
     let cwd = CWD.lock().clone();
     match crate::launch::start(&["/bin/bash", "-c", cmd], if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], if crate::vfs::with(|v| v.cred.uid) == 0 { 0 } else { crate::utenti::uid() }) {
         Err(e) => err(&e),
-        Ok(pid) => loop {
+        Ok(pid) => {
+            STOP.store(false, Relaxed);
+            loop {
+            if STOP.swap(false, Relaxed) {
+                kprintln!("^C");
+                crate::process::kill_group(pid);
+            }
             if let Some(c) = crate::launch::exit_code(pid) {
                 if c != 0 {
                     let t = if c & 0x7F != 0 { tf!("interrotto dal segnale {}", "stopped by signal {}", c & 0x7F) } else { tf!("uscito con codice {}", "exited with code {}", c >> 8) };
@@ -565,7 +623,8 @@ fn linux(cmd: &str) {
             crate::gui::poll();
             crate::guardia::tick();
             crate::process::relax();
-        },
+            }
+        }
     }
 }
 

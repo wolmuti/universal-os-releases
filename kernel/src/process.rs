@@ -933,6 +933,15 @@ pub fn kill(pid: u32) -> bool {
     })
 }
 
+/// Termina un comando e tutti i programmi che ha avviato nello stesso gruppo.
+pub fn kill_group(pgid: u32) {
+    smp::with_bkl(|| {
+        for p in PROCS.g().values().filter(|p| (p.p.g().pgid == pgid || p.pid == pgid) && !p.p.g().zombie) {
+            begin_exit(p, 2);
+        }
+    })
+}
+
 pub fn alive(pid: u32) -> bool {
     smp::with_bkl(|| by_pid(pid).map(|p| !p.p.g().zombie).unwrap_or(false))
 }

@@ -119,7 +119,7 @@ pub fn tick() -> bool {
                 let sys_start = (p1.start + p1.count).div_ceil(MIB) * MIB;
                 let avail = disk.sectors.min(0xFFFF_FFFF) - sys_start;
                 // Applicazioni: posto per due versioni, con margine perche' crescano.
-                let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB * 2).unwrap_or(0);
+                let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB).map(|x| x.max(32 * MIB) * 2).unwrap_or(0);
                 let app = if avail > app + 1536 * MIB { app } else { 0 };
                 if app == 0 {
                     ins.apps = None;

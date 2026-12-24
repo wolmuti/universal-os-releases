@@ -94,7 +94,7 @@ impl State {
             let s = s.to_lowercase();
             q.split_whitespace().all(|w| s.contains(w))
         };
-        self.shown = self.all.iter().filter(|i| hit(&i.name) || hit(&i.group)).cloned().collect();
+        self.shown = self.all.iter().filter(|i| hit(&i.name) || hit(&i.group) || matches!(&i.run, Run::Program(v) if v.len() > 1 && hit(&v[1]))).cloned().collect();
         self.shown.sort_by_key(|i| !i.name.to_lowercase().starts_with(&q));
         for (p, dir) in self.files.iter().filter(|(p, _)| hit(p.rsplit('/').next().unwrap_or(""))).take(40) {
             let name = p.rsplit('/').next().unwrap_or("");
