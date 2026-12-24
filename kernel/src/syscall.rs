@@ -26,6 +26,16 @@ const NS: u64 = 1_000_000_000;
 pub static TRACE: AtomicBool = AtomicBool::new(false);
 static UNKNOWN: Bkl<[u64; 8]> = Bkl::new([0; 8]);
 
+/// Ultime chiamate non riuscite dei programmi Android (solo con android::TRACE).
+static FAILED: Bkl<alloc::collections::VecDeque<(u32, u32, u32, [u64; 4], i32)>> = Bkl::new(alloc::collections::VecDeque::new());
+
+fn failures(tid: u32) {
+    let pid = cur_proc().pid;
+    for f in FAILED.g().iter().filter(|f| f.0 == pid).rev().take(12) {
+        crate::serial_log(format_args!("[errori] {} {tid} chiamata {} {:x?} errore {}", f.1, f.2, f.3, f.4));
+    }
+}
+
 pub fn dispatch(regs: &mut Regs) {
     let nr = regs.orig;
     let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
@@ -56,6 +66,17 @@ pub fn dispatch(regs: &mut Regs) {
         Err(e) => -(e as i64) as u64,
     };
     crate::guardia::hold();
+    if crate::android::TRACE && proc().droid {
+        if let Err(e) = r {
+            if ![EAGAIN, EINTR, ENOENT, ETIMEDOUT].contains(&e) {
+                let mut l = FAILED.g();
+                if l.len() >= 400 {
+                    l.pop_front();
+                }
+                l.push_back((cur_proc().pid, current().tid, nr as u32, [a[0], a[1], a[2], a[3]], e));
+            }
+        }
+    }
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.rax));
     }
@@ -436,6 +457,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             }
             if s == 6 && crate::android::TRACE && proc().droid {
                 crate::binder::history(process::current().tid);
+                failures(process::current().tid);
             }
             match tid {
                 Some(t) => signal::send_thread(process::by_tid(t).ok_or(ESRCH)?, si),
@@ -1021,6 +1043,11 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             Ok(n)
         }
         319 => {
+            // I programmi provano opzioni inesistenti per riconoscere il nucleo: vanno rifiutate.
+            let known = if a[1] & 4 != 0 { 0x1F | 0x3F << 26 } else { 0x1F };
+            if a[1] as u32 & !known != 0 {
+                return Err(EINVAL);
+            }
             let name = path(a[0])?;
             let n = Node::anon(&format!("/memfd:{name}"));
             n.i.g().mode = S_IFREG | 0o777;
@@ -2843,6 +2870,7 @@ fn kill(pid: i32, s: i32) -> R {
 fn tkill(tgid: Option<u32>, tid: u32, s: i32) -> R {
     if s == 6 && crate::android::TRACE && proc().droid {
         crate::binder::history(tid);
+        failures(tid);
     }
     if !(0..=64).contains(&s) {
         return Err(EINVAL);

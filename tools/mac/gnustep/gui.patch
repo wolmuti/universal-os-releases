@@ -43,6 +43,45 @@
    // iterate over connections, instantiate and then establish them.
    en = [_connections objectEnumerator];
    while ((obj = [en nextObject]) != nil)
+--- a/Source/NSWindow.m
++++ b/Source/NSWindow.m
+@@ -2644,11 +2644,18 @@
+  */
+ - (NSRect) convertRectFromScreen: (NSRect)aRect
+ {
+-  NSRect result = aRect;
+-  NSPoint origin = result.origin;
+-  NSPoint newOrigin = [self convertScreenToBase: origin];
+-  result.origin = newOrigin;
+-  return result;
++  // Not through -convertScreenToBase:, which programs override with this one.
++  return NSOffsetRect(aRect, -_frame.origin.x, -_frame.origin.y);
++}
++
++- (NSPoint) convertPointFromScreen: (NSPoint)aPoint
++{
++  return NSMakePoint(aPoint.x - _frame.origin.x, aPoint.y - _frame.origin.y);
++}
++
++- (NSPoint) convertPointToScreen: (NSPoint)aPoint
++{
++  return NSMakePoint(aPoint.x + _frame.origin.x, aPoint.y + _frame.origin.y);
+ }
+ 
+ /**
+@@ -2657,11 +2664,7 @@
+  */
+ - (NSRect) convertRectToScreen: (NSRect)aRect
+ {
+-  NSRect result = aRect;
+-  NSPoint origin = result.origin;
+-  NSPoint newOrigin = [self convertBaseToScreen: origin];
+-  result.origin = newOrigin;
+-  return result;
++  return NSOffsetRect(aRect, _frame.origin.x, _frame.origin.y);
+ }
+ 
+ /*
 --- a/Source/GSTheme.m
 +++ b/Source/GSTheme.m
 @@ -62,6 +62,10 @@

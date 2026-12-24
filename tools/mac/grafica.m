@@ -610,13 +610,13 @@ VIS void CTLineDraw(OSURiga *l, OSUContesto *c) {
     for (NSUInteger i = 0; i < [l->s length];) {
         NSRange r; OSUCarattere *f = font_di(l->s, i, &r); NSDictionary *d = [l->s attributesAtIndex:i effectiveRange:0]; id k = [d objectForKey:@"kCTForegroundColorAttributeName"] ?: [d objectForKey:@"CTForegroundColor"] ?: [d objectForKey:NSForegroundColorAttributeName]; F v[4]; memcpy(v, ST->fill, 32); if (k) colore(k, v);
         NSString *t = [[l->s string] substringWithRange:r];
-        DISEGNA(cairo_save(cr); modo(c, cr); tinta(c, cr, v); cairo_matrix_t m; cairo_matrix_init(&m, c->testo.a, c->testo.b, c->testo.c, c->testo.d, c->testo.tx, c->testo.ty); cairo_transform(cr, &m); scrittura(cr, f); cairo_new_path(cr); cairo_move_to(cr, c->tx, c->ty); cairo_show_text(cr, [t UTF8String] ?: ""); cairo_new_path(cr); cairo_restore(cr));
-        c->tx += largo(f, t); i = NSMaxRange(r);
+        DISEGNA(cairo_save(cr); modo(c, cr); tinta(c, cr, v); cairo_matrix_t m; cairo_matrix_init(&m, c->testo.a, c->testo.b, c->testo.c, c->testo.d, c->tx, c->ty); cairo_transform(cr, &m); scrittura(cr, f); cairo_new_path(cr); cairo_move_to(cr, 0, 0); cairo_show_text(cr, [t UTF8String] ?: ""); cairo_new_path(cr); cairo_restore(cr));
+        { F w = largo(f, t); c->tx += w * c->testo.a; c->ty += w * c->testo.b; } i = NSMaxRange(r);
     }
 }
-VIS void CGContextSetTextMatrix(OSUContesto *c, Affine m) { if (c) c->testo = m; }
-VIS Affine CGContextGetTextMatrix(OSUContesto *c) { return c ? c->testo : CGAffineTransformIdentity; }
-VIS void CGContextSetTextPosition(OSUContesto *c, F x, F y) { if (c) { c->tx = x; c->ty = y; c->testo.tx = c->testo.ty = 0; } }
+VIS void CGContextSetTextMatrix(OSUContesto *c, Affine m) { if (c) { c->testo = m; c->tx = m.tx; c->ty = m.ty; } }
+VIS Affine CGContextGetTextMatrix(OSUContesto *c) { if (!c) return CGAffineTransformIdentity; Affine m = c->testo; m.tx = c->tx; m.ty = c->ty; return m; }
+VIS void CGContextSetTextPosition(OSUContesto *c, F x, F y) { if (c) { c->tx = x; c->ty = y; } }
 VIS NSPoint CGContextGetTextPosition(OSUContesto *c) { return c ? NSMakePoint(c->tx, c->ty) : NSZeroPoint; }
 VIS void CGContextSetTextDrawingMode(id c, int m) {}
 VIS void CGContextSelectFont(OSUContesto *c, const char *n, F corpo, int e) { if (c) { [c->font release]; c->font = [[NSString alloc] initWithUTF8String:n]; c->corpo = corpo; } }

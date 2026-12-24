@@ -628,6 +628,19 @@ static const char *const DATI[] = { "__DATA", "__DATA_CONST", "__DATA_DIRTY", 0 
 struct ap_msgref { void *f; SEL s; };
 struct mac_stringa { Class isa; uint64_t flags; const char *p; long len; };
 
+// Per chi sviluppa (OSU_MAC_CENSO=1): i metodi che il programma usa e che nessuna classe ha.
+static void **censo; static int ncenso;
+static void censisci(void) {
+    NSMutableSet *ci = [NSMutableSet new], *no = [NSMutableSet new]; int n = objc_getClassList(NULL, 0); Class *l = malloc((n + 99) * sizeof *l); n = objc_getClassList(l, n);
+    for (int i = 0; i < n; i++) for (int j = 0; j < 2; j++) {
+        unsigned k = 0; Method *m = class_copyMethodList(j ? object_getClass((id)l[i]) : l[i], &k);
+        for (unsigned q = 0; q < k; q++) [ci addObject:[NSString stringWithUTF8String:sel_getName(method_getName(m[q]))]];
+        free(m);
+    }
+    for (int i = 0; i < ncenso && i < 65536; i++) { NSString *s = [NSString stringWithUTF8String:sel_getName(censo[i])]; if (![ci containsObject:s]) [no addObject:s]; }
+    for (NSString *s in [[no allObjects] sortedArrayUsingSelector:@selector(compare:)]) fprintf(stderr, "censo %s\n", [s UTF8String]);
+}
+
 void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     Class str = objc_getClass("NSConstantString");
@@ -644,7 +657,7 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
                 }
                 s[i].isa = str; *(const char **)&s[i].flags = p; *(unsigned *)&s[i].p = (unsigned)len;
             } }
-            { OGNI(DATI[d], "__objc_selrefs", void *, s) s[i] = (void *)sel_registerName(s[i]); }
+            { OGNI(DATI[d], "__objc_selrefs", void *, s) { s[i] = (void *)sel_registerName(s[i]); if (censo) censo[ncenso++ & 65535] = s[i]; } }
             { OGNI(DATI[d], "__objc_msgrefs", struct ap_msgref, s) s[i].s = sel_registerName((char *)s[i].s); }
         }
     }
@@ -662,6 +675,7 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
         }
     }
     dimentica();
+    if (censo) censisci();
     // +load: prima le classi, poi le categorie. Il metodo e' quello scritto in quella classe, non ereditato.
     for (int j = 0; j < nimg; j++) for (int d = 0; DATI[d]; d++) {
         const struct cocoa_img *m = &imgs[j]; extern void cocoa_load(void *, const char *, const char *, IMP);
@@ -944,10 +958,16 @@ static NSBundle *bundle_di_classe(Class c, SEL s, Class k) {
     return r.length ? [NSBundle bundleWithPath:[p substringToIndex:r.location]] : [NSBundle mainBundle];
 }
 
+// Chi chiede l'indirizzo di un metodo che non c'e' riceve una funzione che non fa niente.
+static id niente(id o, SEL s) { return nil; }
+static IMP imp_di_classe(Class c, SEL s, SEL q) { return class_getInstanceMethod(c, q) ? class_getMethodImplementation(c, q) : (IMP)niente; }
+static IMP imp_di(id o, SEL s, SEL q) { return imp_di_classe(object_getClass(o), s, q); }
+
 // Metodi con una risposta diversa solo per chi chiama dal programma Mac: GNUstep al suo interno non li vede.
 static const struct { const char *c, *s; void *f; int meta; } per_il_mac[] = {
     { "NSBundle", "principalClass", bundle_principal }, { "NSBundle", "classNamed:", bundle_named }, { "NSBundle", "executablePath", bundle_exe },
     { "NSBundle", "bundlePath", bundle_path }, { "NSBundle", "bundleURL", bundle_url }, { "NSBundle", "bundleForClass:", bundle_di_classe, 1 },
+    { "NSObject", "instanceMethodForSelector:", imp_di_classe, 1 }, { "NSObject", "methodForSelector:", imp_di }, { "NSObject", "methodForSelector:", imp_di, 1 },
     { 0 }
 };
 static IMP risposta_mac(Class c, SEL s) {
@@ -1030,11 +1050,18 @@ void *cocoa_trova(const char *n) {
 void *cocoa_nome(const char *n) {
     // kCFBundleVersionKey vale "CFBundleVersion", e cosi' le altre.
     if (!strncmp(n, "kCFBundle", 9) && strlen(n) > 12 && !strcmp(n + strlen(n) - 3, "Key")) return [[NSString alloc] initWithBytes:n + 1 length:strlen(n) - 4 encoding:NSUTF8StringEncoding];
+    if (!strcmp(n, "kCFRunLoopDefaultMode")) return [NSDefaultRunLoopMode retain];
+    if (!strcmp(n, "kCFRunLoopCommonModes")) return [NSRunLoopCommonModes retain];
+    if (!strncmp(n, "NSImageName", 11)) return [[NSString alloc] initWithFormat:@"NS%s", n + 11];
+    static const struct { const char *k, *v; } UTI[] = { { "Text", "public.text" }, { "PlainText", "public.plain-text" }, { "HTML", "public.html" }, { "PNG", "public.png" }, { "JPEG", "public.jpeg" }, { "TIFF", "public.tiff" }, { "GIF", "com.compuserve.gif" }, { "BMP", "com.microsoft.bmp" }, { "PDF", "com.adobe.pdf" }, { "RTF", "public.rtf" },
+        { "Image", "public.image" }, { "Data", "public.data" }, { "Item", "public.item" }, { "Content", "public.content" }, { "Folder", "public.folder" }, { "URL", "public.url" }, { "FileURL", "public.file-url" }, { "Application", "com.apple.application" }, { "ApplicationBundle", "com.apple.application-bundle" }, { "Bundle", "com.apple.bundle" }, { "VCard", "public.vcard" }, { 0 } };
+    if (!strncmp(n, "kUTType", 7)) for (int i = 0; UTI[i].k; i++) if (!strcmp(UTI[i].k, n + 7)) return [[NSString alloc] initWithUTF8String:UTI[i].v];
     return [[NSString alloc] initWithUTF8String:n];
 }
 
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
+    if (getenv("OSU_MAC_CENSO")) censo = calloc(65536, sizeof *censo);
     [NSProcessInfo initializeWithArguments:argv count:argc environment:envp];
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     if (getenv("OSU_GNUSTEP_DEBUG")) for (id n in [[NSString stringWithUTF8String:getenv("OSU_GNUSTEP_DEBUG")] componentsSeparatedByString:@","]) [[[NSProcessInfo processInfo] debugSet] addObject:n];
@@ -1043,6 +1070,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
+    { extern void cocoa_aggiunte(void); cocoa_aggiunte(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[0] = [[NSNumber numberWithBool:YES] retain]; cf_costanti[1] = [[NSNumber numberWithBool:NO] retain];
