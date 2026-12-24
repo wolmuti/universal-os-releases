@@ -664,8 +664,9 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = fact(c, x, y, maxw, t("Memoria", "Memory"), &format!("{mem} MB"));
     let ms = interrupts::uptime_ms() / 1000;
     y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
-    y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD o chiavetta, in prova", "CD or USB stick, trial mode") }) + 8;
-    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM());
+    y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD o chiavetta, in prova", "CD or USB stick, trial mode") });
+    y = fact(c, x, y, maxw, t("Licenza", "Licence"), t("GNU GPL versione 2, software libero", "GNU GPL version 2, free software")) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows, Android e Mac.", "A new operating system, with its own kernel written in Rust, that opens Linux, Windows, Android and Mac programs."), None)], C_DIM());
     y = sentence(c, hits, x, y, maxw, &[(t("Viene fornito senza garanzia: usalo su computer o macchine virtuali di prova.", "It comes without warranty: use it on test computers or virtual machines."), None)], C_DIM()) + 8;
     let mut bx = x;
     bx += button(c, hits, bx, y, t("Licenze open source", "Open source licences"), Action::Page("about:licenze"), true) + 8;

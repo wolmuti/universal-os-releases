@@ -75,4 +75,4 @@ Wi-Fi and Bluetooth drivers, starting with the most common cards; more Android a
 
 ## Licences
 
-The code of Universal OS is under the study and testing licence in [LICENZA.txt](LICENZA.txt): free, not for sale, without warranty. Limine, the Inter typeface and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Universal OS contains no Microsoft or Apple files and is not connected to them.
+The code of Universal OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter typeface and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Universal OS contains no Microsoft or Apple files and is not connected to them.

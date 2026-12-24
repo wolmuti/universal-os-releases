@@ -153,4 +153,4 @@ Driver Wi-Fi e Bluetooth, a cominciare dalle schede più diffuse; più app Andro
 
 ## Licenze
 
-Il codice di Universal OS è sotto la licenza di studio e prova in [LICENZA.txt](LICENZA.txt): gratuito, non vendibile, senza garanzia. Limine, i caratteri Inter e JetBrains Mono e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.
+Il codice di Universal OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter e JetBrains Mono e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.

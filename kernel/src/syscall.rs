@@ -1072,7 +1072,8 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             if crate::android::TRACE {
                 crate::serial_log(format_args!("[mount] {nr} '{from}' '{to}' {:#x}", a[3]));
             }
-            if nr == 166 && from.ends_with("/emulated") {
+            // Solo il montaggio vero: vold smonta /mnt/pass_through anche subito dopo aver aperto /dev/fuse.
+            if nr == 166 && from.starts_with("/mnt/user/") && from.ends_with("/emulated") {
                 crate::android::Fuse::end();
             }
             ok
