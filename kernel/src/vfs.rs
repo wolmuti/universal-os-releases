@@ -113,6 +113,13 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
             }
             v.installed = v.boot.is_some() && v.system.is_some();
         }
+        // Senza questo avviso si scriverebbero documenti che poi spariscono.
+        if v.system.is_none() || v.data.is_none() {
+            crate::guardia::notice(
+                crate::lingua::t("Manca un disco", "A disk is missing"),
+                crate::lingua::t("Non riesco ad aprire i tuoi documenti: forse un disco è scollegato o la sua copia non era finita. Quello che salvi adesso si perde allo spegnimento. Spegni, controlla i dischi e riavvia.", "Your documents cannot be opened: a disk may be unplugged or its copy was not finished. What you save now is lost at shutdown. Shut down, check the disks and restart."),
+            );
+        }
     }
     if v.system.is_none() {
         let ram: Arc<dyn BlockDev> = RamDisk::new(16 * 1024 * 1024);

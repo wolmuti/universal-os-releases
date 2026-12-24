@@ -562,6 +562,11 @@ pub fn restore_wave() -> Result<usize, &'static str> {
 // ---------------- /dev/domanda ----------------
 
 /// Testo: titolo, corpo e pulsanti separati da \x1f; i pulsanti tra loro da |.
+/// Un avviso che non aspetta risposta: si vede appena c'e' la scrivania.
+pub fn notice(title: &str, body: &str) {
+    st(|s| s.requests.push(Request { id: NEXT.fetch_add(1, Ordering::Relaxed), app: String::new(), ask: Ask::Free(title.into(), body.into(), alloc::vec!["OK".into()]), shown: false, answer: None }));
+}
+
 pub fn free_question(text: &str) -> Result<u8, i32> {
     let mut f = text.trim_end_matches('\n').split('\x1f');
     let (title, body) = (f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());

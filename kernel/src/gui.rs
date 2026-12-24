@@ -463,7 +463,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let top = settings::bars().1;
     let fw = (wi - 140).min(860);
     let pw = (wi - bar_x - 40).min(880);
-    let live = !vfs::with(|v| v.installed);
+    let live = !vfs::with(|v| v.installed) && install::BOOT_SLOT.lock().is_none();
     let mk = |kind, x, y, cw: i32, ch: i32, visible| Window {
         kind,
         title: orbita::title(kind),
