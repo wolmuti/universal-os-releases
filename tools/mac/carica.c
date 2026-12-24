@@ -59,12 +59,26 @@ static void mancante(const char *n) {
     _exit(126);
 }
 
+// Nei programmi con finestre una funzione che manca e' spesso un di piu': si segnala e si risponde zero.
+static long mancante_dolce(const char *n) {
+    static const char *detti[512]; static int nd;
+    for (int i = 0; i < nd; i++) if (detti[i] == n) return 0;
+    if (nd < 512) detti[nd++] = n;
+    if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: chiamata %s, che manca\n", n);
+    return 0;
+}
+
 // Una funzione assente non impedisce l'avvio: se viene chiamata, il programma si chiude spiegando.
 static void *segnaposto(const char *n) {
     static u8 *page; static int used;
     if (!page || used + 32 > 65536) { page = mmap(0, 65536, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); used = 0; }
     u8 *p = page + used; used += 32;
     const char *copy = strdup(n); void *f = mancante;
+    if (c_trova) {
+        static const u8 a[] = { 0x48, 0x83, 0xEC, 0x08, 0x48, 0xBF }, b[] = { 0xFF, 0xD0, 0x48, 0x83, 0xC4, 0x08, 0xC3 }; f = mancante_dolce;
+        memcpy(p, a, 6); memcpy(p + 6, &copy, 8); p[14] = 0x48; p[15] = 0xB8; memcpy(p + 16, &f, 8); memcpy(p + 24, b, 7);
+        return p;
+    }
     static const u8 code[] = { 0x48, 0x83, 0xE4, 0xF0, 0x48, 0xBF };  // and rsp,-16 ; mov rdi, nome
     memcpy(p, code, 6); memcpy(p + 6, &copy, 8);
     p[14] = 0x48; p[15] = 0xB8; memcpy(p + 16, &f, 8);                // mov rax, mancante
@@ -198,6 +212,7 @@ static struct img *carica(const char *path, struct img *from) {
     u8 *c = h + 32;
     for (u32 i = 0; i < ncmd && c + 8 <= h + 32 + size; i++, c += *(u32 *)(c + 4)) {
         if (*(u32 *)(c + 4) < 8) return errore("il file è rovinato", "the file is damaged");
+        if (*(u32 *)c == 0x8000001C && m->nrpath < 32) m->rpath[m->nrpath++] = (char *)c + *(u32 *)(c + 8);   // servono prima delle librerie
         if (*(u32 *)c == 0x19 && m->nseg < 32) {
             struct seg *s = &m->seg[m->nseg++]; memcpy(s->name, c + 8, 16);
             s->addr = *(u64 *)(c + 24); s->size = *(u64 *)(c + 32); s->off = *(u64 *)(c + 40); s->fsize = *(u64 *)(c + 48); s->prot = *(int *)(c + 60);
@@ -238,7 +253,6 @@ static struct img *carica(const char *path, struct img *from) {
         case 0x22: m->rebase = w + 2; m->bind = w + 4; m->weak = w + 6; m->lazy = w + 8; if (w[11]) { m->exports = h + w[10]; m->exports_n = w[11]; } break;
         case 0x33: if (w[3]) { m->exports = h + w[2]; m->exports_n = w[3]; } break;
         case 0x34: m->chained = h + w[2]; break;
-        case 0x1C: if (m->nrpath < 32) m->rpath[m->nrpath++] = (char *)c + w[2]; break;
         case 0x0C: case 0x18: case 0x1F: case 0x23: {
             if (m->ndep == 128) return errore("troppe librerie", "too many libraries");
             char *n = (char *)c + w[2]; int j = m->ndep++; m->sys[j] = n;
@@ -253,6 +267,7 @@ static struct img *carica(const char *path, struct img *from) {
             if (*n == '@') {
                 char *p = cerca_file(n, m);
                 if (p && !access(p, R_OK)) { if (!(m->dep[j] = carica(p, m))) return 0; }
+                else if (k != 0x80000018 && getenv("OSU_MAC_DIAGNOSI") && fprintf(stderr, "osu-mac: %s chiede %s\n", path, n) < 0) return 0;
                 else if (k != 0x80000018) return errore("manca una libreria del programma: apri la cartella completa, non il solo file", "a library of the program is missing: open the whole folder, not just the file");
             }
             break; }
@@ -438,10 +453,11 @@ void *cocoa_sezione(int j, const char *seg, const char *sez, uint64_t *n) {
     }
     return 0;
 }
-int cocoa_dentro(const void *p) {
-    for (int i = 0; i < nimg; i++) for (int k = 0; k < imgs[i].nseg; k++) { struct seg *s = &imgs[i].seg[k]; if (strcmp(s->name, "__PAGEZERO") && (u64)p - (s->addr + imgs[i].slide) < s->size) return 1; }
+const char *cocoa_file(const void *p) {
+    for (int i = 0; i < nimg; i++) for (int k = 0; k < imgs[i].nseg; k++) { struct seg *s = &imgs[i].seg[k]; if (strcmp(s->name, "__PAGEZERO") && (u64)p - (s->addr + imgs[i].slide) < s->size) return imgs[i].path; }
     return 0;
 }
+int cocoa_dentro(const void *p) { return cocoa_file(p) != 0; }
 static int finestre(int argc, char **argv, char **envp, const char *exe) {
     static const char *const dove[] = { 0, "/usr/local/lib/osu-cocoa.so", "/opt/mac/lib/osu-cocoa.so", 0 };
     void *h = 0; const char *v = getenv("OSU_COCOA");

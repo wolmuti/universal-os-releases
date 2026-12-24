@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <unwind.h>
 #include "cocoa.h"
+#include <fcntl.h>
 
 static int parla;   // OSU_MAC_DIAGNOSI: scrive che cosa manca
 
@@ -52,6 +53,7 @@ struct ap_cat { const char *name; void *cls; struct ap_metodi *inst, *cm; struct
 
 static struct tab classi;    // struct ap_classe * (anche metaclasse) -> Class
 static struct tab nostre;    // Class arrivata da un programma Mac -> 1 | 2 se ha costruttori C++
+static struct tab origini;   // Class -> un indirizzo nel file da cui arriva
 static struct tab protocolli;
 static SEL sel_costruisci, sel_distruggi;
 
@@ -135,7 +137,7 @@ static Class registra(struct ap_classe *c) {
         if (parla) fprintf(stderr, "osu-mac: la classe %s esiste gia'\n", ro->name);
     } else g = objc_allocateClassPair(sup, ro->name, 0);
     if (!g) { fprintf(stderr, "osu-mac: classe %s non registrata\n", ro->name); return Nil; }
-    tab_set(&classi, c, g);
+    tab_set(&classi, c, g); tab_set(&origini, g, c);
     for (uint32_t i = 0; ro->ivars && i < ro->ivars->n; i++) {
         struct ap_ivar *v = (void *)((char *)ro->ivars->v + i * ro->ivars->entsize); char nome[32];
         if (!v->name || !*v->name) snprintf(nome, sizeof nome, "_osu%u", i);
@@ -161,6 +163,8 @@ static Class registra(struct ap_classe *c) {
     return g;
 }
 
+static id finta_coder(id self, SEL s, NSCoder *c) { return self; }
+
 // Una classe di macOS che GNUstep non ha: una vuota al suo posto, che ignora i messaggi.
 static Class finta(const char *name) {
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -174,6 +178,7 @@ static Class finta(const char *name) {
         else if (FINE("Panel")) madre = "NSPanel"; else if (FINE("Formatter")) madre = "NSFormatter";
         if (parla) fprintf(stderr, "osu-mac: manca la classe %s (al suo posto %s)\n", name, madre);
         c = objc_allocateClassPair(objc_getClass(madre), strdup(name), 0); objc_registerClassPair(c);
+        if (!strcmp(madre, "NSObject")) class_addMethod(c, @selector(initWithCoder:), (IMP)finta_coder, "@24@0:8@16");
     }
     pthread_mutex_unlock(&mu);
     return c;
@@ -199,7 +204,9 @@ static IMP manca_metodo(Class c, SEL s) {
     return (IMP)nulla;
 }
 // Un messaggio che la classe non conosce viene ignorato, se lei stessa non lo inoltra a qualcun altro.
+static IMP risposta_mac(Class c, SEL s);
 static IMP cerca_metodo(id o, Class c, SEL s) {
+    IMP nostra = risposta_mac(c, s); if (nostra) return nostra;
     if (class_respondsToSelector(c, s)) return objc_msg_lookup(o, s);   // fa anche +initialize
     static IMP base; if (!base) base = class_getMethodImplementation([NSObject class], sel_inoltra);
     if (!class_isMetaClass(c) && class_getMethodImplementation(c, sel_inoltra) != base) {
@@ -207,6 +214,9 @@ static IMP cerca_metodo(id o, Class c, SEL s) {
     }
     return manca_metodo(c, s);
 }
+extern IMP (*GSUnknownSelector)(id, SEL);   // aggiunta nostra a gnustep-base
+static IMP sconosciuto(id o, SEL s) { return manca_metodo(object_getClass(o), s); }
+static void non_riconosce(id o, SEL c, SEL s) { manca_metodo(object_getClass(o), s); }
 __attribute__((visibility("default"), used)) IMP cocoa_cerca(id o, SEL s) {
     if (!o) return (IMP)nulla;
     Class c = object_getClass(o);
@@ -244,6 +254,10 @@ __asm__(".text\n"
     ".globl porta_super2\nporta_super2:\n" SALVA " mov $1,%edx\n call cocoa_cerca_super@PLT\n" RENDI SUPER("%rdi") " jmp *%r11\n"
     ".globl porta_super_stret\nporta_super_stret:\n" SALVA " mov %rsi,%rdi\n mov %rdx,%rsi\n xor %edx,%edx\n call cocoa_cerca_super@PLT\n" RENDI SUPER("%rsi") " jmp *%r11\n"
     ".globl porta_super2_stret\nporta_super2_stret:\n" SALVA " mov %rsi,%rdi\n mov %rdx,%rsi\n mov $1,%edx\n call cocoa_cerca_super@PLT\n" RENDI SUPER("%rsi") " jmp *%r11\n");
+// Forma dei primi programmi a 64 bit: il messaggio arriva dentro una coppia {funzione, messaggio}.
+__asm__(".text\n.globl porta_fix\nporta_fix:\n mov 8(%rsi),%rsi\n jmp porta_msg\n.globl porta_fix_stret\nporta_fix_stret:\n mov 8(%rdx),%rdx\n jmp porta_msg_stret\n"
+    ".globl porta_fix_super\nporta_fix_super:\n mov 8(%rsi),%rsi\n jmp porta_super2\n.globl porta_fix_super_stret\nporta_fix_super_stret:\n mov 8(%rdx),%rdx\n jmp porta_super2_stret\n");
+extern void porta_fix(void), porta_fix_stret(void), porta_fix_super(void), porta_fix_super_stret(void);
 extern void porta_msg(void), porta_msg_stret(void), porta_super(void), porta_super2(void), porta_super_stret(void), porta_super2_stret(void);
 
 // ---------------- riferimenti deboli, dati associati, fine degli oggetti ----------------
@@ -296,7 +310,9 @@ static id m_getAssociated(id o, const void *k) {
 }
 
 static void (*dealloc_vero)(id, SEL);
+static int senza_fine;   // programma fatto solo per il raccoglitore di memoria: non libera nulla nel modo comune
 static void fine_oggetto(id self, SEL s) {
+    if (senza_fine) return;
     pthread_mutex_lock(&mu_deboli);
     struct debole *d = deboli.n ? tab_get(&deboli, self) : 0;
     if (d) { tab_set(&deboli, self, 0); while (d) { struct debole *n = d->next; *d->dove = nil; free(d); d = n; } }
@@ -406,12 +422,21 @@ static void m_copyStruct(void *d, const void *s, ptrdiff_t n, BOOL a, BOOL stron
 static id m_getClass(const char *n) { return n ? objc_lookUpClass(n) : Nil; }
 static SEL m_sel(const char *n) { return n ? sel_registerName(n) : 0; }
 static void m_ignora(void) {}
+static long m_ignora_zero(void) { return 0; }
 static BOOL m_sel_isEqual(SEL a, SEL b) { return sel_isEqual(a, b); }
 static BOOL m_addMethod(Class c, SEL s, IMP i, const char *t) { BOOL r = class_addMethod(c, t ? sel_registerTypedName(sel_getName(s), t) : s, i, t); dimentica(); return r; }
 static IMP m_replaceMethod(Class c, SEL s, IMP i, const char *t) { IMP r = class_replaceMethod(c, t ? sel_registerTypedName(sel_getName(s), t) : s, i, t); dimentica(); return r; }
 static void m_exchange(Method a, Method b) { if (a && b) method_exchangeImplementations(a, b); dimentica(); }
 static IMP m_setImp(Method m, IMP i) { IMP r = m ? method_setImplementation(m, i) : 0; dimentica(); return r; }
 static id *m_ehvt[3];
+static const NSRect zeri;
+static void m_beep(void) { NSBeep(); }
+static Class m_object_getClass(id o) { return o ? object_getClass(o) : Nil; }
+
+// I primi programmi a 64 bit potevano contare sul raccoglitore di memoria di macOS: qui sono semplici copie.
+static id m_assign(id v, id *d) { return *d = v; }
+static id m_assign_ivar(id v, id o, ptrdiff_t off) { return *(id *)((char *)o + off) = v; }
+static id m_read_weak(id *d) { return *d; }
 
 // ---------------- eccezioni ----------------
 
@@ -600,13 +625,15 @@ static void risalite(const struct cocoa_img *m) {
 
 #define OGNI(seg, sez, T, v) uint64_t n_##v; T *v = cocoa_sezione(m->i, seg, sez, &n_##v); n_##v /= sizeof(T); for (uint64_t i = 0; v && i < n_##v; i++)
 static const char *const DATI[] = { "__DATA", "__DATA_CONST", "__DATA_DIRTY", 0 };
+struct ap_msgref { void *f; SEL s; };
 struct mac_stringa { Class isa; uint64_t flags; const char *p; long len; };
 
 void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     Class str = objc_getClass("NSConstantString");
     for (int j = 0; j < nimg; j++) {
-        const struct cocoa_img *m = &imgs[j]; risalite(m);
+        const struct cocoa_img *m = &imgs[j]; risalite(m); uint64_t ni; uint32_t *info;
+        for (int d = 0; DATI[d]; d++) if (m->i == 0 && (info = cocoa_sezione(m->i, DATI[d], "__objc_imageinfo", &ni)) && info[1] & 4) senza_fine = 1;
         for (int d = 0; DATI[d]; d++) {
             { OGNI(DATI[d], "__cfstring", struct mac_stringa, s) {
                 // Il testo a 16 bit diventa UTF-8, l'unica forma che le stringhe fisse di GNUstep hanno.
@@ -618,6 +645,7 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
                 s[i].isa = str; *(const char **)&s[i].flags = p; *(unsigned *)&s[i].p = (unsigned)len;
             } }
             { OGNI(DATI[d], "__objc_selrefs", void *, s) s[i] = (void *)sel_registerName(s[i]); }
+            { OGNI(DATI[d], "__objc_msgrefs", struct ap_msgref, s) s[i].s = sel_registerName((char *)s[i].s); }
         }
     }
     for (int j = 0; j < nimg; j++) for (int d = 0; DATI[d]; d++) { const struct cocoa_img *m = &imgs[j]; OGNI(DATI[d], "__objc_classlist", struct ap_classe *, c) registra(c[i]); }
@@ -662,7 +690,11 @@ static void svolgi(struct lavoro *l) {
 static struct lavoro *prendi(struct coda *q) { pthread_mutex_lock(&q->mu); struct lavoro *l = q->primo; if (l) { q->primo = l->next; if (!q->primo) q->ultimo = 0; } else q->attiva = 0; pthread_mutex_unlock(&q->mu); return l; }
 
 @interface OSUCoda : NSObject @end
-@implementation OSUCoda   // code, gruppi e semafori non si liberano: sono pochi e vivono a lungo
+@implementation OSUCoda
++ (void)elenca {   // diagnosi: le finestre esistenti dopo l'avvio
+    for (id w in [NSApp windows]) fprintf(stderr, "osu-mac: finestra %s \"%s\" %s visibile=%d\n", class_getName([w class]), [[w title] UTF8String], [NSStringFromRect([w frame]) UTF8String], [w isVisible]);
+}
+  // code, gruppi e semafori non si liberano: sono pochi e vivono a lungo
 - (id)retain { return self; }
 - (oneway void)release {}
 - (id)autorelease { return self; }
@@ -854,9 +886,78 @@ static BOOL cg_empty(NSRect r) { return NSIsEmptyRect(r); }
 
 // ---------------- Unicode, errori e avvio ----------------
 
+// Il testo di una finestra disegnata con Xcode: quello di partenza, e la chiave della traduzione nel file
+// .strings che porta il nome della finestra.
+static NSString *finestra_tab;
+@interface NSLocalizableString : NSObject @end
+@implementation NSLocalizableString
+- (id)initWithCoder:(NSCoder *)c {
+    NSString *k = [c decodeObjectForKey:@"NSKey"], *d = [c decodeObjectForKey:@"NSDev"]; [self release];
+    NSString *t = k && finestra_tab ? [[NSBundle mainBundle] localizedStringForKey:k value:d table:finestra_tab] : d;
+    return [(t ? t : @"") retain];
+}
+@end
+static BOOL (*nib_vero)(Class, SEL, NSString *, NSDictionary *, NSZone *);
+static BOOL nib_carica(Class c, SEL s, NSString *f, NSDictionary *t, NSZone *z) {
+    NSString *prima = finestra_tab; finestra_tab = [[[f lastPathComponent] stringByDeletingPathExtension] copy];
+    BOOL r = nib_vero(c, s, f, t, z);
+    [finestra_tab release]; finestra_tab = prima; return r;
+}
+
+// I componenti aggiuntivi di un programma Mac sono a loro volta file di macOS.
+static BOOL (*bundle_load_vero)(id, SEL);
+static NSString *bundle_exe(NSBundle *b) {
+    NSString *n = [[b infoDictionary] objectForKey:@"CFBundleExecutable"], *p = [b bundlePath]; if (!n) return nil;
+    NSString *e = [[p stringByAppendingPathComponent:@"MacOS"] stringByAppendingPathComponent:n];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:e]) e = [p stringByAppendingPathComponent:n];
+    return [[NSFileManager defaultManager] fileExistsAtPath:e] ? e : nil;
+}
+static BOOL bundle_load(NSBundle *b, SEL s) {
+    NSString *e = bundle_exe(b); int fd = e ? open([e fileSystemRepresentation], O_RDONLY) : -1; uint32_t m = 0;
+    if (fd >= 0) { read(fd, &m, 4); close(fd); }
+    if (m == 0xFEEDFACF || m == 0xBEBAFECA || m == 0xBFBAFECA) return apri_libreria([e fileSystemRepresentation]) != 0;
+    return bundle_load_vero(b, s);
+}
+static Class bundle_principal(NSBundle *b, SEL s) { bundle_load(b, s); NSString *n = [[b infoDictionary] objectForKey:@"NSPrincipalClass"]; return n ? NSClassFromString(n) : Nil; }
+static Class bundle_named(NSBundle *b, SEL s, NSString *n) { bundle_load(b, s); return NSClassFromString(n); }
+
 // Il programma Mac trova le sue risorse accanto a se': GNUstep cerca invece accanto al caricatore.
+// Per lui la cartella di un programma Mac e' "Contents", dove stanno Info.plist e Resources; al programma
+// si risponde invece con il percorso intero.
+extern Class (*GSUnknownArchivedClass)(NSString *);   // aggiunta nostra a gnustep-base
+static Class sconosciuta(NSString *n) { return finta([n UTF8String]); }
 static NSString *cartella_app;
+static id (*bundle_init_vero)(id, SEL, NSString *);
+static id bundle_init(id self, SEL s, NSString *p) {
+    NSString *c = [p stringByAppendingPathComponent:@"Contents"]; BOOL d = NO;
+    if (p && ![p hasSuffix:@".framework"] && [[NSFileManager defaultManager] fileExistsAtPath:c isDirectory:&d] && d) p = c;
+    return bundle_init_vero(self, s, p);
+}
+static NSString *bundle_path(NSBundle *b, SEL s) { NSString *p = [b bundlePath]; return [[p lastPathComponent] isEqualToString:@"Contents"] ? [p stringByDeletingLastPathComponent] : p; }
+static NSURL *bundle_url(NSBundle *b, SEL s) { return [NSURL fileURLWithPath:bundle_path(b, s)]; }
 static NSBundle *principale(Class c, SEL s) { static NSBundle *b; if (!b) b = [[NSBundle alloc] initWithPath:cartella_app]; return b; }
+static NSBundle *bundle_di_classe(Class c, SEL s, Class k) {
+    if (!tab_get(&nostre, k)) return [NSBundle bundleForClass:k];
+    const char *f = cocoa_file(tab_get(&origini, k)); NSString *p = f ? [NSString stringWithUTF8String:f] : nil;
+    NSRange r = [p rangeOfString:@"/Contents/MacOS/" options:NSBackwardsSearch], q = [p rangeOfString:@".framework/" options:NSBackwardsSearch];
+    if (q.length && (!r.length || q.location > r.location)) return [NSBundle bundleWithPath:[p substringToIndex:NSMaxRange(q) - 1]];
+    return r.length ? [NSBundle bundleWithPath:[p substringToIndex:r.location]] : [NSBundle mainBundle];
+}
+
+// Metodi con una risposta diversa solo per chi chiama dal programma Mac: GNUstep al suo interno non li vede.
+static const struct { const char *c, *s; void *f; int meta; } per_il_mac[] = {
+    { "NSBundle", "principalClass", bundle_principal }, { "NSBundle", "classNamed:", bundle_named }, { "NSBundle", "executablePath", bundle_exe },
+    { "NSBundle", "bundlePath", bundle_path }, { "NSBundle", "bundleURL", bundle_url }, { "NSBundle", "bundleForClass:", bundle_di_classe, 1 },
+    { 0 }
+};
+static IMP risposta_mac(Class c, SEL s) {
+    const char *n = sel_getName(s); int meta = class_isMetaClass(c);
+    for (int i = 0; per_il_mac[i].c; i++) if (per_il_mac[i].meta == meta && !strcmp(per_il_mac[i].s, n)) {
+        Class k = objc_getClass(per_il_mac[i].c), x = meta ? objc_getClass(class_getName(c)) : c;
+        for (; x; x = class_getSuperclass(x)) { if (x == k) return (IMP)per_il_mac[i].f; if (tab_get(&nostre, x)) break; }
+    }
+    return 0;
+}
 
 static int m_NSApplicationMain(int argc, const char **argv) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -865,7 +966,9 @@ static int m_NSApplicationMain(int argc, const char **argv) {
     if (!c) c = [NSApplication class];
     [c sharedApplication];
     NSString *nib = [info objectForKey:@"NSMainNibFile"];
+    if (parla) fprintf(stderr, "osu-mac: %s, finestra principale %s\n", [[[NSBundle mainBundle] bundlePath] UTF8String], [nib UTF8String]);
     if (nib && ![NSBundle loadNibNamed:nib owner:NSApp]) fprintf(stderr, "osu-mac: la finestra principale (%s) non si carica\n", [nib UTF8String]);
+    if (parla) [OSUCoda performSelector:@selector(elenca) withObject:nil afterDelay:3];
     [NSApp run];
     [pool release];
     return 0;
@@ -875,6 +978,7 @@ static int m_NSApplicationMain(int argc, const char **argv) {
 static const struct { const char *n; void *p; } nomi[] = {
     F("objc_msgSend", porta_msg), F("objc_msgSend_fpret", porta_msg), F("objc_msgSend_fp2ret", porta_msg), F("objc_msgSend_stret", porta_msg_stret),
     F("objc_msgSendSuper", porta_super), F("objc_msgSendSuper2", porta_super2), F("objc_msgSendSuper_stret", porta_super_stret), F("objc_msgSendSuper2_stret", porta_super2_stret),
+    F("objc_msgSend_fixup", porta_fix), F("objc_msgSend_fpret_fixup", porta_fix), F("objc_msgSend_stret_fixup", porta_fix_stret), F("objc_msgSendSuper2_fixup", porta_fix_super), F("objc_msgSendSuper2_stret_fixup", porta_fix_super_stret),
     F("objc_retain", m_retain), F("objc_release", m_release), F("objc_autorelease", m_autorelease), F("objc_retainAutorelease", m_retainAutorelease), F("objc_retainAutoreleaseReturnValue", m_retainAutorelease),
     F("objc_autoreleaseReturnValue", m_autorelease), F("objc_retainAutoreleasedReturnValue", m_retain), F("objc_unsafeClaimAutoreleasedReturnValue", m_identico), F("objc_claimAutoreleasedReturnValue", m_retain),
     F("objc_storeStrong", m_storeStrong), F("objc_retainBlock", m_retainBlock), F("objc_autoreleasePoolPush", m_poolPush), F("objc_autoreleasePoolPop", m_poolPop),
@@ -884,6 +988,7 @@ static const struct { const char *n; void *p; } nomi[] = {
     F("objc_setAssociatedObject", m_setAssociated), F("objc_getAssociatedObject", m_getAssociated), F("objc_getClass", m_getClass), F("objc_lookUpClass", m_getClass), F("sel_registerName", m_sel), F("sel_getUid", m_sel), F("sel_isEqual", m_sel_isEqual),
     F("class_addMethod", m_addMethod), F("class_replaceMethod", m_replaceMethod), F("method_exchangeImplementations", m_exchange), F("method_setImplementation", m_setImp), F("_objc_empty_cache", CFVero), F("_objc_empty_vtable", CFVero),
     F("objc_exception_throw", objc_exception_throw), F("objc_begin_catch", m_begin_catch), F("objc_end_catch", m_end_catch), F("objc_exception_rethrow", m_rethrow), F("objc_terminate", m_terminate), F("__objc_personality_v0", m_personalita), F("OBJC_EHTYPE_id", &cocoa_eh_id), F("objc_ehtype_vtable", m_ehvt), F("_Unwind_Resume", _Unwind_Resume),
+    F("objc_assign_strongCast", m_assign), F("objc_assign_global", m_assign), F("objc_assign_weak", m_assign), F("objc_assign_ivar", m_assign_ivar), F("objc_read_weak", m_read_weak), F("objc_memmove_collectable", memmove), F("objc_collect", m_ignora), F("objc_startCollectorThread", m_ignora), F("objc_collectingEnabled", m_ignora_zero),
     F("_Block_copy", m_Block_copy), F("_Block_release", m_Block_release), F("_Block_object_assign", m_Block_assign), F("_Block_object_dispose", m_Block_dispose),
     F("dispatch_async", m_async), F("dispatch_async_f", m_async_f), F("dispatch_sync", m_sync), F("dispatch_sync_f", m_sync_f), F("dispatch_barrier_async", m_async), F("dispatch_barrier_sync", m_sync), F("dispatch_after", m_after), F("dispatch_once", m_once), F("dispatch_once_f", m_once_f), F("dispatch_apply", m_apply),
     F("dispatch_queue_create", m_queue_create), F("dispatch_queue_create_with_target", m_queue_create), F("dispatch_get_global_queue", m_global), F("dispatch_get_main_queue", m_mainq), F("_dispatch_main_q", &cocoa_main_q), F("_dispatch_queue_attr_concurrent", &globale), F("dispatch_queue_attr_make_with_qos_class", m_identico), F("dispatch_set_target_queue", m_ignora),
@@ -900,7 +1005,7 @@ static const struct { const char *n; void *p; } nomi[] = {
     F("CFPreferencesCopyAppValue", cf_pref_get), F("CFPreferencesSetAppValue", cf_pref_set), F("CFPreferencesAppSynchronize", cf_pref_sync), F("CFAbsoluteTimeGetCurrent", cf_ora), F("CFUUIDCreate", cf_uuid), F("CFUUIDCreateString", cf_uuid_str),
     F("CFRunLoopRun", cf_loop_run), F("CFRunLoopGetCurrent", cf_loop_cur), F("CFRunLoopGetMain", cf_loop_main), F("CFLog", cf_log), F("CFShow", m_ignora),
     F("CGRectEqualToRect", cg_rect_eq), F("CGRectInset", cg_inset), F("CGRectOffset", cg_offset), F("CGRectContainsPoint", cg_contains), F("CGRectGetWidth", cg_w), F("CGRectGetHeight", cg_h), F("CGRectGetMinX", cg_x0), F("CGRectGetMaxX", cg_x1), F("CGRectGetMidX", cg_xm), F("CGRectGetMinY", cg_y0), F("CGRectGetMaxY", cg_y1), F("CGRectGetMidY", cg_ym), F("CGRectIntegral", cg_integral), F("CGRectUnion", cg_union), F("CGRectIntersection", cg_inter), F("CGRectIsEmpty", cg_empty),
-    F("NSApplicationMain", m_NSApplicationMain),
+    F("NSApplicationMain", m_NSApplicationMain), F("NSZeroPoint", &zeri), F("NSZeroSize", &zeri), F("NSZeroRect", &zeri), F("CGPointZero", &zeri), F("CGSizeZero", &zeri), F("NSBeep", m_beep), F("object_getClass", m_object_getClass),
     { 0, 0 }
 };
 static void *cf_costanti[8];
@@ -925,6 +1030,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
     [NSProcessInfo initializeWithArguments:argv count:argc environment:envp];
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
+    if (getenv("OSU_GNUSTEP_DEBUG")) for (id n in [[NSString stringWithUTF8String:getenv("OSU_GNUSTEP_DEBUG")] componentsSeparatedByString:@","]) [[[NSProcessInfo processInfo] debugSet] addObject:n];
     sel_costruisci = sel_registerTypedName(".cxx_construct", "@16@0:8"); sel_distruggi = sel_registerTypedName(".cxx_destruct", "v16@0:8");
     sel_firma = @selector(methodSignatureForSelector:); sel_inoltra = @selector(forwardInvocation:);
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
@@ -934,8 +1040,19 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[0] = [[NSNumber numberWithBool:YES] retain]; cf_costanti[1] = [[NSNumber numberWithBool:NO] retain];
     NSString *e = [NSString stringWithUTF8String:exe]; NSRange r = [e rangeOfString:@"/Contents/MacOS/" options:NSBackwardsSearch];
+    GSUnknownSelector = sconosciuto; class_replaceMethod([NSObject class], @selector(doesNotRecognizeSelector:), (IMP)non_riconosce, "v24@0:8:16");
+    GSUnknownArchivedClass = sconosciuta;
+    nib_vero = (void *)class_replaceMethod(object_getClass([NSBundle class]), @selector(loadNibFile:externalNameTable:withZone:), (IMP)nib_carica, "c40@0:8@16@24^v32");
+    bundle_load_vero = (void *)class_replaceMethod([NSBundle class], @selector(load), (IMP)bundle_load, "c16@0:8");
+    bundle_init_vero = (void *)class_replaceMethod([NSBundle class], @selector(initWithPath:), (IMP)bundle_init, "@24@0:8@16");
     cartella_app = [(r.length ? [e substringToIndex:r.location] : [e stringByDeletingLastPathComponent]) retain];
     class_replaceMethod(object_getClass([NSBundle class]), @selector(mainBundle), (IMP)principale, "@16@0:8");
+    // Le lingue del programma: "it.lproj" o "Italian.lproj", poi l'inglese e la cartella comune "Base".
+    NSUserDefaults *u = [NSUserDefaults standardUserDefaults]; const char *l = getenv("LANGUAGE");
+    NSArray *lingue = l && !strncmp(l, "en", 2) ? [NSArray arrayWithObjects:@"en", @"English", @"Base", nil] : [NSArray arrayWithObjects:@"it", @"Italian", @"en", @"English", @"Base", nil];
+    NSMutableDictionary *arg = [[[u volatileDomainForName:NSArgumentDomain] mutableCopy] autorelease]; if (!arg) arg = [NSMutableDictionary dictionary];
+    [arg setObject:lingue forKey:@"NSLanguages"]; [arg setObject:lingue forKey:@"AppleLanguages"];
+    [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", nil]];
