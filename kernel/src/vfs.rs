@@ -33,9 +33,11 @@ pub struct Vfs {
     pub data: Option<ExFat>,
     pub installed: bool,
     pub cred: Cred,
+    /// Cartella dell'utente dentro la partizione dati (vuota per il primo).
+    pub base: String,
 }
 
-pub static VFS: Mutex<Vfs> = Mutex::new(Vfs { cd: None, boot: None, system: None, data: None, installed: false, cred: USER });
+pub static VFS: Mutex<Vfs> = Mutex::new(Vfs { cd: None, boot: None, system: None, data: None, installed: false, cred: USER, base: String::new() });
 
 pub const USER: Cred = Cred { uid: 1000, gid: 1000 };
 
@@ -159,8 +161,14 @@ pub fn parent(path: &str) -> String {
 }
 
 impl Vfs {
-    pub fn list(&self, path: &str) -> Result<Vec<VEntry>, &'static str> {
+    /// Disco e percorso dentro il disco. Per gli utenti aggiunti /dati e' la loro cartella.
+    fn split<'a>(&self, path: &'a str) -> (&'a str, String) {
         let (m, rest) = split_mount(path);
+        if m == "dati" && !self.base.is_empty() { (m, format!("{}{}", self.base, rest.trim_end_matches('/'))) } else { (m, rest) }
+    }
+
+    pub fn list(&self, path: &str) -> Result<Vec<VEntry>, &'static str> {
+        let (m, rest) = self.split(path);
         let mut out = Vec::new();
         match m {
             "" => {
@@ -205,7 +213,7 @@ impl Vfs {
     }
 
     pub fn read(&self, path: &str) -> Result<Vec<u8>, &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         match m {
             "cd" => {
                 let iso = self.cd.as_ref().ok_or("nessun CD")?;
@@ -228,7 +236,7 @@ impl Vfs {
     }
 
     pub fn write(&mut self, path: &str, data: &[u8]) -> Result<(), &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.write(&rest, cred, data),
@@ -240,7 +248,7 @@ impl Vfs {
     }
 
     pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.mkdir(&rest, cred, 0o755),
@@ -252,8 +260,8 @@ impl Vfs {
     }
 
     pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
-        let (m, rest) = split_mount(path);
-        if rest == "/" {
+        let (m, rest) = self.split(path);
+        if rest == "/" || m == "dati" && rest == self.base {
             return Err("non si puo' eliminare un disco");
         }
         let cred = self.cred;
@@ -267,7 +275,7 @@ impl Vfs {
     }
 
     pub fn rename(&mut self, path: &str, new_name: &str) -> Result<(), &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.rename(&rest, new_name, cred),
@@ -293,11 +301,12 @@ impl Vfs {
         let taken = self.list(TRASH)?;
         let new = (1..10_000).map(|n| if n == 1 { String::from(name) } else { format!("{base} ({n}){ext}") }).find(|n| !taken.iter().any(|e| e.name.to_lowercase() == n.to_lowercase()));
         let new = new.ok_or("il cestino e' pieno")?;
-        self.data.as_mut().ok_or("dati non montati")?.move_to(&path[5..], &format!("/Cestino/{new}")).map(|_| true)
+        let (from, to) = (self.split(path).1, self.split(&format!("{TRASH}/{new}")).1);
+        self.data.as_mut().ok_or("dati non montati")?.move_to(&from, &to).map(|_| true)
     }
 
     pub fn chmod(&mut self, path: &str, perm: u16) -> Result<(), &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.chmod(&rest, perm, cred),
@@ -308,7 +317,7 @@ impl Vfs {
 
     /// Dove si trovano i dati di un file, per leggerlo a pezzi: (dimensione, dispositivo).
     pub fn open_extents(&self, path: &str) -> Result<(u64, Arc<dyn BlockDev>), &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         match m {
             "cd" => {
                 let iso = self.cd.as_ref().ok_or("nessun CD")?;
@@ -335,7 +344,7 @@ impl Vfs {
 
     /// Data dell'ultima modifica (formato FAT).
     pub fn stat_time(&self, path: &str) -> Result<u32, &'static str> {
-        let (m, rest) = split_mount(path);
+        let (m, rest) = self.split(path);
         match m {
             "sistema" => Ok(self.system.as_ref().ok_or("sistema non montato")?.stat(&rest, self.cred)?.mtime),
             "dati" => Ok(self.data.as_ref().ok_or("dati non montati")?.stat(&rest)?.modified),

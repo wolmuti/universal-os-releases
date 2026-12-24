@@ -8,6 +8,7 @@ use crate::paging::{map_mmio, phys_to_virt};
 use crate::process::{self, WaitQueue, Wake};
 use crate::smp::Bkl;
 use crate::{memory, mm, pci};
+use core::sync::atomic::{AtomicU32, Ordering};
 use alloc::string::String;
 use alloc::vec::Vec;
 use x86_64::instructions::port::Port;
@@ -521,6 +522,9 @@ pub fn tick() {
     });
 }
 
+/// Volume generale, da 0 a 100.
+pub static VOLUME: AtomicU32 = AtomicU32::new(100);
+
 pub fn closed() {}
 
 pub fn write(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
@@ -556,6 +560,14 @@ pub fn write(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
         let at = (d.pos + (d.written - d.played) as usize) % RING;
         let k = k.min(RING - at);
         mm::copy_in(unsafe { core::slice::from_raw_parts_mut(d.buf.add(at), k) }, a + done as u64)?;
+        let v = VOLUME.load(Ordering::Relaxed);
+        if v < 100 {
+            // Campioni a 16 bit; la scala quadratica segue meglio l'orecchio.
+            let gain = (v * v * 65536 / 10_000) as i32;
+            for s in unsafe { core::slice::from_raw_parts_mut(d.buf.add(at) as *mut i16, k / 2) } {
+                *s = ((*s as i32 * gain) >> 16) as i16;
+            }
+        }
         d.written += k as u64;
         done += k;
         if !d.running && d.written - d.played >= AHEAD / 2 {

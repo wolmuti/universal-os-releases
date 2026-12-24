@@ -153,6 +153,8 @@ pub fn tick() -> bool {
                 vfs::populate_system(&mut fs)?;
                 // Lingua, tastiera e aspetto scelti durante la prova.
                 fs.write("/config/impostazioni.txt", ufs::ROOT_CRED, crate::settings::text().as_bytes())?;
+                fs.write("/config/utenti.txt", ufs::ROOT_CRED, crate::utenti::text().as_bytes())?;
+                fs.chmod("/config/utenti.txt", 0o600, ufs::ROOT_CRED)?;
                 // Copia il deposito di pacchetti del CD, cosi' resta disponibile senza CD.
                 if let Ok(index) = vfs::with(|v| v.read("/cd/pacchetti/indice.txt")) {
                     let _ = fs.mkdir("/pacchetti", ufs::ROOT_CRED, 0o755);
@@ -333,8 +335,12 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     let tag = |slot: char| if slot == s.active { "" } else { t(", versione precedente", ", previous version") };
     // I messaggi di avvio arrivano prima delle impostazioni.
     let lang = if crate::lingua::en() { " lingua=en" } else { "" };
+    let res = match crate::settings::RESOLUTIONS[crate::settings::SETTINGS.lock().resolution] {
+        "" => String::new(),
+        r => format!("    resolution: {r}\n"),
+    };
     let conf = format!(
-        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n",
+        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS by wolmuti\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
         s.a,
         tag('a'),
         s.b,

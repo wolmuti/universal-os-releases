@@ -169,6 +169,8 @@ fn map_windows(m: &mut Mm, exe: &Arc<Node>) -> Result<(u64, u64, u64, bool), i32
 }
 
 pub struct Loaded {
+    /// Il file aperto: per gli script lo script stesso, non l'interprete.
+    pub program: Arc<Node>,
     pub bits32: bool,
     pub mm: MmRef,
     pub entry: u64,
@@ -213,6 +215,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         v.extend(argv.drain(..).skip(1));
         let mut l = load(cwd, &interp, None, v, envp, uid, depth + 1)?;
         l.name = path.rsplit('/').next().unwrap_or(path).to_string();
+        l.program = n;
         return Ok(l);
     }
     let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, ph: Vec::new() } } else { header(&n)? };
@@ -317,7 +320,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     m.env = (sbase + env_start as u64, sbase + env_end as u64);
     m.auxv = aux.iter().flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect();
     let cmdline = strings[..env_start].to_vec();
-    Ok(Loaded { bits32, mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
+    Ok(Loaded { program: n, bits32, mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
 }
 
 /// Scrive in uno spazio di indirizzamento non attivo.
@@ -346,6 +349,7 @@ pub fn exec(regs: &mut Regs, path: &str, node: Option<Arc<Node>>, argv: Vec<Vec<
     let p = cur_proc().clone();
     let pp = proc();
     let l = load(&pp.cwd, path, node, argv, envp, pp.uid, 0)?;
+    crate::guardia::executed(&l.program);
     // Da qui non si torna indietro: gli altri thread devono finire.
     let me = current().slot;
     process::kill_threads(&p, Some(me));

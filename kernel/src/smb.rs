@@ -368,7 +368,7 @@ impl Conn {
                 let name = unwide(d.get(64..64 + u32a(d, 60) as usize).unwrap_or(&[]));
                 if name != "." && name != ".." && !name.is_empty() && attr & 6 != 6 {
                     let t = (u64a(d, 24) / 10_000_000).saturating_sub(11_644_473_600);
-                    out.push(VEntry { name, is_dir: attr & 0x10 != 0, size: u64a(d, 40), perm: None, owner: None, modified: crate::time::civil(t).to_fat() });
+                    out.push(VEntry { name, is_dir: attr & 0x10 != 0, size: u64a(d, 40), perm: None, owner: None, modified: crate::time::local(t).to_fat() });
                 }
                 match u32a(d, 0) as usize {
                     n if n >= 64 && n < d.len() => d = &d[n..],

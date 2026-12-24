@@ -5,4 +5,6 @@ export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 export XENVIRONMENT=$HOME/.Xresources
 cd ~ 2>/dev/null
 n=$(basename "$1")
+# I programmi della raccolta dicono chi sono: da qui valgono i permessi scelti nel pannello.
+case $n in firefox|soffice|vlc|qpdfview) echo $n >/dev/programma ;; esac
 exec "$@" >"/tmp/registro-$n.txt" 2>&1 </dev/null

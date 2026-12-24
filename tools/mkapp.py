@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Crea l'immagine delle applicazioni (compressa LZ4 a blocchi da 128 KiB).
+"""Crea l'immagine delle applicazioni (compressa zstd a blocchi da 128 KiB).
 
 Uso: mkapp.py <cartella radice> <versione> <uscita>
 Il formato e' descritto in kernel/src/image.rs.
@@ -10,12 +10,24 @@ from concurrent.futures import ThreadPoolExecutor
 root, version, out = sys.argv[1:4]
 CHUNK = 128 * 1024
 lz4 = ctypes.CDLL(ctypes.util.find_library("lz4") or "liblz4.so.1")
-LEVEL = int(os.environ.get("LIVELLO", "10"))
+zstd = ctypes.CDLL(ctypes.util.find_library("zstd") or "libzstd.so.1")
+zstd.ZSTD_compress.restype = zstd.ZSTD_compressBound.restype = ctypes.c_size_t
+zstd.ZSTD_compress.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int]
+zstd.ZSTD_compressBound.argtypes = [ctypes.c_size_t]
+LEVEL = int(os.environ.get("LIVELLO", "19"))   # 3 per le prove, 19 per la ISO
 
 def pack(raw):
+    cap = zstd.ZSTD_compressBound(len(raw))
+    dst = ctypes.create_string_buffer(cap)
+    n = zstd.ZSTD_compress(dst, cap, raw, len(raw), LEVEL)
+    assert n <= cap
+    return dst.raw[:n]
+
+def pack_lz4(raw):
+    """L'indice resta in LZ4: anche i sistemi fino alla 0.7 riconoscono cosi' la raccolta."""
     cap = lz4.LZ4_compressBound(len(raw))
     dst = ctypes.create_string_buffer(cap)
-    n = lz4.LZ4_compress_HC(raw, dst, len(raw), cap, LEVEL)
+    n = lz4.LZ4_compress_HC(raw, dst, len(raw), cap, 10)
     assert n > 0
     return dst.raw[:n]
 
@@ -82,13 +94,13 @@ def walk(path, name):
 walk(root, "")
 index.append(0)
 ioff = f.tell()
-ci = pack(bytes(index))
+ci = pack_lz4(bytes(index))
 f.write(ci)
 coff = f.tell()
 f.write(struct.pack(f"<{len(chunks)}Q", *chunks))
 size = (f.tell() + 2047) // 2048 * 2048
 f.truncate(size)
 f.seek(0)
-f.write(b"OSUAPP01" + struct.pack("<QIIQIIQ", ioff, len(ci), len(index), coff, len(chunks), nfiles, size) + bytes(16) + version.encode()[:63].ljust(64, b"\0"))
+f.write(b"OSUAPP01" + struct.pack("<QIIQIIQ", ioff, len(ci), len(index), coff, len(chunks), nfiles, size) + b"\x01" + bytes(15) + version.encode()[:63].ljust(64, b"\0"))
 f.close()
 print(f"Creata {out}: {nfiles} file, {total >> 20} MiB -> {size >> 20} MiB")

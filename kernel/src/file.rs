@@ -77,6 +77,8 @@ pub enum FileKind {
     /// Uscita di un programma verso il terminale del sistema.
     Console,
     PidFd(Arc<process::Process>),
+    /// Domanda all'utente: la risposta aspetta di essere letta.
+    Domanda(Bkl<Option<u8>>),
 }
 
 pub struct File {
@@ -294,6 +296,13 @@ impl File {
                 Err(ERESTART)
             }
             FileKind::Console => Ok(0),
+            FileKind::Domanda(r) => match r.g().take() {
+                Some(k) => {
+                    mm::copy_out(a, &[b'0' + k, b'\n'][..n.min(2)])?;
+                    Ok(n.min(2))
+                }
+                None => Ok(0),
+            },
             FileKind::Netlink(q) => {
                 let m = q.g().pop_front().ok_or(EAGAIN)?;
                 let k = n.min(m.len());
@@ -317,6 +326,10 @@ impl File {
                         crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
                         return Ok(n);
                     }
+                    Kind::Dev(Dev::Programma) => {
+                        crate::guardia::declare(String::from_utf8_lossy(&mm::read_vec(a, n.min(1024))?).trim())?;
+                        return Ok(n);
+                    }
                     Kind::Dev(_) => return Ok(n),
                     Kind::ProcFile(_) => return Ok(n),
                     _ => {}
@@ -327,6 +340,10 @@ impl File {
                     *self.pos.g() = off + k as u64;
                 }
                 Ok(k)
+            }
+            FileKind::Domanda(r) => {
+                *r.g() = Some(crate::guardia::free_question(&String::from_utf8_lossy(&mm::read_vec(a, n.min(4000))?))?);
+                Ok(n)
             }
             _ if at.is_some() => Err(ESPIPE),
             FileKind::PipeW(p) => p.write(a, n, nb),
@@ -415,7 +432,7 @@ impl File {
             FileKind::Finestra(c) => c.poll(w),
             FileKind::Audio => crate::audio::poll(w),
             FileKind::Inotify => 0,
-            FileKind::Console => OUT,
+            FileKind::Domanda(_) | FileKind::Console => OUT,
             FileKind::PidFd(p) => {
                 add(&p.exit_wq);
                 if p.p.g().zombie { IN } else { 0 }

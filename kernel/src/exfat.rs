@@ -7,7 +7,6 @@
 //! leggono in entrambi i modi.
 
 use crate::block::BlockDev;
-use crate::rtc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -181,7 +180,7 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     bs[88..92].copy_from_slice(&(heap_off as u32).to_le_bytes());
     bs[92..96].copy_from_slice(&(clusters as u32).to_le_bytes());
     bs[96..100].copy_from_slice(&root.to_le_bytes());
-    let serial = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed) as u32 ^ rtc::now().to_fat();
+    let serial = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed) as u32 ^ crate::time::now_local().to_fat();
     bs[100..104].copy_from_slice(&serial.to_le_bytes());
     bs[104..106].copy_from_slice(&0x0100u16.to_le_bytes());
     bs[108] = 9;
@@ -604,7 +603,7 @@ impl ExFat {
     fn entry_set(&self, name: &[u16], attr: u16, first: u32, size: u64, contiguous: bool) -> Vec<u8> {
         let names = name.len().div_ceil(15);
         let mut set = vec![0u8; (2 + names) * 32];
-        let now = rtc::now().to_fat();
+        let now = crate::time::now_local().to_fat();
         set[0] = T_FILE;
         set[1] = (1 + names) as u8;
         set[4..6].copy_from_slice(&attr.to_le_bytes());

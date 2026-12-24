@@ -1,5 +1,5 @@
-//! Immagine delle applicazioni: un file unico, compresso a blocchi da 128 KiB (LZ4),
-//! con dentro l'albero dei programmi Linux e di Wine. La crea tools/mkapp.py.
+//! Immagine delle applicazioni: un file unico, compresso a blocchi da 128 KiB (zstd; LZ4
+//! nelle raccolte fino alla 0.7), con dentro l'albero dei programmi Linux. La crea tools/mkapp.py.
 
 use crate::block::BlockDev;
 use crate::fs::{Kind, Node, S_IFDIR, S_IFLNK, S_IFREG};
@@ -16,8 +16,21 @@ pub const MAGIC: &[u8; 8] = b"OSUAPP01";
 pub struct Buf {
     pub data: Vec<u8>,
     raw: Vec<u8>,
+    /// Memoria di lavoro di zstd (a parole, perche' va allineata a 8).
+    work: Vec<u64>,
 }
-pub static BUF: Mutex<Buf> = Mutex::new(Buf { data: Vec::new(), raw: Vec::new() });
+pub static BUF: Mutex<Buf> = Mutex::new(Buf { data: Vec::new(), raw: Vec::new(), work: Vec::new() });
+
+unsafe extern "C" {
+    fn osu_zstd_misura() -> usize;
+    fn osu_zstd(work: *mut u64, work_len: usize, dst: *mut u8, cap: usize, src: *const u8, len: usize) -> usize;
+}
+
+/// Decomprime un blocco zstd.
+fn unzstd(work: &mut [u64], src: &[u8], dst: &mut [u8]) -> Option<usize> {
+    let n = unsafe { osu_zstd(work.as_mut_ptr(), work.len() * 8, dst.as_mut_ptr(), dst.len(), src.as_ptr(), src.len()) };
+    (n <= dst.len()).then_some(n)
+}
 
 pub struct Image {
     dev: Arc<dyn BlockDev>,
@@ -25,6 +38,7 @@ pub struct Image {
     index: Mutex<Vec<u8>>,
     pub version: String,
     pub bytes: u64,
+    zstd: bool,
 }
 
 /// Lettura a byte; gli accessi sono allineati a 2 KiB perche' i CD non leggono di meno.
@@ -71,7 +85,8 @@ impl Image {
         let mut b = BUF.lock();
         b.data = vec![0; CHUNK];
         b.raw = vec![0; CHUNK + 8192];
-        Some(Box::leak(Box::new(Image { dev, chunks, index: Mutex::new(index), version, bytes })))
+        b.work = vec![0; unsafe { osu_zstd_misura() } / 8 + 16];
+        Some(Box::leak(Box::new(Image { dev, chunks, index: Mutex::new(index), version, bytes, zstd: h[48] == 1 })))
     }
 
     /// Decomprime il blocco `c`; restituisce la sua lunghezza.
@@ -85,11 +100,12 @@ impl Image {
             buf.data[..len].copy_from_slice(&buf.raw[o..o + len]);
             return Some(len);
         }
-        let r = lz4_flex::block::decompress_into(&buf.raw[o..o + len], &mut buf.data);
-        if r.is_err() {
+        let src = &buf.raw[o..o + len];
+        let r = if self.zstd { unzstd(&mut buf.work, src, &mut buf.data) } else { lz4_flex::block::decompress_into(src, &mut buf.data).ok() };
+        if r.is_none() {
             crate::serial_log(format_args!("[immagine] blocco {c} rovinato"));
         }
-        r.ok()
+        r
     }
 
     /// Costruisce i nodi dell'albero. L'indice poi non serve piu'.

@@ -34,15 +34,19 @@ pub fn console_write(b: &[u8]) {
 
 pub fn env() -> Vec<Vec<u8>> {
     let mut v: Vec<String> = [
-        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games:/opt/wine/bin",
-        "HOME=/home/utente", "USER=utente", "LOGNAME=utente", "SHELL=/bin/bash", "TERM=xterm-256color",
-        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CACHE_HOME=/home/utente/.cache", "XDG_CURRENT_DESKTOP=UniversalOS", "TZ=Europe/Rome",
+        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games",
+        "SHELL=/bin/bash", "TERM=xterm-256color",
+        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CURRENT_DESKTOP=UniversalOS",
         "NO_AT_BRIDGE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "LIBGL_ALWAYS_SOFTWARE=1",
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
-    v.push(format!("HOSTNAME=universal-os"));
+    let (home, user) = (crate::utenti::home(), crate::utenti::current().dir);
+    v.extend([
+        format!("HOME={home}"), format!("USER={user}"), format!("LOGNAME={user}"), format!("XDG_CACHE_HOME={home}/.cache"),
+        format!("TZ={}", crate::time::ZONES[crate::settings::SETTINGS.lock().zone].0), String::from("HOSTNAME=universal-os"),
+    ]);
     let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };
     v.push(format!("LANG={lang}.UTF-8"));
     v.push(format!("LANGUAGE={short}"));
@@ -71,7 +75,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
         let path = if prog.contains('/') {
             prog.to_string()
         } else {
-            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games", "/opt/wine/bin"]
+            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games"]
                 .iter()
                 .map(|d| format!("{d}/{prog}"))
                 .find(|p| fs::lookup(p).is_some())
@@ -90,6 +94,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
         let (p, t) = process::new_process(0, &l.name, Some(l.mm.clone()), files, dir).ok_or("memoria esaurita")?;
         let pp = p.p.g();
         (pp.uid, pp.gid) = (uid, uid);
+        pp.app = crate::guardia::identity(&l.program);
         pp.exe = l.exe;
         pp.cmdline = l.cmdline;
         if let Some(t) = tty {
@@ -204,8 +209,9 @@ pub fn windows_programs() -> Vec<(String, String)> {
         if !fs::ready() {
             return;
         }
-        for home in ["/home/utente/Windows", "/home/utente/.wine/drive_c"] {
-            for base in ["Program Files", "Program Files (x86)"] {
+        let home = format!("{}/Windows", crate::utenti::home());
+        for base in ["Program Files", "Program Files (x86)"] {
+            {
                 let root = format!("{home}/{base}");
                 let Some(d) = fs::lookup(&root) else { continue };
                 for (name, ..) in d.names() {
@@ -236,6 +242,127 @@ pub fn windows_programs() -> Vec<(String, String)> {
     out
 }
 
+/// Per quale sistema operativo e' fatto un programma.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Ours,
+    Linux,
+    Windows,
+    Mac,
+}
+pub const ORIGINS: [Origin; 4] = [Origin::Ours, Origin::Linux, Origin::Windows, Origin::Mac];
+
+impl Origin {
+    pub fn name(self) -> &'static str {
+        match self {
+            Origin::Ours => "Universal OS",
+            Origin::Linux => "Linux",
+            Origin::Windows => "Windows",
+            Origin::Mac => "Mac",
+        }
+    }
+    pub fn color(self) -> u32 {
+        match self {
+            Origin::Ours => 0x5AB4FF,
+            Origin::Linux => 0xFFC857,
+            Origin::Windows => 0xB08CFF,
+            Origin::Mac => 0xC8D0DC,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum Remove {
+    /// Fa parte della raccolta: si puo' solo togliere dal menu.
+    Hide,
+    /// Pacchetto del gestore di Universal OS.
+    Package(String),
+    /// Cartelle e file da cancellare.
+    Delete(Vec<String>),
+}
+
+/// Un programma dell'elenco del pannello e del menu.
+#[derive(Clone)]
+pub struct Program {
+    pub id: String,
+    pub name: String,
+    pub origin: Origin,
+    /// Comando che lo apre.
+    pub run: Vec<String>,
+    pub remove: Remove,
+    pub size: u64,
+    pub hidden: bool,
+}
+
+fn tree_size(n: &Arc<fs::Node>, depth: u32) -> u64 {
+    if !n.is_dir() {
+        return n.size();
+    }
+    if depth > 24 {
+        return 0;
+    }
+    n.entries().map(|m| m.values().map(|c| tree_size(c, depth + 1)).sum()).unwrap_or(0)
+}
+
+/// Tutti i programmi che si possono aprire o togliere. I programmi scritti dagli installatori
+/// hanno una scheda in ~/.programmi: righe "nome=", "sistema=", "avvio=" (argomenti separati da
+/// tabulazione) e "cartella=".
+pub fn programs() -> Vec<Program> {
+    use crate::lingua::t;
+    let hidden = crate::settings::SETTINGS.lock().hidden.clone();
+    let mut out = Vec::new();
+    for p in crate::pkg::installed() {
+        out.push(Program {
+            id: format!("pkg:{}", p.name), size: 0, origin: Origin::Ours, run: alloc::vec!["@terminale".to_string(), format!("esegui {}", p.name)], hidden: false,
+            remove: Remove::Package(p.name.clone()), name: p.name,
+        });
+    }
+    if !ready() {
+        return out;
+    }
+    for (i, a) in APPS.iter().enumerate() {
+        let id = format!("app:{i}");
+        let origin = if a.group.0 == "Windows" { Origin::Windows } else { Origin::Linux };
+        out.push(Program { hidden: hidden.contains(&id), id, name: t(a.name.0, a.name.1).into(), origin, run: a.cmd.iter().map(|s| s.to_string()).collect(), remove: Remove::Hide, size: 0 });
+    }
+    let size = |p: &str| smp::with_bkl(|| fs::lookup(p).map(|n| tree_size(&n, 0)).unwrap_or(0));
+    let home = crate::utenti::home();
+    let cards: Vec<(String, String)> = smp::with_bkl(|| {
+        let Some(d) = fs::lookup(&format!("{home}/.programmi")) else { return Vec::new() };
+        d.names()
+            .into_iter()
+            .filter_map(|(n, ..)| {
+                let f = d.lookup(&n)?;
+                f.prepare().ok()?;
+                Some((format!("{home}/.programmi/{n}"), String::from_utf8_lossy(&f.bytes().ok()?).into_owned()))
+            })
+            .collect()
+    });
+    for (path, text) in cards {
+        let get = |k: &str| text.lines().filter_map(|l| l.split_once('=')).find(|x| x.0 == k).map(|x| x.1.trim().to_string()).unwrap_or_default();
+        let folder = get("cartella");
+        // Le schede le scrivono anche i programmi: si cancellano solo cartelle dell'utente.
+        let safe = folder.starts_with(&format!("{home}/")) && !folder.contains("..") && folder.len() > home.len() + 1;
+        let origin = match get("sistema").as_str() {
+            "mac" => Origin::Mac,
+            "windows" => Origin::Windows,
+            _ => Origin::Linux,
+        };
+        out.push(Program {
+            id: format!("scheda:{}", path.rsplit('/').next().unwrap_or("")), name: get("nome"), origin, run: get("avvio").split('\t').map(|s| s.to_string()).collect(), hidden: false,
+            size: if safe { size(&folder) } else { 0 },
+            remove: Remove::Delete(if safe { alloc::vec![path, folder] } else { alloc::vec![path] }),
+        });
+    }
+    for (name, exe) in windows_programs() {
+        // La cartella del programma sta subito sotto Program Files.
+        let folder = exe.match_indices('/').nth(5).map(|x| exe[..x.0].to_string()).unwrap_or_else(|| crate::vfs::parent(&exe));
+        out.push(Program { id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: size(&folder), remove: Remove::Delete(alloc::vec![folder]), hidden: false });
+    }
+    out.sort_by_key(|p| p.name.to_lowercase());
+    out
+}
+
 /// Tipi di file che si aprono con un'applicazione (e non nel visualizzatore interno).
 pub fn opens(name: &str) -> bool {
     let e = name.rsplit('.').next().unwrap_or("");
@@ -243,7 +370,7 @@ pub fn opens(name: &str) -> bool {
         && name.contains('.')
         && matches!(
             e,
-            "exe" | "msi" | "bat" | "lnk" | "pdf" | "ps" | "djvu" | "mp4" | "mkv" | "avi" | "mov" | "webm" | "mpg" | "mpeg" | "wmv" | "flv" | "m4v" | "ts" | "ogv"
+            "exe" | "msi" | "bat" | "cmd" | "lnk" | "deb" | "appimage" | "dmg" | "pkg" | "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "pdf" | "ps" | "djvu" | "mp4" | "mkv" | "avi" | "mov" | "webm" | "mpg" | "mpeg" | "wmv" | "flv" | "m4v" | "ts" | "ogv"
                 | "mp3" | "ogg" | "oga" | "opus" | "flac" | "wav" | "m4a" | "aac" | "wma" | "mid" | "m3u" | "m3u8" | "pls" | "doc" | "docx" | "odt" | "rtf" | "xls" | "xlsx" | "ods" | "csv"
                 | "ppt" | "pptx" | "odp" | "odg" | "dot" | "dotx" | "xlsm" | "sh"
         )

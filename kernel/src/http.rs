@@ -309,13 +309,27 @@ pub fn get(url: &str, progress: &mut dyn FnMut(usize)) -> Result<Response, Strin
     Err(String::from("troppi redirect"))
 }
 
+/// Spedisce un testo JSON e restituisce la risposta.
+pub fn post_json(url: &str, body: &str) -> Result<Response, String> {
+    let u = Url::parse(url)?;
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: UniversalOS/{}\r\nContent-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        u.path, u.host, env!("CARGO_PKG_VERSION"), body.len(), body
+    );
+    send(&u, &req, &mut |_| {})
+}
+
 fn fetch(u: &Url, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
-    let ip = net::resolve(&u.host).map_err(String::from)?;
-    let tcp = TcpStream::connect(ip, u.port).map_err(String::from)?;
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,text/plain,*/*\r\nAccept-Encoding: identity\r\nAccept-Language: it,en\r\nConnection: close\r\n\r\n",
         u.path, u.host, USER_AGENT
     );
+    send(u, &req, progress)
+}
+
+fn send(u: &Url, req: &str, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
+    let ip = net::resolve(&u.host).map_err(String::from)?;
+    let tcp = TcpStream::connect(ip, u.port).map_err(String::from)?;
     let raw = if u.https {
         let mut conn = Tls::open(tcp, &u.host)?;
         exchange(&mut conn, req.as_bytes(), progress)?

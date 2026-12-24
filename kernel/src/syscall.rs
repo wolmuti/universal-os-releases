@@ -9,7 +9,7 @@ use crate::process::{self, NO_DEADLINE, PosixTimer, Process, Regs, WaitQueue, Wa
 use crate::signal::{self, SigInfo};
 use crate::smp::Bkl;
 use crate::time::{mono_ns, real_ns};
-use crate::{elf, futex, gdt, memory, paging, socket};
+use crate::{elf, futex, guardia, gdt, memory, paging, socket};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -51,6 +51,7 @@ pub fn dispatch(regs: &mut Regs) {
         Ok(v) => v,
         Err(e) => -(e as i64) as u64,
     };
+    crate::guardia::hold();
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.rax));
     }
@@ -1125,8 +1126,8 @@ fn vec(fd: i32, iov: u64, n: usize, at: Option<u64>, w: bool) -> R {
     Ok(done)
 }
 
-fn writable(n: &Node) -> Result<(), i32> {
-    if fs::may(n, proc().uid, 2) { Ok(()) } else { Err(EACCES) }
+fn writable(n: &Arc<Node>) -> Result<(), i32> {
+    if fs::may(n, proc().uid, 2) { guardia::access(n, true) } else { Err(EACCES) }
 }
 
 /// Percorsi come /dev/stdin o /proc/self/fd/3: riaprono un descrittore esistente.
@@ -1176,6 +1177,7 @@ fn open(dir: i32, pa: u64, flags: u32, mode: u32) -> R {
                 return Err(EACCES);
             }
             let n = Node::file(mode & 0o7777 & !proc().umask);
+            guardia::access(&w.parent, true)?;
             w.parent.create(&w.name, n.clone(), uid, proc().gid)?;
             return finish_open(n, flags & !O_TRUNC, p, cloexec);
         }
@@ -1198,6 +1200,7 @@ fn open(dir: i32, pa: u64, flags: u32, mode: u32) -> R {
         if n.is_dir() && (flags & 3 != 0 || flags & O_CREAT != 0) {
             return Err(EISDIR);
         }
+        guardia::access(&n, flags & 3 != 0)?;
     }
     if flags & O_DIRECTORY != 0 && !n.is_dir() {
         return Err(ENOTDIR);
@@ -1218,6 +1221,9 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
             Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
+            // Un programma qualsiasi non deve poter imitare le domande del sistema.
+            Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
+            Kind::Dev(Dev::Domanda) => Some(FileKind::Domanda(Bkl::new(None))),
             Kind::Fifo(q) => Some(if flags & 3 == 0 { FileKind::PipeR(q.clone()) } else { FileKind::PipeW(q.clone()) }),
             Kind::Sock(_) => return Err(ENXIO),
             Kind::ProcFile(c) => {
@@ -1553,6 +1559,7 @@ fn mkdir(fd: i32, pa: u64, mode: u32) -> R {
     if !fs::may(&w.parent, proc().uid, 3) {
         return Err(EACCES);
     }
+    guardia::access(&w.parent, true)?;
     w.parent.create(&w.name, Node::dir(mode & 0o1777 & !proc().umask), proc().uid, proc().gid)?;
     Ok(0)
 }
@@ -1574,6 +1581,7 @@ fn mknod(fd: i32, pa: u64, mode: u32) -> R {
     if !fs::may(&w.parent, proc().uid, 3) {
         return Err(EACCES);
     }
+    guardia::access(&w.parent, true)?;
     w.parent.create(&w.name, n, proc().uid, proc().gid)?;
     Ok(0)
 }
@@ -1585,6 +1593,7 @@ fn unlink(fd: i32, pa: u64, dir: bool) -> R {
     if !fs::may(&w.parent, proc().uid, 3) || w.parent.i.g().mode & 0o1000 != 0 && proc().uid != 0 && n.i.g().uid != proc().uid {
         return Err(EACCES);
     }
+    guardia::access(&n, true)?;
     drop(n);
     w.parent.remove(&w.name, dir)?;
     Ok(0)
@@ -1594,10 +1603,12 @@ fn rename(f1: i32, p1: u64, f2: i32, p2: u64, flags: u32) -> R {
     let (a, b) = (path(p1)?, path(p2)?);
     let x = fs::walk(&base(f1, &a)?, a.trim_end_matches('/'), false)?;
     let y = fs::walk(&base(f2, &b)?, b.trim_end_matches('/'), false)?;
-    x.node.as_ref().ok_or(ENOENT)?;
+    let n = x.node.as_ref().ok_or(ENOENT)?;
     if !fs::may(&x.parent, proc().uid, 3) || !fs::may(&y.parent, proc().uid, 3) {
         return Err(EACCES);
     }
+    guardia::access(n, true)?;
+    guardia::access(y.node.as_ref().unwrap_or(&y.parent), true)?;
     drop((x.node, y.node));
     fs::rename(&x.parent, &x.name, &y.parent, &y.name, flags)?;
     Ok(0)
@@ -2269,6 +2280,9 @@ fn shmctl(id: u32, cmd: u32, a: u64) -> R {
 /// process_vm_readv / writev.
 fn vm_rw(pid: u32, l: u64, ln: usize, r: u64, rn: usize, w: bool) -> R {
     let p = process::by_pid(pid).ok_or(ESRCH)?;
+    if !guardia::same(&p) {
+        return Err(EPERM);
+    }
     let m = p.p.g().mm.clone().ok_or(ESRCH)?;
     let mut lv = socket::iovec(l, ln)?.into_iter();
     let mut cur = lv.next().unwrap_or((0, 0));
@@ -2348,6 +2362,8 @@ fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R 
     let cp = c.p.g();
     (cp.pgid, cp.sid, cp.umask, cp.uid, cp.gid) = (pp.pgid, pp.sid, pp.umask, pp.uid, pp.gid);
     cp.exe = pp.exe.clone();
+    cp.app = pp.app.clone();
+    cp.no_new_privs = pp.no_new_privs;
     cp.cmdline = pp.cmdline.clone();
     cp.tty = pp.tty.clone();
     cp.rlimit = pp.rlimit;

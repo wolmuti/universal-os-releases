@@ -450,8 +450,9 @@ dependencies = [
 
 [[package]]
 name = "kernel"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "cc",
  "ed25519-dalek",
  "getrandom",
  "hmac",

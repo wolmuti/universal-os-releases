@@ -121,6 +121,8 @@ pub fn run(info: BootInfo) -> ! {
         crate::gui::poll();
         crate::gui::browser_tick();
         crate::aggiorna::tick();
+        crate::servizi::tick();
+        crate::guardia::tick();
         crate::process::relax();
     }
 }
@@ -305,8 +307,12 @@ fn execute(cmd: &str, info: &BootInfo) {
             kprintln!("{} (uid {}, gid {})", crate::vfs::user_name(c.uid), c.uid, c.gid);
         }
         "admin" => {
+            let u = crate::utenti::current();
+            if crate::vfs::with(|v| v.cred.uid) != 0 && (!u.admin || u.locked()) {
+                return err(t("si diventa amministratore dal pannello di controllo, con la password", "become an administrator from the control panel, with your password"));
+            }
             let now_admin = crate::vfs::with(|v| {
-                v.cred = if v.cred.uid == 0 { crate::vfs::USER } else { crate::ufs::ROOT_CRED };
+                v.cred = if v.cred.uid == 0 { crate::utenti::cred() } else { crate::ufs::ROOT_CRED };
                 v.cred.uid == 0
             });
             kprintln!("{}", if now_admin { t("Ora sei amministratore: attenzione, puoi modificare i file di sistema.", "You are now an administrator: careful, you can change system files.") } else { t("Sei tornato utente normale.", "You are a normal user again.") });
@@ -438,7 +444,7 @@ fn linux(cmd: &str) {
     if cmd.is_empty() {
         return err(t("uso: linux <comando>, per esempio: linux ls /usr/bin", "usage: linux <command>, for example: linux ls /usr/bin"));
     }
-    match crate::launch::start(&["/bin/bash", "-c", cmd], "/home/utente", None, None, &[], 1000) {
+    match crate::launch::start(&["/bin/bash", "-c", cmd], &crate::utenti::home(), None, None, &[], crate::utenti::uid()) {
         Err(e) => err(&e),
         Ok(pid) => loop {
             if let Some(c) = crate::launch::exit_code(pid) {
@@ -451,6 +457,7 @@ fn linux(cmd: &str) {
             crate::net::poll();
             crate::audio::tick();
             crate::gui::poll();
+            crate::guardia::tick();
             crate::process::relax();
         },
     }
@@ -627,7 +634,7 @@ fn fs_ls(path: &str) {
 }
 
 fn sysinfo(info: &BootInfo) {
-    say!("Sistema:      Universal OS {} (microkernel in Rust)", "System:       Universal OS {} (microkernel in Rust)", env!("CARGO_PKG_VERSION"));
+    say!("Sistema:      Universal OS by wolmuti {} (kernel in Rust)", "System:       Universal OS by wolmuti {} (kernel in Rust)", env!("CARGO_PKG_VERSION"));
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
     say!("Schermo:      {} x {}", "Screen:       {} x {}", info.resolution.0, info.resolution.1);

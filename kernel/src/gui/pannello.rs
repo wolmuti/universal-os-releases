@@ -1,0 +1,732 @@
+//! Il pannello di controllo: a sinistra le sezioni, a destra le scelte.
+
+use super::*;
+use crate::gfx::{Font, Icon, width};
+use crate::guardia::{self, Copy};
+use crate::launch::{Origin, Program, Remove};
+use crate::lingua::t;
+use crate::servizi::{self, Job};
+use crate::time;
+use crate::utenti;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pa {
+    Section(usize),
+    NewUser,
+    Password(u32),
+    RenameUser(u32),
+    ToggleAdmin(u32),
+    RemoveUser(u32),
+    Lock,
+    Logout,
+    Run(usize),
+    Uninstall(usize),
+    Unhide(usize),
+    Auto(usize),
+    Grant(usize, usize),
+    Forget(usize),
+    Warn,
+    Protect,
+    Restore(usize),
+    Address,
+    AutoAddress,
+    Server,
+    Zone(bool),
+    SyncNow,
+    Volume(bool),
+    Resolution(bool),
+}
+
+const SECTIONS: [((&str, &str), Icon); 12] = [
+    (("Generale", "General"), Icon::Gear),
+    (("Utenti", "Users"), Icon::Text),
+    (("Programmi", "Programs"), Icon::Windows),
+    (("Permessi", "Permissions"), Icon::Note),
+    (("Protezione", "Protection"), Icon::Pulse),
+    (("Rete", "Network"), Icon::Globe),
+    (("Schermo", "Screen"), Icon::Palette),
+    (("Suono", "Sound"), Icon::Play),
+    (("Dischi", "Disks"), Icon::Folder),
+    (("Data e ora", "Date and time"), Icon::Table),
+    (("Aggiornamenti", "Updates"), Icon::Update),
+    (("Informazioni", "About"), Icon::Book),
+];
+pub const USERS: usize = 1;
+pub const PROGRAMS: usize = 2;
+const PERMITS: usize = 3;
+const PROTECT: usize = 4;
+pub const DISKS: usize = 8;
+
+const SIDE: i32 = 186;
+const ROW: i32 = 40;
+
+pub struct PanelState {
+    pub section: usize,
+    pub scroll: usize,
+    /// Righe dell'elenco della sezione e quante ne stanno nella finestra.
+    pub rows: core::cell::Cell<(usize, usize)>,
+    pub confirm: bool,
+    pub message: (String, u32),
+    /// Vuoto finche' l'elenco non e' pronto.
+    pub programs: Option<Vec<Program>>,
+    pub copies: Vec<Copy>,
+    /// Scheda audio trovata all.avvio.
+    pub card: Option<String>,
+}
+
+impl PanelState {
+    pub fn new() -> PanelState {
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, message: (String::new(), C_DIM), programs: None, copies: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+    }
+}
+
+/// Riga dell'elenco dei programmi: titolo di un gruppo o programma.
+enum Line {
+    Head(Origin),
+    Item(usize),
+}
+
+fn lines(l: &[Program]) -> Vec<Line> {
+    let mut v = Vec::new();
+    for o in launch::ORIGINS {
+        v.push(Line::Head(o));
+        v.extend(l.iter().enumerate().filter(|(_, p)| p.origin == o).map(|(i, _)| Line::Item(i)));
+    }
+    v
+}
+
+fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
+    let w = width(Font::Small, s) + 14;
+    c.round_rect(x, y, w, 18, 9, blend(C_PANEL, color, 70));
+    c.write(Font::Small, x + 7, y + 3, s, color);
+    w
+}
+
+fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
+    c.round_rect(x, y, 40, 22, 11, if on { settings::accent() } else { C_BORDER });
+    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { 0x0B1018 } else { C_TEXT });
+    hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
+}
+
+/// Riga con spiegazione e interruttore a destra.
+fn option(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, maxw: i32, title: &str, text: &str, on: bool, a: Pa) -> i32 {
+    c.write(Font::Bold, x, y, title, C_TEXT);
+    toggle(c, hits, x + maxw - 40, y, on, a);
+    sentence(c, hits, x, y + 22, maxw - 60, &[(text, None)], C_DIM) + 12
+}
+
+/// Riga "nome: valore".
+fn fact(c: &mut Canvas, x: i32, y: i32, maxw: i32, k: &str, v: &str) -> i32 {
+    c.text(x, y, k, C_DIM);
+    c.text(x + 190, y, &gfx::fit(Font::Ui, v, maxw - 190), C_TEXT);
+    y + 26
+}
+
+/// Valore con i pulsanti per andare indietro e avanti.
+fn stepper(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, v: &str, back: Pa, next: Pa) -> i32 {
+    button(c, hits, x, y, "<", Action::Panel(back), false);
+    c.round_rect(x + 36, y, w, 26, 6, C_SIDE);
+    c.text(x + 36 + (w - text_width(v)) / 2, y + 5, v, C_TEXT);
+    button(c, hits, x + w + 44, y, ">", Action::Panel(next), false);
+    y + 40
+}
+
+/// Barra di scorrimento a destra, e quante righe si vedono.
+fn scrollbar(c: &mut Canvas, st: &PanelState, top: i32, bottom: i32, total: usize) -> usize {
+    let n = ((bottom - top) / ROW).max(1) as usize;
+    st.rows.set((total, n));
+    if total > n {
+        let full = bottom - top;
+        let h = (full * n as i32 / total as i32).max(24);
+        let y = (full - h) * st.scroll.min(total - n) as i32 / (total - n) as i32;
+        c.round_rect(c.w as i32 - 9, top + y, 5, h, 2, C_BORDER);
+    }
+    n
+}
+
+pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
+    hits.clear();
+    let (w, h) = (c.w as i32, c.h as i32);
+    let acc = settings::accent();
+    st.rows.set((0, 1));
+    c.fill(0, 0, w, h, C_PANEL);
+    c.fill(0, 0, SIDE, h, C_SIDE);
+    let step = ((h - 60) / SECTIONS.len() as i32).min(42);
+    for (i, (name, icon)) in SECTIONS.iter().enumerate() {
+        let y = 10 + i as i32 * step;
+        let on = st.section == i;
+        if on {
+            c.round_rect(8, y, SIDE - 16, step - 4, 7, blend(C_SIDE, acc, 50));
+        }
+        c.icon(*icon, 16, y + (step - 4) / 2 - 12, if on { acc } else { C_DIM });
+        c.text(48, y + (step - 4) / 2 - 8, t(name.0, name.1), if on { C_TEXT } else { C_DIM });
+        hits.push(Hit { x: 8, y, w: SIDE - 16, h: step, a: Action::Panel(Pa::Section(i)) });
+    }
+    c.write(Font::Small, 18, h - 26, "Universal OS by wolmuti", C_DIM);
+    let x = SIDE + 24;
+    let maxw = w - x - 24;
+    let title = SECTIONS[st.section].0;
+    c.write(Font::Title, x, 14, t(title.0, title.1), C_TEXT);
+    let y = 58;
+    let bottom = h - 34;
+    match st.section {
+        0 => general(c, hits, x, y, maxw),
+        USERS => users(c, hits, x, y, maxw),
+        PROGRAMS => programs(c, hits, st, x, y, maxw, bottom),
+        PERMITS => permits(c, hits, st, x, y, maxw, bottom),
+        PROTECT => protection(c, hits, st, x, y, maxw, bottom),
+        5 => network(c, hits, x, y, maxw),
+        6 => screen(c, hits, x, y, maxw),
+        7 => sound(c, hits, st, x, y, maxw),
+        DISKS => disks(c, hits, st, x, y, maxw),
+        9 => clock(c, hits, x, y, maxw),
+        10 => updates(c, hits, x, y, maxw),
+        _ => about(c, hits, x, y, maxw),
+    }
+    if !st.message.0.is_empty() {
+        c.text(x, h - 26, &gfx::fit(Font::Ui, &st.message.0, maxw), st.message.1);
+    }
+}
+
+fn general(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let en = crate::lingua::en();
+    y = heading(c, x, y, t("Lingua", "Language"));
+    let bw = button(c, hits, x, y, "Italiano", Action::Language(false), !en);
+    button(c, hits, x + bw + 8, y, "English", Action::Language(true), en);
+    y += 44;
+    let (speed, clock, kbd) = {
+        let s = SETTINGS.lock();
+        (settings::SPEEDS[s.mouse_speed], s.real_clock, settings::KEYBOARDS[s.keyboard])
+    };
+    y = heading(c, x, y, t("Tastiera, mouse e barra", "Keyboard, mouse and top bar"));
+    y = sentence(
+        c, hits, x, y, maxw,
+        &[
+            (t("La tastiera è", "The keyboard is"), None), (t(kbd.0, kbd.1), Some(Action::Keyboard)), (t(", il puntatore si muove a velocità", ", the pointer speed is"), None),
+            (t(speed.0, speed.1), Some(Action::MouseSpeed)), (t("e in alto vedo", "and the top bar shows"), None),
+            (if clock { t("data e ora", "date and time") } else { t("da quanto è acceso", "how long it has been on") }, Some(Action::Clock)), (".", None),
+        ],
+        C_TEXT,
+    );
+    c.text(x, y, t("Tocca le parole colorate per cambiarle.", "Click the coloured words to change them."), C_DIM);
+    y += 34;
+    y = heading(c, x, y, t("Spegnimento", "Power"));
+    let mut bx = x;
+    for (label, a) in [(t("Spegni", "Shut down"), Action::PowerOff), (t("Riavvia", "Restart"), Action::Reboot), (t("Esci", "Sign out"), Action::Panel(Pa::Logout)), (t("Blocca", "Lock"), Action::Panel(Pa::Lock))] {
+        bx += button(c, hits, bx, y, label, a, false) + 8;
+    }
+    y += 44;
+    y = heading(c, x, y, t("Aiutaci a migliorare", "Help us improve"));
+    y = sentence(c, hits, x, y, maxw, &[(t("Segnala un problema, manda un parere o un'idea a wolmuti.", "Report a problem, send feedback or an idea to wolmuti."), None)], C_TEXT);
+    button(c, hits, x, y, t("Invia feedback", "Send feedback"), Action::Open(Kind::Feedback), true);
+}
+
+fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let me = utenti::current();
+    for u in utenti::list() {
+        c.circle((x + 15) * 4, (y + 15) * 4, 60, 0, avatar(u.uid));
+        let letter: String = u.name.chars().take(1).flat_map(|c| c.to_uppercase()).collect();
+        c.write(Font::Bold, x + 15 - width(Font::Bold, &letter) / 2, y + 7, &letter, 0x0B1018);
+        let mut tx = x + 40 + c.write(Font::Bold, x + 40, y + 7, &gfx::fit(Font::Bold, &u.name, 170), C_TEXT) + 10;
+        if u.uid == me.uid {
+            tx += pill(c, tx, y + 6, t("tu", "you"), C_OK) + 6;
+        }
+        if u.admin {
+            tx += pill(c, tx, y + 6, t("amministratore", "administrator"), C_WARN) + 6;
+        }
+        if !u.locked() {
+            pill(c, tx, y + 6, t("senza password", "no password"), C_DIM);
+        }
+        y += 38;
+        if me.admin || u.uid == me.uid {
+            let mut bx = x + 40;
+            bx += button(c, hits, bx, y, t("Password", "Password"), Action::Panel(Pa::Password(u.uid)), false) + 8;
+            bx += button(c, hits, bx, y, t("Cambia nome", "Rename"), Action::Panel(Pa::RenameUser(u.uid)), false) + 8;
+            if me.admin && u.uid != utenti::FIRST {
+                bx += button(c, hits, bx, y, if u.admin { t("Togli amministratore", "Make standard") } else { t("Rendi amministratore", "Make administrator") }, Action::Panel(Pa::ToggleAdmin(u.uid)), false) + 8;
+                if u.uid != me.uid {
+                    button(c, hits, bx, y, t("Elimina", "Delete"), Action::Panel(Pa::RemoveUser(u.uid)), false);
+                }
+            }
+            y += 38;
+        }
+        c.fill(x, y - 4, maxw, 1, C_BORDER);
+        y += 6;
+        if y > c.h as i32 - 130 {
+            break;
+        }
+    }
+    let mut bx = x;
+    if me.admin {
+        bx += button(c, hits, bx, y + 4, t("+ Nuovo utente", "+ New user"), Action::Panel(Pa::NewUser), true) + 8;
+        let root = vfs::with(|v| v.cred.uid == 0);
+        bx += button(c, hits, bx, y + 4, if root { t("Torna utente normale", "Stop being administrator") } else { t("Lavora come amministratore", "Work as administrator") }, Action::Admin, false) + 8;
+    }
+    bx += button(c, hits, bx, y + 4, t("Blocca", "Lock"), Action::Panel(Pa::Lock), false) + 8;
+    button(c, hits, bx, y + 4, t("Esci", "Sign out"), Action::Panel(Pa::Logout), false);
+    sentence(c, hits, x, y + 44, maxw, &[(t("Ogni utente ha i suoi documenti, le sue impostazioni e i suoi programmi. La partizione Dati si legge anche da altri sistemi: lì le cartelle degli utenti non sono protette da password.", "Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password."), None)], C_DIM);
+}
+
+pub fn avatar(uid: u32) -> u32 {
+    [0x5AB4FF, 0x4CD18C, 0xFFA94D, 0xFF7AB6, 0xB08CFF, 0xFFC857][(uid % 1000) as usize % 6]
+}
+
+fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32, maxw: i32, bottom: i32) {
+    let Some(l) = &st.programs else {
+        c.text(x, y, t("Leggo l'elenco dei programmi…", "Reading the list of programs…"), C_DIM);
+        return;
+    };
+    let auto = SETTINGS.lock().autostart.clone();
+    let rows = lines(l);
+    let n = scrollbar(c, st, y, bottom, rows.len());
+    for (k, line) in rows.iter().enumerate().skip(st.scroll).take(n) {
+        let yy = y + (k - st.scroll) as i32 * ROW;
+        let i = match line {
+            Line::Head(o) => {
+                let some = l.iter().filter(|p| p.origin == *o).count();
+                let hw = c.write(Font::Bold, x, yy + 14, &tf!("Programmi {}", "{} programs", o.name()), o.color());
+                c.write(Font::Small, x + hw + 10, yy + 16, &if some == 0 { t("nessuno installato", "none installed").into() } else { format!("{some}") }, C_DIM);
+                c.fill(x, yy + 34, maxw, 1, C_BORDER);
+                continue;
+            }
+            Line::Item(i) => *i,
+        };
+        let p = &l[i];
+        c.circle((x + 9) * 4, (yy + 19) * 4, 24, 0, p.origin.color());
+        // Pulsanti da destra a sinistra.
+        let mut bx = x + maxw;
+        let mut put = |c: &mut Canvas, label: &str, a: Pa, primary: bool| {
+            bx -= text_width(label) + 20;
+            button(c, hits, bx, yy + 7, label, Action::Panel(a), primary);
+            bx -= 8;
+        };
+        if p.hidden {
+            put(c, t("Rimetti nel menu", "Back to menu"), Pa::Unhide(i), false);
+        } else {
+            put(c, if matches!(p.remove, Remove::Hide) { t("Togli dal menu", "Hide from menu") } else { t("Disinstalla", "Uninstall") }, Pa::Uninstall(i), false);
+            put(c, t("Apri", "Open"), Pa::Run(i), false);
+            put(c, t("All'avvio", "At sign-in"), Pa::Auto(i), auto.contains(&p.id));
+        }
+        let mut right = bx;
+        let pw = width(Font::Small, p.origin.name()) + 14;
+        right -= pw;
+        pill(c, right, yy + 11, p.origin.name(), p.origin.color());
+        if p.size > 0 {
+            let s = human(p.size);
+            right -= width(Font::Small, &s) + 10;
+            c.write(Font::Small, right, yy + 14, &s, C_DIM);
+        }
+        c.text(x + 24, yy + 11, &gfx::fit(Font::Ui, &p.name, right - x - 34), if p.hidden { C_DIM } else { C_TEXT });
+    }
+}
+
+fn permits(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32, bottom: i32) {
+    y = sentence(c, hits, x, y, maxw, &[(t("Ogni programma vede solo le cartelle che gli concedi. Un clic cambia il permesso: verde concesso, rosso negato, grigio chiede la prossima volta.", "Each program only sees the folders you allow. Click to change: green allowed, red denied, grey asks next time."), None)], C_DIM) + 4;
+    let l = guardia::table();
+    if l.is_empty() {
+        c.text(x, y, t("Nessun programma ha ancora chiesto permessi.", "No program has asked for permissions yet."), C_TEXT);
+        return;
+    }
+    // Ogni programma occupa due righe: nome e permessi.
+    let n = scrollbar(c, st, y, bottom, l.len() * 2) / 2;
+    for (k, (_, name, grants)) in l.iter().enumerate().skip(st.scroll / 2).take(n) {
+        let yy = y + (k - st.scroll / 2) as i32 * ROW * 2;
+        c.write(Font::Bold, x, yy + 8, &gfx::fit(Font::Bold, name, maxw - 120), C_TEXT);
+        let label = t("Dimentica", "Forget");
+        button(c, hits, x + maxw - text_width(label) - 20, yy + 4, label, Action::Panel(Pa::Forget(k)), false);
+        let mut bx = x;
+        for (j, (it, en)) in guardia::PERMITS.iter().enumerate() {
+            let color = [C_DIM, C_OK, C_ERR][grants[j] as usize % 3];
+            let w = pill(c, bx, yy + 38, t(it, en), color);
+            hits.push(Hit { x: bx, y: yy + 32, w, h: 28, a: Action::Panel(Pa::Grant(k, j)) });
+            bx += w + 6;
+        }
+        c.fill(x, yy + 2 * ROW - 6, maxw, 1, C_BORDER);
+    }
+}
+
+fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32, bottom: i32) {
+    let (warn, protect) = {
+        let s = SETTINGS.lock();
+        (s.warn, s.protect)
+    };
+    y = option(c, hits, x, y, maxw, t("Avvisa sui programmi senza firma", "Warn about unsigned programs"), t("Prima di aprire un programma scaricato che non ha una firma valida, il sistema chiede conferma.", "Before opening a downloaded program without a valid signature, the system asks you to confirm."), warn, Pa::Warn);
+    y = option(c, hits, x, y, maxw, t("Difesa dai ransomware", "Ransomware defence"), t("Un programma che cambia molti documenti in poco tempo viene fermato finché non decidi tu. Prima di ogni modifica o cancellazione si tiene una copia del documento per 30 giorni.", "A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days."), protect, Pa::Protect);
+    y = heading(c, x, y, t("Copie dei documenti", "Document copies"));
+    if st.copies.is_empty() {
+        c.text(x, y, t("Nessuna copia per ora.", "No copies yet."), C_DIM);
+        return;
+    }
+    let n = scrollbar(c, st, y, bottom, st.copies.len());
+    for (k, f) in st.copies.iter().enumerate().skip(st.scroll).take(n) {
+        let yy = y + (k - st.scroll) as i32 * ROW;
+        let d = time::local(f.when);
+        let when = format!("{:02}/{:02} {:02}:{:02}  {}", d.day, d.month, d.hour, d.minute, human(f.size));
+        let label = t("Recupera", "Restore");
+        let bx = x + maxw - text_width(label) - 20;
+        button(c, hits, bx, yy + 5, label, Action::Panel(Pa::Restore(k)), false);
+        let ww = width(Font::Small, &when);
+        c.write(Font::Small, bx - ww - 12, yy + 12, &when, C_DIM);
+        c.text(x, yy + 10, gfx::fit_tail(f.path.trim_start_matches("/dati/"), bx - ww - x - 24), C_TEXT);
+    }
+}
+
+fn network(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let Some(n) = net::status() else {
+        sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_WARN);
+        return;
+    };
+    let state = if !n.link {
+        (t("Cavo scollegato: controlla la rete nelle impostazioni della macchina virtuale.", "Cable disconnected: check the network settings of the virtual machine."), C_WARN)
+    } else if n.ip.is_some() {
+        (t("Collegato alla rete.", "Connected to the network."), C_OK)
+    } else {
+        (t("Chiedo un indirizzo alla rete…", "Asking the network for an address…"), C_DIM)
+    };
+    y = sentence(c, hits, x, y, maxw, &[(state.0, None)], state.1) + 8;
+    let none = String::from("-");
+    y = fact(c, x, y, maxw, t("Scheda", "Card"), &format!("{} ({} Mbit/s)", n.nic, n.speed));
+    y = fact(c, x, y, maxw, t("Indirizzo", "Address"), &n.ip.map(|i| format!("{i}")).unwrap_or(none.clone()));
+    y = fact(c, x, y, maxw, "Gateway", &n.gateway.map(|i| format!("{i}")).unwrap_or(none.clone()));
+    y = fact(c, x, y, maxw, "DNS", &n.dns.iter().map(|d| format!("{d}")).collect::<Vec<_>>().join(", "));
+    y = fact(c, x, y, maxw, "MAC", &n.mac);
+    y = fact(c, x, y, maxw, t("Traffico", "Traffic"), &tf!("{} pacchetti ricevuti, {} inviati", "{} packets received, {} sent", n.rx, n.tx)) + 8;
+    let fixed = !SETTINGS.lock().address.is_empty();
+    let bw = button(c, hits, x, y, t("Indirizzo automatico", "Automatic address"), Action::Panel(Pa::AutoAddress), !fixed);
+    button(c, hits, x + bw + 8, y, t("Indirizzo fisso…", "Fixed address…"), Action::Panel(Pa::Address), fixed);
+    sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM);
+}
+
+fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let r = SETTINGS.lock().resolution;
+    let (w, h) = without_interrupts(|| *finestre::SCREEN.lock());
+    y = fact(c, x, y, maxw, t("Risoluzione in uso", "Current resolution"), &format!("{w} x {h}")) + 6;
+    y = heading(c, x, y, t("Risoluzione all'avvio", "Resolution at startup"));
+    let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
+    y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
+    let installed = vfs::with(|v| v.installed);
+    y = sentence(c, hits, x, y, maxw, &[(if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Dal CD si può scegliere solo dopo aver installato il sistema sul disco.", "From the CD this works only after installing the system on the disk.") }, None)], C_DIM) + 10;
+    y = heading(c, x, y, t("Aspetto", "Appearance"));
+    y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT);
+    button(c, hits, x, y, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), true);
+}
+
+fn sound(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
+    let v = SETTINGS.lock().volume;
+    y = heading(c, x, y, t("Volume generale", "Master volume"));
+    let bw = maxw - 160;
+    button(c, hits, x, y, "-", Action::Panel(Pa::Volume(false)), false);
+    c.round_rect(x + 44, y + 9, bw, 8, 4, C_BORDER);
+    c.round_rect(x + 44, y + 9, (bw * v as i32 / 100).max(8), 8, 4, settings::accent());
+    button(c, hits, x + bw + 56, y, "+", Action::Panel(Pa::Volume(true)), false);
+    c.text(x + bw + 96, y + 5, &format!("{v}%"), C_TEXT);
+    y += 50;
+    let card = &st.card;
+    y = fact(c, x, y, maxw, t("Scheda audio", "Sound card"), card.as_deref().unwrap_or(t("nessuna riconosciuta", "none recognised")));
+    if card.is_none() {
+        sentence(c, hits, x, y, maxw, &[(t("Nella macchina virtuale scegli una scheda Intel HD Audio.", "In the virtual machine choose an Intel HD Audio card."), None)], C_WARN);
+    }
+}
+
+fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
+    let (installed, sys, data) = vfs::with(|v| (v.installed, v.system.as_ref().and_then(|f| f.usage().ok()), v.data.as_ref().map(|d| (d.total_bytes(), d.total_bytes() - d.free_bytes()))));
+    for (name, u) in [(t("Sistema e programmi installati", "System and installed programs"), sys), (t("Dati", "Data"), data)] {
+        let Some((total, used)) = u else { continue };
+        c.text(x, y, name, C_TEXT);
+        let s = tf!("{} usati su {}", "{} of {} used", human(used), human(total));
+        c.text(x + maxw - text_width(&s), y, &s, C_DIM);
+        c.round_rect(x, y + 24, maxw, 8, 4, C_BORDER);
+        let pct = (used * 100 / total.max(1)) as i32;
+        c.round_rect(x, y + 24, (maxw * pct / 100).max(8), 8, 4, if pct > 90 { C_ERR } else { settings::accent() });
+        y += 48;
+    }
+    y = heading(c, x, y, t("Dischi collegati", "Connected disks"));
+    for d in crate::ide::DRIVES.lock().iter().take(6) {
+        let v = if d.kind == crate::ide::Kind::Ata { human(d.sectors * 512) } else { t("lettore CD", "CD drive").into() };
+        y = fact(c, x, y, maxw, d.bus_name(), &format!("{}, {}", d.model.trim(), v));
+    }
+    y += 8;
+    y = heading(c, x, y, t("Installazione", "Installation"));
+    if installed {
+        sentence(c, hits, x, y, maxw, &[(t("Il sistema è installato su questo computer.", "The system is installed on this computer."), None)], C_OK);
+        return;
+    }
+    y = sentence(c, hits, x, y, maxw, &[(t("Il sistema sta girando dal CD: ciò che salvi resta in memoria e si perde allo spegnimento.", "The system is running from the CD: what you save stays in memory and is lost at shutdown."), None)], C_WARN);
+    let Some(d) = install::target_disk() else {
+        sentence(c, hits, x, y, maxw, &[(t("Non vedo dischi su cui installare. Aggiungi alla macchina virtuale un disco (SATA, NVMe, SCSI, SAS o IDE) di almeno 8 GB.", "No disk to install on. Add a disk (SATA, NVMe, SCSI, SAS or IDE) of at least 8 GB to the virtual machine."), None)], C_DIM);
+        return;
+    };
+    if let Some((text, pct)) = install::progress_text() {
+        y = sentence(c, hits, x, y, maxw, &[(&text, None)], if pct == 0 { C_ERR } else if pct == 100 { C_OK } else { C_TEXT });
+        if pct > 0 && pct < 100 {
+            c.round_rect(x, y, maxw, 10, 5, C_BORDER);
+            c.round_rect(x, y, (maxw * pct as i32 / 100).max(10), 10, 5, settings::accent());
+        }
+        if pct == 100 {
+            button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
+        }
+    } else if st.confirm {
+        y = sentence(c, hits, x, y, maxw, &[(t("Tutto il contenuto del disco verrà cancellato. Sei sicuro?", "Everything on the disk will be erased. Are you sure?"), None)], C_WARN);
+        let bw = button(c, hits, x, y, t("Sì, installa", "Yes, install"), Action::InstallYes, true);
+        button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
+    } else {
+        y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT);
+        button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, true);
+    }
+}
+
+fn clock(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let d = time::now_local();
+    c.write(Font::Title, x, y, &format!("{:02}/{:02}/{}   {:02}:{:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute, d.second), settings::accent());
+    y += 50;
+    y = heading(c, x, y, t("Fuso orario", "Time zone"));
+    let (zone, server) = {
+        let s = SETTINGS.lock();
+        (time::ZONES[s.zone], s.clock_server.clone())
+    };
+    y = stepper(c, hits, x, y, 280, t(zone.1, zone.2), Pa::Zone(false), Pa::Zone(true));
+    y = sentence(c, hits, x, y, maxw, &[(t("L'ora legale cambia da sola.", "Daylight saving time changes by itself."), None)], C_DIM) + 10;
+    y = heading(c, x, y, t("Ora esatta da internet", "Exact time from the internet"));
+    let text = if server.is_empty() {
+        t("Spenta: vale l'orologio del computer.", "Off: the computer clock is used.").into()
+    } else if time::synced() {
+        tf!("L'ora arriva da {server}.", "Time comes from {server}.")
+    } else {
+        tf!("Server: {server}. Non ancora aggiornata: vale l'orologio del computer.", "Server: {server}. Not updated yet: the computer clock is used.")
+    };
+    y = sentence(c, hits, x, y, maxw, &[(&text, None)], C_TEXT);
+    let bw = button(c, hits, x, y, t("Aggiorna l'ora adesso", "Update time now"), Action::Panel(Pa::SyncNow), !server.is_empty());
+    button(c, hits, x + bw + 8, y, t("Cambia server…", "Change server…"), Action::Panel(Pa::Server), false);
+}
+
+fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    y = fact(c, x, y, maxw, t("Sistema", "System"), install::VERSION);
+    let v = launch::version_text();
+    y = fact(c, x, y, maxw, t("Applicazioni", "Applications"), if v.is_empty() { t("assenti", "missing") } else { &v }) + 8;
+    let daily = SETTINGS.lock().daily;
+    y = sentence(
+        c, hits, x, y, maxw,
+        &[(t("Il controllo quotidiano è", "The daily check is"), None), (if daily { t("acceso", "on") } else { t("spento", "off") }, Some(Action::Daily)), (t(". Si installano solo aggiornamenti firmati, e si può tornare alla versione precedente.", ". Only signed updates are installed, and you can go back to the previous version."), None)],
+        C_TEXT,
+    ) + 6;
+    button(c, hits, x, y, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true);
+}
+
+fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    let nw = c.write(Font::Title, x, y, "Universal OS", settings::accent());
+    c.text(x + nw + 10, y + 7, "by wolmuti", C_TEXT);
+    y += 44;
+    y = fact(c, x, y, maxw, t("Versione", "Version"), install::VERSION);
+    let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
+    y = fact(c, x, y, maxw, t("Processore", "Processor"), &tf!("{} core a {} MHz", "{} cores at {} MHz", crate::gdt::NCPU.load(Ordering::Relaxed), time::mhz()));
+    y = fact(c, x, y, maxw, t("Memoria", "Memory"), &format!("{mem} MB"));
+    let ms = interrupts::uptime_ms() / 1000;
+    y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
+    y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD, in prova", "CD, trial mode") }) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM) + 8;
+    button(c, hits, x, y, t("Invia feedback", "Send feedback"), Action::Open(Kind::Feedback), true);
+}
+
+// ---------------- azioni ----------------
+
+impl Gui {
+    pub(super) fn panel_section(&mut self, i: usize) {
+        self.panel.section = i;
+        self.panel.scroll = 0;
+        self.panel.confirm = false;
+        self.panel.message.0.clear();
+        self.panel_reload();
+    }
+
+    /// Rilegge cio' che la sezione mostra e che non si puo' leggere mentre si disegna.
+    pub(super) fn panel_reload(&mut self) {
+        self.jobs.programs |= self.panel.section == PROGRAMS;
+        self.jobs.copies |= self.panel.section == PROTECT;
+        self.stale(Kind::Panel);
+    }
+
+    pub(super) fn panel_scroll(&mut self, by: i32) {
+        let (total, n) = self.panel.rows.get();
+        self.panel.scroll = (self.panel.scroll as i32 + by).clamp(0, total.saturating_sub(n) as i32) as usize;
+        self.stale(Kind::Panel);
+    }
+
+    /// Salva le impostazioni e lo dice.
+    pub(super) fn save_settings(&mut self) {
+        self.panel.message = match settings::save() {
+            Ok(_) if vfs::with(|v| v.installed) => (t("Salvato.", "Saved.").into(), C_OK),
+            Ok(_) => (t("Salvato in memoria: dal CD non resta dopo lo spegnimento.", "Saved in memory: from the CD it is lost at shutdown.").into(), C_DIM),
+            Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR),
+        };
+    }
+
+    pub(super) fn panel_act(&mut self, a: Pa) {
+        use super::dialogo::{Dialog, What};
+        let admin = utenti::current().admin;
+        let program = |g: &Gui, i: usize| g.panel.programs.as_ref().and_then(|l| l.get(i)).cloned();
+        let name_of = |id: u32| utenti::list().into_iter().find(|u| u.uid == id).map(|u| u.name).unwrap_or_default();
+        let ok = || String::from(t("Conferma", "Confirm"));
+        let cancel = || String::from(t("Annulla", "Cancel"));
+        self.panel.message.0.clear();
+        match a {
+            Pa::Section(i) => self.panel_section(i),
+            Pa::Lock => self.lock(),
+            Pa::Logout => {
+                let mut d = Dialog::new(What::Logout, t("Esci", "Sign out"), t("I programmi aperti si chiudono. I documenti non salvati si perdono.", "Open programs will close. Unsaved documents will be lost."));
+                d.buttons = alloc::vec![String::from(t("Esci", "Sign out")), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::NewUser if admin => {
+                let mut d = Dialog::new(What::NewUser, t("Nuovo utente", "New user"), t("La password si può lasciare vuota. Per renderlo amministratore usa poi il pulsante accanto al suo nome.", "The password can be empty. To make them an administrator, use the button next to their name afterwards."));
+                d.field(t("Nome", "Name"), "", false);
+                d.field(t("Password", "Password"), "", true);
+                d.field(t("Ripeti la password", "Repeat the password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::Password(id) if admin || id == utenti::uid() => {
+                let mut d = Dialog::new(What::Password(id), &tf!("Password di {}", "Password for {}", name_of(id)), t("Lascia vuoto per togliere la password.", "Leave empty to remove the password."));
+                d.field(t("Nuova password", "New password"), "", true);
+                d.field(t("Ripeti la password", "Repeat the password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::RenameUser(id) if admin || id == utenti::uid() => {
+                let mut d = Dialog::new(What::RenameUser(id), t("Cambia nome", "Rename"), "");
+                d.field(t("Nome", "Name"), &name_of(id), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::ToggleAdmin(id) if admin => {
+                let on = utenti::list().iter().any(|u| u.uid == id && u.admin);
+                self.panel_say(utenti::set_admin(id, !on), t("Fatto.", "Done."));
+            }
+            Pa::RemoveUser(id) if admin => {
+                let mut d = Dialog::new(What::RemoveUser(id), t("Elimina utente", "Delete user"), &tf!("{} non potrà più entrare. I suoi documenti restano nella cartella Utenti di Dati.", "{} will no longer be able to sign in. Their documents stay in the Utenti folder in Data.", name_of(id)));
+                d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) => {
+                self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN);
+            }
+            Pa::Run(i) => {
+                if let Some(p) = program(self, i) {
+                    self.open(&p.name, p.run);
+                }
+            }
+            Pa::Uninstall(i) => {
+                let Some(p) = program(self, i) else { return };
+                let text = match p.remove {
+                    Remove::Hide => tf!("{} fa parte della raccolta del sistema: sparisce dal menu ma non libera spazio, e si può rimettere quando vuoi.", "{} is part of the system collection: it leaves the menu but frees no space, and you can bring it back any time.", p.name),
+                    _ => tf!("{} (programma {}) verrà cancellato da questo computer. I tuoi documenti non si toccano.", "{} ({} program) will be deleted from this computer. Your documents are not touched.", p.name, p.origin.name()),
+                };
+                let mut d = Dialog::new(What::Uninstall(p), t("Disinstalla", "Uninstall"), &text);
+                d.buttons = alloc::vec![String::from(t("Togli", "Remove")), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::Unhide(i) | Pa::Auto(i) => {
+                let Some(p) = program(self, i) else { return };
+                {
+                    let mut s = SETTINGS.lock();
+                    let l = if matches!(a, Pa::Unhide(_)) { &mut s.hidden } else { &mut s.autostart };
+                    if l.contains(&p.id) {
+                        l.retain(|x| *x != p.id);
+                    } else {
+                        l.push(p.id);
+                    }
+                }
+                self.save_settings();
+                self.jobs.programs = true;
+            }
+            Pa::Grant(i, k) => {
+                if let Some((id, _, g)) = guardia::table().get(i) {
+                    guardia::set(id, k, (g[k] + 1) % 3);
+                }
+            }
+            Pa::Forget(i) => {
+                if let Some((id, ..)) = guardia::table().get(i) {
+                    guardia::forget(id);
+                }
+            }
+            Pa::Warn | Pa::Protect => {
+                {
+                    let mut s = SETTINGS.lock();
+                    let v = if a == Pa::Warn { &mut s.warn } else { &mut s.protect };
+                    *v = !*v;
+                }
+                self.save_settings();
+            }
+            Pa::Restore(i) => {
+                if let Some(f) = self.panel.copies.get(i) {
+                    servizi::push(Job::Restore(f.file.clone()));
+                }
+            }
+            Pa::Address => {
+                let now = SETTINGS.lock().address.clone();
+                let mut p = now.split(' ');
+                let mut next = || String::from(p.next().unwrap_or(""));
+                let mut d = Dialog::new(What::Address, t("Indirizzo fisso", "Fixed address"), t("Per esempio 192.168.1.50/24, gateway 192.168.1.1.", "For example 192.168.1.50/24, gateway 192.168.1.1."));
+                d.field(t("Indirizzo/maschera", "Address/mask"), &next(), false);
+                d.field("Gateway", &next(), false);
+                d.field("DNS", &next(), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::AutoAddress => {
+                SETTINGS.lock().address.clear();
+                net::set_address("");
+                self.save_settings();
+            }
+            Pa::Server => {
+                let now = SETTINGS.lock().clock_server.clone();
+                let mut d = Dialog::new(What::ClockServer, t("Server dell'ora", "Time server"), t("Lascia vuoto per usare solo l'orologio del computer.", "Leave empty to use only the computer clock."));
+                d.field("Server", &now, false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::Zone(next) => {
+                {
+                    let mut s = SETTINGS.lock();
+                    let n = time::ZONES.len();
+                    s.zone = (s.zone + if next { 1 } else { n - 1 }) % n;
+                }
+                time::zone_changed();
+                self.save_settings();
+            }
+            Pa::SyncNow => {
+                self.panel.message = (t("Chiedo l'ora…", "Asking for the time…").into(), C_DIM);
+                servizi::push(Job::Clock);
+            }
+            Pa::Volume(up) => {
+                let v = {
+                    let mut s = SETTINGS.lock();
+                    s.volume = if up { (s.volume + 10).min(100) } else { s.volume.saturating_sub(10) };
+                    s.volume
+                };
+                crate::audio::VOLUME.store(v, Ordering::Relaxed);
+                self.save_settings();
+            }
+            Pa::Resolution(next) => {
+                {
+                    let mut s = SETTINGS.lock();
+                    let n = settings::RESOLUTIONS.len();
+                    s.resolution = (s.resolution + if next { 1 } else { n - 1 }) % n;
+                }
+                self.save_settings();
+                if let Some(s) = install::read_slots() {
+                    if let Err(e) = install::write_boot_config(&s) {
+                        self.panel.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn panel_say(&mut self, r: Result<(), &'static str>, ok: &str) {
+        self.panel.message = match r {
+            Ok(_) => (ok.into(), C_OK),
+            Err(e) => (tf!("Non riuscito: {}", "Failed: {}", err(e)), C_ERR),
+        };
+        self.stale(Kind::Panel);
+    }
+}

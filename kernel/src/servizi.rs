@@ -1,0 +1,257 @@
+//! Lavori del sistema chiesti dal desktop e svolti dal ciclo principale: ingresso e uscita degli
+//! utenti, ora dalla rete, feedback, disinstallazione. Possono aspettare la rete o il disco.
+
+use crate::launch::{self, Program, Remove};
+use crate::lingua::{err, t};
+use crate::process;
+use crate::settings::{self, SETTINGS};
+use crate::{gui, http, interrupts, net, smp, tf, time, utenti, vfs};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use spin::Mutex;
+use x86_64::instructions::interrupts::without_interrupts;
+
+pub enum Job {
+    /// Entra come questo utente con questa password.
+    Login(u32, String),
+    /// Chiude tutto e torna alla schermata degli utenti.
+    Logout,
+    AddUser(String, String, bool),
+    /// L'amministratore cambia la password: serve la sua, se ne ha una.
+    Password(u32, String),
+    BecomeAdmin(String),
+    Remove(Program),
+    Clock,
+    Restore(String),
+    Feedback(Feedback),
+}
+
+#[derive(Clone, Default)]
+pub struct Feedback {
+    pub kind: &'static str,
+    pub name: String,
+    pub mail: String,
+    pub message: String,
+    pub text: String,
+}
+
+static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+static NEXT_CLOCK: AtomicU64 = AtomicU64::new(0);
+static BUSY: AtomicBool = AtomicBool::new(false);
+
+pub fn push(j: Job) {
+    without_interrupts(|| JOBS.lock().push(j));
+}
+
+pub fn tick() {
+    // Mentre si aspetta la rete il desktop continua a girare e potrebbe tornare qui.
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let job = without_interrupts(|| {
+        let mut l = JOBS.lock();
+        if l.is_empty() { None } else { Some(l.remove(0)) }
+    });
+    match job {
+        Some(j) => run(j),
+        None => {
+            let now = interrupts::uptime_ms();
+            if now > NEXT_CLOCK.load(Ordering::Relaxed) && net::configured() && !SETTINGS.lock().clock_server.is_empty() {
+                // Se il server non risponde si riprova piu' tardi, in silenzio.
+                NEXT_CLOCK.store(now + 20 * 60_000, Ordering::Relaxed);
+                let _ = clock();
+            }
+        }
+    }
+    BUSY.store(false, Ordering::Release);
+}
+
+fn clock() -> Result<(), &'static str> {
+    let server = SETTINGS.lock().clock_server.clone();
+    let ns = net::ask_time(&server)?;
+    time::set_real(ns);
+    NEXT_CLOCK.store(interrupts::uptime_ms() + 12 * 3_600_000, Ordering::Relaxed);
+    crate::serial_log(format_args!("[ora] presa da {server}: {}", ns / 1_000_000_000));
+    Ok(())
+}
+
+fn run(j: Job) {
+    let done = |r: Result<String, String>| gui::panel_result(r);
+    let s = |r: Result<(), &str>, ok: &str| done(r.map(|_| ok.to_string()).map_err(|e| err(e)));
+    match j {
+        Job::Login(id, password) => login(id, &password),
+        Job::Logout => logout(),
+        Job::AddUser(name, password, admin) => s(utenti::add(&name, &password, admin), t("Utente creato.", "User created.")),
+        Job::Password(id, password) => s(utenti::set_password(id, &password), if password.is_empty() { t("Password tolta.", "Password removed.") } else { t("Password cambiata.", "Password changed.") }),
+        Job::BecomeAdmin(password) => {
+            let u = utenti::current();
+            if u.admin && utenti::check(&u, &password) {
+                vfs::with(|v| v.cred = crate::ufs::ROOT_CRED);
+                gui::admin_changed();
+                done(Ok(t("Ora sei amministratore.", "You are now an administrator.").into()));
+            } else {
+                done(Err(t("Password sbagliata.", "Wrong password.").into()));
+            }
+        }
+        Job::Remove(p) => {
+            let r = remove(&p);
+            gui::programs_changed();
+            done(r.map(|_| tf!("{} è stato tolto.", "{} was removed.", p.name)));
+        }
+        Job::Clock => s(clock(), t("Ora aggiornata.", "Time updated.")),
+        Job::Restore(f) => {
+            let r = crate::guardia::restore(&f);
+            gui::copies_changed();
+            done(r.map(|p| tf!("Recuperato: {p}", "Restored: {p}")).map_err(|e| err(e)));
+        }
+        Job::Feedback(f) => gui::feedback_result(send(&f)),
+    }
+}
+
+/// Aspetta che un programma avviato da noi finisca, tenendo vivo il desktop.
+fn wait_for(pid: u32) -> i32 {
+    loop {
+        if let Some(c) = launch::exit_code(pid) {
+            return c;
+        }
+        net::poll();
+        gui::poll();
+        process::relax();
+    }
+}
+
+fn remove(p: &Program) -> Result<(), String> {
+    let fail = |e: &str| tf!("{} non si può togliere: {}", "{} cannot be removed: {}", p.name, err(e));
+    match &p.remove {
+        Remove::Hide => {
+            SETTINGS.lock().hidden.push(p.id.clone());
+            settings::save().map_err(|e| fail(e))?;
+        }
+        Remove::Package(n) => crate::pkg::remove(n).map_err(|e| fail(&e))?,
+        Remove::Delete(l) => {
+            let mut v = alloc::vec!["/bin/rm", "-rf", "--"];
+            v.extend(l.iter().map(|s| s.as_str()));
+            let pid = launch::start(&v, "/", None, None, &[], utenti::uid()).map_err(|e| fail(&e))?;
+            if wait_for(pid) != 0 {
+                return Err(fail(t("alcuni file sono in uso", "some files are in use")));
+            }
+            for f in l {
+                crate::guardia::forget_under(f);
+            }
+        }
+    }
+    let mut s = SETTINGS.lock();
+    if s.autostart.contains(&p.id) {
+        s.autostart.retain(|x| *x != p.id);
+        drop(s);
+        let _ = settings::save();
+    }
+    Ok(())
+}
+
+fn login(id: u32, password: &str) {
+    let Some(u) = utenti::list().into_iter().find(|u| u.uid == id) else { return };
+    if !utenti::check(&u, password) {
+        gui::login_result(Some(t("Password sbagliata", "Wrong password").into()));
+        return;
+    }
+    if !gui::session_open() {
+        utenti::enter(&u);
+        settings::apply();
+        gui::session_started();
+        autostart();
+    }
+    gui::login_result(None);
+}
+
+/// Apre i programmi scelti nel pannello.
+pub fn autostart() {
+    let l = SETTINGS.lock().autostart.clone();
+    if !l.is_empty() {
+        for p in launch::programs().into_iter().filter(|p| l.contains(&p.id)) {
+            gui::run_later(p.run);
+        }
+    }
+}
+
+fn logout() {
+    // Prima con le buone, poi senza chiedere.
+    for sig in [15, 9] {
+        smp::with_bkl(|| {
+            for p in process::PROCS.g().values() {
+                if !p.p.g().zombie {
+                    if sig == 9 { process::begin_exit(p, 9) } else { crate::signal::send_process(p, crate::signal::SigInfo::from_user(15)) }
+                }
+            }
+        });
+        let t0 = interrupts::uptime_ms();
+        while interrupts::uptime_ms() < t0 + 3000 && smp::with_bkl(|| process::PROCS.g().values().any(|p| !p.p.g().zombie)) {
+            net::poll();
+            gui::poll();
+            process::relax();
+        }
+    }
+    crate::store::flush();
+    vfs::with(|v| v.cred = utenti::cred());
+    gui::session_closed();
+}
+
+fn json(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o += "\\\"",
+            '\\' => o += "\\\\",
+            '\n' => o += "\\n",
+            '\t' => o += "\\t",
+            c if (c as u32) < 32 => o += &format!("\\u{:04x}", c as u32),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+pub const FEEDBACK_URL: &str = "https://wolmuti.com/wp-json/wolmuti/v1/feedback";
+
+fn send(f: &Feedback) -> Result<(), String> {
+    let body = format!(
+        "{{\"app\":\"universal-os\",\"versione\":{},\"arch\":\"x86_64\",\"lingua\":\"{}\",\"tipo\":\"{}\",\"nome\":{},\"email\":{},\"messaggio\":{},\"testo\":{}}}",
+        json(crate::install::VERSION), if crate::lingua::en() { "en" } else { "it" }, f.kind, json(&f.name), json(&f.mail), json(&f.message), json(&f.text)
+    );
+    // Per le prove si puo' indicare un altro indirizzo in /sistema/config/feedback.txt.
+    let url = vfs::with(|v| v.system.as_ref().and_then(|s| s.read("/config/feedback.txt", crate::ufs::ROOT_CRED).ok())).and_then(|b| String::from_utf8(b).ok());
+    let url = url.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(FEEDBACK_URL);
+    let r = http::post_json(url, &body).map_err(|e| err(&e))?;
+    let text = String::from_utf8_lossy(&r.body);
+    match r.status {
+        200 | 201 if text.replace(' ', "").contains("\"ok\":true") => Ok(()),
+        429 => Err(t("troppi invii in un'ora: riprova più tardi", "too many messages in an hour: try again later").into()),
+        s => Err(tf!("il server ha risposto {s}", "the server answered {s}")),
+    }
+}
+
+/// I dati tecnici che accompagnano un feedback: solo il sistema, niente documenti o nomi di file.
+pub fn report() -> String {
+    let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
+    let mut s = format!("Universal OS by wolmuti {}\n", crate::install::VERSION);
+    s += &format!("Applicazioni: {}\n", launch::version_text());
+    s += &format!("Avvio: {}\n", if vfs::with(|v| v.installed) { "disco" } else { "CD" });
+    s += &format!("Memoria: {mem} MiB, core: {}\n", crate::gdt::NCPU.load(Ordering::Relaxed));
+    for d in crate::ide::DRIVES.lock().iter() {
+        s += &format!("Disco: {} {} MiB\n", d.model, d.sectors / 2048);
+    }
+    s += &format!("Suono: {}\n", crate::audio::name().unwrap_or_else(|| "nessuno".into()));
+    s += &format!("Rete: {}\n", net::status().map(|n| n.nic).unwrap_or_else(|| "nessuna".into()));
+    s
+}
+
+/// Salva il feedback in un file, quando l'invio non riesce.
+pub fn save_feedback(f: &Feedback) -> Result<String, &'static str> {
+    let d = time::now_local();
+    let p = format!("/dati/Documenti/feedback-{:04}{:02}{:02}-{:02}{:02}{:02}.txt", d.year, d.month, d.day, d.hour, d.minute, d.second);
+    vfs::with(|v| v.write(&p, f.text.as_bytes())).map(|_| p)
+}
+

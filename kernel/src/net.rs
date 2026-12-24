@@ -27,6 +27,8 @@ pub struct Net {
     pub dns_servers: Vec<Ipv4Addr>,
     next_port: u16,
     pub dhcp_since: u64,
+    /// Indirizzo scelto a mano: quello del DHCP non conta.
+    pub fixed: bool,
     closing: Vec<(SocketHandle, u64)>,
 }
 
@@ -122,6 +124,7 @@ pub fn init() -> Vec<(bool, String)> {
         dns_servers: Vec::new(),
         next_port: 49152 + (crate::random::u64() % 10000) as u16,
         dhcp_since: interrupts::uptime_ms(),
+        fixed: false,
         closing: Vec::new(),
     });
     out
@@ -179,7 +182,7 @@ impl Net {
             dhcpv4::Event::Configured(c) => Some((c.address, c.router, c.dns_servers.iter().copied().collect::<Vec<_>>())),
             dhcpv4::Event::Deconfigured => None,
         });
-        match ev {
+        match ev.filter(|_| !self.fixed) {
             None => {}
             Some(Some((address, router, dns_list))) => {
                 self.ip = Some(address);
@@ -281,6 +284,78 @@ fn wait_in<T>(fast: bool, timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option
         crate::gui::poll();
         crate::process::relax();
     }
+}
+
+/// Legge "192.168.1.20/24 192.168.1.1 1.1.1.1" (il DNS puo' mancare).
+pub fn parse_address(s: &str) -> Option<(Ipv4Cidr, Ipv4Addr, Ipv4Addr)> {
+    let mut p = s.split([' ', ',']).filter(|x| !x.is_empty());
+    let (ip, bits) = p.next()?.split_once('/')?;
+    let bits: u8 = bits.parse().ok().filter(|b| (1..=30).contains(b))?;
+    let gateway = p.next()?.parse().ok()?;
+    let dns = p.next().map(|d| d.parse().ok()).unwrap_or(Some(gateway))?;
+    Some((Ipv4Cidr::new(ip.parse().ok()?, bits), gateway, dns))
+}
+
+/// Indirizzo fisso, o automatico se il testo e' vuoto.
+pub fn set_address(s: &str) {
+    let mut g = NET.lock();
+    let Some(n) = g.as_mut() else { return };
+    let Some((address, router, dns_server)) = parse_address(s) else {
+        if core::mem::take(&mut n.fixed) {
+            n.ip = None;
+            n.dhcp_since = interrupts::uptime_ms();
+            let h = n.dhcp;
+            n.sockets.get_mut::<dhcpv4::Socket>(h).reset();
+        }
+        return;
+    };
+    n.fixed = true;
+    n.ip = Some(address);
+    n.gateway = Some(router);
+    n.iface.update_ip_addrs(|a| {
+        a.clear();
+        let _ = a.push(IpCidr::Ipv4(address));
+    });
+    let _ = n.iface.routes_mut().add_default_ipv4_route(router);
+    n.dns_servers = alloc::vec![dns_server];
+    let h = n.dns;
+    n.sockets.get_mut::<dns::Socket>(h).update_servers(&[IpAddress::Ipv4(dns_server)]);
+}
+
+/// Chiede l'ora esatta (SNTP). Restituisce i nanosecondi dal 1970.
+pub fn ask_time(server: &str) -> Result<u64, &'static str> {
+    use smoltcp::socket::udp;
+    let ip = resolve(server)?;
+    let h = {
+        let mut g = NET.lock();
+        let n = g.as_mut().ok_or("nessuna rete")?;
+        let buf = |k| udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 4], alloc::vec![0u8; k]);
+        let mut s = udp::Socket::new(buf(512), buf(512));
+        let port = n.port();
+        s.bind(port).map_err(|_| "porta occupata")?;
+        let mut q = [0u8; 48];
+        q[0] = 0x23; // versione 4, cliente
+        s.send_slice(&q, (IpAddress::Ipv4(ip), 123)).map_err(|_| "errore di rete")?;
+        n.sockets.add(s)
+    };
+    let t0 = crate::time::mono_ns();
+    let r = wait(4000, |n| {
+        let s = n.sockets.get_mut::<udp::Socket>(h);
+        let (d, from) = s.recv().ok()?;
+        // Solo risposte vere: dal server giusto, modo 4 e orologio sincronizzato.
+        (from.endpoint.addr == IpAddress::Ipv4(ip) && d.len() >= 48 && d[0] & 7 == 4 && (1..16).contains(&d[1])).then(|| {
+            let v = |o: usize| u32::from_be_bytes(d[o..o + 4].try_into().unwrap()) as u64;
+            (v(40), v(44))
+        })
+    });
+    if let Some(n) = NET.lock().as_mut() {
+        n.sockets.remove(h);
+    }
+    let (s, f) = r?;
+    let trip = (crate::time::mono_ns() - t0) / 2;
+    // I secondi NTP partono dal 1900 e ricominciano nel 2036.
+    let s = if s < 1 << 31 { s + (1 << 32) } else { s } - 2_208_988_800;
+    Ok(s * 1_000_000_000 + (f * 1_000_000_000 >> 32) + trip)
 }
 
 /// Imposta a mano i server DNS (sostituisce quelli del DHCP fino al prossimo rinnovo).

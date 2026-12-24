@@ -55,14 +55,17 @@ mod ide;
 mod install;
 mod iso9660;
 mod rtc;
+mod servizi;
 mod settings;
 mod ufs;
+mod utenti;
 mod vfs;
 mod aggiorna;
 #[macro_use]
 mod lingua;
 mod sfondi;
 mod gfx;
+mod guardia;
 mod gui;
 mod mouse;
 mod paging;
@@ -203,11 +206,13 @@ extern "C" fn kmain() -> ! {
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
-    settings::load();
+    utenti::load();
     let installed = vfs::with(|v| v.installed);
     boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD (modalità prova)", "from the CD (trial mode)")) });
 
     launch::mount_apps();
+    utenti::enter(&utenti::current());
+    settings::apply();
     if let Some(v) = launch::apps_version() {
         boot!(true, "Applicazioni Linux e Windows: raccolta {}", "Linux and Windows apps: collection {}", v);
     } else {
@@ -272,7 +277,7 @@ fn banner() {
     kprintln!("| |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | | | |_| |___) |");
     kprintln!(" \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|  \\___/|____/ ");
     set_color(FG);
-    say!("Versione {} - app Linux e Windows, rete, desktop", "Version {} - Linux and Windows apps, network, desktop", env!("CARGO_PKG_VERSION"));
+    say!("by wolmuti - versione {} - app Linux, Windows e Mac", "by wolmuti - version {} - Linux, Windows and Mac apps", env!("CARGO_PKG_VERSION"));
     kprintln!();
 }
 

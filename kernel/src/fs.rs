@@ -43,6 +43,10 @@ pub enum Dev {
     Finestra,
     /// Una riga scritta qui compare nella barra del desktop.
     Avviso,
+    /// Domanda all'utente con pulsanti: si scrive il testo, si legge la risposta.
+    Domanda,
+    /// Il programma dice chi e' (per i permessi).
+    Programma,
     Audio,
 }
 
@@ -216,8 +220,17 @@ impl Node {
         let i = self.i.g();
         i.modified = true;
         i.mmap_w = true;
+        self.first_change();
         i.dirty = true;
         self.touch();
+    }
+
+    /// Un documento gia' su disco sta per cambiare: prima se ne tiene una copia.
+    fn first_change(&self) {
+        let i = self.i.g();
+        if i.host && !i.dirty && i.nlink > 0 {
+            crate::guardia::changing(self, true);
+        }
     }
 
     fn list_cached(self: &Node) {
@@ -390,6 +403,7 @@ impl Node {
         i.size = i.size.max(end);
         i.mtime = now();
         i.ctime = i.mtime;
+        self.first_change();
         i.dirty = true;
         self.touch();
     }
@@ -449,7 +463,7 @@ impl Node {
         let Kind::Dir(map) = &mut i.kind else { return };
         map.retain(|n, c| c.i.g().dirty || list.iter().any(|e| &e.name == n));
         for e in list {
-            let t = if e.modified > 0 { crate::time::unix(&crate::rtc::DateTime::from_fat(e.modified)) * 1_000_000_000 } else { now() };
+            let t = if e.modified > 0 { crate::time::from_fat(e.modified) } else { now() };
             if let Some(c) = map.get(&e.name) {
                 let ci = c.i.g();
                 if !ci.dirty && !e.is_dir && (ci.size != e.size || ci.mtime != t) && Arc::strong_count(c) == 1 {
@@ -463,7 +477,7 @@ impl Node {
             ci.host = true;
             ci.name = e.name.clone();
             ci.parent = Arc::downgrade(self);
-            (ci.uid, ci.gid) = (1000, 1000);
+            (ci.uid, ci.gid) = (i.uid, i.gid);
             (ci.atime, ci.mtime, ci.ctime) = (t, t, t);
             ci.size = e.size;
             ci.back_len = e.size;
@@ -507,7 +521,7 @@ impl Node {
             crate::serial_log(format_args!("[file] {p}: {e}"));
             if e.contains("permesso") { EACCES } else if e.contains("nome") { EINVAL } else { ENOSPC }
         })?;
-        if let Ok(mut t) = vfs::with(|v| v.stat_time(&p)).map(|t| crate::time::unix(&crate::rtc::DateTime::from_fat(t)) * 1_000_000_000) {
+        if let Ok(mut t) = vfs::with(|v| v.stat_time(&p)).map(|t| crate::time::from_fat(t)) {
             core::mem::swap(&mut i.mtime, &mut t);
         }
         Ok(())
@@ -614,6 +628,9 @@ impl Node {
                 n.i.g().modified = true;
             }
             let p = n.path();
+            if !dir {
+                crate::guardia::changing(&n, true);
+            }
             vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
         }
         m.remove(name);
@@ -687,6 +704,7 @@ pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) ->
         nd.remove(nn, n.is_dir())?;
     }
     if oh {
+        crate::guardia::changing(&n, false);
         let p = n.path();
         vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
     }
@@ -872,10 +890,9 @@ pub fn init(img: Option<&'static Image>) {
     volatile("/tmp/.X11-unix", 0o1777, 0);
     volatile("/tmp/.ICE-unix", 0o1777, 0);
     volatile("/run", 0o755, 0);
-    volatile("/run/user/1000", 0o700, 1000);
     volatile("/var/tmp", 0o1777, 0);
     let dev = volatile("/dev", 0o755, 0);
-    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("audio-osu", Dev::Audio)] {
+    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio)] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
     volatile("/dev/shm", 0o1777, 0);
@@ -900,20 +917,80 @@ pub fn init(img: Option<&'static Image>) {
         let d = Node::dir(0o755);
         let i = d.i.g();
         i.host = true;
-        (i.uid, i.gid) = (1000, 1000);
         root.attach(m, d);
     }
-    let home = mkdirs("/home/utente", 0o700, 1000);
-    (home.i.g().uid, home.i.g().gid) = (1000, 1000);
-    for (l, t) in [("Documenti", "/dati/Documenti"), ("Immagini", "/dati/Immagini"), ("Musica", "/dati/Musica"), ("Scaricati", "/dati/Scaricati")] {
-        if home.lookup(l).is_none() {
-            home.attach(l, Node::new(Kind::Link(t.to_string()), S_IFLNK | 0o777));
-        }
-    }
-    let cache = volatile("/home/utente/.cache", 0o700, 1000);
-    let _ = cache;
     crate::store::load();
     TREE_DIRTY.store(false, Ordering::Release);
+}
+
+/// Prepara la sessione di un utente: cartella personale, dischi, elenco degli utenti.
+pub fn enter(uid: u32, home: &str, accounts: &str) {
+    if !ready() {
+        return;
+    }
+    let own = |n: &Arc<Node>| (n.i.g().uid, n.i.g().gid) = (uid, uid);
+    for m in ["dati", "sistema", "cd", "avvio", "rete"] {
+        if let Some(d) = lookup(&format!("/{m}")) {
+            own(&d);
+            d.i.g().listed = 0;
+            if let Some(l) = d.entries() {
+                l.clear();
+            }
+        }
+    }
+    let h = mkdirs(home, 0o700, uid);
+    own(&h);
+    if h.lookup(".profile").is_none() {
+        if let Some(s) = lookup("/etc/skel") {
+            copy_tree(&s, &h, uid);
+        }
+    }
+    for (l, t) in [("Documenti", "/dati/Documenti"), ("Immagini", "/dati/Immagini"), ("Musica", "/dati/Musica"), ("Scaricati", "/dati/Scaricati")] {
+        if h.lookup(l).is_none() {
+            h.attach(l, Node::new(Kind::Link(t.to_string()), S_IFLNK | 0o777));
+        }
+    }
+    // Cache personale: resta in memoria e non passa da un utente all'altro.
+    let c = Node::dir(0o700);
+    own(&c);
+    h.attach(".cache", c.clone());
+    c.i.g().volatile = true;
+    let r = Node::dir(0o700);
+    own(&r);
+    mkdirs("/run/user", 0o755, 0).attach("1000", r);
+    // /etc/passwd e /etc/group seguono l'elenco degli utenti del pannello.
+    for (f, group) in [("passwd", false), ("group", true)] {
+        let Some(etc) = lookup("/etc") else { return };
+        let old = etc.lookup(f).and_then(|n| n.bytes().ok()).unwrap_or_default();
+        let id = |l: &str| l.split(':').nth(2).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
+        let mut text: String = String::from_utf8_lossy(&old).lines().filter(|l| !(1000..60_000).contains(&id(l))).map(|l| format!("{l}\n")).collect();
+        for l in accounts.lines() {
+            let p: Vec<&str> = l.split(':').collect();
+            text += &if group { format!("{}:x:{}:\n", p[0], p[2]) } else { format!("{l}\n") };
+        }
+        let n = Node::file(0o644);
+        etc.attach(f, n.clone());
+        n.i.g().volatile = true;
+        let _ = n.write_at(0, text.as_bytes());
+    }
+}
+
+fn copy_tree(from: &Arc<Node>, to: &Arc<Node>, uid: u32) {
+    for (name, ..) in from.names() {
+        let Some(n) = from.lookup(&name) else { continue };
+        let mode = n.i.g().mode & 0o777;
+        if n.is_dir() {
+            let d = Node::dir(mode);
+            if to.create(&name, d.clone(), uid, uid).is_ok() {
+                copy_tree(&n, &d, uid);
+            }
+        } else if let Ok(b) = n.bytes() {
+            let f = Node::file(mode);
+            if to.create(&name, f.clone(), uid, uid).is_ok() {
+                let _ = f.write_at(0, &b);
+            }
+        }
+    }
 }
 
 /// Controllo dei permessi in stile Unix (il proprietario "sistema" puo' tutto).

@@ -77,6 +77,10 @@ fn inet_addr(a: u64, len: u32) -> Result<Addr, i32> {
     }
     Ok((Ipv4Addr::new(b[4], b[5], b[6], b[7]), u16::from_be_bytes([b[2], b[3]])))
 }
+/// Il programma puo' parlare con altri computer?
+fn allowed(to: &Addr) -> Result<(), i32> {
+    if to.0.is_loopback() || to.0.is_unspecified() { Ok(()) } else { crate::guardia::internet() }
+}
 fn put_addr(a: u64, lenp: u64, v: &[u8]) -> Result<(), i32> {
     if a == 0 || lenp == 0 {
         return Ok(());
@@ -140,7 +144,9 @@ pub fn connect(fd: i32, a: u64, len: u32) -> R {
                 *i.remote.g() = None;
                 return Ok(0);
             }
-            i.connect(inet_addr(a, len)?, f.nonblock())?
+            let to = inet_addr(a, len)?;
+            allowed(&to)?;
+            i.connect(to, f.nonblock())?
         }
         _ => {}
     }
@@ -348,6 +354,9 @@ pub fn sendto(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alen: u32) -> R 
         }
         FileKind::Inet(i) => {
             let to = if addr != 0 && !i.stream { Some(inet_addr(addr, alen)?) } else { None };
+            if let Some(to) = &to {
+                allowed(to)?;
+            }
             i.send(a, n, to, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
         }
         FileKind::Netlink(q) => {
@@ -423,6 +432,9 @@ pub fn sendmsg(fd: i32, mp: u64, flags: u32) -> R {
         }
         FileKind::Inet(i) => {
             let to = if m.name != 0 && !i.stream { Some(inet_addr(m.name, m.namelen)?) } else { None };
+            if let Some(to) = &to {
+                allowed(to)?;
+            }
             if !i.stream && iov.len() != 1 {
                 // Un datagramma in piu' pezzi: lo ricompone nella memoria del processo.
                 let v = gather(&iov)?;

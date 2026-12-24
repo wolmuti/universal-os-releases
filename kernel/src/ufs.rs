@@ -9,7 +9,6 @@
 //! Layout (blocchi da 4 KiB): 0 superblocco | giornale | bitmap | tabella inode | dati.
 
 use crate::block::BlockDev;
-use crate::rtc;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -182,7 +181,7 @@ impl Ufs {
         for b in 0..data_start {
             fs.set_bit(b, true)?;
         }
-        let now = rtc::now().to_fat();
+        let now = crate::time::now_local().to_fat();
         let mut root = Inode { mode: S_DIR | 0o755, uid: owner.uid, gid: owner.gid, links: 2, ctime: now, mtime: now, ..Default::default() };
         fs.put_inode(0, &Inode { mode: 0xFFFF, ..Default::default() })?;
         fs.write_dir_entries(&mut root, &[])?;
@@ -521,7 +520,7 @@ impl Ufs {
         }
         self.free_blocks(&mut old)?;
         n.size = data.len() as u64;
-        n.mtime = rtc::now().to_fat();
+        n.mtime = crate::time::now_local().to_fat();
         Ok(())
     }
 
@@ -667,7 +666,7 @@ impl Ufs {
             return Err("esiste gia'");
         }
         let ino = self.alloc_inode()?;
-        let now = rtc::now().to_fat();
+        let now = crate::time::now_local().to_fat();
         let mut n = Inode { mode, uid: who.uid, gid: who.gid, links: 1, ctime: now, mtime: now, ..Default::default() };
         if mode & 0o170000 == S_DIR {
             n.links = 2;

@@ -65,15 +65,95 @@ pub fn check() {
     }
 }
 
-/// Fuso orario: l'RTC delle macchine virtuali puo' essere locale o UTC. Qui e' trattato come
-/// ora locale per il desktop; per i programmi vale come UTC piu' lo scarto configurato.
-pub static TZ_OFFSET_S: core::sync::atomic::AtomicI64 = core::sync::atomic::AtomicI64::new(0);
+/// Fusi orari: nome per i programmi, nomi mostrati, minuti da UTC, regola dell'ora legale
+/// (0 nessuna, 1 Europa, 2 Stati Uniti).
+pub const ZONES: [(&str, &str, &str, i32, u8); 16] = [
+    ("Europe/Rome", "Roma, Parigi, Berlino", "Rome, Paris, Berlin", 60, 1),
+    ("Europe/London", "Londra, Lisbona", "London, Lisbon", 0, 1),
+    ("UTC", "UTC", "UTC", 0, 0),
+    ("Europe/Athens", "Atene, Helsinki", "Athens, Helsinki", 120, 1),
+    ("Europe/Moscow", "Mosca, Istanbul", "Moscow, Istanbul", 180, 0),
+    ("Asia/Dubai", "Dubai", "Dubai", 240, 0),
+    ("Asia/Kolkata", "India", "India", 330, 0),
+    ("Asia/Bangkok", "Bangkok, Giacarta", "Bangkok, Jakarta", 420, 0),
+    ("Asia/Shanghai", "Pechino, Singapore", "Beijing, Singapore", 480, 0),
+    ("Asia/Tokyo", "Tokyo, Seul", "Tokyo, Seoul", 540, 0),
+    ("Australia/Brisbane", "Brisbane", "Brisbane", 600, 0),
+    ("America/Sao_Paulo", "San Paolo, Buenos Aires", "Sao Paulo, Buenos Aires", -180, 0),
+    ("America/New_York", "New York, Toronto", "New York, Toronto", -300, 2),
+    ("America/Chicago", "Chicago", "Chicago", -360, 2),
+    ("America/Denver", "Denver", "Denver", -420, 2),
+    ("America/Los_Angeles", "Los Angeles", "Los Angeles", -480, 2),
+];
+static ZONE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// L'ora arriva da un server: non serve piu' supporre che l'orologio del computer sia locale.
+static SYNCED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Domenica numero `n` (da 1; 0 = l'ultima) del mese, in giorni dal 1970.
+fn sunday(year: u16, month: u8, n: i64) -> i64 {
+    let day = |m: u8, d: u8| (unix(&crate::rtc::DateTime { year, month: m, day: d, ..Default::default() }) / 86400) as i64;
+    // Il 1/1/1970 era giovedi': i giorni con (d + 4) % 7 == 0 sono domeniche.
+    let first = day(month, 1);
+    let s = first + (3 - first).rem_euclid(7);
+    if n > 0 { s + 7 * (n - 1) } else { (day(month, 28)..day(month, 28) + 4).filter(|d| (d + 4) % 7 == 0 && civil(*d as u64 * 86400).month == month).last().unwrap_or(s + 21) }
+}
+
+/// Minuti da aggiungere a UTC nell'istante `s`.
+fn offset_min(zone: usize, s: u64) -> i64 {
+    let (.., base, rule) = ZONES[zone];
+    let y = civil(s).year;
+    let summer = match rule {
+        1 => {
+            let (a, b) = (sunday(y, 3, 0) * 86400 + 3600, sunday(y, 10, 0) * 86400 + 3600);
+            (a..b).contains(&(s as i64))
+        }
+        2 => {
+            let at = |d: i64, h: i64| d * 86400 + h * 3600 - base as i64 * 60;
+            (at(sunday(y, 3, 2), 2)..at(sunday(y, 11, 1), 1)).contains(&(s as i64))
+        }
+        _ => false,
+    };
+    base as i64 + if summer { 60 } else { 0 }
+}
+
+/// Da chiamare quando cambia il fuso scelto. Finche' l'ora non arriva da un server, l'orologio
+/// del computer vale come ora locale: e' cosi' in quasi tutte le macchine virtuali.
+pub fn zone_changed() {
+    let z = crate::settings::SETTINGS.lock().zone;
+    ZONE.store(z, Ordering::Relaxed);
+    if !SYNCED.load(Ordering::Relaxed) {
+        let local = unix(&crate::rtc::now());
+        let utc = (local as i64 - offset_min(z, local) * 60).max(0) as u64;
+        EPOCH.store((utc * 1_000_000_000).saturating_sub(mono_ns()), Ordering::Relaxed);
+    }
+}
+
+/// Ora esatta avuta da un server.
+pub fn set_real(ns: u64) {
+    EPOCH.store(ns.saturating_sub(mono_ns()), Ordering::Relaxed);
+    SYNCED.store(true, Ordering::Relaxed);
+}
+pub fn synced() -> bool {
+    SYNCED.load(Ordering::Relaxed)
+}
 
 pub fn real_ns() -> u64 {
-    (EPOCH.load(Ordering::Relaxed) as i64 - TZ_OFFSET_S.load(Ordering::Relaxed) * 1_000_000_000) as u64 + mono_ns()
+    EPOCH.load(Ordering::Relaxed) + mono_ns()
 }
 pub fn real_s() -> u64 {
     real_ns() / 1_000_000_000
+}
+/// Data e ora del fuso scelto.
+pub fn local(utc: u64) -> crate::rtc::DateTime {
+    civil((utc as i64 + offset_min(ZONE.load(Ordering::Relaxed), utc) * 60).max(0) as u64)
+}
+pub fn now_local() -> crate::rtc::DateTime {
+    local(real_s())
+}
+/// Dal formato FAT, che contiene l'ora locale, a nanosecondi UTC.
+pub fn from_fat(v: u32) -> u64 {
+    let l = unix(&crate::rtc::DateTime::from_fat(v));
+    (l as i64 - offset_min(ZONE.load(Ordering::Relaxed), l) * 60).max(0) as u64 * 1_000_000_000
 }
 
 pub fn unix(t: &crate::rtc::DateTime) -> u64 {

@@ -158,6 +158,10 @@ pub struct Proc {
     pub dumpable: u32,
     pub subreaper: bool,
     pub io: (u64, u64),
+    /// Il programma a cui appartiene, per i permessi (vedi guardia.rs).
+    pub app: Option<Arc<crate::guardia::App>>,
+    /// Filtri seccomp e divieto di nuovi privilegi (vedi seccomp.rs).
+    pub no_new_privs: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -667,7 +671,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
             ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
-            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0),
+            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), app: None, no_new_privs: false,
         }),
         child_wq: WaitQueue::new(),
         exit_wq: WaitQueue::new(),

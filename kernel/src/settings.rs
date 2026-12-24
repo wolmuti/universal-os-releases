@@ -2,9 +2,10 @@
 
 use crate::gfx::rgb;
 use crate::lingua;
-use crate::{sfondi, ufs};
+use crate::{sfondi, time, ufs};
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 use spin::Mutex;
 
@@ -19,15 +20,39 @@ pub struct Settings {
     pub keyboard: usize,
     /// Barra dei programmi: 0 in basso, 1 a sinistra, 2 in alto.
     pub bar: usize,
-    /// Se un programma Windows chiede funzioni che ci mancano, lo si prova con Wine.
-    pub wine: bool,
     /// Controllo quotidiano degli aggiornamenti.
     pub daily: bool,
+    /// Difesa dai ransomware con copie automatiche dei documenti.
+    pub protect: bool,
+    /// Avviso prima di aprire programmi senza firma valida.
+    pub warn: bool,
+    /// Posizione in `time::ZONES`.
+    pub zone: usize,
+    /// Server dell'ora, vuoto se non si vuole usare.
+    pub clock_server: String,
+    /// Volume da 0 a 100.
+    pub volume: u32,
+    /// Risoluzione chiesta all'avvio: posizione in RESOLUTIONS.
+    pub resolution: usize,
+    /// Indirizzo di rete fisso "indirizzo/maschera gateway dns", vuoto per l'automatico.
+    pub address: String,
+    /// Programmi della raccolta tolti dal menu e programmi da aprire all'ingresso.
+    pub hidden: Vec<String>,
+    pub autostart: Vec<String>,
 }
 
-pub static SETTINGS: Mutex<Settings> = Mutex::new(Settings {
-    accent: 0, wallpaper: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard: 0, bar: 0, wine: true, daily: true,
-});
+const fn fresh(keyboard: usize) -> Settings {
+    Settings {
+        accent: 0, wallpaper: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, bar: 0, daily: true,
+        protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
+        hidden: Vec::new(), autostart: Vec::new(),
+    }
+}
+pub static SETTINGS: Mutex<Settings> = Mutex::new(fresh(0));
+
+pub const CLOCK_SERVER: &str = "pool.ntp.org";
+/// La prima voce lascia scegliere al computer.
+pub const RESOLUTIONS: [&str; 7] = ["", "1024x768", "1280x720", "1280x800", "1366x768", "1600x900", "1920x1080"];
 
 /// Nome italiano, nome inglese, colore.
 pub const ACCENTS: [(&str, &str, u32); 5] = [
@@ -63,13 +88,18 @@ pub fn bars_packed() -> i32 {
     l | t << 10 | b << 20
 }
 
-const PATH: &str = "/config/impostazioni.txt";
+fn path() -> String {
+    format!("/config/impostazioni{}.txt", crate::utenti::suffix())
+}
 
 pub fn load() {
-    let raw = crate::vfs::with(|v| v.system.as_ref().and_then(|fs| fs.read(PATH, ufs::ROOT_CRED).ok()));
-    let Some(raw) = raw else { return };
+    let raw = crate::vfs::with(|v| v.system.as_ref().and_then(|fs| fs.read(&path(), ufs::ROOT_CRED).ok()));
+    let raw = raw.unwrap_or_default();
     let Ok(text) = core::str::from_utf8(&raw) else { return };
     let mut s = SETTINGS.lock();
+    *s = fresh(s.keyboard);
+    s.clock_server = CLOCK_SERVER.to_string();
+    let list = |v: &str| v.split('|').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect::<Vec<_>>();
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let n: usize = v.trim().parse().unwrap_or(0);
@@ -82,8 +112,16 @@ pub fn load() {
             "orologio" => s.real_clock = n == 1,
             "barra" => s.bar = n % BARS.len(),
             "lingua" => lingua::ENGLISH.store(n == 1, Ordering::Relaxed),
-            "wine" => s.wine = n == 1,
             "controllo" => s.daily = n == 1,
+            "difesa" => s.protect = n == 1,
+            "firme" => s.warn = n == 1,
+            "fuso" => s.zone = time::ZONES.iter().position(|z| z.0 == v.trim()).unwrap_or(0),
+            "ora" => s.clock_server = v.trim().into(),
+            "volume" => s.volume = (n as u32).min(100),
+            "schermo" => s.resolution = RESOLUTIONS.iter().position(|r| *r == v.trim()).unwrap_or(0),
+            "rete" => s.address = v.trim().into(),
+            "nascosti" => s.hidden = list(v.trim()),
+            "avvio" => s.autostart = list(v.trim()),
             _ => {}
         }
     }
@@ -93,12 +131,24 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nsfondo={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nbarra={}\nlingua={}\nwine={}\ncontrollo={}\n",
-        s.accent, s.wallpaper, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.bar, lingua::en() as u8, s.wine as u8, s.daily as u8
+        "colore={}\nsfondo={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nbarra={}\nlingua={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\n",
+        s.accent, s.wallpaper, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.bar, lingua::en() as u8, s.daily as u8, s.protect as u8, s.warn as u8,
+        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|")
     )
+}
+
+/// Applica le scelte che riguardano altre parti del sistema.
+pub fn apply() {
+    let (volume, address) = {
+        let s = SETTINGS.lock();
+        (s.volume, s.address.clone())
+    };
+    crate::audio::VOLUME.store(volume, Ordering::Relaxed);
+    time::zone_changed();
+    crate::net::set_address(&address);
 }
 
 pub fn save() -> Result<(), &'static str> {
     let text = text();
-    crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(PATH, ufs::ROOT_CRED, text.as_bytes()))
+    crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(&path(), ufs::ROOT_CRED, text.as_bytes()))
 }

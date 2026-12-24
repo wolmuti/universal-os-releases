@@ -1,6 +1,6 @@
 [package]
 name = "kernel"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -31,6 +31,9 @@ zune-png = { version = "0.5", default-features = false }
 rand_core = "0.6"
 rand_chacha = { version = "0.3", default-features = false }
 noto-sans-mono-bitmap = { version = "0.3", default-features = false, features = ["regular", "size_16", "unicode-basic-latin", "unicode-latin-1-supplement", "unicode-specials"] }
+
+[build-dependencies]
+cc = "1"
 
 [profile.dev]
 panic = "abort"

@@ -9,8 +9,8 @@ use crate::lingua::t;
 pub enum Run {
     Window(Kind),
     App(usize),
-    /// Programma Windows installato (percorso Linux).
-    Exe(String),
+    /// Programma installato: il comando che lo apre.
+    Program(Vec<String>),
     /// File o cartella da aprire.
     Path(String, bool),
     /// Comando per il Terminale.
@@ -32,8 +32,8 @@ pub struct State {
     pub scroll: usize,
     /// Tutti i programmi, in ordine alfabetico.
     pub all: Vec<Item>,
-    /// Programmi Windows installati: (nome, percorso).
-    pub installed: Vec<(String, String)>,
+    /// Programmi di Linux, Windows e Mac, compresi quelli tolti dal menu.
+    pub installed: Vec<launch::Program>,
     /// File dell'utente per la ricerca: (percorso, cartella).
     pub files: Vec<(String, bool)>,
     pub shown: Vec<Item>,
@@ -46,24 +46,27 @@ impl State {
 
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
-        let native: [(&str, u32, Icon, Kind); 7] = [
+        let native: [(&str, u32, Icon, Kind); 8] = [
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
             (t("Navigatore", "Navigator"), 0x7CB8FF, Icon::Globe, Kind::Browser),
-            (t("Impostazioni", "Settings"), 0xA9B2C0, Icon::Gear, Kind::Panel),
+            (t("Invia feedback", "Send feedback"), 0x5AB4FF, Icon::Text, Kind::Feedback),
+            (t("Pannello di controllo", "Control panel"), 0xA9B2C0, Icon::Gear, Kind::Panel),
             (t("Personalizza", "Personalize"), 0xFF7AB6, Icon::Palette, Kind::Custom),
             (t("Aggiorna ora", "Update now"), 0x4CD18C, Icon::Update, Kind::Update),
             (t("Processi", "Processes"), 0xFFC857, Icon::Pulse, Kind::Processes),
         ];
         let system = t("Sistema", "System");
         self.all = native.iter().map(|&(n, color, icon, k)| Item { name: n.into(), group: system.into(), color, icon, run: Run::Window(k) }).collect();
+        let hidden = SETTINGS.lock().hidden.clone();
         if launch::ready() {
-            for (i, a) in launch::APPS.iter().enumerate() {
+            for (i, a) in launch::APPS.iter().enumerate().filter(|(i, _)| !hidden.contains(&format!("app:{i}"))) {
                 self.all.push(Item { name: t(a.name.0, a.name.1).into(), group: t(a.group.0, a.group.1).into(), color: a.color, icon: a.icon, run: Run::App(i) });
             }
-            for (n, p) in &self.installed {
-                self.all.push(Item { name: n.clone(), group: "Windows".into(), color: 0xB08CFF, icon: Icon::Windows, run: Run::Exe(p.clone()) });
-            }
+        }
+        for p in self.installed.iter().filter(|p| !matches!(p.remove, launch::Remove::Hide)) {
+            let icon = if p.origin == launch::Origin::Windows { Icon::Windows } else { Icon::Gear };
+            self.all.push(Item { name: p.name.clone(), group: p.origin.name().into(), color: p.origin.color(), icon, run: Run::Program(p.run.clone()) });
         }
         self.all.sort_by_key(|i| i.name.to_lowercase());
         self.filter();
@@ -138,7 +141,7 @@ fn rows(c: &Canvas) -> usize {
 }
 
 fn day() -> String {
-    let d = crate::time::civil(crate::time::real_s());
+    let d = crate::time::now_local();
     // Il 1/1/1970 era giovedi'.
     let w = (crate::time::unix(&rtc::DateTime { hour: 12, ..d }) / 86400 + 4) as usize % 7;
     let week = [("dom", "Sun"), ("lun", "Mon"), ("mar", "Tue"), ("mer", "Wed"), ("gio", "Thu"), ("ven", "Fri"), ("sab", "Sat")][w];
@@ -203,7 +206,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     c.circle(cx * 4, cy * 4, r * 4 * 102 / 172, 4, 0x222B3B);
     c.circle(cx * 4, cy * 4, 240.min(r * 2), 0, acc);
     let ink = 0x0B1018;
-    let now = crate::time::civil(crate::time::real_s());
+    let now = crate::time::now_local();
     let clock = format!("{:02}:{:02}", now.hour, now.minute);
     c.write(Font::Title, cx - width(Font::Title, &clock) / 2, cy - 20, &clock, ink);
     let d = day();
@@ -229,12 +232,16 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     let mut x = 14;
     x += big_button(c, hits, x, bottom + 11, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true) + 8;
     x += big_button(c, hits, x, bottom + 11, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), false) + 8;
-    big_button(c, hits, x, bottom + 11, t("Impostazioni", "Settings"), Action::Open(Kind::Panel), false);
+    x += big_button(c, hits, x, bottom + 11, t("Pannello", "Control panel"), Action::Open(Kind::Panel), false) + 8;
+    big_button(c, hits, x, bottom + 11, "Feedback", Action::Open(Kind::Feedback), false);
     let off = t("Spegni", "Shut down");
     let again = t("Riavvia", "Restart");
     let x = w - 14 - big_width(off);
     big_button(c, hits, x, bottom + 11, off, Action::PowerOff, false);
-    big_button(c, hits, x - 8 - big_width(again), bottom + 11, again, Action::Reboot, false);
+    let x = x - 8 - big_width(again);
+    big_button(c, hits, x, bottom + 11, again, Action::Reboot, false);
+    let out = t("Esci", "Sign out");
+    big_button(c, hits, x - 8 - big_width(out), bottom + 11, out, Action::Panel(pannello::Pa::Logout), false);
 }
 
 fn c_right(c: &mut Canvas, x: i32, y: i32, s: &str) -> i32 {
@@ -348,7 +355,7 @@ impl Gui {
                 let a = &launch::APPS[i];
                 self.open(t(a.name.0, a.name.1), a.cmd.iter().map(|s| String::from(*s)).collect());
             }
-            Run::Exe(p) => self.open(name, alloc::vec![String::from("osu-windows"), p]),
+            Run::Program(cmd) => self.open(name, cmd),
             Run::Path(p, true) => {
                 self.go_to(&p);
                 self.show(Kind::Files);
@@ -373,9 +380,9 @@ impl Gui {
     }
 }
 
-/// Cerca i programmi Windows installati e i file dell'utente. Fuori dal blocco del desktop.
-pub fn scan() -> (Vec<(String, String)>, Vec<(String, bool)>) {
-    let installed = launch::windows_programs();
+/// Cerca i programmi installati e i file dell'utente. Fuori dal blocco del desktop.
+pub fn scan() -> (Vec<launch::Program>, Vec<(String, bool)>) {
+    let installed = launch::programs();
     let mut files = Vec::new();
     let mut todo = alloc::vec![(String::from("/dati"), 0)];
     while let Some((d, depth)) = todo.pop() {
@@ -398,13 +405,14 @@ pub fn title(k: Kind) -> String {
     let s = match k {
         Kind::Terminal => t("Terminale", "Terminal"),
         Kind::Files => t("Esplora", "Files"),
-        Kind::Panel => t("Impostazioni", "Settings"),
+        Kind::Panel => t("Pannello di controllo", "Control panel"),
         Kind::Processes => t("Processi", "Processes"),
         Kind::Browser => t("Navigatore", "Navigator"),
         Kind::Orbita => t("Orbita", "Orbit"),
         Kind::Custom => t("Personalizza", "Personalize"),
         Kind::Update => t("Aggiorna ora", "Update now"),
-        Kind::App => "",
+        Kind::Feedback => t("Invia feedback", "Send feedback"),
+        Kind::Login | Kind::Dialog | Kind::App => "",
     };
     s.into()
 }
