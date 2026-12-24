@@ -2528,13 +2528,13 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let b = g.index_of(Kind::Browser);
-            if g.windows[b].visible && g.order.last() == Some(&b) {
+            if g.top() == Some(b) {
                 g.browser_key(key);
                 DIRTY.store(true, Ordering::Release);
                 return true;
             }
             let f = g.index_of(Kind::Files);
-            let front = g.windows[f].visible && g.order.last() == Some(&f);
+            let front = g.top() == Some(f);
             let page = g.files_rows() as i32;
             let step = match key {
                 DecodedKey::RawKey(KeyCode::ArrowDown) => 1,
@@ -2553,7 +2553,12 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let i = g.index_of(Kind::Terminal);
-            if !g.windows[i].visible || g.order.last() != Some(&i) {
+            // Ctrl, Maiusc e gli altri tasti che da soli non scrivono non aprono niente.
+            let writes = matches!(key, DecodedKey::Unicode(c) if !c.is_control());
+            if g.top() != Some(i) {
+                if !writes {
+                    return true;
+                }
                 g.windows[i].visible = true;
                 g.raise(i);
                 DIRTY.store(true, Ordering::Release);

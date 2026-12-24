@@ -6,6 +6,8 @@
 
 ## Cosa c'è di nuovo nella 0.8
 
+**Correzione 0.8.1**: ciò che si scrive nella barra del Navigatore e nelle finestre di Esplora (nuovo nome, computer di rete) arriva nella finestra giusta e non nel Terminale.
+
 - **Un solo file ISO, leggero, senza programmi di altri.** Nella ISO c'è solo il nostro sistema, con le librerie di programmazione elencate in Informazioni > Licenze open source.
 - **Store**: scarica Firefox, LibreOffice, GIMP, VLC, Wine e altri dai siti ufficiali di chi li pubblica, quando lo decidi tu, e ne controlla la firma.
 - **Macchine virtuali**: mouse preciso in VirtualBox, VMware, Proxmox e KVM; in VirtualBox anche appunti, cartelle condivise e schermo che segue la finestra; schede di rete virtio, vmxnet3, PCnet, Realtek 8139 e legacy di Hyper-V.
@@ -34,7 +36,7 @@
 
 Avvia dalla ISO, scegli la lingua, apri **Pannello di controllo > Dischi** e premi **Installa Universal OS**. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Dalla ISO si può anche solo provare: ciò che salvi si perde allo spegnimento.
 
-**Hai già la 0.7**: avvia dalla ISO della 0.8 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
+**Hai già la 0.7 o la 0.8.0**: avvia dalla ISO della 0.8.1 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
 
 | Partizione | Formato | A cosa serve |
 | --- | --- | --- |

@@ -6,6 +6,8 @@
 
 ## What is new in 0.8
 
+**Fix in 0.8.1**: what you type in the Navigator address bar and in the Explorer boxes (new name, network computers) goes to the right window and not to the Terminal.
+
 - **A single, light ISO with no programs by others.** The ISO holds only our system, with the programming libraries listed in About > Open source licences.
 - **Store**: downloads Firefox, LibreOffice, GIMP, VLC, Wine and more from their publishers' official sites, when you decide to, and checks their signature.
 - **Virtual machines**: precise mouse in VirtualBox, VMware, Proxmox and KVM; in VirtualBox also clipboard, shared folders and a screen that follows the window; virtio, vmxnet3, PCnet, Realtek 8139 and Hyper-V legacy network cards.
@@ -34,7 +36,7 @@
 
 Start from the ISO, choose the language, open **Control panel > Disks** and press **Install Universal OS**. **The disk is completely erased.** At the end remove the ISO and restart. You can also just try it from the ISO: what you save is lost at shutdown.
 
-**You already have 0.7**: start from the 0.8 ISO (not from the disk), open **Control panel > Disks** and press **Update the system on the disk**. Documents, settings and user files stay; Firefox, LibreOffice and the other Linux programs come back from the Store. The old version stays in the boot menu. Make a copy of what matters first anyway. **Update now** in 0.7 does not see 0.8 on the CD, because it accepts signed updates only.
+**You already have 0.7 or 0.8.0**: start from the 0.8.1 ISO (not from the disk), open **Control panel > Disks** and press **Update the system on the disk**. Documents, settings and user files stay; Firefox, LibreOffice and the other Linux programs come back from the Store. The old version stays in the boot menu. Make a copy of what matters first anyway. **Update now** in 0.7 does not see 0.8 on the CD, because it accepts signed updates only.
 
 | Partition | Format | Purpose |
 | --- | --- | --- |
