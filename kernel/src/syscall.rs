@@ -36,6 +36,26 @@ fn failures(tid: u32) {
     }
 }
 
+/// Opzioni che nessun nucleo conosce: Chromium e altri le provano apposta e si fermano se vengono accettate.
+fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
+    let nb = O_NONBLOCK | O_CLOEXEC;
+    let (f, known) = match nr {
+        290 => (a[1], nb | 1),
+        283 => (a[1], nb),
+        288 | 289 => (a[3], nb),
+        291 => (a[0], O_CLOEXEC),
+        292 => (a[2], O_CLOEXEC),
+        293 => (a[1], nb | 0x4080),
+        294 => (a[0], nb),
+        316 => (a[4], 7),
+        318 => (a[2], 7),
+        332 => (a[2], 0x7900),
+        434 => (a[1], O_NONBLOCK | 0x80),
+        _ => return false,
+    };
+    f as u32 & !known != 0
+}
+
 pub fn dispatch(regs: &mut Regs) {
     let nr = regs.orig;
     let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
@@ -59,6 +79,7 @@ pub fn dispatch(regs: &mut Regs) {
         58 => clone(regs, 0x4111, 0, 0, 0, 0),
         59 => return exec(regs, AT_FDCWD, a[0], a[1], a[2], 0),
         322 => return exec(regs, a[0] as i32, a[1], a[2], a[3], a[4] as u32),
+        _ if unknown_flags(nr, &a) => Err(EINVAL),
         _ => call(nr, a),
     };
     regs.rax = match r {

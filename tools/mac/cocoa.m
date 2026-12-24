@@ -963,10 +963,24 @@ static id niente(id o, SEL s) { return nil; }
 static IMP imp_di_classe(Class c, SEL s, SEL q) { return class_getInstanceMethod(c, q) ? class_getMethodImplementation(c, q) : (IMP)niente; }
 static IMP imp_di(id o, SEL s, SEL q) { return imp_di_classe(object_getClass(o), s, q); }
 
+extern void cocoa_tasti(NSView *, SEL, NSArray *);
+// I tasti hanno sul Mac altri numeri: da quelli di Linux (quelli di X meno 8) ai suoi.
+static const uint8_t TASTI[127] = { 255, 53, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 51, 48, 12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 36, 59, 0, 1, 2, 3, 5, 4, 38, 40, 37, 41, 39, 50, 56, 42, 6, 7, 8, 9, 11, 45, 46, 43, 47, 44, 60, 67, 58, 49, 57, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 71, 255, 89, 91, 92, 78, 86, 87, 88, 69, 83, 84, 85, 82, 65, 255, 255, 10, 103, 111, 255, 255, 255, 255, 255, 255, 255, 76, 62, 75, 255, 61, 255, 115, 126, 116, 123, 124, 119, 125, 121, 114, 117, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 55, 54 };
+static unsigned short tasto(NSEvent *e, SEL s) { int k = [e keyCode] - 8; return k >= 0 && k < 127 ? TASTI[k] : 0xFF; }
+
+// Un evento messo in coda da un altro thread deve svegliare la finestra, che altrimenti lo vede solo al tasto dopo.
+@interface NSApplication (OSUCoda) - (void)osu_accoda:(NSArray *)a; @end
+@implementation NSApplication (OSUCoda) - (void)osu_accoda:(NSArray *)a { [self postEvent:[a objectAtIndex:0] atStart:[[a objectAtIndex:1] boolValue]]; } @end
+static void ev_accoda(NSApplication *a, SEL s, NSEvent *e, BOOL primo) {
+    if ([NSThread isMainThread]) { [a postEvent:e atStart:primo]; return; }
+    [a performSelectorOnMainThread:@selector(osu_accoda:) withObject:[NSArray arrayWithObjects:e, [NSNumber numberWithBool:primo], nil] waitUntilDone:NO modes:[NSArray arrayWithObjects:NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode, nil]];
+}
+
 // Metodi con una risposta diversa solo per chi chiama dal programma Mac: GNUstep al suo interno non li vede.
 static const struct { const char *c, *s; void *f; int meta; } per_il_mac[] = {
     { "NSBundle", "principalClass", bundle_principal }, { "NSBundle", "classNamed:", bundle_named }, { "NSBundle", "executablePath", bundle_exe },
     { "NSBundle", "bundlePath", bundle_path }, { "NSBundle", "bundleURL", bundle_url }, { "NSBundle", "bundleForClass:", bundle_di_classe, 1 },
+    { "NSView", "interpretKeyEvents:", cocoa_tasti }, { "NSEvent", "keyCode", tasto }, { "NSApplication", "postEvent:atStart:", ev_accoda },
     { "NSObject", "instanceMethodForSelector:", imp_di_classe, 1 }, { "NSObject", "methodForSelector:", imp_di }, { "NSObject", "methodForSelector:", imp_di, 1 },
     { 0 }
 };
@@ -1090,8 +1104,12 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
-        @"YES", @"GSSuppressAppIcon", nil]];
+        @"YES", @"GSSuppressAppIcon", @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
+        @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;
 }
+
+id cocoa_associato(id o, const void *k) { return m_getAssociated(o, k); }
+void cocoa_associa(id o, const void *k, id v) { m_setAssociated(o, k, v, 1); }

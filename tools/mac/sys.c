@@ -148,6 +148,41 @@ static struct timespec fra(const struct timespec *t) { struct timespec n; clock_
 static int m_cond_rel(void *c, void *m, const struct timespec *t) { struct timespec n = fra(t); return l2m(pthread_cond_clockwait(cnd(c), mtx(m), CLOCK_MONOTONIC, &n)); }
 static int m_cond_signal(void *c) { return pthread_cond_signal(cnd(c)); }
 static int m_cond_broadcast(void *c) { return pthread_cond_broadcast(cnd(c)); }
+
+// I blocchi del C++ (std::mutex e simili) hanno dentro quelli di pthread, che sul Mac hanno un'altra forma:
+// qui passano dalle funzioni di sopra invece che da quelle di libc++ per Linux.
+struct cxx_unico { void *m; unsigned char suo; };
+static void x_lock(void *m) { m_mutex_lock(m); }
+static void x_unlock(void *m) { m_mutex_unlock(m); }
+static int x_try(void *m) { return m_mutex_trylock(m) == 0; }
+static void x_niente(void *m) { }
+static void x_ric(void *m) { u64 a[8]; m_mattr_init(a); m_mattr_settype(a, 2); m_mutex_init(m, a); }
+static void x_wait(void *c, struct cxx_unico *u) { m_cond_wait(c, u->m); }
+static void x_wait_fino(void *c, struct cxx_unico *u, long long ns) { if (ns < 0) ns = 0; struct timespec t = { ns / 1000000000, ns % 1000000000 }; m_cond_timedwait(c, u->m, &t); }
+static void x_uno(void *c) { m_cond_signal(c); }
+static void x_tutti(void *c) { m_cond_broadcast(c); }
+// std::shared_mutex: blocco, due attese, conto dei lettori (il bit alto dice che c'e' chi scrive).
+struct cxx_condiviso { char m[64], porta1[48], porta2[48]; unsigned stato; };
+#define SCRIVE 0x80000000u
+static void s_init(struct cxx_condiviso *s) { memset(s, 0, sizeof *s); *(u64 *)s->m = 0x32AAABA7; *(u64 *)s->porta1 = *(u64 *)s->porta2 = 0x3CB0B1BB; }
+static void s_lock(struct cxx_condiviso *s) { x_lock(s->m); while (s->stato & SCRIVE) m_cond_wait(s->porta1, s->m); s->stato |= SCRIVE; while (s->stato & ~SCRIVE) m_cond_wait(s->porta2, s->m); x_unlock(s->m); }
+static int s_try(struct cxx_condiviso *s) { x_lock(s->m); int r = !s->stato; if (r) s->stato = SCRIVE; x_unlock(s->m); return r; }
+static void s_unlock(struct cxx_condiviso *s) { x_lock(s->m); s->stato = 0; x_tutti(s->porta1); x_unlock(s->m); }
+static void s_leggi(struct cxx_condiviso *s) { x_lock(s->m); while (s->stato & SCRIVE) m_cond_wait(s->porta1, s->m); s->stato++; x_unlock(s->m); }
+static int s_try_leggi(struct cxx_condiviso *s) { x_lock(s->m); int r = !(s->stato & SCRIVE); if (r) s->stato++; x_unlock(s->m); return r; }
+static void s_fine_leggi(struct cxx_condiviso *s) { x_lock(s->m); s->stato--; if (s->stato == SCRIVE) x_uno(s->porta2); x_unlock(s->m); }
+// std::future e std::promise: lo stato in comune.
+struct cxx_futuro { void *vt; long conto; void *errore; char m[64], c[48]; unsigned stato; };
+static void f_pronto(struct cxx_futuro *f) { x_lock(f->m); f->stato |= 1 | 4; x_tutti(f->c); x_unlock(f->m); }
+static void f_make(struct cxx_futuro *f) { x_lock(f->m); f->stato |= 4; x_tutti(f->c); x_unlock(f->m); }
+static void f_errore(struct cxx_futuro *f, void *e) { void (*assegna)(void *, void *) = dlsym(RTLD_DEFAULT, "_ZNSt13exception_ptraSERKS_"); x_lock(f->m); if (assegna) assegna(&f->errore, e); f->stato |= 4; x_tutti(f->c); x_unlock(f->m); }
+static void f_sotto(struct cxx_futuro *f, struct cxx_unico *u) {
+    if (f->stato & 4) return;
+    if (f->stato & 8) { f->stato &= ~8; x_unlock(f->m); u->suo = 0; ((void (**)(void *))f->vt)[3](f); return; }   // lavoro rimandato: si fa adesso
+    while (!(f->stato & 4)) m_cond_wait(f->c, f->m);
+}
+static void f_wait(struct cxx_futuro *f) { struct cxx_unico u = { f->m, 1 }; x_lock(f->m); f_sotto(f, &u); if (u.suo) x_unlock(f->m); }
+static void f_copy(struct cxx_futuro *f) { f_wait(f); if (f->errore) { void (*getta)(void *) = dlsym(RTLD_DEFAULT, "_ZSt17rethrow_exceptionSt13exception_ptr"); void *(*copia)(void *, void *) = dlsym(RTLD_DEFAULT, "_ZNSt13exception_ptrC1ERKS_"); void *e = 0; copia(&e, &f->errore); getta(&e); } }
 #define RW(l) ((pthread_rwlock_t *)((char *)(l) + 8))
 static int m_rw_init(void *l, void *a) { (void)a; memset(l, 0, 64); return 0; }
 static int m_rw_destroy(void *l) { return l2m(pthread_rwlock_destroy(RW(l))); }
@@ -681,6 +716,15 @@ const struct nome funzioni[] = {
     F("pthread_key_create", m_key_create), F("pthread_key_delete", m_key_delete), F("pthread_getspecific", m_getspecific), F("pthread_setspecific", m_setspecific),
     F("pthread_create", m_pthread_create), F("pthread_join", m_join), F("pthread_attr_setdetachstate", m_attr_setdetach), F("pthread_attr_getdetachstate", m_attr_getdetach), F("pthread_attr_setstacksize", m_attr_setstack),
     F("pthread_get_stackaddr_np", m_stackaddr), F("pthread_get_stacksize_np", m_stacksize), F("pthread_setname_np", m_setname), F("pthread_threadid_np", m_threadid), F("pthread_main_np", m_main_np), F("pthread_mach_thread_np", m_threadport),
+    F("_ZNSt3__15mutex4lockEv", x_lock), F("_ZNSt3__15mutex6unlockEv", x_unlock), F("_ZNSt3__15mutex8try_lockEv", x_try), F("_ZNSt3__15mutexD1Ev", x_niente), F("_ZNSt3__15mutexD2Ev", x_niente),
+    F("_ZNSt3__115recursive_mutex4lockEv", x_lock), F("_ZNSt3__115recursive_mutex6unlockEv", x_unlock), F("_ZNSt3__115recursive_mutex8try_lockEv", x_try), F("_ZNSt3__115recursive_mutexC1Ev", x_ric), F("_ZNSt3__115recursive_mutexC2Ev", x_ric),
+    F("_ZNSt3__115recursive_mutexD1Ev", x_niente), F("_ZNSt3__115recursive_mutexD2Ev", x_niente), F("_ZNSt3__118condition_variable10notify_allEv", x_tutti), F("_ZNSt3__118condition_variable10notify_oneEv", x_uno),
+    F("_ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE", x_wait), F("_ZNSt3__118condition_variableD1Ev", x_niente), F("_ZNSt3__118condition_variableD2Ev", x_niente),
+    F("_ZNSt3__118condition_variable15__do_timed_waitERNS_11unique_lockINS_5mutexEEENS_6chrono10time_pointINS5_12system_clockENS5_8durationIxNS_5ratioILl1ELl1000000000EEEEEEE", x_wait_fino),
+    F("_ZNSt3__119__shared_mutex_baseC1Ev", s_init), F("_ZNSt3__119__shared_mutex_baseC2Ev", s_init), F("_ZNSt3__119__shared_mutex_base4lockEv", s_lock), F("_ZNSt3__119__shared_mutex_base8try_lockEv", s_try), F("_ZNSt3__119__shared_mutex_base6unlockEv", s_unlock),
+    F("_ZNSt3__119__shared_mutex_base11lock_sharedEv", s_leggi), F("_ZNSt3__119__shared_mutex_base15try_lock_sharedEv", s_try_leggi), F("_ZNSt3__119__shared_mutex_base13unlock_sharedEv", s_fine_leggi),
+    F("_ZNSt3__117__assoc_sub_state9set_valueEv", f_pronto), F("_ZNSt3__117__assoc_sub_state12__make_readyEv", f_make), F("_ZNSt3__117__assoc_sub_state13set_exceptionESt13exception_ptr", f_errore), F("_ZNSt3__117__assoc_sub_state10__sub_waitERNS_11unique_lockINS_5mutexEEE", f_sotto),
+    F("_ZNSt3__117__assoc_sub_state4waitEv", f_wait), F("_ZNSt3__117__assoc_sub_state4copyEv", f_copy),
     F("pthread_mutex_init", m_mutex_init), F("pthread_mutex_destroy", m_mutex_destroy), F("pthread_mutex_lock", m_mutex_lock), F("pthread_mutex_trylock", m_mutex_trylock), F("pthread_mutex_unlock", m_mutex_unlock),
     F("pthread_mutexattr_init", m_mattr_init), F("pthread_mutexattr_destroy", m_mattr_destroy), F("pthread_mutexattr_settype", m_mattr_settype), F("pthread_mutexattr_setpshared", zero), F("pthread_mutexattr_setpolicy_np", zero), F("pthread_mutexattr_setprotocol", zero),
     F("pthread_cond_init", m_cond_init), F("pthread_cond_destroy", zero), F("pthread_cond_wait", m_cond_wait), F("pthread_cond_timedwait", m_cond_timedwait), F("pthread_cond_timedwait_relative_np", m_cond_rel), F("pthread_cond_signal", m_cond_signal), F("pthread_cond_broadcast", m_cond_broadcast), F("pthread_condattr_init", zero), F("pthread_condattr_destroy", zero), F("pthread_condattr_setpshared", zero),

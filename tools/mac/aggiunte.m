@@ -347,6 +347,30 @@ PUB int SetFrontProcess(void *p) { [NSApp activateIgnoringOtherApps:YES]; return
 PUB void *memset_s_(void *p, size_t m, int c, size_t n) { return memset(p, c, n); }
 PUB int memset_s(void *p, size_t m, int c, size_t n) { memset(p, c, n < m ? n : m); return 0; }
 
+// La tastiera dei programmi Mac recenti: ogni vista ha un "contesto" a cui passa i tasti.
+@interface OSUTastiera : NSObject { @public NSView *v; } @end
+extern id cocoa_associato(id, const void *); extern void cocoa_associa(id, const void *, id);
+static char k_tastiera;
+PUB void cocoa_tasti(NSView *v, SEL s, NSArray *ev) {
+    // Le viste nuove ricevono il testo con insertText:replacementRange:, quelle vecchie con insertText:.
+    SEL n = @selector(insertText:replacementRange:), o = @selector(insertText:);
+    if ([v respondsToSelector:n] && class_getMethodImplementation(object_getClass(v), o) == class_getMethodImplementation([NSResponder class], o)) {
+        NSMutableArray *r = [NSMutableArray array];
+        for (NSEvent *e in ev) {
+            NSString *c = [e characters]; unichar u = [c length] ? [c characterAtIndex:0] : 0;
+            if (u >= 32 && u != 127 && (u < 0xF700 || u > 0xF8FF) && !([e modifierFlags] & (NSCommandKeyMask | NSControlKeyMask))) ((void (*)(id, SEL, id, NSRange))class_getMethodImplementation(object_getClass(v), n))(v, n, c, NSMakeRange(NSNotFound, 0));
+            else [r addObject:e];
+        }
+        ev = r;
+    }
+    if ([ev count]) [v interpretKeyEvents:ev];
+}
+@implementation OSUTastiera
+- (BOOL)handleEvent:(NSEvent *)e { if ([e type] != NSKeyDown) return NO; cocoa_tasti(v, 0, [NSArray arrayWithObject:e]); return YES; }
+- (void)discardMarkedText { } - (void)invalidateCharacterCoordinates { } - (void)activate { } - (void)deactivate { } - (id)client { return v; } - (BOOL)acceptsGlyphInfo { return NO; } - (void)setAcceptsGlyphInfo:(BOOL)b { }
+- (void)setAllowedInputSourceLocales:(id)l { } - (id)selectedKeyboardInputSource { return @"com.apple.keylayout.Italian"; } - (id)keyboardInputSources { return [NSArray arrayWithObject:@"com.apple.keylayout.Italian"]; }
+@end
+
 // ---------------- metodi che GNUstep non ha ----------------
 // Ogni classe "PIU_X" qui sotto presta i suoi metodi a X, ma solo quelli che X non ha gia'.
 
@@ -360,7 +384,7 @@ PIU(NSView)
 - (void)setWantsLayer:(BOOL)b { } - (BOOL)wantsLayer { return NO; } - (id)layer { return nil; } - (void)setLayer:(id)l { }
 - (void)setWantsBestResolutionOpenGLSurface:(BOOL)b { } - (BOOL)wantsBestResolutionOpenGLSurface { return NO; } - (void)setLayerContentsRedrawPolicy:(long)p { }
 - (void)setPreferredMaxLayoutWidth:(double)w { } - (double)preferredMaxLayoutWidth { return 0; }
-- (id)animator { return self; } - (id)inputContext { return nil; } - (BOOL)isInFullScreenMode { return NO; }
+- (id)animator { return self; } - (id)inputContext { OSUTastiera *t = cocoa_associato(self, &k_tastiera); if (!t) { t = [OSUTastiera new]; t->v = (NSView *)self; cocoa_associa(self, &k_tastiera, t); [t release]; } return t; } - (BOOL)isInFullScreenMode { return NO; }
 - (void)setAccessibilityLabel:(id)s { } - (void)setAccessibilityElement:(BOOL)b { } - (void)setAccessibilityRole:(id)s { } - (void)setAccessibilityTitle:(id)s { } - (void)setAccessibilityHelp:(id)s { }
 - (void)setAppearance:(id)a { } - (id)appearance { return nil; } - (id)effectiveAppearance { return nil; }
 - (void)setUserInterfaceLayoutDirection:(long)d { } - (long)userInterfaceLayoutDirection { return 0; }
