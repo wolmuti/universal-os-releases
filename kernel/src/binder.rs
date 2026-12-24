@@ -697,19 +697,18 @@ impl Proc {
 
     // ---------------- verso il programma ----------------
 
-    /// Un lavoro pronto per questo thread.
-    fn next(&self, tid: u32) -> Option<Work> {
-        let t = self.thread(tid);
-        if Self::idle(t) {
-            return self.s.g().todo.pop_front();
-        }
-        t.todo.pop_front()
+    /// Un lavoro pronto per questo thread; `any`: anche di quelli rivolti a tutto il processo.
+    fn next(&self, tid: u32, any: bool) -> Option<Work> {
+        self.thread(tid).todo.pop_front().or_else(|| if any { self.s.g().todo.pop_front() } else { None })
     }
 
     /// Scrive le risposte in [p, end). Finisce dopo il primo messaggio, come su Linux.
     fn answers(self: &Arc<Self>, tid: u32, p: &mut u64, end: u64) -> Result<(), i32> {
+        // Si decide una volta sola: chi legge l'esito di un proprio invio non deve ricevere
+        // nella stessa lettura una richiesta nuova, che eseguirebbe a meta' dell'invio seguente.
+        let any = Self::idle(self.thread(tid));
         while end - *p >= 80 {
-            let Some(w) = self.next(tid) else { break };
+            let Some(w) = self.next(tid, any) else { break };
             let s = self.s.g();
             match w {
                 Work::Complete => {

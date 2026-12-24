@@ -50,7 +50,7 @@ static ABSTRACT: Bkl<BTreeMap<Vec<u8>, Weak<Unix>>> = Bkl::new(BTreeMap::new());
 
 pub fn my_cred() -> (u32, u32, u32) {
     let p = proc();
-    (cur_proc().pid, p.uid, p.gid)
+    (crate::process::seen_pid(cur_proc().pid), p.uid, p.gid)
 }
 
 impl Drop for Unix {
