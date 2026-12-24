@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Strumenti
-        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools
+        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools gcc mingw-w64 libzstd1 libx11-dev libxtst-dev libxdamage-dev libxfixes-dev
       - name: Rust (versione indicata in rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -25,6 +25,11 @@ jobs:
             kernel/target
             user/target
           key: cargo-${{ hashFiles('kernel/Cargo.lock', 'user/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Strato per i programmi (solo file nostri)
+        run: |
+          make -C windows
+          sudo bash tools/linux/radice.sh /tmp/radice
+          sudo python3 tools/mkapp.py /tmp/radice "$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)" applicazioni.img
       - name: Compila la ISO
         run: make iso
       - name: Nome con la versione

@@ -103,6 +103,7 @@ enum Action {
     OrbPlace(usize),
     PowerOff,
     InstallAsk,
+    UpgradeDisk,
     InstallYes,
     InstallNo,
     Upd(crate::aggiorna::Ask),
@@ -1678,7 +1679,8 @@ impl Gui {
                 self.windows.iter_mut().for_each(|w| w.stale = true);
             }
             Action::Open(k) => {
-                self.close_orbita();
+                let i = self.index_of(Kind::Orbita);
+                self.windows[i].visible = false; // il fuoco lo sistema `show`
                 self.show(k);
             }
             Action::Page(p) => {
@@ -1691,6 +1693,7 @@ impl Gui {
             Action::Upd(a) => crate::aggiorna::ask(a),
             Action::PowerOff => self.power = 1,
             Action::InstallAsk => self.panel.confirm = true,
+            Action::UpgradeDisk => install::start_upgrade(),
             Action::InstallNo => self.panel.confirm = false,
             Action::InstallYes => {
                 self.panel.confirm = false;

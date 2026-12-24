@@ -1,107 +1,72 @@
-# Universal OS
+# Universal OS by wolmuti
 
 *[English version](README.en.md)*
 
-Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Versione **0.7**: apre programmi Windows con un livello scritto da noi, programmi Linux a 64 bit così come sono, e si aggiorna da solo con file firmati. L'interfaccia è in italiano e in inglese.
+**Versione 0.8 beta, solo per studio e test.** Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Apre programmi Windows con uno strato scritto da noi, programmi Linux a 64 bit così come sono e programmi Mac da terminale. L'interfaccia è in italiano e in inglese. È gratuito, non si vende e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 0.7
+## Cosa c'è di nuovo nella 0.8
 
-- **Programmi Windows senza Wine**: i file `.exe` a 32 e 64 bit si aprono con il nostro livello Windows. Provati: Notepad++, 7-Zip, PuTTY e PuTTYgen. Se un programma usa funzioni che ancora mancano, lo apre Wine; si può spegnere in Impostazioni.
-- **Orbita**, il nuovo menu: ricerca, programmi preferiti attorno all'orologio, cartelle, tutti i programmi, spegnimento.
-- **Personalizza**: sette sfondi o una tua immagine, cinque colori, barra in basso, a sinistra o in alto. Il carattere è Inter.
-- **Aggiorna ora**: aggiornamenti con firma digitale, sistema e applicazioni separati, ritorno alla versione precedente con un tocco.
-- **Dischi**: NVMe, SCSI di VMware, SAS (LSI e MegaRAID) e virtio, oltre a SATA e IDE.
-- **Italiano e inglese**, anche per i programmi. **Cestino** e **Blocco note**.
+- **Un solo file ISO, leggero, senza programmi di altri.** Nella ISO c'è solo il nostro sistema, con le librerie di programmazione elencate in Informazioni > Licenze open source.
+- **Store**: scarica Firefox, LibreOffice, GIMP, VLC, Wine e altri dai siti ufficiali di chi li pubblica, quando lo decidi tu, e ne controlla la firma.
+- **Macchine virtuali**: mouse preciso in VirtualBox, VMware, Proxmox e KVM; in VirtualBox anche appunti, cartelle condivise e schermo che segue la finestra; schede di rete virtio, vmxnet3, PCnet, Realtek 8139 e legacy di Hyper-V.
+- **Pannello di controllo**: utenti e password, programmi divisi per sistema di origine, permessi, protezione, rete, schermo, suono, dischi, data e ora, aggiornamenti.
+- **Sicurezza**: permessi per ogni programma, avviso sui programmi senza firma, Firefox nel suo recinto, blocco dei cambiamenti in massa tipici dei ransomware.
+- **Recupero dei file**: Cestino con ripristino e copie automatiche dei documenti prima che un programma li cambi.
+- **Rete**: indirizzo automatico o fisso. Le pagine Wi-Fi e Bluetooth ci sono, i driver delle schede radio no.
+- **Programmi Mac da terminale** e più programmi Windows nel nostro strato.
+- **Aiuto nel Terminale**, **manuale completo** sul desktop in italiano e inglese, **invio di feedback** dal menu Orbita.
 
-## Ottenere la ISO
-
-La ISO pesa circa 1 GB ed è divisa in tre parti. Scarica i quattro file della cartella `iso-0.7.0` in una stessa cartella di Windows e fai doppio clic su `unisci.bat`: crea `universal-os-0.7.0.iso` e controlla che sia integra. Su Linux e macOS: `cat universal-os-0.7.0.iso.parte? > universal-os-0.7.0.iso`.
-
-## Requisiti della macchina virtuale
+## Macchina virtuale
 
 | Voce | Consigliato | Minimo |
 | --- | --- | --- |
-| Memoria | 4 GB | 2 GB, con una o due applicazioni aperte |
+| Memoria | 4 GB | 2 GB |
 | Processori | 2-4 | 1 |
-| Disco | 16 GB, di qualunque tipo | 8 GB |
-| Rete | Intel e1000 o e1000e | |
+| Disco | 32 GB, di qualunque tipo | 8 GB, senza programmi grandi |
 | Firmware | BIOS, oppure UEFI senza Secure Boot | |
 
-### VMware Workstation o Player
-
-1. File > New Virtual Machine > **Custom (advanced)** e scegli `universal-os-0.7.0.iso`.
-2. Sistema: **Other**, versione **Other 64-bit**.
-3. Memoria **4 GB**, 2 o più processori, disco da 16 GB. Vanno bene **NVMe**, **SATA**, **IDE** e **SCSI** con controller *Paravirtualized* o *LSI Logic SAS*. Non usare *LSI Logic* semplice né *BusLogic*.
-4. Rete **NAT** per navigare. Per vedere tutti i computer di casa in Esplora scegli **Bridged**.
-5. All'avvio dal CD scegli **italiano** o **English**. Clicca dentro la finestra per usare mouse e tastiera (Ctrl+Alt per uscire).
-
-A macchina spenta, puoi aprire il file `.vmx` con un editor di testo e aggiungere o cambiare queste righe:
-
-- se non c'è l'audio: `sound.present = "TRUE"` e `sound.virtualDev = "hdaudio"`;
-- se la scheda di rete non viene riconosciuta: `ethernet0.virtualDev = "e1000"`.
-
-### VirtualBox
-
-Tipo **Other/Unknown (64-bit)**, 4 GB di memoria, 2 o più processori (con **I/O APIC** attivo), dispositivo di puntamento **Mouse PS/2**, disco su NVMe, SATA o IDE, audio **Intel HD Audio**, rete **Intel PRO/1000 MT Desktop**.
+- **VirtualBox** (dalla 6.1): tipo **Other/Unknown (64-bit)**, con **I/O APIC** attivo. Rete, disco e puntatore proposti vanno bene; audio **Intel HD Audio**. Per copiare e incollare con il tuo computer: Dispositivi > Appunti condivisi > Bidirezionale. Le cartelle condivise compaiono in `/condivise`. Le Guest Additions non servono.
+- **VMware**: **Other 64-bit**; disco NVMe, SATA, IDE o SCSI *Paravirtualized* / *LSI Logic SAS* (non *LSI Logic* semplice né *BusLogic*). Se manca l'audio, a macchina spenta aggiungi al file `.vmx` la riga `sound.virtualDev = "hdaudio"`.
+- **Proxmox e KVM**: le impostazioni proposte vanno bene; disco e rete anche virtio.
+- **Hyper-V**: macchina di **prima generazione** con la **scheda di rete legacy**. La seconda generazione non funziona ancora.
 
 ## Installare
 
-Impostazioni > Disco > **Installa su questo disco** > conferma. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Le partizioni sono quattro:
+Avvia dalla ISO, scegli la lingua, apri **Pannello di controllo > Dischi** e premi **Installa Universal OS**. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Dalla ISO si può anche solo provare: ciò che salvi si perde allo spegnimento.
+
+**Hai già la 0.7 o la 0.6**: avvia dalla ISO della 0.8 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** della 0.7 non vede la 0.8 nel CD, perché accetta solo aggiornamenti firmati.
 
 | Partizione | Formato | A cosa serve |
 | --- | --- | --- |
 | Avvio | FAT16 | bootloader e due copie del sistema |
-| Sistema | UFS | impostazioni, file personali e programmi Windows installati |
+| Sistema | UFS | impostazioni, file personali, programmi installati |
 | Dati | exFAT | documenti, leggibili anche da Windows, macOS e Linux |
-| Applicazioni | compressa | due copie di Firefox, LibreOffice, VLC, Wine e del resto |
+| Strato | compressa | due copie dello strato per i programmi |
 
-Il sistema si può provare anche dal CD, ma allo spegnimento si perde tutto quello che hai salvato.
+L'uso quotidiano è spiegato nel **manuale** sul desktop, che si apre anche dal Terminale con `manuale`.
 
-**Dalla 0.6 o precedenti**: inserisci il CD della 0.7 e premi **Aggiorna ora** nella Plancia. Quando compare «Versione 0.7.0 scritta nello slot», riavvia: file e impostazioni restano. Dalla 0.5 conviene invece reinstallare, dopo aver copiato altrove i tuoi file.
+## Aggiornamenti firmati
 
-Spegni sempre da Orbita o da Impostazioni > **Spegni**: i file cambiati dalle applicazioni vengono scritti sul disco ogni 15-60 secondi e allo spegnimento.
+**Aggiorna ora** cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet, e accetta solo file firmati e più nuovi. La chiave pubblica che li riconosce è nella ISO. Per pubblicarne uno:
 
-## Usare il desktop
+1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 0.8.1 kernel --app 0.8.1 applicazioni.img` prepara i file. Il numero cresce a ogni pubblicazione.
+2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`: crea `aggiornamento.firma`. La chiave privata resta solo sul tuo computer, con una copia su una chiavetta: mai su GitHub, in chat o nelle cartelle condivise.
+3. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt`, allega `kernel` e `applicazioni.img`, poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
 
-- **Orbita** si apre con il tasto Windows o con il pulsante tondo della barra. Scrivi per cercare un programma, un file o un comando.
-- **Alt+Tab** cambia finestra, **Alt+F4** la chiude. I pallini riducono a icona, ingrandiscono e chiudono.
-- **Esplora** apre con doppio clic PDF, video, musica, documenti Office, immagini, pagine web e programmi Windows. Quello che elimini da Dati va nel **Cestino**. Con un'immagine selezionata, **Sfondo** la mette sul desktop.
-- **Rete** (in Esplora): **Cerca computer** elenca quelli che condividono cartelle, **Aggiungi computer** ne cerca uno per nome o indirizzo IP. Se servono nome utente e password, Esplora li chiede: sono quelli del computer da aprire. Restano in memoria fino allo spegnimento.
-- **Terminale**: `aiuto` elenca i comandi, `linux <comando>` esegue un comando di Ubuntu, per esempio `linux ls /usr/bin`. Per una shell completa apri **Shell Linux** da Orbita.
-- **Impostazioni**: lingua, tastiera, mouse, disco, controllo quotidiano, uso di Wine, spegnimento.
-
-La prima apertura di ogni applicazione è la più lenta.
-
-## Aggiornamenti
-
-**Aggiorna ora** cerca nel CD, nelle cartelle Dati, Scaricati e Aggiornamenti (anche dentro i file `.iso`), nelle cartelle di rete e su Internet. Una volta al giorno il controllo su Internet parte da solo, e avvisa se c'è una versione nuova o se quella in uso ha un problema di sicurezza noto. Niente si installa senza il tuo sì.
-
-- Un aggiornamento senza firma, con una firma sbagliata, modificato o più vecchio di uno già visto viene rifiutato.
-- La versione in uso resta sul disco: **torna indietro** la rimette al riavvio, per il sistema o per le sole applicazioni.
-- Questa ISO non contiene ancora la chiave pubblica che riconosce gli aggiornamenti autentici. Per aggiungerla: metti in Dati un file `chiave-aggiornamenti.txt` con la chiave, diventa amministratore in Impostazioni > Sicurezza e in Aggiorna ora premi **importala**.
-
-### Pubblicare un aggiornamento
-
-1. Con `firma-universal-os.exe` crea le chiavi, una volta sola. La chiave privata resta sul tuo computer, protetta da password, più una copia su una chiavetta: non va messa su GitHub, in chat o nelle cartelle condivise.
-2. `python3 tools/mkaggiornamento.py uscita 1 --sistema 0.7.1 kernel --app 0.7.1 applicazioni.img` prepara i file. Il numero cresce a ogni pubblicazione. Sistema e applicazioni si possono pubblicare anche da soli.
-3. Con lo stesso programma firma `uscita/aggiornamento.txt`: crea `aggiornamento.firma`.
-4. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`; poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
-
-Ogni giorno GitHub confronta i componenti (`tools/componenti.txt` e le librerie del kernel) con le vulnerabilità note che hanno già una correzione, e apre una segnalazione in questo deposito. Parte quando il file `.github/workflows/vulnerabilita.yml` è nel ramo `main`.
+Ogni giorno GitHub confronta i componenti con le vulnerabilità note e apre una segnalazione in questo deposito. Parte quando `.github/workflows/vulnerabilita.yml` è nel ramo `main`.
 
 ## Limiti da conoscere
 
-- Il livello Windows è giovane: molti programmi usano funzioni che ancora mancano e passano a Wine, che non riesce con tutti. Gli installatori `.msi` usano sempre Wine.
-- **Firefox gira senza la sua protezione interna (sandbox)**, perché il sistema non ha ancora le funzioni che le servono, e lo segnala con un avviso. Evita siti di cui non ti fidi e operazioni delicate come la banca. I menu sono in inglese.
-- Non c'è un antivirus, né un avviso sui programmi non firmati.
-- Non c'è accelerazione grafica 3D: giochi e programmi 3D non funzionano.
-- Le app Linux e Windows non sono isolate dal resto: è un sistema sperimentale, non metterci dati importanti senza una copia.
-- Non ci sono ancora driver USB e Wi-Fi. I dischi con settori da 4096 byte non si possono usare per l'avvio. Android e macOS non sono supportati.
-- La ricerca in rete usa SMB 2: i dispositivi con il solo SMB 1 non si aprono. I dati viaggiano firmati ma non cifrati.
+- Provato in VirtualBox 7.0 e QEMU. I dispositivi di VMware, Proxmox e Hyper-V sono stati provati in simulazione, non nel programma vero. Mai provato su computer veri.
+- Molti programmi Windows usano funzioni che ancora mancano; per quelli c'è Wine nello Store, che non riesce con tutti.
+- Le app Mac con finestre, quelle per i soli processori Apple e le app Android non funzionano.
+- Mancano Wi-Fi, Bluetooth, chiavette e stampanti USB, grafica 3D, stampa, webcam, Secure Boot.
+- Non c'è un antivirus. Le difese riducono il rischio, non lo tolgono.
+- I dischi con settori da 4096 byte non si possono usare per l'avvio.
 
 ## Compilare
 
-Servono Rust (la versione in `rust-toolchain.toml`), xorriso, mtools e dosfstools. `make iso` crea il sistema senza applicazioni; per includerle serve anche mingw-w64 e `applicazioni.img`, preparata seguendo [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
+Servono Rust (la versione in `rust-toolchain.toml`), xorriso, mtools, dosfstools, gcc, mingw-w64 e le librerie di sviluppo di X11. I passaggi sono in [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
 
 ## Struttura
 
@@ -118,9 +83,14 @@ kernel/src/process.rs     processi, scheduler, chiamate di sistema
 kernel/src/programs.rs    programmi utente inclusi nell'immagine
 kernel/src/shell.rs       comandi del Terminale
 kernel/src/mouse.rs       driver del mouse PS/2
+kernel/src/usb.rs         mouse, tavolette e tastiere USB (UHCI, xHCI)
+kernel/src/ospite.rs      macchine virtuali: puntatore, appunti, schermo
+kernel/src/vbox.rs        VirtualBox: mouse, appunti, cartelle condivise, schermo
+kernel/src/vmware.rs      VMware: mouse, appunti, schermo
+kernel/src/schermo.rs     cambio di risoluzione dal vivo
 kernel/src/gfx.rs         grafica 2D: rettangoli, trasparenze, testo
-kernel/src/gui.rs         desktop: compositore, finestre, barra, Esplora, Impostazioni, Navigatore
-kernel/src/gui/             menu Orbita, Personalizza, Aggiorna ora
+kernel/src/gui.rs         desktop: compositore, finestre, barra, Esplora, Navigatore
+kernel/src/gui/             Orbita, Pannello di controllo, Store, dialoghi, Personalizza, Aggiorna ora
 kernel/src/lingua.rs      testi in italiano e inglese
 kernel/src/sfondi.rs      sfondi disegnati dal sistema
 kernel/src/ide.rs         driver IDE/ATA e ATAPI
@@ -135,6 +105,7 @@ kernel/src/aggiorna.rs    ricerca, firma e installazione degli aggiornamenti
 kernel/src/settings.rs    impostazioni salvate
 kernel/src/pci.rs         bus PCI
 kernel/src/e1000.rs       driver di rete Intel PRO/1000
+kernel/src/nic.rs         schede di rete: virtio, vmxnet3, PCnet, RTL8139, DEC 21140
 kernel/src/net.rs         stack TCP/IP (smoltcp): DHCP, DNS, TCP, ping
 kernel/src/random.rs      numeri casuali (ChaCha20)
 kernel/src/http.rs        client HTTP e HTTPS (rustls, certificati verificati)
@@ -142,6 +113,10 @@ kernel/src/html.rs        lettore HTML del Navigatore
 kernel/src/pic.rs         immagini PNG, JPEG e GIF
 kernel/src/smb.rs         computer e cartelle condivise della rete (SMB 2)
 kernel/src/pkg.rs         gestore pacchetti
+kernel/src/negozio.rs     Store
+kernel/src/guardia.rs     permessi, difesa dai ransomware, copie dei documenti
+kernel/src/utenti.rs      utenti e password
+kernel/src/comandi.rs     aiuto e completamento del Terminale
 kernel/src/smp.rs         avvio e coordinamento dei core
 kernel/src/ahci.rs        driver SATA
 kernel/src/nvme.rs        driver NVMe
@@ -149,15 +124,16 @@ kernel/src/scsi.rs        driver PVSCSI, LSI SAS e MegaRAID
 kernel/src/virtio.rs      dischi virtio
 kernel/src/audio.rs       schede audio HD Audio, AC97, Ensoniq
 kernel/src/syscall.rs     chiamate di sistema Linux (con signal, socket, pipe, tty, unix, proc)
-kernel/src/fs.rs          file visti dai programmi Linux: raccolta, modifiche, /dati, /rete
-kernel/src/image.rs       lettura della raccolta compressa di applicazioni
+kernel/src/fs.rs          file visti dai programmi Linux: strato, modifiche, /dati, /rete
+kernel/src/image.rs       lettura dello strato compresso per i programmi
 kernel/src/store.rs       salvataggio su disco dei file cambiati dalle applicazioni
 kernel/src/ponte.rs       collegamento tra le finestre X11 e il desktop
 kernel/src/launch.rs      avvio delle applicazioni e apertura dei file
 kernel/src/finestre.rs    finestre dei programmi Windows
 windows/                  il nostro livello Windows (DLL a 32 e 64 bit) e il Blocco note
-tools/linux/              come si prepara la raccolta (LEGGIMI.md)
-tools/mkapp.py            comprime la raccolta in applicazioni.img
+tools/linux/              lo strato per i programmi e gli script dello Store (LEGGIMI.md)
+tools/mac/                caricatore dei programmi Mac da terminale
+tools/mkapp.py            comprime lo strato in applicazioni.img
 tools/mkaggiornamento.py  prepara un aggiornamento da firmare
 tools/firma/              programma Windows che crea le chiavi e firma
 tools/vulnerabilita.py    controllo quotidiano dei componenti (Actions)
@@ -172,8 +148,8 @@ limine.conf               menu di avvio
 
 ## Prossimi passi
 
-Permessi per ogni applicazione, avviso sui programmi non firmati, sandbox di Firefox, più programmi Windows senza Wine, driver USB, NTFS ed ext4.
+Versione 0.9: app Android con F-Droid, driver per computer veri, installazione su Mac Intel.
 
 ## Licenze
 
-Universal OS: MIT oppure Apache 2.0, a scelta. Limine: BSD-2-Clause. Carattere Inter: SIL Open Font License 1.1. Le applicazioni incluse mantengono le proprie licenze: Firefox e LibreOffice MPL 2.0, Wine LGPL 2.1, VLC e qpdfview GPL 2, più i pacchetti di Ubuntu (`/usr/share/doc/*/copyright`).
+Il codice di Universal OS è sotto la licenza di studio e prova in [LICENZA.txt](LICENZA.txt): gratuito, non vendibile, senza garanzia. Limine, il carattere Inter e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.

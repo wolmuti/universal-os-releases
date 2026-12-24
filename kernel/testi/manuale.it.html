@@ -28,8 +28,15 @@
 <ul>
 <li>tipo: altro sistema a 64 bit; memoria: 4 GB; processori: 2 o più;</li>
 <li>disco: almeno 16 GB se vuoi installare programmi grandi come LibreOffice; vanno bene NVMe, SATA, IDE e, in VMware, SCSI "Paravirtualized" o "LSI Logic SAS";</li>
-<li>rete: Intel PRO/1000 (e1000) in NAT;</li>
-<li>in VirtualBox: puntatore "Mouse PS/2" e audio "Intel HD Audio".</li>
+<li>rete: quella proposta dal programma, in NAT; il sistema conosce Intel PRO/1000, virtio, VMware vmxnet3, AMD PCnet, Realtek 8139 e la "scheda di rete legacy" di Hyper-V;</li>
+<li>audio: "Intel HD Audio".</li>
+</ul>
+<h3>Che cosa cambia in ogni programma di virtualizzazione</h3>
+<ul>
+<li><b>VirtualBox</b> (dalla 6.1): il mouse è preciso ed entra ed esce dalla finestra senza clic, lo schermo segue la finestra. Per copiare e incollare con il tuo computer scegli Dispositivi, Appunti condivisi, Bidirezionale. Le <b>cartelle condivise</b> di VirtualBox compaiono in <code>/condivise</code>. Non servono le Guest Additions.</li>
+<li><b>VMware</b>: mouse preciso, schermo che segue la finestra e testo copiato. Per i file usa le cartelle di rete, voce Rete di Esplora.</li>
+<li><b>Proxmox, KVM e QEMU</b>: mouse preciso con la tavoletta USB, che è già accesa; dischi e rete virtio. Il copia e incolla con il tuo computer manca.</li>
+<li><b>Hyper-V</b>: crea una macchina di <b>prima generazione</b> con la "scheda di rete legacy". La seconda generazione non funziona ancora.</li>
 </ul>
 <p>Per installare:</p>
 <ol>
@@ -38,6 +45,9 @@
 <li>premi <b>Accetto, installa</b>;</li>
 <li>alla fine togli il CD e riavvia.</li>
 </ol>
+<h3>Hai già Universal OS 0.7 o precedente</h3>
+<p>Avvia dal CD della versione nuova, apri <b>Pannello di controllo</b>, voce <b>Dischi</b>, e premi <b>Aggiorna il sistema sul disco</b>. Documenti, impostazioni e utenti restano. I programmi Linux che prima erano inclusi si riprendono dallo Store, con le loro impostazioni. La versione vecchia resta nel menu di avvio. Prima fai comunque una copia di ciò che conta.</p>
+<p>Sul disco della 0.7 lo spazio per i programmi è più piccolo: se vuoi installarne molti, conviene copiare altrove i documenti e installare da capo.</p>
 <p>Il disco viene diviso in quattro parti: l'avvio con due copie del sistema, i file del sistema e dei programmi, i tuoi <b>Dati</b> (leggibili anche da Windows, Linux e Mac) e due copie dello strato per i programmi.</p>
 <p>Spegni sempre da Orbita o dal Pannello: i file cambiati dai programmi vengono scritti sul disco a intervalli e allo spegnimento.</p>
 
@@ -47,6 +57,7 @@
 <li>Scrivi subito per cercare un programma, un file o un comando.</li>
 <li>In basso trovi Aggiorna ora, Personalizza, Pannello, Feedback, Esci, Riavvia e Spegni.</li>
 <li>I pallini nel titolo di una finestra: giallo la riduce, verde la ingrandisce, rosso la chiude.</li>
+<li><b>Ctrl+C</b> e <b>Ctrl+V</b> copiano e incollano il testo tra programmi Windows, programmi Linux e desktop. Nel Terminale Ctrl+V incolla la prima riga e non preme Invio al posto tuo; <code>appunti</code> mostra il testo copiato.</li>
 <li><b>Alt+Tab</b> passa da una finestra all'altra, <b>Alt+F4</b> chiude quella attiva.</li>
 <li>In alto a destra ci sono la rete e l'ora: un clic sulla rete apre le sue impostazioni.</li>
 <li><b>Personalizza</b> cambia sfondo, colore e posizione della barra. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
@@ -161,6 +172,7 @@
 <li>Cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet.</li>
 <li>Accetta solo file con la firma giusta e più nuovi. Nulla si installa senza il tuo sì.</li>
 <li>La versione precedente resta sul disco: da lì si può tornare indietro.</li>
+<li>Con il CD di una versione nuova puoi anche avviare da lì e premere <b>Aggiorna il sistema sul disco</b>, nella voce Dischi del Pannello.</li>
 </ul>
 
 <h2 id="terminale">12. Il Terminale</h2>
@@ -188,8 +200,9 @@
 
 <h2 id="problemi">14. Se qualcosa non va</h2>
 <ul>
-<li><b>Il mouse non si muove</b>: in VirtualBox scegli "Mouse PS/2"; in VMware fai clic dentro la finestra.</li>
-<li><b>Niente rete</b>: scegli la scheda Intel PRO/1000 (e1000) e controlla che il cavo virtuale sia collegato.</li>
+<li><b>Il mouse è lento o non si muove</b>: fai clic dentro la finestra. In Informazioni, "Macchina virtuale" dice quale programma il sistema ha riconosciuto.</li>
+<li><b>Parte solo in modalità testo</b>: il messaggio sullo schermo dice il motivo. Di solito basta dare più memoria alla scheda video della macchina virtuale.</li>
+<li><b>Niente rete</b>: scegli la scheda Intel PRO/1000 (e1000), in Hyper-V la scheda legacy, e controlla che il cavo virtuale sia collegato.</li>
 <li><b>Niente audio</b>: scegli Intel HD Audio; in VMware aggiungi al file .vmx la riga <code>sound.virtualDev = "hdaudio"</code>.</li>
 <li><b>Lo Store si ferma</b>: controlla la rete e riprova, riprende da dove era arrivato. I dettagli sono in <code>/var/log/negozio.txt</code>.</li>
 <li><b>Un programma non risponde</b>: apri Processi da Orbita e chiudilo.</li>
@@ -199,12 +212,14 @@
 
 <h2 id="limiti">15. Che cosa manca</h2>
 <ul>
-<li>Wi-Fi, Bluetooth e USB: mancano i driver.</li>
+<li>Wi-Fi e Bluetooth: mancano i driver.</li>
+<li>USB: funzionano mouse, tavolette e tastiere collegati direttamente, non chiavette, stampanti o hub.</li>
+<li>Hyper-V di seconda generazione e driver per molti computer veri.</li>
 <li>Grafica 3D: giochi e programmi 3D non funzionano.</li>
 <li>App Mac con finestre e app Android.</li>
 <li>Molti programmi Windows, anche con Wine.</li>
 <li>Avvio con Secure Boot, stampa, webcam e microfono.</li>
-<li>Il sistema è stato provato in macchina virtuale, non su computer veri.</li>
+<li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri non è stato provato.</li>
 </ul>
 
 <h2 id="licenze">16. Licenze e responsabilità</h2>

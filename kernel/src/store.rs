@@ -18,6 +18,8 @@ use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 const MAGIC: &[u8; 8] = b"OSUALB01";
+/// Su quale base poggiano le modifiche salvate (manca nei dischi della 0.7).
+const BASE: &str = "/linux/base";
 const EVERY: u64 = 15_000;
 
 struct State {
@@ -181,6 +183,13 @@ pub fn load() {
     if let Some(m) = st.ids.last() {
         fs::NodeIn::bump_store(*m);
     }
+    // Fino alla 0.7 i programmi stavano in una raccolta di Universal OS: di quella restano solo i
+    // file degli utenti, perche' il resto cambiava pezzi che ora non ci sono piu'.
+    let old = sys_read(BASE).is_none();
+    if old {
+        let _ = vfs::with(|v| v.system.as_mut().map(|s| s.mkdir("/linux", ROOT_CRED, 0o700)));
+        let _ = sys_write(BASE, b"store\n");
+    }
     let Some((seq, d)) = best else { return };
     st.seq = seq;
     let mut r = In(&d[16..d.len() - 8]);
@@ -188,7 +197,11 @@ pub fn load() {
     let mut count = 0;
     while let Some(k) = r.b() {
         let Some(p) = r.s() else { break };
+        let keep = !old || p == "/home" || p.starts_with("/home/");
         let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
+        if k == b'R' && !keep {
+            continue;
+        }
         if k == b'R' {
             if let Some(parent) = fs::lookup(if dir.is_empty() { "/" } else { dir }) {
                 if let Some(m) = parent.entries() {
@@ -201,6 +214,12 @@ pub fn load() {
         }
         let (Some(a), Some(b), Some(t)) = (r.n(), r.n(), r.n()) else { break };
         let id = (b >> 32) as u32;
+        if !keep {
+            if k == b'L' {
+                r.s();
+            }
+            continue;
+        }
         let node = match k {
             b'D' => {
                 if p.is_empty() {

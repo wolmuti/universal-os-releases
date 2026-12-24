@@ -9,6 +9,9 @@
 //! Aggiornamento (aggiorna.rs): il kernel nuovo va nello slot non in uso, limine.conf punta
 //! al nuovo slot e il vecchio resta nel menu come "versione precedente". Sistema e dati
 //! non vengono toccati, quindi non serve reinstallare.
+//!
+//! Lo stesso si puo' fare partendo dal CD di una versione nuova: i file restano. Vale anche per
+//! la 0.7, che dal proprio Aggiorna ora accetta solo aggiornamenti firmati.
 
 use crate::block::{self, BlockDev, Partition};
 use crate::exfat::{self, ExFat};
@@ -35,6 +38,8 @@ pub enum Step {
     FormatData,
     /// Copia delle applicazioni nella prima meta' della quarta partizione.
     Apps { done: u64, total: u64 },
+    /// Dal CD: sistema nuovo nello slot libero di un disco gia' installato.
+    Upgrade,
     Done,
     Failed(String),
 }
@@ -44,9 +49,11 @@ pub struct Installer {
     disk: Option<Drive>,
     image: Option<crate::iso9660::Entry>,
     apps: Option<crate::iso9660::Entry>,
+    /// Aggiornamento dal CD: in quale meta' vanno le applicazioni.
+    half: Option<u64>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, image: None, apps: None, half: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -75,8 +82,60 @@ fn cd_apps() -> Option<crate::iso9660::Entry> {
     vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/applicazioni.img")))
 }
 
+/// Il sistema gia' installato sul disco, se siamo partiti dal CD: disco e versione.
+pub fn installed_version() -> Option<(Drive, String)> {
+    if vfs::with(|v| v.installed) {
+        return None;
+    }
+    let d = our_disk()?;
+    let s = read_slots_of(&d)?;
+    let v = String::from(s.version(s.active));
+    Some((d, v))
+}
+
+/// Aggiorna dal CD il sistema installato: documenti, impostazioni e versione vecchia restano.
+pub fn start_upgrade() {
+    let mut ins = INSTALLER.lock();
+    let r = (|| {
+        let (d, _) = installed_version().ok_or("nessun Universal OS su questo disco")?;
+        let s = read_slots_of(&d).ok_or("slots.txt mancante")?;
+        let apps = cd_apps().ok_or("il CD di installazione non e' inserito")?;
+        let p = block::read_mbr(&d).ok_or("MBR illeggibile")?[3];
+        if (apps.size as u64).div_ceil(512) > p.count / 2 {
+            return Err("sul disco manca il posto per lo strato dei programmi: serve reinstallare");
+        }
+        let used = if s.active == 'a' { s.app_a } else { s.app_b };
+        Ok((d, apps, 1 - used.unwrap_or(0)))
+    })();
+    match r {
+        Ok((d, apps, half)) => {
+            ins.step = Step::Apps { done: 0, total: apps.size as u64 };
+            (ins.disk, ins.apps, ins.half) = (Some(d), Some(apps), Some(half));
+        }
+        Err(e) => ins.step = Step::Failed(e.into()),
+    }
+}
+
+/// L'ultimo passo dell'aggiornamento dal CD: kernel nello slot libero, poi il menu di avvio.
+fn upgrade_kernel(disk: &Drive, half: u64) -> Result<(), &'static str> {
+    let data = vfs::with(|v| v.read("/cd/boot/kernel"))?;
+    let mut s = read_slots_of(disk).ok_or("slots.txt mancante")?;
+    let slot = other(s.active);
+    let fat = boot_of(disk).ok_or("partizione di avvio assente")?;
+    let f = fat.find(if slot == 'a' { "/kernel-a" } else { "/kernel-b" }).ok_or("slot mancante")?;
+    fat.overwrite(&f, &data)?;
+    if !fat.read_file(&f)?.starts_with(&data) {
+        return Err("il disco non ha scritto bene il sistema nuovo");
+    }
+    *s.version_mut(slot) = VERSION.into();
+    *s.half_mut(slot) = Some(half);
+    s.active = slot;
+    write_config(&fat, &s)
+}
+
 pub fn start() {
     let mut ins = INSTALLER.lock();
+    ins.half = None;
     match can_install() {
         Ok(d) => {
             let img = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")));
@@ -183,7 +242,7 @@ pub fn tick() -> bool {
             }
             Step::Apps { done, total } => {
                 let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
-                let start = p.start;
+                let start = p.start + ins.half.unwrap_or(0) * (p.count / 2);
                 if total.div_ceil(512) > p.count / 2 {
                     return Err("la partizione delle applicazioni e' troppo piccola");
                 }
@@ -205,9 +264,16 @@ pub fn tick() -> bool {
                     return Ok(Step::Apps { done: done + n, total });
                 }
                 copy(0, HEAD.min(total))?;
+                if ins.half.is_some() {
+                    return Ok(Step::Upgrade);
+                }
                 let mut s = read_slots_of(&disk).ok_or("slots.txt mancante")?;
                 (s.app_a, s.app_b) = (Some(0), Some(0));
                 write_config_of(&disk, &s)?;
+                Ok(Step::Done)
+            }
+            Step::Upgrade => {
+                upgrade_kernel(&disk, ins.half.ok_or("disco assente")?)?;
                 Ok(Step::Done)
             }
             s => Ok(s),
@@ -229,7 +295,8 @@ pub fn progress_text() -> Option<(String, u32)> {
         Step::Partitioning => Some((say("Creo le partizioni", "Creating the partitions"), 12)),
         Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
         Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
-        Step::Apps { done, total } => Some((tf!("Copio le applicazioni: {} MB su {}", "Copying the applications: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
         Step::Done => Some((say("Fatto: togli il CD e riavvia", "Done: remove the CD and restart"), 100)),
         Step::Failed(e) => Some((tf!("Installazione non riuscita: {}", "Installation failed: {}", err(e)), 0)),
     }

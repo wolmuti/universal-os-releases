@@ -569,8 +569,14 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
         let bw = button(c, hits, x, y, t("Accetto, installa", "I accept, install"), Action::InstallYes, true);
         button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
     } else {
+        if let Some((_, v)) = install::installed_version() {
+            y = sentence(c, hits, x, y, maxw, &[(&tf!("Sul disco c'è già Universal OS {}. Puoi portarlo alla {} tenendo documenti, impostazioni e utenti. I programmi Linux si riprendono poi dallo Store; la versione vecchia resta nel menu di avvio.", "Universal OS {} is already on the disk. You can bring it to {} and keep documents, settings and users. Linux programs then come from the Store; the old version stays in the boot menu.", v, install::VERSION), None)], C_TEXT);
+            button(c, hits, x, y, t("Aggiorna il sistema sul disco", "Update the system on the disk"), Action::UpgradeDisk, true);
+            y += 44;
+            y = sentence(c, hits, x, y, maxw, &[(t("Oppure cancella tutto e installa da capo:", "Or erase everything and install from scratch:"), None)], C_DIM);
+        }
         y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT);
-        button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, true);
+        button(c, hits, x, y, t("Installa Universal OS", "Install Universal OS"), Action::InstallAsk, install::installed_version().is_none());
     }
 }
 

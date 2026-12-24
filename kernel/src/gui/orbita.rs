@@ -363,7 +363,16 @@ impl Gui {
     }
 
     pub(super) fn run_item(&mut self, r: Run, name: &str) {
-        self.close_orbita();
+        // Il fuoco si decide alla fine: se passasse un attimo dal programma sotto, quello si
+        // riporterebbe davanti alla finestra appena scelta.
+        let i = self.index_of(Kind::Orbita);
+        self.windows[i].visible = false;
+        DIRTY.store(true, Ordering::Release);
+        self.run_shown(r, name);
+        self.sync_focus();
+    }
+
+    fn run_shown(&mut self, r: Run, name: &str) {
         match r {
             Run::Window(k) => self.show(k),
             Run::App(i) => {

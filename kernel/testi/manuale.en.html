@@ -28,8 +28,15 @@
 <ul>
 <li>type: other 64-bit system; memory: 4 GB; processors: 2 or more;</li>
 <li>disk: at least 16 GB if you want large programs such as LibreOffice; NVMe, SATA, IDE and, in VMware, "Paravirtualized" or "LSI Logic SAS" SCSI all work;</li>
-<li>network: Intel PRO/1000 (e1000) with NAT;</li>
-<li>in VirtualBox: "PS/2 Mouse" pointing device and "Intel HD Audio" sound.</li>
+<li>network: the card the program proposes, with NAT; the system knows Intel PRO/1000, virtio, VMware vmxnet3, AMD PCnet, Realtek 8139 and the "legacy network adapter" of Hyper-V;</li>
+<li>sound: "Intel HD Audio".</li>
+</ul>
+<h3>What changes in each virtualization program</h3>
+<ul>
+<li><b>VirtualBox</b> (6.1 or later): the mouse is precise and moves in and out of the window without a click, and the screen follows the window. To copy and paste with your computer choose Devices, Shared Clipboard, Bidirectional. VirtualBox <b>shared folders</b> appear in <code>/condivise</code>. Guest Additions are not needed.</li>
+<li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Explorer.</li>
+<li><b>Proxmox, KVM and QEMU</b>: precise mouse with the USB tablet, which is on by default; virtio disks and network. Copy and paste with your computer is missing.</li>
+<li><b>Hyper-V</b>: create a <b>generation 1</b> machine with the "legacy network adapter". Generation 2 does not work yet.</li>
 </ul>
 <p>To install:</p>
 <ol>
@@ -38,6 +45,9 @@
 <li>press the button to accept and install;</li>
 <li>at the end remove the CD and restart.</li>
 </ol>
+<h3>You already have Universal OS 0.7 or earlier</h3>
+<p>Start from the CD of the new version, open the <b>Control panel</b>, <b>Disks</b> section, and press <b>Update the system on the disk</b>. Documents, settings and users stay. The Linux programs that used to be included come back from the Store, with their settings. The old version stays in the boot menu. Make a copy of what matters first anyway.</p>
+<p>On a 0.7 disk the space for programs is smaller: to install many of them, it is better to copy your documents elsewhere and install from scratch.</p>
 <p>The disk is split into four parts: the boot part with two copies of the system, the system and program files, your <b>Data</b> (also readable by Windows, Linux and Mac) and two copies of the layer for programs.</p>
 <p>Always shut down from Orbit or the Control panel: files changed by programs are written to the disk at intervals and at shutdown.</p>
 
@@ -47,6 +57,7 @@
 <li>Just type to search for a program, a file or a command.</li>
 <li>At the bottom you find Update now, Customise, Control panel, Feedback, Sign out, Restart and Shut down.</li>
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
+<li><b>Ctrl+C</b> and <b>Ctrl+V</b> copy and paste text between Windows programs, Linux programs and the desktop. In the Terminal Ctrl+V pastes the first line and does not press Enter for you; <code>clipboard</code> shows the copied text.</li>
 <li><b>Alt+Tab</b> moves between windows, <b>Alt+F4</b> closes the active one.</li>
 <li>At the top right are network and time: a click on the network opens its settings.</li>
 <li><b>Customise</b> changes wallpaper, colour and bar position. In Explorer, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
@@ -161,6 +172,7 @@
 <li>It looks on the CD, in Data, in Downloads, in network folders and on the Internet.</li>
 <li>It accepts only newer files with the right signature. Nothing is installed without your yes.</li>
 <li>The previous version stays on the disk: you can go back to it from there.</li>
+<li>With the CD of a new version you can also start from it and press <b>Update the system on the disk</b>, in the Disks section of the panel.</li>
 </ul>
 
 <h2 id="terminale">12. The Terminal</h2>
@@ -188,8 +200,9 @@
 
 <h2 id="problemi">14. If something goes wrong</h2>
 <ul>
-<li><b>The mouse does not move</b>: in VirtualBox choose "PS/2 Mouse"; in VMware click inside the window.</li>
-<li><b>No network</b>: choose the Intel PRO/1000 (e1000) card and check that the virtual cable is connected.</li>
+<li><b>The mouse is slow or does not move</b>: click inside the window. In About, "Virtual machine" tells which program the system recognised.</li>
+<li><b>It starts in text mode only</b>: the message on the screen tells why. Usually it is enough to give more memory to the video card of the virtual machine.</li>
+<li><b>No network</b>: choose the Intel PRO/1000 (e1000) card, in Hyper-V the legacy one, and check that the virtual cable is connected.</li>
 <li><b>No sound</b>: choose Intel HD Audio; in VMware add the line <code>sound.virtualDev = "hdaudio"</code> to the .vmx file.</li>
 <li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
 <li><b>A program does not respond</b>: open Processes from Orbit and close it.</li>
@@ -199,12 +212,14 @@
 
 <h2 id="limiti">15. What is missing</h2>
 <ul>
-<li>Wi-Fi, Bluetooth and USB: the drivers are missing.</li>
+<li>Wi-Fi and Bluetooth: the drivers are missing.</li>
+<li>USB: mice, tablets and keyboards connected directly work; sticks, printers and hubs do not.</li>
+<li>Hyper-V generation 2 and drivers for many real computers.</li>
 <li>3D graphics: 3D games and programs do not work.</li>
 <li>Mac apps with windows and Android apps.</li>
 <li>Many Windows programs, even with Wine.</li>
 <li>Secure Boot, printing, webcam and microphone.</li>
-<li>The system was tested in a virtual machine, not on real computers.</li>
+<li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. It was not tested on real computers.</li>
 </ul>
 
 <h2 id="licenze">16. Licences and responsibility</h2>

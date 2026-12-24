@@ -237,15 +237,31 @@ const ALIASES: [(&str, &str); 12] = [
     ("?", "aiuto"), ("dir", "ls"), ("vai", "cd"), ("dove", "pwd"), ("leggi", "cat"), ("cp", "copia"), ("mv", "rinomina"), ("ren", "rinomina"),
     ("cls", "pulisci"), ("processes", "ps"), ("guida", "manuale"), ("guide", "manuale"),
 ];
-const WORDS_EN: [(&str, &str, &str); 21] = [
+const WORDS_EN: [(&str, &str, &str); 22] = [
     ("ripristina", "all", "tutti"),
     ("store", "search", "cerca"), ("store", "install", "installa"), ("store", "remove", "togli"), ("store", "update", "aggiorna"), ("store", "components", "componenti"),
     ("rete", "search", "cerca"), ("rete", "add", "aggiungi"), ("rete", "login", "accedi"),
     ("pacchetti", "list", "elenco"), ("pacchetti", "install", "installa"), ("pacchetti", "remove", "rimuovi"), ("pacchetti", "installed", "installati"),
     ("pacchetti", "source", "sorgente"), ("pacchetti", "sources", "sorgenti"),
     ("aggiorna", "search", "cerca"), ("aggiorna", "install", "installa"), ("aggiorna", "back", "indietro"), ("aggiorna", "app-back", "app-indietro"),
-    ("aggiorna", "key", "chiave"), ("installa", "confirm", "conferma"),
+    ("aggiorna", "key", "chiave"), ("installa", "confirm", "conferma"), ("installa", "update", "aggiorna"),
 ];
+
+fn install_progress() {
+    let mut last = String::new();
+    while crate::install::tick() {
+        if let Some((t, p)) = crate::install::progress_text() {
+            let line = alloc::format!("  {} ({}%)", t, p);
+            if line != last {
+                kprintln!("{}", line);
+                last = line;
+            }
+        }
+    }
+    if let Some((t, _)) = crate::install::progress_text() {
+        kprintln!("{}", t);
+    }
+}
 
 fn execute(cmd: &str, info: &BootInfo) {
     let (name, arg) = match cmd.split_once(' ') {
@@ -469,28 +485,23 @@ fn execute(cmd: &str, info: &BootInfo) {
             }
         }
         "installa" => match crate::install::can_install() {
+            _ if arg == "aggiorna" => {
+                crate::install::start_upgrade();
+                install_progress();
+            }
             Err(e) => err(&e),
             Ok(d) if arg == "conferma" => {
                 say!("Installo su {} ({} MiB)...", "Installing on {} ({} MiB)...", d.model, d.sectors / 2048);
                 crate::install::start();
-                let mut last = String::new();
-                while crate::install::tick() {
-                    if let Some((t, p)) = crate::install::progress_text() {
-                        let line = alloc::format!("  {} ({}%)", t, p);
-                        if line != last {
-                            kprintln!("{}", line);
-                            last = line;
-                        }
-                    }
-                }
-                if let Some((t, _)) = crate::install::progress_text() {
-                    kprintln!("{}", t);
-                }
+                install_progress();
             }
             Ok(d) => {
                 set_color(WARN);
                 say!("Il disco {} ({} MiB) verrà cancellato del tutto.", "The disk {} ({} MiB) will be completely erased.", d.model, d.sectors / 2048);
                 set_color(FG);
+                if let Some((_, v)) = crate::install::installed_version() {
+                    say!("Sul disco c'è già Universal OS {}: 'installa aggiorna' lo porta alla {} tenendo documenti, impostazioni e utenti.", "Universal OS {} is already on the disk: 'install update' brings it to {} and keeps documents, settings and users.", v, crate::install::VERSION);
+                }
                 say!("È una versione beta, solo per studio e test, senza garanzia: scrivendo 'installa conferma' la accetti e procedi.", "This is a beta version, for study and testing only, without warranty: type 'install confirm' to accept and proceed.");
             }
         },
@@ -644,11 +655,7 @@ fn linux(cmd: &str) {
                 }
                 break;
             }
-            crate::net::poll();
-            crate::audio::tick();
-            crate::gui::poll();
-            crate::guardia::tick();
-            crate::process::relax();
+            pulse();
             }
         }
     }

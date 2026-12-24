@@ -723,13 +723,11 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         259 => mknod(fd, a[1], a[2] as u32),
         135 => ok,
         137 | 138 => {
-            if nr == 137 {
-                find(AT_FDCWD, &path(a[0])?, true)?;
-            } else {
-                file::get(fd)?;
-            }
+            let node = if nr == 137 { Some(find(AT_FDCWD, &path(a[0])?, true)?) } else { file::get(fd)?.node().cloned() };
+            let data = node.is_some_and(|n| n.path().starts_with("/dati"));
+            let (all, free) = space(data);
             let t = memory::total_pages() as u64;
-            put(a[1], [0xEF53u64, 4096, 8 << 20, 6 << 20, 6 << 20, 1 << 20, 1 << 19, t, 255, 4096, 0x20, 0, 0, 0, 0])?;
+            put(a[1], [0xEF53u64, 4096, all / 4096, free / 4096, free / 4096, 1 << 20, 1 << 19, t, 255, 4096, 0x20, 0, 0, 0, 0])?;
             ok
         }
         140 => Ok(20),
@@ -2693,4 +2691,18 @@ fn prctl(a: [u64; 6]) -> R {
         }
         _ => Err(EINVAL),
     }
+}
+
+/// Byte totali e liberi del posto in cui finiscono i file: Dati, la partizione di sistema o, dal CD, la memoria.
+fn space(data: bool) -> (u64, u64) {
+    let disk = crate::vfs::with(|v| {
+        if data {
+            v.data.as_ref().map(|d| (d.total_bytes(), d.free_bytes()))
+        } else if v.installed {
+            v.system.as_ref().and_then(|s| s.usage().ok()).map(|(all, used)| (all, all - used))
+        } else {
+            None
+        }
+    });
+    disk.unwrap_or_else(|| (memory::total_pages() * 4096, memory::free_pages() * 4096))
 }
