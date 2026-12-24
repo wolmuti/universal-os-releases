@@ -751,7 +751,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         bx += button(c, hits, bx, 8, t("Elimina", "Delete"), Action::Delete, false) + 8;
         let chosen = st.selected.and_then(|i| st.entries.get(i));
         if chosen.is_some_and(|e| !e.is_dir && pic::is_image(&e.name)) {
-            button(c, hits, bx, 8, t("Usa come sfondo", "Use as wallpaper"), Action::SetWallpaper, true);
+            button(c, hits, bx, 8, t("Sfondo", "Wallpaper"), Action::SetWallpaper, true);
         } else if st.cwd.starts_with("/sistema") {
             button(c, hits, bx, 8, t("Privato", "Private"), Action::Private, false);
         }

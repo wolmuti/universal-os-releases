@@ -172,6 +172,19 @@ static void area(struct fin *f, int *x, int *y, int *w, int *h) {
     *x = sin + b; *y = alto + t; *w = sw - sin - 2 * b; *h = sh - alto - basso - t - b;
 }
 
+/* Riporta la finestra dentro lo spazio libero, con i pulsanti del titolo raggiungibili. */
+static void nello_schermo(struct fin *f) {
+    int ax, ay, aw, ah; area(f, &ax, &ay, &aw, &ah);
+    if (!(f->flag & F_FISSA)) {
+        if (f->ww > aw) f->ww = aw;
+        if (f->hh > ah) f->hh = ah;
+    }
+    if (f->x + f->ww > ax + aw) f->x = ax + aw - f->ww;
+    if (f->y + f->hh > ay + ah) f->y = ay + ah - f->hh;
+    if (f->x < ax) f->x = ax;
+    if (f->y < ay) f->y = ay;
+}
+
 static void ingrandisci(struct fin *f, int si, unsigned come) {
     int gia = f->flag & (F_MAX | F_SCHERMO_INTERO);
     if (si) {
@@ -218,10 +231,7 @@ static void nuova(Window w) {
             f->x = ax + (aw - f->ww) / 2 + (cascata % 6) * 28 - 60; f->y = ay + (ah - f->hh) / 3 + (cascata % 6) * 28 - 40; cascata++;
         }
     }
-    if (f->x + f->ww > ax + aw) f->x = ax + aw - f->ww;
-    if (f->y + f->hh > ay + ah) f->y = ay + ah - f->hh;
-    if (f->x < ax) f->x = ax;
-    if (f->y < ay) f->y = ay;
+    nello_schermo(f);
     /* Stato iniziale chiesto dal programma. */
     unsigned long n; unsigned char *st = prop(w, a_state, XA_ATOM, &n); int full = 0, max = 0;
     if (st) { for (unsigned long i = 0; i < n; i++) { full |= ((Atom *)st)[i] == s_full; max |= ((Atom *)st)[i] == s_maxv; } XFree(st); }
@@ -300,8 +310,10 @@ static void da_x(XEvent *e) {
             if (!(f->flag & (F_MAX | F_SCHERMO_INTERO))) {
                 if (c->value_mask & CWX) f->x = c->x;
                 if (c->value_mask & CWY) f->y = c->y;
+                int prima_w = f->ww, prima_h = f->hh;
                 if (c->value_mask & CWWidth) f->ww = c->width;
                 if (c->value_mask & CWHeight) f->hh = c->height;
+                if (!(f->flag & F_SENZA_CORNICE) && (f->ww > prima_w || f->hh > prima_h)) nello_schermo(f);
                 int t = f->flag & F_SENZA_CORNICE ? 0 : TITOLO;
                 if (f->y < BARRA + t && !(f->flag & F_SENZA_CORNICE)) f->y = BARRA + t;
             }

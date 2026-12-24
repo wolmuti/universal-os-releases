@@ -113,6 +113,13 @@ fn path(a: u64) -> Result<String, i32> {
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
     })
 }
+/// Toglie le barre finali, lasciando "/" quando il percorso e' la radice.
+fn no_slash(p: &str) -> &str {
+    match p.trim_end_matches('/') {
+        "" if !p.is_empty() => "/",
+        t => t,
+    }
+}
 fn base(fd: i32, p: &str) -> Result<Arc<Node>, i32> {
     if p.starts_with('/') || fd == AT_FDCWD {
         return Ok(proc().cwd.clone());
@@ -1539,7 +1546,7 @@ fn getdents(fd: i32, a: u64, len: usize, new: bool) -> R {
 
 fn mkdir(fd: i32, pa: u64, mode: u32) -> R {
     let p = path(pa)?;
-    let w = fs::walk(&base(fd, &p)?, p.trim_end_matches('/').max("/"), false)?;
+    let w = fs::walk(&base(fd, &p)?, no_slash(&p), false)?;
     if w.node.is_some() {
         return Err(EEXIST);
     }
@@ -1573,7 +1580,7 @@ fn mknod(fd: i32, pa: u64, mode: u32) -> R {
 
 fn unlink(fd: i32, pa: u64, dir: bool) -> R {
     let p = path(pa)?;
-    let w = fs::walk(&base(fd, &p)?, p.trim_end_matches('/').max("/"), false)?;
+    let w = fs::walk(&base(fd, &p)?, no_slash(&p), false)?;
     let n = w.node.ok_or(ENOENT)?;
     if !fs::may(&w.parent, proc().uid, 3) || w.parent.i.g().mode & 0o1000 != 0 && proc().uid != 0 && n.i.g().uid != proc().uid {
         return Err(EACCES);

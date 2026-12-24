@@ -410,5 +410,5 @@ pub fn title(k: Kind) -> String {
 }
 
 pub fn count_text(n: usize) -> String {
-    tf!("{} elementi. Doppio clic per aprire.", "{} items. Double-click to open.", n)
+    tf!("Elementi: {}. Doppio clic per aprire.", "Items: {}. Double-click to open.", n)
 }

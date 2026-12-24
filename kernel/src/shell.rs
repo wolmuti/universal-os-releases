@@ -457,9 +457,9 @@ fn linux(cmd: &str) {
 }
 
 fn ps() {
-    kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", "PID", "NOME", "STATO", "THREAD", "CPU ms", "MEM KiB");
+    kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", "PID", t("NOME", "NAME"), t("STATO", "STATE"), "THREAD", "CPU ms", "MEM KiB");
     for p in crate::process::list() {
-        kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", p.pid, p.name.chars().take(16).collect::<String>(), p.state, p.threads, p.cpu_ms, p.mem_kb);
+        kprintln!("  {:>5}  {:<16} {:<14} {:>6} {:>8} {:>8}", p.pid, p.name.chars().take(16).collect::<String>(), crate::lingua::err(p.state), p.threads, p.cpu_ms, p.mem_kb);
     }
     say!("  Cambi di contesto totali: {}", "  Total context switches: {}", crate::process::SWITCHES.load(core::sync::atomic::Ordering::Relaxed));
 }

@@ -232,6 +232,7 @@ const ERRORS: &[(&str, &str)] = &[
     ("prova a leggere la memoria del kernel", "tries to read kernel memory"),
     ("in esecuzione", "running"),
     ("in attesa", "waiting"),
+    ("dorme", "sleeping"),
     ("pronto", "ready"),
     ("terminato", "ended"),
     ("fermato", "stopped"),

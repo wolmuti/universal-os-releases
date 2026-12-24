@@ -578,8 +578,11 @@ impl Node {
                 }
                 _ => Err("non supportato"),
             };
-            if r.is_err() {
+            if let Err(e) = r {
                 self.entries().unwrap().remove(name);
+                if e.contains("spazio") {
+                    return Err(ENOSPC);
+                }
                 return Err(if matches!(i.kind, Kind::Dir(_) | Kind::File) { EACCES } else { EPERM });
             }
         } else {
