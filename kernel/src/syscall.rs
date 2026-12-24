@@ -795,6 +795,8 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         }
         186 => Ok(current().tid as u64),
         187 | 221 => ok,
+        // Le etichette di sicurezza di Android si accettano e si ignorano: qui i permessi li decide altro.
+        188..=190 if android_root() && path(a[1])?.starts_with("security.") => ok,
         188..=190 => Err(EOPNOTSUPP),
         191..=193 => Err(ENODATA),
         194..=196 => ok,
@@ -1036,6 +1038,13 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             drop(dead);
             ok
         }
+        165 | 166 if android_root() => {
+            let s = |x: u64| if x == 0 { String::new() } else { path(x).map(|s| s.into()).unwrap_or_default() };
+            let (from, to): (String, String) = if nr == 165 { (s(a[0]), s(a[1])) } else { (s(a[0]), String::new()) };
+            crate::serial_log(format_args!("[mount] {nr} '{from}' '{to}' {:#x}", a[3]));
+            ok
+        }
+        272 | 308 if android_root() => ok,
         101 | 155 | 161 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
             // Ogni numero sconosciuto viene segnalato una volta sola.
@@ -1313,6 +1322,10 @@ fn dev_of(n: &Node) -> u64 {
         _ if i.volatile => 0x16,
         _ => 0x801,
     }
+}
+/// L'amministratore dentro una radice propria: e' il caso di Android completo.
+fn android_root() -> bool {
+    proc().uid == 0 && proc().root.is_some()
 }
 fn rdev(k: &Kind) -> u64 {
     let (a, b) = match k {

@@ -324,6 +324,10 @@ impl File {
             FileKind::Node(node) => {
                 match &node.i.g().kind {
                     Kind::Dev(Dev::Full) => return Err(ENOSPC),
+                    Kind::Dev(Dev::Kmsg) => {
+                        crate::serial_log(format_args!("[kmsg] {}", String::from_utf8_lossy(&mm::read_vec(a, n.min(900))?).trim_end()));
+                        return Ok(n);
+                    }
                     Kind::Dev(Dev::Avviso) => {
                         crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
                         return Ok(n);
@@ -493,7 +497,7 @@ impl Epoll {
         Arc::new(Epoll { items: Bkl::new(BTreeMap::new()), q: WaitQueue::new() })
     }
     pub fn ctl(&self, op: i32, fd: i32, f: &Arc<File>, ev: u32, data: u64) -> Result<(), i32> {
-        if matches!(&f.kind, FileKind::Node(n) if !matches!(n.i.g().kind, Kind::Dev(_))) {
+        if matches!(&f.kind, FileKind::Node(n) if !f.path.ends_with("/mounts") && !matches!(n.i.g().kind, Kind::Dev(_) | Kind::ProcFile(_))) {
             return Err(EPERM);
         }
         let m = self.items.g();
