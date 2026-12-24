@@ -1026,6 +1026,9 @@ void *cocoa_trova(const char *n) {
     return dlsym(RTLD_DEFAULT, n);
 }
 
+// Il valore di una costante sconosciuta: il suo stesso nome.
+void *cocoa_nome(const char *n) { return [[NSString alloc] initWithUTF8String:n]; }
+
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
     [NSProcessInfo initializeWithArguments:argv count:argc environment:envp];

@@ -44,6 +44,7 @@ static char motivo[2][512];
 // La libreria per i programmi con finestre (cocoa.m), caricata solo se servono.
 static int vuole_cocoa;
 static void *(*c_trova)(const char *);
+static void *(*c_nome)(const char *);
 static void (*c_registra)(const struct cocoa_img *, int);
 
 int inglese(void) {
@@ -141,6 +142,33 @@ static void *esporta(struct img *m, const char *sym, int depth) {
     return 0;
 }
 
+// Un simbolo e' una funzione se il programma la chiama attraverso i suoi rimandi; il resto sono dati.
+static const char *nome_simbolo(struct img *m, u32 i);
+static int e_funzione(struct img *m, const char *sym) {
+    u32 *d = m->dysym;
+    if (!d || !m->syms) return 1;
+    const u32 *ind = (const u32 *)(m->file + d[14]); u8 *c = m->file + 32;
+    for (u32 i = 0; i < *(u32 *)(m->file + 16); i++, c += *(u32 *)(c + 4)) {
+        if (*(u32 *)c != 0x19) continue;
+        u8 *s = c + 72;
+        for (u32 k = 0; k < *(u32 *)(c + 64); k++, s += 80) {
+            u32 t = *(u32 *)(s + 64) & 0xFF, at = *(u32 *)(s + 68), step = t == 8 ? *(u32 *)(s + 72) : 8;
+            if ((t != 7 && t != 8) || !step) continue;
+            for (u64 j = 0; j < *(u64 *)(s + 40) / step && at + j < d[15]; j++) {
+                const char *n = nome_simbolo(m, ind[at + j]);
+                if (n && !strcmp(n, sym)) return 1;
+            }
+        }
+    }
+    return 0;
+}
+// Una costante che manca: quasi sempre e' il nome di qualcosa, quindi punta a una stringa con il suo nome.
+static void *cella(const char *n) {
+    void **p = calloc(1, 256);
+    if (c_nome && strncmp(n, "OBJC_", 5) && strncmp(n, "_NSConcrete", 11)) *p = c_nome(n);
+    return p;
+}
+
 static void *risolvi(struct img *m, long ord, const char *sym, int weak) {
     void *p = 0;
     if (ord >= 1 && ord <= m->ndep) p = m->dep[ord - 1] ? esporta(m->dep[ord - 1], sym, 0) : 0;
@@ -150,7 +178,7 @@ static void *risolvi(struct img *m, long ord, const char *sym, int weak) {
     if (!p && !weak) {
         if (nmanca++ < 60) snprintf(manca + strlen(manca), sizeof manca - strlen(manca), " %s", sym + (*sym == '_'));
         // I dati costanti (kCF..., nomi di classi) diventano una cella vuota, le funzioni un segnaposto.
-        p = !strncmp(sym, "_k", 2) || !strncmp(sym, "_OBJC_", 6) || !strncmp(sym, "__NSConcrete", 12) ? calloc(1, 256) : segnaposto(sym + (*sym == '_'));
+        p = !strncmp(sym, "_k", 2) || !strncmp(sym, "_OBJC_", 6) || !strncmp(sym, "__NSConcrete", 12) || (c_trova && !e_funzione(m, sym)) ? cella(sym + (*sym == '_')) : segnaposto(sym + (*sym == '_'));
     }
     return p;
 }
@@ -465,7 +493,7 @@ static int finestre(int argc, char **argv, char **envp, const char *exe) {
     for (int i = 1; dove[i] && !h; i++) h = dlopen(dove[i], RTLD_NOW | RTLD_GLOBAL);
     if (!h) { if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: %s\n", dlerror()); return 0; }
     int (*avvia)(int, char **, char **, const char *) = dlsym(h, "cocoa_avvia");
-    c_registra = dlsym(h, "cocoa_registra");
+    c_registra = dlsym(h, "cocoa_registra"); c_nome = dlsym(h, "cocoa_nome");
     avvia(argc, argv, envp, exe); c_trova = dlsym(h, "cocoa_trova");
     return 1;
 }
