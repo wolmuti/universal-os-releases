@@ -9,7 +9,7 @@ pub fn _print(args: Arguments) {
         if let Some(c) = crate::console::CONSOLE.lock().as_mut() {
             let _ = c.write_fmt(args);
         }
-        crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
+        crate::gui::TERM.store(true, core::sync::atomic::Ordering::Release);
     });
 }
 

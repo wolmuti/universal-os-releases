@@ -499,11 +499,11 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let r = SETTINGS.lock().resolution;
     let (w, h) = without_interrupts(|| *finestre::SCREEN.lock());
     y = fact(c, x, y, maxw, t("Risoluzione in uso", "Current resolution"), &format!("{w} x {h}")) + 6;
-    y = heading(c, x, y, t("Risoluzione all'avvio", "Resolution at startup"));
+    y = heading(c, x, y, t("Risoluzione", "Resolution"));
     let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
     let installed = vfs::with(|v| v.installed);
-    y = sentence(c, hits, x, y, maxw, &[(if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Dal CD si può scegliere solo dopo aver installato il sistema sul disco.", "From the CD this works only after installing the system on the disk.") }, None)], C_DIM) + 10;
+    y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Dal CD si può scegliere solo dopo aver installato il sistema sul disco.", "From the CD this works only after installing the system on the disk.") }, None)], C_DIM) + 10;
     y = heading(c, x, y, t("Aspetto", "Appearance"));
     y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT);
     button(c, hits, x, y, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), true);
@@ -830,6 +830,7 @@ impl Gui {
                     s.resolution = (s.resolution + if next { 1 } else { n - 1 }) % n;
                 }
                 self.save_settings();
+                self.jobs.resize = settings::RESOLUTIONS[SETTINGS.lock().resolution].split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 if let Some(s) = install::read_slots() {
                     if let Err(e) = install::write_boot_config(&s) {
                         self.panel.message = (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR);

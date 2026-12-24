@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define BARRA 28   /* barra superiore del desktop */
@@ -23,7 +24,7 @@
 
 enum { F_OVERRIDE = 1, F_SENZA_CORNICE = 2, F_SCHERMO_INTERO = 4, F_FISSA = 8, F_MAX = 16, F_AVVISO = 32 };
 enum { A_FINESTRA = 1, A_VIA, A_TITOLO, A_DANNO, A_ATTIVA, A_TRASCINA, A_PRONTO, A_CURSORE };
-enum { D_MOTO = 1, D_TASTO_MOUSE, D_TASTO, D_FUOCO, D_SPOSTA, D_CHIUDI, D_GEOMETRIA, D_TASTIERA, D_SOTTO };
+enum { D_MOTO = 1, D_TASTO_MOUSE, D_TASTO, D_FUOCO, D_SPOSTA, D_CHIUDI, D_GEOMETRIA, D_TASTIERA, D_SOTTO, D_SCHERMO };
 
 struct verso_kernel {
     uint32_t tipo, xid;
@@ -158,11 +159,16 @@ static void limiti(struct fin *f, int *w, int *h) {
 
 /* Spazio occupato dalle barre del desktop: cambia quando l'utente sposta la barra dei programmi. */
 static void barre(int *sinistra, int *alto, int *basso) {
-    char t[8];
+    char t[8]; int w, h;
     *sinistra = 0; *alto = BARRA; *basso = 62;
     FILE *f = fopen("/dev/ponte-schermo", "r");
     if (!f) return;
-    if (fscanf(f, "%*d %*d %7s %d %d %d", t, sinistra, alto, basso) != 4) { *sinistra = 0; *alto = BARRA; *basso = 62; }
+    if (fscanf(f, "%d %d %7s %d %d %d", &w, &h, t, sinistra, alto, basso) != 6) { *sinistra = 0; *alto = BARRA; *basso = 62; }
+    else {
+        /* Lo schermo di X puo' essere piu' grande di quello vero, che cambia con la finestra della macchina virtuale. */
+        sw = w < DisplayWidth(dpy, 0) ? w : DisplayWidth(dpy, 0);
+        sh = h < DisplayHeight(dpy, 0) ? h : DisplayHeight(dpy, 0);
+    }
     fclose(f);
 }
 
@@ -195,6 +201,25 @@ static void ingrandisci(struct fin *f, int si, unsigned come) {
     else if (f->flag & F_MAX) area(f, &f->x, &f->y, &f->ww, &f->hh);
     else if (gia) { f->x = f->ox; f->y = f->oy; f->ww = f->ow; f->hh = f->oh; }
     estensioni(f); stato(f); applica(f);
+}
+
+static void area_libera(void) {
+    int sin, alto, basso;
+    barre(&sin, &alto, &basso);
+    long wa[4] = {sin, alto, sw - sin, sh - alto - basso};
+    XChangeProperty(dpy, root, a_workarea, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)wa, 4);
+}
+
+/* Lo schermo o le barre sono cambiati: le finestre si adeguano. */
+static void schermo(void) {
+    area_libera();
+    for (struct fin *f = lista; f; f = f->succ) {
+        if (!f->mappata || f->flag & F_OVERRIDE) continue;
+        if (f->flag & F_SCHERMO_INTERO) { f->x = f->y = 0; f->ww = sw; f->hh = sh; }
+        else if (f->flag & F_MAX) area(f, &f->x, &f->y, &f->ww, &f->hh);
+        else nello_schermo(f);
+        applica(f);
+    }
 }
 
 static void leggi_stile(struct fin *f) {
@@ -280,6 +305,51 @@ static void fuoco(Window w) {
     XChangeProperty(dpy, root, a_active, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&attiva, 1);
 }
 
+/* ---------------- appunti ----------------
+ * Il testo copiato sta in un file comune ai programmi Linux, a quelli Windows e al desktop
+ * (che lo scambia con il computer ospite). Qui si collega alla selezione CLIPBOARD di X. */
+#define APPUNTI "/tmp/.osu-appunti"
+static Atom a_clip, a_targets, a_mio;
+static int fixes_ev;
+static char *copiato; static size_t ncopiato;
+static struct timespec visto; static off_t vista;
+
+static int nuovo_file(void) {
+    struct stat s;
+    if (stat(APPUNTI, &s) || (s.st_mtim.tv_sec == visto.tv_sec && s.st_mtim.tv_nsec == visto.tv_nsec && s.st_size == vista)) return 0;
+    visto = s.st_mtim; vista = s.st_size;
+    return 1;
+}
+static void dal_file(void) {
+    if (!nuovo_file() || vista <= 0 || vista > 4 << 20) return;
+    int f = open(APPUNTI, O_RDONLY); if (f < 0) return;
+    char *b = malloc(vista); ssize_t n = read(f, b, vista); close(f);
+    if (n <= 0 || ((size_t)n == ncopiato && !memcmp(b, copiato, n))) { free(b); return; }
+    free(copiato); copiato = b; ncopiato = n;
+    XSetSelectionOwner(dpy, a_clip, segnale, CurrentTime);
+}
+static void nel_file(void) {
+    Atom t; int fo; unsigned long n, resto; unsigned char *d = NULL;
+    if (XGetWindowProperty(dpy, segnale, a_mio, 0, 1 << 20, True, AnyPropertyType, &t, &fo, &n, &resto, &d) != Success || !d) return;
+    if (fo == 8 && n && (n != ncopiato || memcmp(d, copiato, n))) {
+        free(copiato); copiato = malloc(n); memcpy(copiato, d, n); ncopiato = n;
+        int f = open(APPUNTI, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (f >= 0) { if (write(f, d, n) < 0) {} close(f); nuovo_file(); }
+    }
+    XFree(d);
+}
+static void incolla(XSelectionRequestEvent *r) {
+    XEvent e = {0}; Atom p = r->property ? r->property : r->target;
+    e.xselection.type = SelectionNotify; e.xselection.requestor = r->requestor; e.xselection.selection = r->selection;
+    e.xselection.target = r->target; e.xselection.time = r->time; e.xselection.property = p;
+    Atom si[] = {a_targets, a_utf8, XA_STRING, at("text/plain;charset=utf-8"), at("text/plain")};
+    if (r->target == a_targets) XChangeProperty(dpy, r->requestor, p, XA_ATOM, 32, PropModeReplace, (unsigned char *)si, 5);
+    else if (copiato && (r->target == si[1] || r->target == si[2] || r->target == si[3] || r->target == si[4]))
+        XChangeProperty(dpy, r->requestor, p, r->target, 8, PropModeReplace, (unsigned char *)copiato, ncopiato);
+    else e.xselection.property = None;
+    XSendEvent(dpy, r->requestor, False, NoEventMask, &e);
+}
+
 static void da_x(XEvent *e) {
     struct fin *f;
     switch (e->type) {
@@ -349,7 +419,13 @@ static void da_x(XEvent *e) {
             if (write(kfd, &m, sizeof m) < 0) exit(1);
         }
         break;
+    case SelectionNotify: if (e->xselection.property == a_mio) nel_file(); break;
+    case SelectionRequest: incolla(&e->xselectionrequest); break;
     default:
+        if (fixes_ev && e->type == fixes_ev + XFixesSelectionNotify) {
+            XFixesSelectionNotifyEvent *s = (XFixesSelectionNotifyEvent *)e;
+            if (s->owner && s->owner != segnale) XConvertSelection(dpy, a_clip, a_utf8, a_mio, segnale, s->selection_timestamp);
+        }
         if (e->type == danno_ev + XDamageNotify) {
             XDamageNotifyEvent *d = (XDamageNotifyEvent *)e;
             struct verso_kernel m = {.tipo = A_DANNO, .x = d->area.x, .y = d->area.y, .w = d->area.width, .h = d->area.height};
@@ -374,6 +450,7 @@ static void dal(struct dal_kernel *k) {
         limiti(f, &f->ww, &f->hh); stato(f); applica(f);
         break;
     case D_CHIUDI: if (f) { if (ha_protocollo(f->w, a_delete)) messaggio(f->w, a_delete); else XKillClient(dpy, f->w); } break;
+    case D_SCHERMO: schermo(); break;
     case D_SOTTO: XLowerWindow(dpy, k->xid); break;
     case D_TASTIERA: if (system(k->a ? "setxkbmap -rules evdev -model pc105 us" : "setxkbmap -rules evdev -model pc105 it")) {} break;
     }
@@ -404,10 +481,7 @@ int main(void) {
     XChangeProperty(dpy, segnale, a_name, a_utf8, 8, PropModeReplace, (unsigned char *)"UniversalOS", 11);
     Atom sup[] = {a_state, a_name, a_type, a_active, a_clients, a_moveresize, a_extents, a_check, a_workarea, s_full, s_maxv, s_maxh, s_focused, s_modal, t_normal, t_dialog, t_menu, t_popup, t_dropdown, t_tooltip, t_splash, t_utility};
     XChangeProperty(dpy, root, a_supported, XA_ATOM, 32, PropModeReplace, (unsigned char *)sup, sizeof sup / sizeof *sup);
-    int sin, alto, basso;
-    barre(&sin, &alto, &basso);
-    long wa[4] = {sin, alto, sw - sin, sh - alto - basso};
-    XChangeProperty(dpy, root, a_workarea, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)wa, 4);
+    area_libera();
     long uno = 1, zero = 0;
     XChangeProperty(dpy, root, at("_NET_NUMBER_OF_DESKTOPS"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&uno, 1);
     XChangeProperty(dpy, root, at("_NET_CURRENT_DESKTOP"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&zero, 1);
@@ -415,6 +489,8 @@ int main(void) {
     XSelectInput(dpy, root, SubstructureRedirectMask | SubstructureNotifyMask | PropertyChangeMask);
     int err;
     if (XDamageQueryExtension(dpy, &danno_ev, &err)) XDamageCreate(dpy, root, XDamageReportNonEmpty);
+    a_clip = at("CLIPBOARD"); a_targets = at("TARGETS"); a_mio = at("OSU_APPUNTI");
+    if (XFixesQueryExtension(dpy, &fixes_ev, &err)) XFixesSelectSelectionInput(dpy, segnale, a_clip, XFixesSetSelectionOwnerNotifyMask);
     XTestGrabControl(dpy, True);
     XTestFakeMotionEvent(dpy, 0, 0, 0, CurrentTime);
     XSync(dpy, False);
@@ -423,8 +499,9 @@ int main(void) {
     struct pollfd p[2] = {{ConnectionNumber(dpy), POLLIN, 0}, {kfd, POLLIN, 0}};
     for (;;) {
         while (XPending(dpy)) { XEvent e; XNextEvent(dpy, &e); da_x(&e); }
+        dal_file();
         XFlush(dpy);
-        if (poll(p, 2, -1) < 0) continue;
+        if (poll(p, 2, 500) < 0) continue;
         if (p[1].revents & POLLIN) {
             struct dal_kernel b[32];
             int n = read(kfd, b, sizeof b);

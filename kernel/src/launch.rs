@@ -183,9 +183,10 @@ pub fn mount_apps() {
 pub fn set_screen(w: usize, h: usize) {
     let k = if crate::settings::SETTINGS.lock().keyboard == 0 { "it" } else { "us" };
     let (l, t, b) = crate::settings::bars();
+    let (mw, mh) = if crate::schermo::can_change() { (1920, 1200) } else { (w, h) };
     smp::with_bkl(|| {
         if fs::ready() {
-            fs::put_file("/dev/ponte-schermo", format!("{w} {h} {k} {l} {t} {b}\n").as_bytes(), 0o444);
+            fs::put_file("/dev/ponte-schermo", format!("{w} {h} {k} {l} {t} {b} {mw} {mh}\n").as_bytes(), 0o444);
         }
     });
 }

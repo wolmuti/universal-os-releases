@@ -26,7 +26,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use spin::Mutex;
 use x86_64::instructions::interrupts::without_interrupts;
 
-pub static DIRTY: AtomicBool = AtomicBool::new(true);
+pub static DIRTY: AtomicBool = AtomicBool::new(false);
+/// Il Terminale ha scritto qualcosa.
+pub static TERM: AtomicBool = AtomicBool::new(false);
 static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
 const TITLE: i32 = 30;
@@ -304,6 +306,7 @@ struct Jobs {
     programs: bool,
     copies: bool,
     report: bool,
+    resize: Option<(usize, usize)>,
 }
 
 pub struct Gui {
@@ -314,6 +317,8 @@ pub struct Gui {
     order: Vec<usize>,
     mx: i32,
     my: i32,
+    /// Movimento non ancora mostrato, in mezzi punti.
+    rest: (i32, i32),
     buttons: (bool, bool, bool),
     drag: Option<(usize, i32, i32)>,
     app_drag: Option<AppDrag>,
@@ -439,6 +444,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 10],
         mx: wi / 2,
         my: hi / 2,
+        rest: (0, 0),
         buttons: (false, false, false),
         drag: None,
         app_drag: None,
@@ -1148,6 +1154,14 @@ impl Gui {
             Some(d) => (d.0.min(r.0), d.1.min(r.1), d.2.max(r.2), d.3.max(r.3)),
             None => r,
         });
+    }
+
+    /// Da ridisegnare solo la finestra `k`, se si vede.
+    fn damage_window(&mut self, k: Kind) {
+        let w = &self.windows[self.index_of(k)];
+        if w.visible {
+            self.damage((w.x, w.y, w.x + w.w(), w.y + w.h()));
+        }
     }
 
     /// Posizione e opzioni di una finestra di /dev/finestra.
@@ -1952,8 +1966,15 @@ impl Gui {
     fn handle_mouse(&mut self, ev: mouse::Event) {
         let (w, h) = (self.fb.w as i32, self.fb.h as i32);
         let k = settings::SPEEDS[SETTINGS.lock().mouse_speed].2;
-        self.mx = (self.mx + ev.dx * k / 2).clamp(0, w - 1);
-        self.my = (self.my + ev.dy * k / 2).clamp(0, h - 1);
+        if let Some((x, y)) = ev.at {
+            (self.mx, self.my) = ((x as i32 * w) >> 16, (y as i32 * h) >> 16);
+        } else {
+            // Il resto della divisione si tiene per il prossimo movimento: anche un punto conta.
+            let (x, y) = (self.rest.0 + ev.dx * k, self.rest.1 + ev.dy * k);
+            self.rest = (x % 2, y % 2);
+            self.mx = (self.mx + x / 2).clamp(0, w - 1);
+            self.my = (self.my + y / 2).clamp(0, h - 1);
+        }
         let old = self.buttons;
         self.buttons = (ev.left, ev.middle, ev.right);
         let pressed = ev.left && !old.0;
@@ -2103,7 +2124,7 @@ impl Gui {
         }
         let Some(i) = over else {
             self.dismiss();
-            if let Some(d) = Self::desktop_icons().iter().find(|d| (d.0..d.0 + 84).contains(&self.mx) && (d.1..d.1 + 84).contains(&self.my)) {
+            if let Some(d) = self.desktop_icons().iter().find(|d| (d.0..d.0 + 84).contains(&self.mx) && (d.1..d.1 + 84).contains(&self.my)) {
                 self.act(Action::Page(d.3));
             }
             return;
@@ -2213,7 +2234,9 @@ impl Gui {
     fn draw_window(back: &mut Canvas, win: &Window, focused: bool) {
         let (x, y, w, h) = (win.x, win.y, win.w(), win.h());
         if win.frame() {
-            back.fill_alpha(x + 6, y + 8, w, h, 0, 70);
+            // L'ombra si vede solo a destra e in basso: sotto la finestra non serve.
+            back.fill_alpha(x + w - 8, y + 8, 14, h - 16, 0, 70);
+            back.fill_alpha(x + 6, y + h - 8, w, 16, 0, 70);
             back.round_rect(x, y, w, h, 8, C_BORDER);
             let tc = if focused { C_TITLE_ON } else { C_TITLE_OFF };
             back.round_rect(x + 1, y + 1, w - 2, TITLE, 7, tc);
@@ -2330,13 +2353,14 @@ impl Gui {
     }
 
     /// Le icone sul desktop: posizione e nome.
-    fn desktop_icons() -> [(i32, i32, &'static str, &'static str); 2] {
-        let (left, top, _) = settings::bars();
-        [(left + 20, top + 18, "Manuale", "about:manuale"), (left + 20, top + 110, "Manual", "about:manual")]
+    fn desktop_icons(&self) -> [(i32, i32, &'static str, &'static str); 2] {
+        // A destra: le finestre si aprono a sinistra e le coprirebbero.
+        let (x, top) = (self.fb.w as i32 - 104, settings::bars().1);
+        [(x, top + 18, "Manuale", "about:manuale"), (x, top + 110, "Manual", "about:manual")]
     }
 
     fn draw_desktop(&mut self) {
-        for (x, y, name, page) in Self::desktop_icons() {
+        for (x, y, name, page) in self.desktop_icons() {
             let over = self.window_at(self.mx, self.my).is_none() && self.mx >= x && self.mx < x + 84 && self.my >= y && self.my < y + 84;
             self.back.round_rect(x, y, 84, 84, 10, if over { C_TITLE_ON } else { C_TOP });
             self.back.circle((x + 42) * 4, (y + 32) * 4, 22 * 4, 0, settings::accent());
@@ -2536,7 +2560,17 @@ pub fn poll() {
         g.app_messages();
         g.window_messages();
         g.guard_questions();
-        while let Some(ev) = g.decoder.next() {
+        for p in crate::ospite::pointer() {
+            let (left, middle, right) = p.buttons.map(|b| (b & 1 != 0, b & 4 != 0, b & 2 != 0)).unwrap_or(g.buttons);
+            g.handle_mouse(mouse::Event { dx: 0, dy: 0, left, middle, right, wheel: p.wheel, at: Some((p.x, p.y)) });
+        }
+        while let Some(mut ev) = g.decoder.next() {
+            if crate::vmware::absolute() {
+                continue;
+            }
+            if crate::vbox::absolute() {
+                (ev.dx, ev.dy) = (0, 0);
+            }
             g.handle_mouse(ev);
         }
         g.sync_focus();
@@ -2547,11 +2581,14 @@ pub fn poll() {
         }
         if now / 1000 != g.last_second {
             g.last_second = now / 1000;
-            g.stale(Kind::Processes);
-            g.stale(Kind::Panel);
-            g.stale(Kind::Orbita);
-            g.stale(Kind::Login);
-            DIRTY.store(true, Ordering::Release);
+            g.damage((0, 0, g.fb.w as i32, TOPBAR));
+            for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Login] {
+                g.stale(k);
+                g.damage_window(k);
+            }
+        }
+        if TERM.swap(false, Ordering::AcqRel) {
+            g.damage_window(Kind::Terminal);
         }
         if now < g.last_render + 16 {
             return;
@@ -2608,6 +2645,46 @@ pub fn poll() {
     }
 }
 
+/// Cambia la dimensione dello schermo a desktop aperto, se la scheda video lo permette.
+pub fn resize(w: usize, h: usize) -> bool {
+    let (w, h) = crate::schermo::fit(w, h);
+    let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.w, g.fb.h)));
+    if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 12 {
+        return false;
+    }
+    let (mut back, mut wall) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE)));
+    let ok = without_interrupts(|| {
+        let mut guard = GUI.lock();
+        let Some(g) = guard.as_mut() else { return false };
+        let Some(m) = crate::schermo::set(w, h) else { return false };
+        g.fb = Fb { base: m.base, w, h, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
+        g.back = back.take().unwrap();
+        g.wallpaper = wall.take().unwrap();
+        let (left, top, bottom) = settings::bars();
+        let (wi, hi) = (w as i32, h as i32);
+        for win in g.windows.iter_mut().filter(|x| !x.is_app()) {
+            if win.kind == Kind::Login {
+                (win.cw, win.ch) = (wi, hi);
+                win.content = Canvas::new(w, h, C_PANEL);
+                win.stale = true;
+                continue;
+            }
+            win.x = win.x.min(wi - win.w()).max(left);
+            win.y = win.y.min(hi - bottom - win.h()).max(top);
+        }
+        (g.mx, g.my) = (g.mx.min(wi - 1), g.my.min(hi - 1));
+        g.jobs.wallpaper = true;
+        g.jobs.bars = true;
+        true
+    });
+    if ok {
+        without_interrupts(|| *finestre::SCREEN.lock() = (w as i32, h as i32));
+        finestre::screen_changed();
+        DIRTY.store(true, Ordering::Release);
+    }
+    ok
+}
+
 /// I lavori lunghi del desktop: qui gli interrupt sono accesi e il desktop non e' bloccato.
 fn run_jobs() {
     let Some((jobs, w, h)) = without_interrupts(|| GUI.lock().as_mut().map(|g| (core::mem::take(&mut g.jobs), g.fb.w, g.fb.h))) else { return };
@@ -2621,6 +2698,10 @@ fn run_jobs() {
     };
     if jobs.bars {
         launch::set_screen(w, h);
+        ponte::send(Ev::Screen);
+    }
+    if let Some((w, h)) = jobs.resize {
+        resize(w, h);
     }
     if jobs.wallpaper {
         let mut c = Some(wallpaper(w, h));

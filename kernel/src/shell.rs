@@ -181,6 +181,7 @@ pub fn pulse() {
     crate::audio::tick();
     crate::store::tick();
     crate::smb::tick();
+    crate::ospite::tick();
     crate::gui::poll();
     crate::gui::browser_tick();
     crate::aggiorna::tick();
@@ -213,7 +214,7 @@ fn cursor(on: bool) {
             c.draw_cursor(on);
         }
     });
-    crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
+    crate::gui::TERM.store(true, core::sync::atomic::Ordering::Release);
 }
 
 /// Altri nomi, per chi arriva da altri sistemi, e le parole chiave inglesi dei comandi.
@@ -240,6 +241,11 @@ fn execute(cmd: &str, info: &BootInfo) {
     let (word, rest) = arg.split_at(arg.find(' ').unwrap_or(arg.len()));
     let translated = WORDS_EN.iter().find(|x| x.0 == name && x.1 == word).map(|x| alloc::format!("{}{}", x.2, rest));
     let arg = translated.as_deref().unwrap_or(arg);
+    // Una riga da shell (con | > &&) la capisce bash, anche se comincia con un nome che è pure nostro.
+    let first = cmd.split(' ').next().unwrap_or("");
+    if [" | ", " > ", " >> ", " && "].iter().any(|x| cmd.contains(x)) && is_linux(first) {
+        return linux(cmd);
+    }
     match name {
         "" => {}
         "aiuto" => crate::comandi::help(arg),
@@ -348,7 +354,7 @@ fn execute(cmd: &str, info: &BootInfo) {
         "store" => store(arg),
         "pci" => {
             for d in crate::pci::scan() {
-                let drv = if crate::e1000::supported(&d).is_some() { "  [driver: e1000]" } else { "" };
+                let drv = if crate::nic::supported(&d).is_some() { "  [driver]" } else { "" };
                 kprintln!("  {:02x}:{:02x}.{} {:04x}:{:04x} {}{}", d.bus, d.dev, d.func, d.vendor, d.device, crate::pci::class_name(d.class, d.subclass), drv);
             }
         }
@@ -386,7 +392,7 @@ fn execute(cmd: &str, info: &BootInfo) {
         "mkdir" | "rm" | "cestina" | "apri" if arg.is_empty() => crate::comandi::help(name),
         "mkdir" => report(crate::vfs::with(|v| v.mkdir(&path(arg)))),
         "rm" => {
-            crate::guardia::keep_before(&path(arg));
+            crate::guardia::keep_before(&path(arg), true);
             report(crate::vfs::with(|v| v.remove(&path(arg))))
         }
         "ripristina" => restore(arg),
@@ -410,7 +416,7 @@ fn execute(cmd: &str, info: &BootInfo) {
         }
         "scrivi" => match arg.split_once(' ') {
             Some((p, t)) => {
-                crate::guardia::keep_before(&path(p));
+                crate::guardia::keep_before(&path(p), false);
                 report(crate::vfs::with(|v| v.write(&path(p), alloc::format!("{t}\n").as_bytes())))
             }
             None => err(t("uso: scrivi <percorso> <testo>", "usage: write <path> <text>")),

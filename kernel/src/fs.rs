@@ -229,7 +229,7 @@ impl Node {
     fn first_change(&self) {
         let i = self.i.g();
         if i.host && !i.dirty && i.nlink > 0 {
-            crate::guardia::changing(self, true);
+            crate::guardia::changing(self, true, false);
         }
     }
 
@@ -526,6 +526,12 @@ impl Node {
         Ok(())
     }
 
+    /// (modifica, dimensione): cambia quando cambia il contenuto.
+    pub fn stamp(&self) -> (u64, u64) {
+        let i = self.i.g();
+        (i.mtime, i.size)
+    }
+
     pub fn lookup(self: &Arc<Node>, name: &str) -> Option<Arc<Node>> {
         if name == "." {
             return Some(self.clone());
@@ -628,7 +634,7 @@ impl Node {
             }
             let p = n.path();
             if !dir {
-                crate::guardia::changing(&n, true);
+                crate::guardia::changing(&n, true, true);
             }
             vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
         }
@@ -703,7 +709,7 @@ pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) ->
         nd.remove(nn, n.is_dir())?;
     }
     if oh {
-        crate::guardia::changing(&n, false);
+        crate::guardia::changing(&n, false, false);
         let p = n.path();
         vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
     }
@@ -912,7 +918,7 @@ pub fn init(img: Option<&'static Image>) {
     for c in 0..cpus {
         mkdirs(&format!("/sys/devices/system/cpu/cpu{c}"), 0o755, 0);
     }
-    for m in ["dati", "sistema", "cd", "avvio", "rete"] {
+    for m in ["dati", "sistema", "cd", "avvio", "rete", "condivise"] {
         let d = Node::dir(0o755);
         let i = d.i.g();
         i.host = true;
@@ -928,7 +934,7 @@ pub fn enter(uid: u32, home: &str, accounts: &str) {
         return;
     }
     let own = |n: &Arc<Node>| (n.i.g().uid, n.i.g().gid) = (uid, uid);
-    for m in ["dati", "sistema", "cd", "avvio", "rete"] {
+    for m in ["dati", "sistema", "cd", "avvio", "rete", "condivise"] {
         if let Some(d) = lookup(&format!("/{m}")) {
             own(&d);
             d.i.g().listed = 0;

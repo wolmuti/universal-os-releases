@@ -28,6 +28,7 @@ struct img {
     const u8 *exports; u32 exports_n;
     u32 *rebase, *bind, *weak, *lazy; // {off, n} dentro il comando
     const u8 *chained;
+    u32 *dysym;           // tabella dei simboli dei programmi di una volta
     const u8 *syms, *strs; u32 nsyms;
     u64 entry; int main_kind;
     struct tls tls;
@@ -222,6 +223,7 @@ static struct img *carica(const char *path, struct img *from) {
         u32 k = *(u32 *)c, *w = (u32 *)c;
         switch (k & 0x7FFFFFFF) {
         case 0x02: m->syms = h + w[2]; m->nsyms = w[3]; m->strs = h + w[4]; break;
+        case 0x0B: m->dysym = w; break;
         case 0x05: m->entry = *(u64 *)(c + 16 + 16 * 8) + m->slide; m->main_kind = 1; break;            // LC_UNIXTHREAD: rip
         case 0x28: m->entry = (u64)m->base + *(u64 *)(c + 8); m->main_kind = 2; break;                   // LC_MAIN
         case 0x22: m->rebase = w + 2; m->bind = w + 4; m->weak = w + 6; m->lazy = w + 8; if (w[11]) { m->exports = h + w[10]; m->exports_n = w[11]; } break;
@@ -388,10 +390,40 @@ static void inizia_tutti(struct img *m) {
     sezioni(m, inizia);
 }
 
+// Prima dei comandi compressi i collegamenti stavano nella tabella dei simboli: li usa ancora il Go.
+static const char *nome_simbolo(struct img *m, u32 i) { return i < m->nsyms ? (const char *)m->strs + *(u32 *)(m->syms + i * 16) : 0; }
+static void vecchio_stile(struct img *m) {
+    u32 *d = m->dysym;
+    if (!d || !m->syms || m->bind || m->chained) return;
+    u64 first = 0;
+    for (int k = 0; k < m->nseg && !first; k++) if (m->seg[k].prot & 2 && m->seg[k].size) first = m->seg[k].addr;
+    u32 *r = (u32 *)(m->file + d[18]);
+    for (u32 i = 0; m->slide && i < d[19]; i++, r += 2) if (r[1] >> 28 == 0 && (r[1] >> 25 & 3) == 3) *(u64 *)(first + m->slide + (int)r[0]) += m->slide;
+    r = (u32 *)(m->file + d[16]);
+    for (u32 i = 0; i < d[17]; i++, r += 2) {
+        const char *n = nome_simbolo(m, r[1] & 0xFFFFFF); void *v = n ? risolvi(m, -2, n, 0) : 0;
+        if (v && (r[1] >> 25 & 3) == 3) *(u64 *)(first + m->slide + (int)r[0]) += (u64)v;
+    }
+    const u32 *ind = (const u32 *)(m->file + d[14]); u8 *c = m->file + 32;
+    for (u32 i = 0; i < *(u32 *)(m->file + 16); i++, c += *(u32 *)(c + 4)) {
+        if (*(u32 *)c != 0x19) continue;
+        u8 *s = c + 72;
+        for (u32 k = 0; k < *(u32 *)(c + 64); k++, s += 80) {
+            u32 t = *(u32 *)(s + 64) & 0xFF, at = *(u32 *)(s + 68);
+            if (t != 6 && t != 7) continue;
+            void **p = (void **)(*(u64 *)(s + 32) + m->slide);
+            for (u64 j = 0; j < *(u64 *)(s + 40) / 8 && at + j < d[15]; j++) {
+                const char *n = nome_simbolo(m, ind[at + j]);   // i simboli del programma stesso sono gia' a posto
+                if (n) p[j] = risolvi(m, -2, n, 0);
+            }
+        }
+    }
+}
+
 static void completa(int from) {
     for (int i = from; i < nimg; i++) {
         struct img *m = &imgs[i];
-        sposta(m); catene(m); collega(m, m->bind, 0); collega(m, m->lazy, 1); collega(m, m->weak, 0);
+        sposta(m); catene(m); vecchio_stile(m); collega(m, m->bind, 0); collega(m, m->lazy, 1); collega(m, m->weak, 0);
         sezioni(m, misura_tls);
         if (m->tls.start) pthread_key_create(&m->tls.key, free);
         sezioni(m, lega_tls);

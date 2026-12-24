@@ -4,6 +4,7 @@
 //!   /avvio    partizione di avvio (FAT, sola lettura: la gestisce l'aggiornamento)
 //!   /sistema  partizione di sistema (UFS: journaling e permessi)
 //!   /rete     computer e cartelle condivise della rete locale (SMB)
+//!   /condivise cartelle del computer ospite (VirtualBox)
 //!   /dati     partizione dati condivisa (exFAT: leggibile da Windows, macOS, Linux, Android)
 
 use crate::block::{BlockDev, Extents, RamDisk};
@@ -174,7 +175,7 @@ impl Vfs {
         let mut out = Vec::new();
         match m {
             "" => {
-                let mounts = [("cd", self.cd.is_some()), ("avvio", self.boot.is_some()), ("sistema", self.system.is_some()), ("dati", self.data.is_some()), ("rete", crate::net::configured())];
+                let mounts = [("cd", self.cd.is_some()), ("avvio", self.boot.is_some()), ("sistema", self.system.is_some()), ("dati", self.data.is_some()), ("rete", crate::net::configured()), ("condivise", crate::vbox::has_folders())];
                 for (n, ok) in mounts {
                     if ok {
                         out.push(VEntry { name: String::from(n), is_dir: true, size: 0, perm: None, owner: None, modified: 0 });
@@ -208,6 +209,7 @@ impl Vfs {
                 }
             }
             "rete" => out = crate::smb::list(&rest)?,
+            "condivise" => out = crate::vbox::list(&rest)?,
             _ => return Err("percorso inesistente"),
         }
         out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -233,6 +235,7 @@ impl Vfs {
             "sistema" => self.system.as_ref().ok_or("sistema non montato")?.read(&rest, self.cred),
             "dati" => self.data.as_ref().ok_or("dati non montati")?.read(&rest),
             "rete" => crate::smb::read(&rest),
+            "condivise" => crate::vbox::read(&rest),
             _ => Err("percorso inesistente"),
         }
     }
@@ -245,6 +248,7 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.write(&rest, data),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::write(&rest, data),
+            "condivise" => crate::vbox::write(&rest, data),
             _ => Err("percorso inesistente"),
         }
     }
@@ -257,6 +261,7 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.mkdir(&rest),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::mkdir(&rest),
+            "condivise" => crate::vbox::mkdir(&rest),
             _ => Err("percorso inesistente"),
         }
     }
@@ -272,6 +277,7 @@ impl Vfs {
             "dati" => self.data.as_mut().ok_or("dati non montati")?.remove(&rest),
             "cd" | "avvio" => Err("sola lettura"),
             "rete" => crate::smb::remove(&rest),
+            "condivise" => crate::vbox::remove(&rest),
             _ => Err("percorso inesistente"),
         }
     }
@@ -283,6 +289,7 @@ impl Vfs {
             "sistema" => self.system.as_mut().ok_or("sistema non montato")?.rename(&rest, new_name, cred),
             "dati" => self.data.as_mut().ok_or("dati non montati")?.rename(&rest, new_name),
             "rete" => crate::smb::rename(&rest, new_name),
+            "condivise" => crate::vbox::rename(&rest, new_name),
             _ => Err("sola lettura"),
         }
     }
@@ -369,6 +376,7 @@ impl Vfs {
                 Ok((n, Extents::new(fs.device(), &x)))
             }
             "rete" => crate::smb::open(&rest),
+            "condivise" => crate::vbox::open(&rest),
             _ => {
                 let d = self.read(path)?;
                 Ok((d.len() as u64, RamDisk::from(d)))

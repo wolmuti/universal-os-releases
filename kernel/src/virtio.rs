@@ -23,10 +23,10 @@ fn wr8(a: u64, v: u8) {
 fn wr16(a: u64, v: u16) {
     unsafe { write_volatile(a as *mut u16, v) }
 }
-fn rd8(a: u64) -> u8 {
+pub fn rd8(a: u64) -> u8 {
     unsafe { read_volatile(a as *const u8) }
 }
-fn rd16(a: u64) -> u16 {
+pub fn rd16(a: u64) -> u16 {
     unsafe { read_volatile(a as *const u16) }
 }
 
@@ -36,14 +36,14 @@ struct Queue {
     n: u16,
 }
 
-struct Regs {
+pub struct Regs {
     common: u64,
     notify: u64,
     step: u64,
-    config: u64,
+    pub config: u64,
 }
 
-fn attach(d: &pci::Device) -> Option<Regs> {
+pub fn attach(d: &pci::Device) -> Option<Regs> {
     pci::enable_bus_master(d);
     let mut r = Regs { common: 0, notify: 0, step: 0, config: 0 };
     let mut c = pci::read32(d, 0x34) as u8 & 0xFC;
@@ -71,7 +71,7 @@ fn attach(d: &pci::Device) -> Option<Regs> {
 
 impl Regs {
     /// Accordo sulle funzioni: serve la versione 1; `want` sono quelle facoltative (parola bassa).
-    fn negotiate(&self, want: u32) -> Result<u32, &'static str> {
+    pub fn negotiate(&self, want: u32) -> Result<u32, &'static str> {
         let c = self.common;
         wr8(c + 0x14, 0);
         until(100, || rd8(c + 0x14) == 0);
@@ -108,6 +108,76 @@ impl Regs {
         let bell = self.notify + rd16(c + 0x1E) as u64 * self.step;
         wr16(c + 0x1C, 1);
         Ok(Queue { page, bell, n })
+    }
+}
+
+/// Coda per dispositivi che lavorano da soli (rete, mouse): un descrittore per buffer, con il suo
+/// stesso numero. Sta in una pagina: descrittori, richieste a 0x800, risposte a 0xA00.
+pub struct Ring {
+    page: Page,
+    bell: u64,
+    index: u16,
+    pub n: u16,
+    posted: u16,
+    seen: u16,
+}
+
+impl Regs {
+    pub fn ready(&self) {
+        wr8(self.common + 0x14, 15);
+    }
+
+    pub fn ring(&self, i: u16) -> Option<Ring> {
+        let c = self.common;
+        let page = Page::new()?;
+        wr16(c + 0x16, i);
+        let n = rd16(c + 0x18).min(128);
+        if n < 2 {
+            return None;
+        }
+        wr16(c + 0x18, n);
+        for (o, a) in [(0x20, page.phys), (0x28, page.phys + 0x800), (0x30, page.phys + 0xA00)] {
+            wr(c + o, a as u32);
+            wr(c + o + 4, (a >> 32) as u32);
+        }
+        page.put(0x800, &1u16.to_le_bytes()); // niente interrupt
+        let bell = self.notify + rd16(c + 0x1E) as u64 * self.step;
+        wr16(c + 0x1C, 1);
+        Some(Ring { page, bell, index: i, n, posted: 0, seen: 0 })
+    }
+}
+
+impl Ring {
+    pub fn post(&mut self, id: u16, addr: u64, len: u32, device_writes: bool) {
+        let (p, k) = (&self.page, id as usize * 16);
+        p.put(k, &addr.to_le_bytes());
+        p.put32(k + 8, len);
+        p.put32(k + 12, (device_writes as u32) << 1);
+        p.put(0x804 + (self.posted % self.n) as usize * 2, &id.to_le_bytes());
+        fence(Ordering::SeqCst);
+        self.posted = self.posted.wrapping_add(1);
+        p.put(0x802, &self.posted.to_le_bytes());
+        fence(Ordering::SeqCst);
+    }
+    pub fn bell(&self) {
+        wr16(self.bell, self.index);
+    }
+    /// Un buffer restituito dal dispositivo: numero e byte scritti.
+    pub fn done(&mut self) -> Option<(u16, u32)> {
+        if self.page.get16(0xA02) == self.seen {
+            return None;
+        }
+        fence(Ordering::SeqCst);
+        let e = 0xA04 + (self.seen % self.n) as usize * 8;
+        self.seen = self.seen.wrapping_add(1);
+        Some((self.page.get32(e) as u16, self.page.get32(e + 4)))
+    }
+    /// Per chi spedisce a turno: il prossimo posto, e se e' libero.
+    pub fn slot(&self) -> u16 {
+        self.posted % self.n
+    }
+    pub fn free(&self) -> bool {
+        self.posted.wrapping_sub(self.page.get16(0xA02)) < self.n
     }
 }
 

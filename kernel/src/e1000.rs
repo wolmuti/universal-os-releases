@@ -4,7 +4,6 @@
 
 use crate::paging::{map_mmio, phys_to_virt};
 use crate::pci;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 
@@ -66,11 +65,6 @@ pub struct E1000 {
     rx_cur: usize,
     tx_cur: usize,
     pub mac: [u8; 6],
-    pub name: String,
-    pub rx_packets: u64,
-    pub tx_packets: u64,
-    /// Durante la ricerca in rete: chi ha risposto alle domande ARP.
-    pub seen: Option<alloc::vec::Vec<core::net::Ipv4Addr>>,
 }
 
 unsafe impl Send for E1000 {}
@@ -107,7 +101,7 @@ impl E1000 {
         unsafe { write_volatile((self.regs + reg as u64) as *mut u32, v) }
     }
 
-    pub fn init(d: &pci::Device, name: &str) -> Option<E1000> {
+    pub fn init(d: &pci::Device) -> Option<E1000> {
         let phys = pci::bar_mem(d, 0)?;
         pci::enable_bus_master(d);
         let regs = map_mmio(phys, 0x20000)?;
@@ -123,10 +117,6 @@ impl E1000 {
             rx_cur: 0,
             tx_cur: 0,
             mac: [0; 6],
-            name: String::from(name),
-            rx_packets: 0,
-            tx_packets: 0,
-            seen: None,
         };
         // Reset della scheda.
         nic.w(IMC, 0xFFFF_FFFF);
@@ -238,9 +228,6 @@ impl E1000 {
         unsafe { write_volatile(self.rx.add(i), RxDesc { addr: self.rx_buf[i], len: 0, csum: 0, status: 0, errors: 0, special: 0 }) };
         self.w(RDT, i as u32);
         self.rx_cur = (i + 1) % NRX;
-        if ok {
-            self.rx_packets += 1;
-        }
         // Pacchetto scartato: restituisci comunque un vettore vuoto per continuare.
         Some(data.unwrap_or_default())
     }
@@ -259,7 +246,6 @@ impl E1000 {
         unsafe { write_volatile(self.tx.add(i), TxDesc { addr: self.tx_buf[i], len: len as u16, cso: 0, cmd: 1 | 2 | 8, status: 0, css: 0, special: 0 }) };
         self.tx_cur = (i + 1) % NTX;
         self.w(TDT, self.tx_cur as u32);
-        self.tx_packets += 1;
         r
     }
 }

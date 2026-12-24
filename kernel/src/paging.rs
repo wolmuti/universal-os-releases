@@ -137,6 +137,17 @@ pub fn map_mmio(phys: u64, size: u64) -> Option<u64> {
     Some(MMIO_BASE + phys)
 }
 
+/// Memoria di una scheda video: scritture raggruppate (voce 5 della tabella PAT di Limine).
+pub fn map_video(phys: u64, size: u64) -> Option<u64> {
+    let mut p = phys & !0xFFF;
+    while p < phys + size {
+        *pte(kernel_pml4(), MMIO_BASE + p, true, false)? = p | P | W | PWT | 1 << 7 | NX;
+        invlpg(MMIO_BASE + p);
+        p += 4096;
+    }
+    Some(MMIO_BASE + phys)
+}
+
 static VLOCK: spin::Mutex<()> = spin::Mutex::new(());
 
 /// Memoria virtualmente contigua per allocazioni grandi. Gli indirizzi non vengono

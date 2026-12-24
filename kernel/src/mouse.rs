@@ -1,10 +1,13 @@
 //! Driver del mouse PS/2 (IRQ 12): funziona in QEMU, VirtualBox e VMware.
 
-use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use x86_64::instructions::port::Port;
 
 const QLEN: usize = 256;
-static QUEUE: [AtomicU8; QLEN] = [const { AtomicU8::new(0) }; QLEN];
+static QUEUE: [AtomicU16; QLEN] = [const { AtomicU16::new(0) }; QLEN];
+/// Segno sul byte arrivato dopo una pausa.
+const PAUSE: u16 = 0x100;
+static ARRIVED: AtomicU64 = AtomicU64::new(0);
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
 /// 4 se il mouse ha la rotellina (protocollo IntelliMouse), altrimenti 3.
@@ -79,12 +82,14 @@ pub fn push(b: u8) {
     let h = HEAD.load(Ordering::Acquire);
     let next = (h + 1) % QLEN;
     if next != TAIL.load(Ordering::Acquire) {
-        QUEUE[h].store(b, Ordering::Relaxed);
+        let now = crate::interrupts::uptime_ms();
+        let late = now > ARRIVED.swap(now, Ordering::Relaxed) + 200;
+        QUEUE[h].store(b as u16 | if late { PAUSE } else { 0 }, Ordering::Relaxed);
         HEAD.store(next, Ordering::Release);
     }
 }
 
-fn pop() -> Option<u8> {
+fn pop() -> Option<u16> {
     let t = TAIL.load(Ordering::Acquire);
     if t == HEAD.load(Ordering::Acquire) {
         return None;
@@ -102,6 +107,8 @@ pub struct Event {
     pub middle: bool,
     /// Rotellina: positivo = verso il basso.
     pub wheel: i32,
+    /// Posizione data dall'ospite, tra 0 e 65535: vale al posto del movimento.
+    pub at: Option<(u32, u32)>,
 }
 
 pub fn has_wheel() -> bool {
@@ -121,6 +128,11 @@ impl Decoder {
 
     pub fn next(&mut self) -> Option<Event> {
         while let Some(b) = pop() {
+            // I byte di un pacchetto arrivano insieme: dopo una pausa se ne inizia uno nuovo.
+            if b & PAUSE != 0 {
+                self.n = 0;
+            }
+            let b = b as u8;
             if self.n == 0 && b & 0x08 == 0 {
                 continue; // fuori sincronia: il primo byte ha sempre il bit 3 a 1
             }
@@ -141,7 +153,7 @@ impl Decoder {
                     dy -= 256;
                 }
                 let wheel = if self.buf.len() > 3 && PACKET.load(Ordering::Relaxed) == 4 { (self.buf[3] as i8 as i32).clamp(-8, 7) } else { 0 };
-                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0, middle: f & 4 != 0, wheel });
+                return Some(Event { dx, dy: -dy, left: f & 1 != 0, right: f & 2 != 0, middle: f & 4 != 0, wheel, at: None });
             }
         }
         None

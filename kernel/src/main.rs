@@ -33,6 +33,7 @@ mod seccomp;
 mod virtio;
 mod proc;
 mod signal;
+mod schermo;
 mod smb;
 mod smp;
 mod socket;
@@ -61,7 +62,9 @@ mod servizi;
 mod settings;
 mod ufs;
 mod utenti;
+mod vbox;
 mod vfs;
+mod vmware;
 mod aggiorna;
 #[macro_use]
 mod lingua;
@@ -70,6 +73,8 @@ mod gfx;
 mod guardia;
 mod gui;
 mod mouse;
+mod nic;
+mod ospite;
 mod pagine;
 mod paging;
 mod process;
@@ -224,6 +229,7 @@ extern "C" fn kmain() -> ! {
 
     let mouse_ok = mouse::init();
     status(mouse_ok, format_args!("Mouse PS/2"));
+    ospite::init();
 
     process::start_scheduling();
     x86_64::instructions::interrupts::enable();
@@ -248,6 +254,7 @@ extern "C" fn kmain() -> ! {
             while interrupts::uptime_ms() < t0 + 800 {
                 process::relax();
             }
+            schermo::init(fb.address() as *mut u8, fb.width as usize, fb.height as usize);
             gui::start(fb, mouse_ok)
         }
         None => false,

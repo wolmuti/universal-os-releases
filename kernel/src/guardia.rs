@@ -377,8 +377,8 @@ fn protected() -> bool {
 }
 
 /// Un documento che esisteva gia' sta per cambiare, essere cancellato o cambiare nome.
-/// `copy`: il vecchio contenuto andrebbe perso.
-pub fn changing(n: &Node, copy: bool) {
+/// `copy`: il vecchio contenuto andrebbe perso; `gone`: il documento sparisce del tutto.
+pub fn changing(n: &Node, copy: bool, gone: bool) {
     let Some(p) = process::current().proc.as_ref() else { return };
     if n.i.g().host && protected() {
         let path = n.path();
@@ -386,7 +386,7 @@ pub fn changing(n: &Node, copy: bool) {
             return;
         }
         if copy {
-            keep(&path);
+            keep(&path, gone);
         }
         if let Some(a) = &p.p.g().app {
             let now = time::mono_ns();
@@ -457,14 +457,14 @@ fn write_index(l: &[Copy]) {
 }
 
 /// Come `keep`, per i comandi del Terminale: solo i documenti in /dati.
-pub fn keep_before(path: &str) {
+pub fn keep_before(path: &str, gone: bool) {
     if protected() && path.starts_with("/dati/") && !path.starts_with(COPIES) && !path.starts_with(vfs::TRASH) {
-        keep(path);
+        keep(path, gone);
     }
 }
 
 /// Mette da parte il contenuto che `path` ha adesso sul disco.
-fn keep(path: &str) {
+fn keep(path: &str, always: bool) {
     let name = path.rsplit('/').next().unwrap_or("");
     // File di servizio dei programmi, non documenti.
     if name.starts_with(".~") || name.starts_with('.') || [".tmp", ".part", ".lock", ".log"].iter().any(|e| name.ends_with(e)) {
@@ -477,7 +477,7 @@ fn keep(path: &str) {
     let mut l = copies();
     let now = time::real_s();
     // Salvataggi ravvicinati dello stesso documento: basta la copia piu' vecchia.
-    if l.iter().any(|c| c.path == path && now.saturating_sub(c.when) < 600) {
+    if !always && l.iter().any(|c| c.path == path && now.saturating_sub(c.when) < 600) {
         return;
     }
     let room = vfs::with(|v| v.data.as_ref().map(|d| (d.free_bytes(), d.total_bytes()))).unwrap_or((0, 0));
@@ -520,7 +520,7 @@ pub fn restore(file: &str) -> Result<String, &'static str> {
     if !vfs::with(|v| v.exists(&dir)) && dir != "/dati" {
         vfs::with(|v| v.mkdir(&dir))?;
     }
-    keep(&c.path);
+    keep(&c.path, true);
     vfs::with(|v| v.write(&c.path, &data))?;
     Ok(c.path.clone())
 }

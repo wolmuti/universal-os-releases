@@ -46,6 +46,7 @@ pub enum Ev {
     ToggleMax(u32),
     Keyboard(i32),
     Lower(u32),
+    Screen,
 }
 
 struct State {
@@ -193,6 +194,7 @@ pub fn send(e: Ev) {
         Ev::ToggleMax(id) => (7, id, 0, 0, -1, 0),
         Ev::Keyboard(l) => (8, 0, l, 0, 0, 0),
         Ev::Lower(id) => (9, id, 0, 0, 0, 0),
+        Ev::Screen => (10, 0, 0, 0, 0, 0),
     };
     let mut m = [0u8; 24];
     for (i, v) in [t, id as i32, a, b, c, d].iter().enumerate() {

@@ -1,8 +1,8 @@
-//! Rete: driver e1000 + stack TCP/IP smoltcp (DHCP, DNS, TCP, ICMP).
+//! Rete: scheda (nic.rs) + stack TCP/IP smoltcp (DHCP, DNS, TCP, ICMP).
 //! Tutto funziona a polling dal ciclo principale; le operazioni "bloccanti"
 //! continuano a far girare rete e desktop mentre aspettano.
 
-use crate::e1000::E1000;
+use crate::nic::{self, Nic};
 use crate::{interrupts, pci};
 use alloc::format;
 use alloc::string::String;
@@ -17,7 +17,7 @@ use smoltcp::wire::{DnsQueryType, EthernetAddress, HardwareAddress, Icmpv4Packet
 use spin::Mutex;
 
 pub struct Net {
-    nic: E1000,
+    nic: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
@@ -39,7 +39,7 @@ fn now() -> Instant {
 }
 
 pub struct RxTok(Vec<u8>);
-pub struct TxTok<'a>(&'a mut E1000);
+pub struct TxTok<'a>(&'a mut Nic);
 
 impl phy::RxToken for RxTok {
     fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
@@ -53,7 +53,7 @@ impl phy::TxToken for TxTok<'_> {
     }
 }
 
-impl Device for E1000 {
+impl Device for Nic {
     type RxToken<'a> = RxTok;
     type TxToken<'a> = TxTok<'a>;
 
@@ -93,15 +93,15 @@ pub fn init() -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let devs = pci::scan();
     let nics: Vec<_> = devs.iter().filter(|d| d.class == 0x02).collect();
-    let Some((d, name)) = nics.iter().find_map(|d| crate::e1000::supported(d).map(|n| (*d, n))) else {
+    let Some((d, name)) = nics.iter().find_map(|d| nic::supported(d).map(|n| (*d, n))) else {
         if let Some(d) = nics.first() {
-            out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata (serve una Intel PRO/1000 / e1000)", "Network: card {:04x}:{:04x} not supported (an Intel PRO/1000 / e1000 is needed)", d.vendor, d.device)));
+            out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata", "Network: card {:04x}:{:04x} not supported", d.vendor, d.device)));
         } else {
             out.push((false, String::from(crate::lingua::t("Rete: nessuna scheda di rete trovata", "Network: no network card found"))));
         }
         return out;
     };
-    let Some(mut nic) = E1000::init(d, name) else {
+    let Some(mut nic) = nic::init(d) else {
         out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}")));
         return out;
     };
@@ -214,7 +214,7 @@ impl Net {
         changed
     }
 
-    pub fn nic(&self) -> &E1000 {
+    pub fn nic(&self) -> &Nic {
         &self.nic
     }
 }

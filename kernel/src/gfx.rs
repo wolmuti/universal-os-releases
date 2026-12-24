@@ -70,7 +70,7 @@ impl Canvas {
 
     /// Rettangolo con angoli arrotondati (raggio r).
     pub fn round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
-        for yy in 0..h {
+        for yy in (self.clip.1 - y).max(0)..h.min(self.clip.3 - y) {
             let dy = if yy < r { r - yy } else if yy >= h - r { yy - (h - r - 1) } else { 0 };
             let mut inset = 0;
             if dy > 0 {

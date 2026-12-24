@@ -6,6 +6,10 @@ if [ -S /tmp/.X11-unix/X0 ] && [ -f /run/user/1000/pronta ] && kill -0 "$(cat /r
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /run/user/1000/pronta
 mkdir -p /run/user/1000/x /run/user/1000/pulse
 read -r W H T _ < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; T=it; }
+# Nelle macchine virtuali lo schermo puo' crescere: quello di X parte gia' grande.
+read -r _ _ _ _ _ _ MW MH < /dev/ponte-schermo 2>/dev/null
+[ "${MW:-0}" -gt "$W" ] && W=$MW
+[ "${MH:-0}" -gt "$H" ] && H=$MH
 export DISPLAY=:0
 Xvfb :0 -screen 0 ${W}x${H}x24 -fbdir /run/user/1000/x -nocursor -nolisten tcp -noreset -ac -dpi 96 +extension MIT-SHM >/tmp/registro-xvfb.txt 2>&1 9>&- &
 X=$!
