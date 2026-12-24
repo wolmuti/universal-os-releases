@@ -1,0 +1,3 @@
+# un.sh nome app [sec]: una sola prova su uno schermo suo
+cd /tmp/gs; k=$((40+RANDOM%50)); Xvfb :$k -screen 0 1000x700x24 >/dev/null 2>&1 & X=$!; sleep .7; DISPLAY=:$k timeout ${S:-7} bash lancia.sh "$2" > $1.log 2>&1 & sleep $((${S:-7}-1)); DISPLAY=:$k import -window root $1.png; sleep 1; kill $X
+grep -v 'style\|^$\|manca la\|mancano\|WORKAREA\|determine version' $1.log | tail -${L:-20} | cut -c1-${C:-240}

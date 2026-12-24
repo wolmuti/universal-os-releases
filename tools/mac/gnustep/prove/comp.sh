@@ -1,0 +1,1 @@
+cd /tmp/gs/t; for f in "$@"; do clang -target x86_64-apple-macosx10.13 -w -nostdinc -isystem /usr/lib/llvm-18/lib/clang/18/include -fobjc-arc -fobjc-exceptions -fblocks -O1 -c $f.m -o $f.o && ld64.lld-18 -arch x86_64 -platform_version macos 10.13 10.13 -undefined dynamic_lookup -flat_namespace -o $f.mac $f.o ${LIB:-} ; done

@@ -1,0 +1,96 @@
+--- a/Source/GSTheme.m
++++ b/Source/GSTheme.m
+@@ -62,6 +62,10 @@
+ #import "AppKit/NSBezierPath.h"
+ #import "AppKit/PSOperators.h"
+ #import "GSThemePrivate.h"
++#ifndef GS_FOR_IN
++#define GS_FOR_IN(T, V, C) for (T V in C) {
++#define GS_END_FOR(C) }
++#endif
+ 
+ NSString	*GSSwitch = @"GSSwitch";
+ NSString        *GSRadio = @"GSRadio";
+--- a/Source/NSCell.m
++++ b/Source/NSCell.m
+@@ -1137,8 +1137,7 @@
+ */
+ - (void) setAction: (SEL)aSelector
+ {
+-  [NSException raise: NSInternalInconsistencyException
+-              format: @"attempt to set an action in an NSCell"];
++  NSDebugLLog(@"NSCell", @"attempt to set an action in an NSCell");
+ }
+ 
+ /**<p>Implemented by subclasses to set the target object.
+@@ -1147,8 +1146,7 @@
+  */
+ - (void) setTarget: (id)anObject
+ {
+-  [NSException raise: NSInternalInconsistencyException
+-              format: @"attempt to set a target in an NSCell"];
++  NSDebugLLog(@"NSCell", @"attempt to set a target in an NSCell");
+ }
+ 
+ /**<p>Implemented by subclass to return the target object.
+@@ -1238,8 +1236,7 @@
+  */
+ - (void) setTag: (NSInteger)anInt
+ {
+-  [NSException raise: NSInternalInconsistencyException
+-              format: @"attempt to set a tag in an NSCell"];
++  NSDebugLLog(@"NSCell", @"attempt to set a tag in an NSCell");
+ }
+ 
+ /**<p>Implemented by subclasses to Return the tag.
+--- a/Source/NSScrollView.m
++++ b/Source/NSScrollView.m
+@@ -1940,8 +1940,19 @@
+         && (documentSize.width > (availWidth - footprint));
+     }
+ 
+-  [self _setHasVertScroller: needsVert];
+-  [self _setHasHorizScroller: needsHoriz];
++  {
++    /* A document view that follows the clip view can make each scroller
++       appear and vanish in turn: decide once per layout pass.  */
++    static NSScrollView *busy = nil;
++    NSScrollView	*outer = busy;
++
++    if (busy == self)
++      return;
++    busy = self;
++    [self _setHasVertScroller: needsVert];
++    [self _setHasHorizScroller: needsHoriz];
++    busy = outer;
++  }
+ }
+ 
+ - (void) _setHasHorizScroller: (BOOL)flag
+--- a/Source/NSViewController.m
++++ b/Source/NSViewController.m
+@@ -42,6 +42,24 @@
+ #import "AppKit/NSWindow.h"
+ #import "AppKit/NSWindowController.h"
+ 
++#ifndef OBJC_ASSOCIATION_ASSIGN
++/* The GCC runtime has no associated objects: keep the controller of each view here. */
++#import <Foundation/NSMapTable.h>
++#define OBJC_ASSOCIATION_ASSIGN 0
++static NSMapTable *controllers;
++static id objc_getAssociatedObject(id v, const void *k)
++{
++  return (controllers && v) ? (id)NSMapGet(controllers, v) : nil;
++}
++static void objc_setAssociatedObject(id v, const void *k, id o, int p)
++{
++  if (!controllers)
++    controllers = NSCreateMapTable(NSNonOwnedPointerMapKeyCallBacks,
++      NSNonOwnedPointerMapValueCallBacks, 64);
++  if (o) NSMapInsert(controllers, v, o); else NSMapRemove(controllers, v);
++}
++#endif
++
+ @implementation NSViewController
+ 
+ /* Weak association from a view back to its controller, so the view can drive

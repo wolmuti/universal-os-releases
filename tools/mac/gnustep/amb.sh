@@ -1,0 +1,1 @@
+D=/tmp/gs/d/usr; export CPATH=$D/include:$D/include/x86_64-linux-gnu:$D/include/libxml2 LIBRARY_PATH=$D/lib/x86_64-linux-gnu PKG_CONFIG_PATH=$D/lib/x86_64-linux-gnu/pkgconfig LD_LIBRARY_PATH=/opt/mac/lib:/tmp/gs/r/usr/lib/x86_64-linux-gnu PATH=$D/bin:/opt/mac/bin:$PATH CC=gcc

@@ -1,0 +1,11 @@
+--- a/Source/x11/XGServerEvent.m
++++ b/Source/x11/XGServerEvent.m
+@@ -24,6 +24,8 @@
+    Free Software Foundation, 51 Franklin Street, Fifth Floor, 
+ */
+ 
++#define GS_FOR_IN(T, V, C) for (T V in C) {
++#define GS_END_FOR(C) }
+ #include "config.h"
+ 
+ #include <AppKit/AppKitExceptions.h>
