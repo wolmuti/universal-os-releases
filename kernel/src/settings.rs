@@ -20,6 +20,8 @@ pub struct Settings {
     pub keyboard: usize,
     /// Barra dei programmi: 0 in basso, 1 a sinistra, 2 in alto.
     pub bar: usize,
+    /// Se un programma Windows chiede funzioni che ci mancano, lo si prova con Wine.
+    pub wine: bool,
     /// Controllo quotidiano degli aggiornamenti.
     pub daily: bool,
     /// Difesa dai ransomware con copie automatiche dei documenti.
@@ -43,7 +45,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, bar: 0, daily: true,
+        accent: 0, wallpaper: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, bar: 0, wine: true, daily: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(),
     }
@@ -88,6 +90,11 @@ pub fn bars_packed() -> i32 {
     l | t << 10 | b << 20
 }
 
+/// Dove le leggono gli script.
+pub fn file() -> String {
+    path()
+}
+
 fn path() -> String {
     format!("/config/impostazioni{}.txt", crate::utenti::suffix())
 }
@@ -112,6 +119,7 @@ pub fn load() {
             "orologio" => s.real_clock = n == 1,
             "barra" => s.bar = n % BARS.len(),
             "lingua" => lingua::ENGLISH.store(n == 1, Ordering::Relaxed),
+            "wine" => s.wine = n == 1,
             "controllo" => s.daily = n == 1,
             "difesa" => s.protect = n == 1,
             "firme" => s.warn = n == 1,
@@ -131,8 +139,8 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nsfondo={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nbarra={}\nlingua={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\n",
-        s.accent, s.wallpaper, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.bar, lingua::en() as u8, s.daily as u8, s.protect as u8, s.warn as u8,
+        "colore={}\nsfondo={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nbarra={}\nlingua={}\nwine={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\n",
+        s.accent, s.wallpaper, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.bar, lingua::en() as u8, s.wine as u8, s.daily as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|")
     )
 }

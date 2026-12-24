@@ -15,6 +15,7 @@ pub struct Color(pub u8, pub u8, pub u8);
 pub const FG: Color = Color(0xE6, 0xE6, 0xE6);
 pub const BG: Color = Color(0x10, 0x14, 0x1C);
 pub const ACCENT: Color = Color(0x5A, 0xB4, 0xFF);
+pub const DIM: Color = Color(0x8A, 0x94, 0xA6);
 pub const OK: Color = Color(0x6C, 0xD4, 0x8A);
 pub const WARN: Color = Color(0xFF, 0xC8, 0x57);
 pub const ERR: Color = Color(0xFF, 0x6B, 0x6B);
@@ -160,6 +161,11 @@ impl Console {
     }
 
     pub fn backspace(&mut self) {
+        if self.col == 0 && self.row > 0 {
+            // La riga scritta andava a capo.
+            self.row -= 1;
+            self.col = self.cols();
+        }
         if self.col > 0 {
             self.col -= 1;
             let (c, r) = (self.col, self.row);

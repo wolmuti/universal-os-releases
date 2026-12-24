@@ -12,6 +12,7 @@ printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-exclu
 mount --bind /proc $R/proc 2>/dev/null || true
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 chroot $R apt-get update
+chroot $R apt-get -y upgrade
 chroot $R apt-get install -y --no-install-recommends \
   xvfb x11-xkb-utils xauth xterm locales ca-certificates fontconfig \
   fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
@@ -21,7 +22,10 @@ chroot $R apt-get install -y --no-install-recommends \
   qpdfview qpdfview-pdf-poppler-plugin \
   libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-it vlc-l10n qttranslations5-l10n qpdfview-translations \
   libgtk-3-0 libdbus-glib-1-2 libnss3 libxss1 libgbm1 libasound2t64 dbus-x11 \
-  libgl1-mesa-dri libgl1 adwaita-icon-theme-full busybox-static file less nano strace \
-  libxinerama1 libxcursor1 libxi6 libxrandr2 libxcomposite1 libxtst6 libxxf86vm1 libgnutls30t64
+  adwaita-icon-theme-full busybox-static file less nano strace \
+  libxinerama1 libxcursor1 libxi6 libxrandr2 libxcomposite1 libxtst6 libxxf86vm1 libgnutls30t64 \
+  7zip osslsigncode msitools
+# Gli altri utenti partono dalla stessa cartella personale; dei fusi orari servono quelli del pannello.
+# (vedi ZONES in kernel/src/time.rs)
 # Delle traduzioni di Qt basta l'italiano.
 find $R/usr/share/qt5/translations $R/usr/share/qpdfview -name "*.qm" ! -name "*_it.qm" -delete 2>/dev/null || true

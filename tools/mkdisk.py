@@ -21,9 +21,9 @@ def pad(text, size):
     return text.encode()
 
 conf = (
-    "timeout: 3\ndefault_entry: 1\ninterface_branding: Universal OS\n\n"
-    f"/Universal OS {version} (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
-    f"/Universal OS {version} (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
+    "timeout: 3\ndefault_entry: 1\ninterface_branding: Universal OS by wolmuti - beta, solo per studio e test / for study and testing only\n\n"
+    f"/Universal OS {version} beta (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
+    f"/Universal OS {version} beta (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
 )
 slots = f"attivo=a\na={version}\nb={version}\n"
 

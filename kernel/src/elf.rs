@@ -291,7 +291,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         strings.push(0);
     }
     let sbase = put(&mut st, &strings);
-    let cpuid = unsafe { core::arch::x86_64::__cpuid(1) }.edx as u64;
+    let cpuid = core::arch::x86_64::__cpuid(1).edx as u64;
     let mut aux: Vec<(u64, u64)> = alloc::vec![
         (3, base + h.ph.iter().find(|p| p.ty == PT_LOAD && p.off <= h.phoff && h.phoff < p.off + p.filesz).map(|p| p.va + h.phoff - p.off).unwrap_or(h.phoff)),
         (4, 56), (5, h.phnum), (6, 4096), (7, ibase), (8, 0), (9, base + h.entry),

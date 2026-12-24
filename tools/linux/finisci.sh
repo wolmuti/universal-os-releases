@@ -21,7 +21,7 @@ mkdir -p $R/var/lib/dbus; ln -sfn /etc/machine-id $R/var/lib/dbus/machine-id
 
 # Ponte e avvio
 install -m755 $PONTE $R/usr/local/bin/ponte
-install -m755 $QUI/osu-sessione $QUI/osu-avvia $QUI/osu-apri $QUI/osu-windows $R/usr/local/bin/
+install -m755 $QUI/osu-* $R/usr/local/bin/
 
 # Il nostro livello Windows (make -C windows) e il carattere dell'interfaccia
 mkdir -p $R/usr/lib/osu-windows $R/usr/share/fonts/truetype/inter
@@ -29,38 +29,24 @@ install -m755 $QUI/../../windows/out/osu64.dll $QUI/../../windows/out/osu32.dll 
 install -m644 $QUI/../../fonts/* $R/usr/share/fonts/truetype/inter/
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/40-universal-os.conf
 
-# Firefox
+# Firefox: il pacchetto ufficiale di Mozilla, senza cambiare nulla. Le regole sul marchio non
+# permettono di togliere file ne' di cambiare le impostazioni di partenza (vedi LEGGIMI.md).
 rm -rf $R/opt/firefox; cp -a "$FX" $R/opt/firefox
-rm -f $R/opt/firefox/{updater,crashreporter,minidump-analyzer,pingsender,precomplete,*.sig}
 cat > $R/usr/local/bin/firefox <<'F'
 #!/bin/sh
-# Il recinto di sicurezza (sandbox) di Firefox usa funzioni di Linux che qui mancano.
-export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_UTILITY_SANDBOX=1
-export MOZ_CRASHREPORTER_DISABLE=1 MOZ_WEBRENDER=1 MOZ_X11_EGL=0
+export MOZ_CRASHREPORTER_DISABLE=1
 exec /opt/firefox/firefox "$@"
 F
 chmod 755 $R/usr/local/bin/firefox
-mkdir -p $R/opt/firefox/distribution $R/opt/firefox/defaults/pref
-cat > $R/opt/firefox/distribution/policies.json <<'F'
-{"policies":{"DisableAppUpdate":true,"DisableTelemetry":true,"DisableFirefoxStudies":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","NoDefaultBookmarks":true,"DisablePocket":true}}
-F
-cat > $R/opt/firefox/defaults/pref/osu.js <<'F'
-pref("browser.tabs.inTitlebar", 0);
-pref("intl.accept_languages", "it-IT, it, en-US, en");
-pref("gfx.webrender.software", true);
-pref("layers.acceleration.disabled", true);
-pref("browser.startup.homepage", "about:home");
-pref("browser.aboutwelcome.enabled", false);
-pref("datareporting.policy.dataSubmissionEnabled", false);
-pref("browser.shell.checkDefaultBrowser", false);
-pref("browser.download.dir", "/dati/Scaricati");
-pref("browser.download.folderList", 2);
-pref("browser.cache.disk.capacity", 65536);
-pref("security.sandbox.content.level", 0);
-pref("dom.ipc.processCount", 3);
-pref("general.smoothScroll", false);
-pref("toolkit.cosmeticAnimations.enabled", false);
-pref("ui.prefersReducedMotion", 1);
+# La cartella degli scaricamenti la dice il sistema, come su ogni desktop Linux.
+mkdir -p $R/home/utente/.config
+cat > $R/home/utente/.config/user-dirs.dirs <<'F'
+XDG_DESKTOP_DIR="/dati"
+XDG_DOWNLOAD_DIR="/dati/Scaricati"
+XDG_DOCUMENTS_DIR="/dati/Documenti"
+XDG_MUSIC_DIR="/dati/Musica"
+XDG_PICTURES_DIR="/dati/Immagini"
+XDG_VIDEOS_DIR="/dati/Video"
 F
 
 # Wine
@@ -130,6 +116,27 @@ F
 chroot $R fc-cache -s >/dev/null 2>&1 || true
 mkdir -p $R/home/utente/.cache
 
+# Questa raccolta non e' Ubuntu: nome e marchi sono i nostri, i pacchetti restano quelli di Ubuntu
+# con le loro licenze.
+cat > $R/etc/os-release.nuovo <<'F'
+PRETTY_NAME="Universal OS by wolmuti (beta)"
+NAME="Universal OS"
+VERSION_ID="0.8"
+ID=universal-os
+ID_LIKE="debian"
+HOME_URL="https://github.com/wolmuti/universal-os-releases"
+SUPPORT_URL="mailto:support@wolmuti.com"
+F
+rm -f $R/etc/os-release $R/usr/lib/os-release; mv $R/etc/os-release.nuovo $R/usr/lib/os-release; ln -s ../usr/lib/os-release $R/etc/os-release
+printf 'DISTRIB_ID="Universal OS"\nDISTRIB_RELEASE=0.8\nDISTRIB_DESCRIPTION="Universal OS by wolmuti (beta)"\n' > $R/etc/lsb-release
+printf 'Universal OS by wolmuti (beta) \\n \\l\n\n' > $R/etc/issue; echo 'Universal OS by wolmuti (beta)' > $R/etc/issue.net
+rm -rf $R/etc/legal $R/etc/update-motd.d $R/usr/share/pixmaps/{ubuntu,debian}-logo*
+find $R/usr/share/icons \( -name 'distributor-logo*' -o -name 'start-here*' -o -iname '*ubuntu*' \) -delete
+
+# I testi delle licenze, con l'elenco che si apre da Informazioni
+find $R/usr/share/doc -type f ! -name copyright -delete
+python3 $QUI/../licenze.py radice $R
+
 # Pulizia: cio' che serve solo a installare pacchetti
-rm -rf $R/var/cache/apt/* $R/var/lib/apt/lists/* $R/var/log/* $R/usr/share/doc-base $R/usr/share/info $R/usr/share/lintian $R/var/cache/debconf/*-old $R/usr/share/bug
+rm -rf $R/var/cache/apt/* $R/var/lib/apt/lists/* $R/var/log/* $R/usr/share/doc-base $R/usr/share/info $R/usr/share/lintian $R/var/cache/debconf/*-old $R/usr/share/bug $R/var/lib/ucf/cache $R/tmp/*
 chown -R 1000:1000 $R/home/utente

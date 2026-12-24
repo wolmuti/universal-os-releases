@@ -1,5 +1,5 @@
-//! Immagine delle applicazioni: un file unico, compresso a blocchi da 128 KiB (zstd; LZ4
-//! nelle raccolte fino alla 0.7), con dentro l'albero dei programmi Linux. La crea tools/mkapp.py.
+//! Immagine delle applicazioni: un file unico, compresso a blocchi (zstd da 512 KiB;
+//! LZ4 da 128 KiB nelle raccolte fino alla 0.7), con dentro l'albero dei programmi Linux. La crea tools/mkapp.py.
 
 use crate::block::BlockDev;
 use crate::fs::{Kind, Node, S_IFDIR, S_IFLNK, S_IFREG};
@@ -10,7 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use spin::Mutex;
 
-pub const CHUNK: usize = 128 * 1024;
+const CHUNK: usize = 512 * 1024;
 pub const MAGIC: &[u8; 8] = b"OSUAPP01";
 
 pub struct Buf {
@@ -32,6 +32,13 @@ fn unzstd(work: &mut [u64], src: &[u8], dst: &mut [u8]) -> Option<usize> {
     (n <= dst.len()).then_some(n)
 }
 
+/// Decomprime un testo incluso nel nucleo.
+pub fn unpack(src: &[u8], len: usize) -> Option<Vec<u8>> {
+    let mut work = vec![0u64; unsafe { osu_zstd_misura() } / 8 + 16];
+    let mut out = vec![0u8; len];
+    (unzstd(&mut work, src, &mut out)? == len).then_some(out)
+}
+
 pub struct Image {
     dev: Arc<dyn BlockDev>,
     chunks: Vec<u64>,
@@ -39,6 +46,26 @@ pub struct Image {
     pub version: String,
     pub bytes: u64,
     zstd: bool,
+    /// Pagine per blocco.
+    pub per: u64,
+}
+
+/// Rimette relativi gli indirizzi delle chiamate (E8/E9) che mkapp.py ha reso assoluti per
+/// comprimere meglio i programmi.
+fn unfilter(b: &mut [u8]) {
+    let mut i = 0;
+    while i + 5 <= b.len() {
+        if b[i] & 0xFE != 0xE8 {
+            i += 1;
+            continue;
+        }
+        if b[i + 4] == 0 || b[i + 4] == 0xFF {
+            let v = i32::from_le_bytes([b[i + 1], b[i + 2], b[i + 3], b[i + 4]]);
+            let r = (v.wrapping_sub(i as i32) << 7) >> 7;
+            b[i + 1..i + 5].copy_from_slice(&r.to_le_bytes());
+        }
+        i += 5;
+    }
 }
 
 /// Lettura a byte; gli accessi sono allineati a 2 KiB perche' i CD non leggono di meno.
@@ -86,15 +113,17 @@ impl Image {
         b.data = vec![0; CHUNK];
         b.raw = vec![0; CHUNK + 8192];
         b.work = vec![0; unsafe { osu_zstd_misura() } / 8 + 16];
-        Some(Box::leak(Box::new(Image { dev, chunks, index: Mutex::new(index), version, bytes, zstd: h[48] == 1 })))
+        Some(Box::leak(Box::new(Image { dev, chunks, index: Mutex::new(index), version, bytes, zstd: h[48] == 1, per: if h[48] == 1 { 128 } else { 32 } })))
     }
 
     /// Decomprime il blocco `c`; restituisce la sua lunghezza.
     pub fn chunk(&self, c: u32, buf: &mut Buf) -> Option<usize> {
         let e = *self.chunks.get(c as usize)?;
         let stored = e >> 63 != 0;
-        let len = (e & 0x3FFFF) as usize;
-        let off = (e & !(1 << 63)) >> 18;
+        let bits = if self.zstd { 20 } else { 18 };
+        let len = (e & ((1 << bits) - 1)) as usize;
+        let filtered = self.zstd && e >> 62 & 1 != 0;
+        let off = (e & !(3 << 62)) >> bits;
         let o = read_bytes(&*self.dev, off, len, &mut buf.raw)?;
         if stored {
             buf.data[..len].copy_from_slice(&buf.raw[o..o + len]);
@@ -102,6 +131,9 @@ impl Image {
         }
         let src = &buf.raw[o..o + len];
         let r = if self.zstd { unzstd(&mut buf.work, src, &mut buf.data) } else { lz4_flex::block::decompress_into(src, &mut buf.data).ok() };
+        if let (Some(n), true) = (r, filtered) {
+            unfilter(&mut buf.data[..n]);
+        }
         if r.is_none() {
             crate::serial_log(format_args!("[immagine] blocco {c} rovinato"));
         }

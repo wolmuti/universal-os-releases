@@ -22,10 +22,16 @@ pub struct BootInfo {
 
 fn prompt() {
     set_color(ACCENT);
-    kprint!("universal");
+    kprint!("universal ");
+    set_color(crate::console::DIM);
+    kprint!("{}", CWD.lock());
     set_color(FG);
     kprint!("> ");
 }
+
+/// Le frecce, nella coda dei tasti, sono due caratteri che nessuna tastiera produce.
+const UP: char = '\u{F700}';
+const DOWN: char = '\u{F701}';
 
 /// Tasti destinati alla shell, in attesa che sia libera.
 static TYPED: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
@@ -51,6 +57,8 @@ pub fn pump_keys() -> bool {
             DecodedKey::Unicode(c) => c,
             DecodedKey::RawKey(KeyCode::Return) => '\n',
             DecodedKey::RawKey(KeyCode::Backspace) => '\u{8}',
+            DecodedKey::RawKey(KeyCode::ArrowUp) => UP,
+            DecodedKey::RawKey(KeyCode::ArrowDown) => DOWN,
             _ => continue,
         });
     }
@@ -66,6 +74,10 @@ pub fn run(info: BootInfo) -> ! {
     let mut line = String::new();
     let mut serial_line = String::new();
     let mut blink = 0u64;
+    // Comandi gia' scritti e posizione mentre li si richiama con le frecce.
+    let mut history: Vec<String> = Vec::new();
+    let mut at = 0;
+    *CWD.lock() = String::from("/dati");
     prompt();
     loop {
         let got = pump_keys();
@@ -76,19 +88,50 @@ pub fn run(info: BootInfo) -> ! {
                 '\n' | '\r' => {
                     kprintln!();
                     execute(line.trim(), &info);
+                    if !line.trim().is_empty() && history.last() != Some(&line) {
+                        history.push(line.clone());
+                        if history.len() > 100 {
+                            history.remove(0);
+                        }
+                    }
+                    at = history.len();
                     line.clear();
                     prompt();
                 }
                 '\u{8}' | '\u{7f}' => {
                     if line.pop().is_some() {
-                        irq::without_interrupts(|| {
-                            if let Some(c) = console::CONSOLE.lock().as_mut() {
-                                c.backspace();
-                            }
-                        });
-                        crate::serial_backspace();
+                        erase(1);
                     }
                 }
+                '\t' => {
+                    let cwd = CWD.lock().clone();
+                    let (new, choices) = crate::comandi::complete(&line, &cwd);
+                    if choices.is_empty() {
+                        replace(&mut line, new);
+                    } else {
+                        kprintln!();
+                        for (i, c) in choices.iter().take(60).enumerate() {
+                            kprint!("  {:<22}", c);
+                            if i % 4 == 3 {
+                                kprintln!();
+                            }
+                        }
+                        if choices.len().min(60) % 4 != 0 {
+                            kprintln!();
+                        }
+                        prompt();
+                        kprint!("{}", line);
+                    }
+                }
+                UP if at > 0 => {
+                    at -= 1;
+                    replace(&mut line, history[at].clone());
+                }
+                DOWN if at < history.len() => {
+                    at += 1;
+                    replace(&mut line, history.get(at).cloned().unwrap_or_default());
+                }
+                UP | DOWN => {}
                 c if !c.is_control() && line.len() < 200 => {
                     line.push(c);
                     kprint!("{}", c);
@@ -127,6 +170,24 @@ pub fn run(info: BootInfo) -> ! {
     }
 }
 
+/// Cancella gli ultimi `n` caratteri scritti.
+fn erase(n: usize) {
+    for _ in 0..n {
+        irq::without_interrupts(|| {
+            if let Some(c) = console::CONSOLE.lock().as_mut() {
+                c.backspace();
+            }
+        });
+        crate::serial_backspace();
+    }
+}
+
+fn replace(line: &mut String, new: String) {
+    erase(line.chars().count());
+    kprint!("{}", new);
+    *line = new;
+}
+
 fn cursor(on: bool) {
     irq::without_interrupts(|| {
         if let Some(c) = console::CONSOLE.lock().as_mut() {
@@ -136,12 +197,10 @@ fn cursor(on: bool) {
     crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
 }
 
-/// Nomi inglesi dei comandi e delle loro parole chiave.
-const COMMANDS_EN: [(&str, &str); 21] = [
-    ("network", "rete"), ("resolve", "risolvi"), ("download", "scarica"), ("browse", "naviga"), ("packages", "pacchetti"), ("versions", "versioni"),
-    ("switchslot", "cambiaslot"), ("install", "installa"), ("update", "aggiorna"), ("rename", "rinomina"), ("write", "scrivi"), ("disks", "dischi"),
-    ("journaltest", "provagiornale"), ("programs", "programmi"), ("map", "mappa"), ("alloc", "alloca"), ("colors", "colori"), ("trace", "traccia"),
-    ("panic", "panico"), ("open", "apri"), ("processes", "ps"),
+/// Altri nomi, per chi arriva da altri sistemi, e le parole chiave inglesi dei comandi.
+const ALIASES: [(&str, &str); 12] = [
+    ("?", "aiuto"), ("dir", "ls"), ("vai", "cd"), ("dove", "pwd"), ("leggi", "cat"), ("cp", "copia"), ("mv", "rinomina"), ("ren", "rinomina"),
+    ("cls", "pulisci"), ("processes", "ps"), ("guida", "manuale"), ("guide", "manuale"),
 ];
 const WORDS_EN: [(&str, &str, &str); 15] = [
     ("rete", "search", "cerca"), ("rete", "add", "aggiungi"), ("rete", "login", "accedi"),
@@ -156,13 +215,17 @@ fn execute(cmd: &str, info: &BootInfo) {
         Some((a, b)) => (a, b.trim()),
         None => (cmd, ""),
     };
-    let name = COMMANDS_EN.iter().find(|x| x.0 == name).map_or(name, |x| x.1);
+    let name = ALIASES.iter().find(|x| x.0 == name).map(|x| x.1).or_else(|| crate::comandi::canonical(name)).unwrap_or(name);
     let (word, rest) = arg.split_at(arg.find(' ').unwrap_or(arg.len()));
     let translated = WORDS_EN.iter().find(|x| x.0 == name && x.1 == word).map(|x| alloc::format!("{}{}", x.2, rest));
     let arg = translated.as_deref().unwrap_or(arg);
     match name {
         "" => {}
-        "aiuto" | "help" | "?" => help(),
+        "aiuto" => crate::comandi::help(arg),
+        "manuale" => {
+            crate::gui::open_browser(Some(t("about:manuale", "about:manual")));
+            say!("Apro il manuale.", "Opening the manual.");
+        }
         "info" => sysinfo(info),
         "mem" => mem(),
         "mappa" => memmap(info),
@@ -280,24 +343,52 @@ fn execute(cmd: &str, info: &BootInfo) {
             say!("Riavvio...", "Restarting...");
             crate::reboot()
         }
-        "ls" | "dir" => fs_ls(if arg.is_empty() { "/" } else { arg }),
-        "cat" | "leggi" => match crate::vfs::with(|v| v.read(arg)) {
+        "ls" => fs_ls(&path(arg)),
+        "cd" => {
+            // Senza cartella si torna ai propri dati.
+            let p = if arg.is_empty() || arg == "~" { String::from("/dati") } else { path(arg) };
+            match crate::vfs::with(|v| v.list(&p)) {
+                Ok(_) => *CWD.lock() = p,
+                Err(e) => err(e),
+            }
+        }
+        "pwd" => kprintln!("{}", CWD.lock()),
+        "cat" => match crate::vfs::with(|v| v.read(&path(arg))) {
             Ok(d) => kprintln!("{}", String::from_utf8_lossy(&d[..d.len().min(4096)])),
             Err(e) => err(e),
         },
         "rinomina" => match arg.split_once(' ') {
-            Some((p, n)) => report(crate::vfs::with(|v| v.rename(p, n))),
+            Some((p, n)) => report(crate::vfs::with(|v| v.rename(&path(p), n))),
             None => err(t("uso: rinomina <percorso> <nuovo nome>", "usage: rename <path> <new name>")),
         },
-        "mkdir" => report(crate::vfs::with(|v| v.mkdir(arg))),
-        "rm" => report(crate::vfs::with(|v| v.remove(arg))),
+        "mkdir" | "rm" | "cestina" | "apri" if arg.is_empty() => crate::comandi::help(name),
+        "mkdir" => report(crate::vfs::with(|v| v.mkdir(&path(arg)))),
+        "rm" => report(crate::vfs::with(|v| v.remove(&path(arg)))),
+        "cestina" => match crate::vfs::with(|v| v.trash(&path(arg))) {
+            Ok(true) => say!("Spostato nel Cestino.", "Moved to the Trash."),
+            Ok(false) => say!("Eliminato.", "Deleted."),
+            Err(e) => err(e),
+        },
+        "copia" => match arg.split_once(' ') {
+            Some((from, to)) => copy(&path(from), &path(to.trim())),
+            None => crate::comandi::help("copia"),
+        },
+        "apri" => {
+            let p = path(arg);
+            if crate::vfs::with(|v| v.exists(&p)) {
+                crate::gui::open_path(&p);
+                say!("Apro {}.", "Opening {}.", p);
+            } else {
+                err("file non trovato");
+            }
+        }
         "scrivi" => match arg.split_once(' ') {
-            Some((p, t)) => report(crate::vfs::with(|v| v.write(p, alloc::format!("{t}\n").as_bytes()))),
+            Some((p, t)) => report(crate::vfs::with(|v| v.write(&path(p), alloc::format!("{t}\n").as_bytes()))),
             None => err(t("uso: scrivi <percorso> <testo>", "usage: write <path> <text>")),
         },
         "permessi" | "chmod" => match arg.split_once(' ') {
             Some((m, p)) => match u16::from_str_radix(m, 8) {
-                Ok(perm) => report(crate::vfs::with(|v| v.chmod(p, perm))),
+                Ok(perm) => report(crate::vfs::with(|v| v.chmod(&path(p), perm))),
                 Err(_) => err(t("uso: permessi <ottale, es. 640> <percorso>", "usage: chmod <octal, e.g. 640> <path>")),
             },
             None => err(t("uso: permessi <ottale, es. 640> <percorso>", "usage: chmod <octal, e.g. 640> <path>")),
@@ -345,7 +436,7 @@ fn execute(cmd: &str, info: &BootInfo) {
                 set_color(WARN);
                 say!("Il disco {} ({} MiB) verrà cancellato del tutto.", "The disk {} ({} MiB) will be completely erased.", d.model, d.sectors / 2048);
                 set_color(FG);
-                say!("Scrivi 'installa conferma' per procedere, oppure usa la finestra Impostazioni.", "Type 'install confirm' to proceed, or use Settings.");
+                say!("È una versione beta, solo per studio e test, senza garanzia: scrivendo 'installa conferma' la accetti e procedi.", "This is a beta version, for study and testing only, without warranty: type 'install confirm' to accept and proceed.");
             }
         },
         "versioni" => match crate::install::read_slots() {
@@ -375,68 +466,33 @@ fn execute(cmd: &str, info: &BootInfo) {
         "spegni" | "shutdown" => shutdown(),
         "panico" => panic!("panico richiesto dall'utente (test del gestore errori)"),
         "int3" => x86_64::instructions::interrupts::int3(),
-        _ => {
-            set_color(WARN);
-            say!("Comando sconosciuto: '{}'. Scrivi 'aiuto' per l'elenco.", "Unknown command: '{}'. Type 'help' for the list.", name);
-            set_color(FG);
-        }
+        // I comandi Linux si scrivono come gli altri.
+        _ if is_linux(name) => linux(cmd),
+        _ => crate::comandi::unknown(name),
     }
 }
 
-fn help() {
-    let cmds: [((&str, &str), (&str, &str)); 44] = [
-        (("rete", "stato della rete (indirizzo, gateway, DNS)"), ("network", "network status (address, gateway, DNS)")),
-        (("rete dns <ip>", "usa un server DNS a scelta, es. rete dns 1.1.1.1"), ("network dns <ip>", "use a DNS server of your choice, e.g. network dns 1.1.1.1")),
-        (("ping <host>", "verifica se un computer risponde"), ("ping <host>", "check whether a computer answers")),
-        (("risolvi <nome>", "trova l'indirizzo IP di un nome (DNS)"), ("resolve <name>", "find the IP address of a name (DNS)")),
-        (("scarica <url> <file>", "scarica un file da internet"), ("download <url> <file>", "download a file from the internet")),
-        (("naviga <indirizzo>", "apre una pagina nel Navigatore"), ("browse <address>", "open a page in the Navigator")),
-        (("pacchetti", "elenca i programmi installabili"), ("packages", "list the programs you can install")),
-        (("pacchetti installa <n>", "installa un programma"), ("packages install <n>", "install a program")),
-        (("pacchetti rimuovi <n>", "disinstalla un programma"), ("packages remove <n>", "uninstall a program")),
-        (("pacchetti sorgente <url>", "aggiunge un deposito di pacchetti"), ("packages source <url>", "add a package source")),
-        (("pci", "elenca le periferiche PCI"), ("pci", "list the PCI devices")),
-        (("versioni", "mostra le versioni negli slot A e B"), ("versions", "show the versions in slots A and B")),
-        (("cambiaslot", "al prossimo avvio usa l'altro slot"), ("switchslot", "use the other slot at the next start")),
-        (("installa", "installa il sistema sul disco"), ("install", "install the system on the disk")),
-        (("aggiorna", "cerca aggiornamenti firmati ('aggiorna installa' li installa)"), ("update", "look for signed updates ('update install' installs them)")),
-        (("rinomina <p> <nome>", "rinomina un file o una cartella"), ("rename <p> <name>", "rename a file or folder")),
-        (("ls <percorso>", "elenca una cartella (/dati, /sistema, /avvio, /cd)"), ("ls <path>", "list a folder (/dati, /sistema, /avvio, /cd)")),
-        (("cat <file>", "mostra il contenuto di un file"), ("cat <file>", "show the contents of a file")),
-        (("scrivi <file> <testo>", "crea o sovrascrive un file"), ("write <file> <text>", "create or overwrite a file")),
-        (("mkdir <percorso>", "crea una cartella"), ("mkdir <path>", "create a folder")),
-        (("rm <percorso>", "elimina un file o una cartella"), ("rm <path>", "delete a file or folder")),
-        (("permessi <ottale> <p>", "cambia i permessi (solo in /sistema)"), ("chmod <octal> <p>", "change permissions (only in /sistema)")),
-        (("chi", "mostra l'utente attuale"), ("whoami", "show the current user")),
-        (("admin", "passa da utente ad amministratore e viceversa"), ("admin", "switch between user and administrator")),
-        (("dischi", "elenca dischi e lettori"), ("disks", "list disks and drives")),
-        (("provagiornale", "simula un crash per provare il journaling"), ("journaltest", "simulate a crash to test journaling")),
-        (("aiuto", "mostra questo elenco"), ("help", "show this list")),
-        (("programmi", "elenca i programmi utente disponibili"), ("programs", "list the user programs available")),
-        (("esegui <nome>", "avvia un programma come processo in ring 3"), ("run <name>", "start a program as a ring 3 process")),
-        (("ps", "elenca i processi in esecuzione"), ("ps", "list the running processes")),
-        (("uccidi <pid>", "termina un processo"), ("kill <pid>", "end a process")),
-        (("info", "informazioni sul sistema e sul boot"), ("info", "information on the system and boot")),
-        (("cpu", "modello e caratteristiche del processore"), ("cpu", "processor model and features")),
-        (("mem", "RAM disponibile, heap e frame usati"), ("mem", "available RAM, heap and frames used")),
-        (("mappa", "mappa della memoria fornita dal firmware"), ("map", "memory map given by the firmware")),
-        (("tempo", "da quanto tempo è acceso il sistema"), ("uptime", "how long the system has been on")),
-        (("eco <testo>", "ripete il testo"), ("echo <text>", "repeat the text")),
-        (("alloca <n>", "prova l'heap allocando n KiB"), ("alloc <n>", "test the heap by allocating n KiB")),
-        (("frame", "alloca un frame fisico da 4 KiB"), ("frame", "allocate a 4 KiB physical frame")),
-        (("colori", "prova la palette dello schermo"), ("colors", "test the screen palette")),
-        (("pulisci", "pulisce lo schermo"), ("clear", "clear the screen")),
-        (("int3", "prova il gestore delle eccezioni"), ("int3", "test the exception handler")),
-        (("riavvia", "riavvia la macchina"), ("reboot", "restart the machine")),
-        (("spegni", "spegne la macchina"), ("shutdown", "turn the machine off")),
-    ];
-    for (it, en) in cmds {
-        let (c, d) = if crate::lingua::en() { en } else { it };
-        set_color(ACCENT);
-        kprint!("  {:<25}", c);
-        set_color(FG);
-        kprintln!("{}", d);
-    }
+/// Cartella in cui si trova la shell.
+static CWD: Mutex<String> = Mutex::new(String::new());
+
+fn path(p: &str) -> String {
+    crate::comandi::absolute(&CWD.lock(), p)
+}
+
+fn is_linux(name: &str) -> bool {
+    name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/"].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
+}
+
+fn copy(from: &str, to: &str) {
+    let r = crate::vfs::with(|v| {
+        let to = if v.list(to).is_ok() { crate::vfs::join(to, from.rsplit('/').next().unwrap_or("")) } else { String::from(to) };
+        if to == from {
+            return Err("la copia ha lo stesso nome dell'originale");
+        }
+        let d = v.read(from)?;
+        v.write(&to, &d)
+    });
+    report(r)
 }
 
 /// Esegue un comando nella shell Linux e aspetta che finisca.
@@ -444,7 +500,8 @@ fn linux(cmd: &str) {
     if cmd.is_empty() {
         return err(t("uso: linux <comando>, per esempio: linux ls /usr/bin", "usage: linux <command>, for example: linux ls /usr/bin"));
     }
-    match crate::launch::start(&["/bin/bash", "-c", cmd], &crate::utenti::home(), None, None, &[], crate::utenti::uid()) {
+    let cwd = CWD.lock().clone();
+    match crate::launch::start(&["/bin/bash", "-c", cmd], if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], crate::utenti::uid()) {
         Err(e) => err(&e),
         Ok(pid) => loop {
             if let Some(c) = crate::launch::exit_code(pid) {
@@ -531,7 +588,7 @@ fn download(arg: &str) {
     match r {
         Ok(r) if r.status == 200 => {
             say!("Ricevuti {} byte ({}).", "Received {} bytes ({}).", r.body.len(), r.header("content-type").unwrap_or(t("tipo sconosciuto", "unknown type")));
-            report(crate::vfs::with(|v| v.write(path.trim(), &r.body)));
+            report(crate::vfs::with(|v| v.write(&self::path(path.trim()), &r.body)));
         }
         Ok(r) => err(&tf!("il server ha risposto {} {}", "the server answered {} {}", r.status, crate::http::status_text(r.status))),
         Err(e) => err(&e),
@@ -634,7 +691,7 @@ fn fs_ls(path: &str) {
 }
 
 fn sysinfo(info: &BootInfo) {
-    say!("Sistema:      Universal OS by wolmuti {} (kernel in Rust)", "System:       Universal OS by wolmuti {} (kernel in Rust)", env!("CARGO_PKG_VERSION"));
+    say!("Sistema:      Universal OS by wolmuti {} {} (kernel in Rust)", "System:       Universal OS by wolmuti {} {} (kernel in Rust)", env!("CARGO_PKG_VERSION"), crate::pagine::tag());
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
     say!("Schermo:      {} x {}", "Screen:       {} x {}", info.resolution.0, info.resolution.1);

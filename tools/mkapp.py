@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""Crea l'immagine delle applicazioni (compressa zstd a blocchi da 128 KiB).
+"""Crea l'immagine delle applicazioni (compressa zstd a blocchi da 512 KiB).
 
 Uso: mkapp.py <cartella radice> <versione> <uscita>
 Il formato e' descritto in kernel/src/image.rs.
 """
-import ctypes, ctypes.util, hashlib, os, stat, struct, sys
+import ctypes, ctypes.util, hashlib, os, stat, struct, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 root, version, out = sys.argv[1:4]
-CHUNK = 128 * 1024
+CHUNK = 512 * 1024
 lz4 = ctypes.CDLL(ctypes.util.find_library("lz4") or "liblz4.so.1")
 zstd = ctypes.CDLL(ctypes.util.find_library("zstd") or "libzstd.so.1")
 zstd.ZSTD_compress.restype = zstd.ZSTD_compressBound.restype = ctypes.c_size_t
 zstd.ZSTD_compress.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int]
 zstd.ZSTD_compressBound.argtypes = [ctypes.c_size_t]
 LEVEL = int(os.environ.get("LIVELLO", "19"))   # 3 per le prove, 19 per la ISO
+
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", d + "/f.so", os.path.join(os.path.dirname(os.path.abspath(__file__)), "filtro.c")], check=True)
+    filtro = ctypes.CDLL(d + "/f.so").filtro
+filtro.argtypes = [ctypes.c_char_p, ctypes.c_long]
 
 def pack(raw):
     cap = zstd.ZSTD_compressBound(len(raw))
@@ -38,10 +43,18 @@ chunks, seen, index = [], {}, bytearray()
 total = nfiles = 0
 pool = ThreadPoolExecutor(os.cpu_count() or 2)
 
+STORED, FILTERED = 2, 1   # i due bit alti di ogni blocco
+
 def put(raw):
     """Comprime un blocco; se non conviene lo salva com'e'."""
-    c = pack(raw)
-    return (raw, True) if len(c) >= len(raw) * 0.97 else (c, False)
+    c, how = pack(raw), 0
+    if raw.count(b"\xe8") > len(raw) // 400:   # sembra codice: prova col filtro
+        b = ctypes.create_string_buffer(raw, len(raw))
+        filtro(b, len(raw))
+        d = pack(b.raw)
+        if len(d) < len(c):
+            c, how = d, FILTERED
+    return (raw, STORED) if len(c) >= len(raw) * 0.97 else (c, how)
 
 def add_file(path, size):
     global total, nfiles
@@ -59,8 +72,8 @@ def add_file(path, size):
         with open(path, "rb") as g:
             while b := g.read(CHUNK):
                 yield b
-    for data, stored in pool.map(put, blocks()) if size < 64 << 20 else map_big(blocks()):
-        chunks.append((stored << 63) | (f.tell() << 18) | len(data))
+    for data, how in pool.map(put, blocks()) if size < 64 << 20 else map_big(blocks()):
+        chunks.append((how << 62) | (f.tell() << 20) | len(data))
         f.write(data)
     return first
 

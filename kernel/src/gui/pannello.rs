@@ -26,6 +26,7 @@ pub enum Pa {
     Grant(usize, usize),
     Forget(usize),
     Warn,
+    Wine,
     Protect,
     Restore(usize),
     Address,
@@ -162,7 +163,8 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         c.text(48, y + (step - 4) / 2 - 8, t(name.0, name.1), if on { C_TEXT } else { C_DIM });
         hits.push(Hit { x: 8, y, w: SIDE - 16, h: step, a: Action::Panel(Pa::Section(i)) });
     }
-    c.write(Font::Small, 18, h - 26, "Universal OS by wolmuti", C_DIM);
+    c.write(Font::Small, 18, h - 26, &format!("by wolmuti - {}", install::VERSION), C_DIM);
+    c.write(Font::Small, 18, h - 42, "Universal OS beta", C_DIM);
     let x = SIDE + 24;
     let maxw = w - x - 24;
     let title = SECTIONS[st.section].0;
@@ -276,7 +278,16 @@ fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32
         c.text(x, y, t("Leggo l'elenco dei programmi…", "Reading the list of programs…"), C_DIM);
         return;
     };
-    let auto = SETTINGS.lock().autostart.clone();
+    let (auto, wine) = {
+        let s = SETTINGS.lock();
+        (s.autostart.clone(), s.wine)
+    };
+    let bottom = bottom - 34;
+    sentence(
+        c, hits, x, bottom + 10, maxw,
+        &[(t("I programmi Windows si aprono con il nostro strato; se non basta,", "Windows programs open with our own layer; if it is not enough,"), None), (if wine { t("si prova con Wine", "Wine is tried") } else { t("non si aprono", "they do not open") }, Some(Action::Panel(Pa::Wine))), (".", None)],
+        C_DIM,
+    );
     let rows = lines(l);
     let n = scrollbar(c, st, y, bottom, rows.len());
     for (k, line) in rows.iter().enumerate().skip(st.scroll).take(n) {
@@ -466,8 +477,9 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
             button(c, hits, x, y, t("Riavvia ora", "Restart now"), Action::Reboot, true);
         }
     } else if st.confirm {
-        y = sentence(c, hits, x, y, maxw, &[(t("Tutto il contenuto del disco verrà cancellato. Sei sicuro?", "Everything on the disk will be erased. Are you sure?"), None)], C_WARN);
-        let bw = button(c, hits, x, y, t("Sì, installa", "Yes, install"), Action::InstallYes, true);
+        y = sentence(c, hits, x, y, maxw, &[(t("Tutto il contenuto del disco verrà cancellato.", "Everything on the disk will be erased."), None)], C_WARN);
+        y = sentence(c, hits, x, y, maxw, &[(t("Questa è una versione beta, solo per studio e test, senza garanzia: può perdere dati o smettere di funzionare. Installandola accetti l'", "This is a beta version, for study and testing only, without warranty: it may lose data or stop working. By installing it you accept the "), None), (t("avviso legale", "legal notice"), Some(Action::Page("about:avviso"))), (".", None)], C_TEXT);
+        let bw = button(c, hits, x, y, t("Accetto, installa", "I accept, install"), Action::InstallYes, true);
         button(c, hits, x + bw + 10, y, t("Annulla", "Cancel"), Action::InstallNo, false);
     } else {
         y = sentence(c, hits, x, y, maxw, &[(&tf!("Installo su {} ({}): avvio, sistema, applicazioni e dati exFAT da usare anche con altri sistemi.", "Install on {} ({}): boot, system, applications and exFAT data to share with other systems.", d.model.trim(), human(d.sectors * 512)), None)], C_TEXT);
@@ -515,16 +527,23 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
 fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let nw = c.write(Font::Title, x, y, "Universal OS", settings::accent());
     c.text(x + nw + 10, y + 7, "by wolmuti", C_TEXT);
-    y += 44;
-    y = fact(c, x, y, maxw, t("Versione", "Version"), install::VERSION);
+    y += 34;
+    c.text(x, y, crate::pagine::tag(), C_WARN);
+    y += 30;
+    y = fact(c, x, y, maxw, t("Versione", "Version"), &format!("{} beta", install::VERSION));
     let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
     y = fact(c, x, y, maxw, t("Processore", "Processor"), &tf!("{} core a {} MHz", "{} cores at {} MHz", crate::gdt::NCPU.load(Ordering::Relaxed), time::mhz()));
     y = fact(c, x, y, maxw, t("Memoria", "Memory"), &format!("{mem} MB"));
     let ms = interrupts::uptime_ms() / 1000;
     y = fact(c, x, y, maxw, t("Acceso da", "On for"), &format!("{}:{:02}:{:02}", ms / 3600, ms / 60 % 60, ms % 60));
     y = fact(c, x, y, maxw, t("Avviato da", "Started from"), if vfs::with(|v| v.installed) { t("disco", "disk") } else { t("CD, in prova", "CD, trial mode") }) + 8;
-    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM) + 8;
-    button(c, hits, x, y, t("Invia feedback", "Send feedback"), Action::Open(Kind::Feedback), true);
+    y = sentence(c, hits, x, y, maxw, &[(t("Un sistema operativo nuovo, con un nucleo proprio scritto in Rust, che apre programmi Linux, Windows e i programmi Mac da terminale.", "A new operating system, with its own kernel written in Rust, that opens Linux programs, Windows programs and Mac command-line programs."), None)], C_DIM);
+    y = sentence(c, hits, x, y, maxw, &[(t("Viene fornito senza garanzia: usalo su computer o macchine virtuali di prova.", "It comes without warranty: use it on test computers or virtual machines."), None)], C_DIM) + 8;
+    let mut bx = x;
+    bx += button(c, hits, bx, y, t("Licenze open source", "Open source licences"), Action::Page("about:licenze"), true) + 8;
+    bx += button(c, hits, bx, y, t("Avviso legale", "Legal notice"), Action::Page("about:avviso"), false) + 8;
+    bx += button(c, hits, bx, y, t("Manuale", "Manual"), Action::Page(t("about:manuale", "about:manual")), false) + 8;
+    button(c, hits, bx, y, "Feedback", Action::Open(Kind::Feedback), false);
 }
 
 // ---------------- azioni ----------------
@@ -648,10 +667,14 @@ impl Gui {
                     guardia::forget(id);
                 }
             }
-            Pa::Warn | Pa::Protect => {
+            Pa::Warn | Pa::Wine | Pa::Protect => {
                 {
                     let mut s = SETTINGS.lock();
-                    let v = if a == Pa::Warn { &mut s.warn } else { &mut s.protect };
+                    let v = match a {
+                        Pa::Warn => &mut s.warn,
+                        Pa::Wine => &mut s.wine,
+                        _ => &mut s.protect,
+                    };
                     *v = !*v;
                 }
                 self.save_settings();

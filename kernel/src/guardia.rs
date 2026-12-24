@@ -183,7 +183,7 @@ pub fn access(n: &Arc<Node>, write: bool) -> Result<(), i32> {
     }
     if i.host {
         if p.starts_with("/sistema") {
-            let fine = app.known || !write && (!p.starts_with("/sistema/config") || p.ends_with("/impostazioni.txt"));
+            let fine = app.known || !write && (!p.starts_with("/sistema/config") || p.starts_with("/sistema/config/impostazioni"));
             return if fine { Ok(()) } else { Err(EACCES) };
         }
         return match category(&p, &app) {

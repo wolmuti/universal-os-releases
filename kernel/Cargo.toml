@@ -2,7 +2,8 @@
 name = "kernel"
 version = "0.8.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license-file = "../LICENZA.txt"
+publish = false
 
 [[bin]]
 name = "kernel"

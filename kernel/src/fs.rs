@@ -251,11 +251,10 @@ impl Node {
         if off < i.back_len {
             match &i.back {
                 Back::Image(img, first) => {
-                    const PER: u64 = (crate::image::CHUNK / 4096) as u64;
-                    let c = idx / PER;
+                    let c = idx / img.per;
                     let mut buf = crate::image::BUF.lock();
                     let n = img.chunk(first + c as u32, &mut buf)?;
-                    let base = c * PER;
+                    let base = c * img.per;
                     for k in 0..(n as u64).div_ceil(4096) {
                         if i.pages.contains_key(&(base + k)) || (base + k) << 12 >= i.back_len {
                             continue;

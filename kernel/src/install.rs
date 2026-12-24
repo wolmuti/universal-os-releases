@@ -340,7 +340,7 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
         r => format!("    resolution: {r}\n"),
     };
     let conf = format!(
-        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS by wolmuti\n\n/Universal OS {} (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Universal OS {} (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
+        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS by wolmuti - beta, solo per studio e test / for study and testing only\n\n/Universal OS {} beta (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Universal OS {} beta (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
         s.a,
         tag('a'),
         s.b,

@@ -343,8 +343,8 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
     let d = crate::time::now_local();
     let clock = format!("{:02}:{:02}", d.hour, d.minute);
     c.write(Font::Title, (w - width(Font::Title, &clock)) / 2, 60, &clock, C_TEXT);
-    let brand = "Universal OS by wolmuti";
-    c.text((w - text_width(brand)) / 2, h - 44, brand, C_DIM);
+    let brand = format!("{} - {}", crate::pagine::BRAND, crate::pagine::tag());
+    c.text((w - text_width(&brand)) / 2, h - 44, &brand, C_DIM);
     // A sessione aperta entra solo chi l'ha aperta.
     let me = utenti::uid();
     let users: Vec<_> = utenti::list().into_iter().enumerate().filter(|(_, u)| !session || u.uid == me).collect();
@@ -516,7 +516,7 @@ pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
         textbox(c, hits, fx, 75, half, &st.text[i], false, st.focus == i, Action::FbField(i));
     }
     c.write(Font::Small, x, 114, t("Messaggio", "Message"), C_DIM);
-    let bh = h - 131 - 118;
+    let bh = h - 131 - 118 - 56;
     c.round_rect(x, 131, maxw, bh, 6, if st.focus == 2 { settings::accent() } else { C_BORDER });
     c.round_rect(x + 1, 132, maxw - 2, bh - 2, 5, C_SIDE);
     hits.push(Hit { x, y: 131, w: maxw, h: bh, a: Action::FbField(2) });
@@ -531,11 +531,18 @@ pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
     if st.focus == 2 {
         c.fill(end.0, end.1, 1, 17, C_TEXT);
     }
-    let y = h - 106;
+    let y = h - 162;
     c.round_rect(x, y, 20, 20, 5, C_BORDER);
     c.round_rect(x + 1, y + 1, 18, 18, 4, if st.tech { settings::accent() } else { C_SIDE });
     c.text(x + 30, y + 2, t("Aggiungi i dati tecnici (versione, memoria, schede: nessun documento)", "Add technical data (version, memory, cards: no documents)"), C_TEXT);
     hits.push(Hit { x, y: y - 4, w: maxw, h: 28, a: Action::FbTech });
+    let privacy = t(
+        "Privacy: il messaggio arriva a wolmuti (support@wolmuti.com) attraverso il sito wolmuti.com e serve solo a risponderti e a migliorare il sistema. Nome ed email sono facoltativi; per farli cancellare scrivi allo stesso indirizzo.",
+        "Privacy: the message goes to wolmuti (support@wolmuti.com) through the wolmuti.com website and is used only to answer you and improve the system. Name and email are optional; to have them deleted, write to the same address.",
+    );
+    for (i, l) in wrap(privacy, maxw * 100 / 90).iter().take(3).enumerate() {
+        c.write(Font::Small, x, h - 132 + i as i32 * 15, l, C_DIM);
+    }
     c.text(x, h - 74, &gfx::fit(Font::Ui, &st.message.0, maxw), st.message.1);
     let mut bx = x + button(c, hits, x, h - 44, t("Invia", "Send"), Action::FbSend, true) + 8;
     bx += button(c, hits, bx, h - 44, t("Vedi cosa si invia", "See what is sent"), Action::FbPreview, false) + 8;

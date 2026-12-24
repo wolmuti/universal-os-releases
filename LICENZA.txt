@@ -1,0 +1,32 @@
+Universal OS by wolmuti
+Licenza di studio e prova - versione beta
+Copyright (c) 2026 wolmuti
+
+1. A che cosa si applica. Questa licenza riguarda solo il codice scritto per Universal OS: il nucleo, il desktop, lo strato per i programmi Windows, gli strumenti e i testi. Non riguarda i programmi e le librerie di altri autori inclusi nel sistema: ognuno resta sotto la propria licenza open source, e nulla di quanto scritto qui limita i diritti che quelle licenze ti danno.
+
+2. Che cosa puoi fare. Gratis, e solo per studio, insegnamento, ricerca e prova, puoi usare, copiare, leggere, modificare e ridistribuire questo codice, anche modificato, se conservi questo testo, indichi le modifiche e non chiedi un pagamento.
+
+3. Che cosa non puoi fare. Non puoi venderlo, né usarlo in produzione, per attività di lavoro o dove un guasto può causare danni a persone, cose o dati. I nomi e i marchi "Universal OS" e "wolmuti" non sono compresi nella licenza.
+
+4. Nessuna garanzia. È una versione beta: può contenere errori, perdere dati o smettere di funzionare. Viene fornita "così com'è", senza garanzie di alcun tipo, espresse o implicite, comprese quelle di commerciabilità, di idoneità a uno scopo e di non violazione di diritti altrui.
+
+5. Responsabilità. Nei limiti consentiti dalla legge, gli autori non rispondono dei danni causati dall'uso o dall'impossibilità di usare il sistema, compresa la perdita di dati. Installalo solo su computer o macchine virtuali di prova, e tieni una copia di ciò che ti serve.
+
+6. Programmi scelti da te. I programmi Windows, Mac o Linux che installi li scegli tu: rispettarne le licenze spetta a te. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro, né a Mozilla, Canonical, The Document Foundation, VideoLAN o al progetto Wine. I marchi appartengono ai rispettivi proprietari.
+
+
+Universal OS by wolmuti
+Study and testing licence - beta version
+Copyright (c) 2026 wolmuti
+
+1. What it covers. This licence covers only the code written for Universal OS: the kernel, the desktop, the layer for Windows programs, the tools and the texts. It does not cover the programs and libraries by other authors included in the system: each of them stays under its own open source licence, and nothing written here limits the rights those licences give you.
+
+2. What you may do. Free of charge, and only for study, teaching, research and testing, you may use, copy, read, modify and redistribute this code, including modified versions, provided that you keep this text, point out your changes and ask for no payment.
+
+3. What you may not do. You may not sell it, nor use it in production, for business, or where a failure may cause harm to people, property or data. The names and marks "Universal OS" and "wolmuti" are not covered by the licence.
+
+4. No warranty. This is a beta version: it may contain errors, lose data or stop working. It is provided "as is", without warranty of any kind, express or implied, including the warranties of merchantability, fitness for a particular purpose and non-infringement.
+
+5. Liability. To the extent permitted by law, the authors are not liable for damage caused by the use of the system or by the inability to use it, including loss of data. Install it only on test computers or virtual machines, and keep a copy of what you need.
+
+6. Programs you choose. The Windows, Mac or Linux programs you install are your own choice: complying with their licences is up to you. Universal OS contains no Microsoft or Apple files and is not affiliated with them, nor with Mozilla, Canonical, The Document Foundation, VideoLAN or the Wine project. Trademarks belong to their respective owners.

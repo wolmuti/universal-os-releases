@@ -79,6 +79,8 @@ pub struct Thread {
     pub killed: bool,
     pub vfork_done: Option<Arc<WaitQueue>>,
     pub uaddr_futex: u64,
+    /// Filtri sulle chiamate di sistema (seccomp.rs).
+    pub seccomp: Option<Arc<crate::seccomp::Filter>>,
 }
 
 /// Stato di x87/SSE/AVX, allineato a 64 byte.
@@ -160,7 +162,7 @@ pub struct Proc {
     pub io: (u64, u64),
     /// Il programma a cui appartiene, per i permessi (vedi guardia.rs).
     pub app: Option<Arc<crate::guardia::App>>,
-    /// Filtri seccomp e divieto di nuovi privilegi (vedi seccomp.rs).
+    /// Rinuncia a nuovi privilegi: serve per i filtri di seccomp.rs.
     pub no_new_privs: bool,
 }
 
@@ -242,7 +244,7 @@ fn new_thread(name: &str, proc: Option<Arc<Process>>, stack: bool) -> Option<&'s
         tid, slot, proc, state: State::Blocked, name: n, kstack, krsp: 0, fs_base: 0, gs_base: 0, sel: [0; 4], tls: [0; 3],
         fpu: Fpu::fresh(), sigmask: 0, saved_mask: None, sig: SigState::new(), altstack: (0, 0, 2), clear_tid: 0, robust: 0,
         seq: 0, deadline: NO_DEADLINE, timed_out: false, slice: SLICE, ticks: 0, cpu_ns: 0, switched_in: 0, syscalls: 0,
-        killed: false, vfork_done: None, uaddr_futex: 0,
+        killed: false, vfork_done: None, uaddr_futex: 0, seccomp: None,
     }));
     TIDS.g().insert(tid, slot);
     thread(slot)

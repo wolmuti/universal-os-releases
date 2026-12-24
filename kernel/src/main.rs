@@ -5,7 +5,6 @@
 
 #![no_std]
 #![no_main]
-#![feature(abi_x86_interrupt)]
 #![allow(dead_code)]
 
 extern crate alloc;
@@ -13,6 +12,7 @@ extern crate alloc;
 mod acpi;
 mod ahci;
 mod audio;
+mod comandi;
 mod console;
 mod errno;
 mod file;
@@ -29,6 +29,7 @@ mod ponte;
 mod finestre;
 mod nvme;
 mod scsi;
+mod seccomp;
 mod virtio;
 mod proc;
 mod signal;
@@ -68,6 +69,7 @@ mod gfx;
 mod guardia;
 mod gui;
 mod mouse;
+mod pagine;
 mod paging;
 mod process;
 mod programs;
@@ -277,7 +279,8 @@ fn banner() {
     kprintln!("| |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | | | |_| |___) |");
     kprintln!(" \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|  \\___/|____/ ");
     set_color(FG);
-    say!("by wolmuti - versione {} - app Linux, Windows e Mac", "by wolmuti - version {} - Linux, Windows and Mac apps", env!("CARGO_PKG_VERSION"));
+    say!("by wolmuti - versione {} {}", "by wolmuti - version {} {}", env!("CARGO_PKG_VERSION"), pagine::tag());
+    say!("Scrivi 'aiuto' per i comandi, 'manuale' per la guida completa.", "Type 'help' for the commands, 'manual' for the full guide.");
     kprintln!();
 }
 

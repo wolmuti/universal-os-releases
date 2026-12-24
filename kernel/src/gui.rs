@@ -70,6 +70,8 @@ pub enum Kind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Nothing,
+    /// Una pagina inclusa nel sistema, nel Navigatore.
+    Page(&'static str),
     Accent(usize),
     Wallpaper(usize),
     Bar(usize),
@@ -1648,6 +1650,10 @@ impl Gui {
                 self.close_orbita();
                 self.show(k);
             }
+            Action::Page(p) => {
+                self.browser.pending = Some((p.into(), true));
+                self.show(Kind::Browser);
+            }
             Action::OrbItem(i) => self.orbita_run(i),
             Action::OrbFavorite(i) => self.orbita_favorite(i),
             Action::OrbPlace(i) => self.orbita_place(i),
@@ -2064,6 +2070,9 @@ impl Gui {
         }
         let Some(i) = over else {
             self.dismiss();
+            if let Some(d) = Self::desktop_icons().iter().find(|d| (d.0..d.0 + 84).contains(&self.mx) && (d.1..d.1 + 84).contains(&self.my)) {
+                self.act(Action::Page(d.3));
+            }
             return;
         };
         let win = &self.windows[i];
@@ -2237,6 +2246,7 @@ impl Gui {
         let full = self.fullscreen();
         if !full {
             self.back.blit(&self.wallpaper, 0, 0);
+            self.draw_desktop();
         }
         for &i in &self.order {
             let win = &self.windows[i];
@@ -2285,13 +2295,31 @@ impl Gui {
         self.present(r);
     }
 
+    /// Le icone sul desktop: posizione e nome.
+    fn desktop_icons() -> [(i32, i32, &'static str, &'static str); 2] {
+        let (left, top, _) = settings::bars();
+        [(left + 20, top + 18, "Manuale", "about:manuale"), (left + 20, top + 110, "Manual", "about:manual")]
+    }
+
+    fn draw_desktop(&mut self) {
+        for (x, y, name, page) in Self::desktop_icons() {
+            let over = self.window_at(self.mx, self.my).is_none() && self.mx >= x && self.mx < x + 84 && self.my >= y && self.my < y + 84;
+            self.back.round_rect(x, y, 84, 84, 10, if over { C_TITLE_ON } else { C_TOP });
+            self.back.circle((x + 42) * 4, (y + 32) * 4, 22 * 4, 0, settings::accent());
+            self.back.icon(gfx::Icon::Book, x + 30, y + 20, 0x0B1018);
+            self.back.write(Font::Small, x + 42 - gfx::width(Font::Small, name) / 2, y + 62, name, C_TEXT);
+            // La lingua, per chi non riconosce la parola.
+            self.back.write(Font::Small, x + 64, y + 4, if page == "about:manuale" { "IT" } else { "EN" }, C_DIM);
+        }
+    }
+
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
         let w = self.fb.w as i32;
         let acc = settings::accent();
         if r.1 < TOPBAR {
             self.back.fill(0, 0, w, TOPBAR, C_TOP);
             let mut x = 12 + self.back.write(Font::Bold, 12, 6, "Universal OS", acc) + 6;
-            x += self.back.text(x, 6, "by wolmuti", C_DIM) + 14;
+            x += self.back.text(x, 6, &format!("by wolmuti - {}", crate::pagine::tag()), C_DIM) + 14;
             let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
             if admin {
                 x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN) + 14;
@@ -2368,6 +2396,24 @@ impl Gui {
             }
         }
     }
+}
+
+/// Apre un file o una cartella come con un doppio clic in Esplora.
+pub fn open_path(path: &str) {
+    change(|g| {
+        let folder = vfs::with(|v| v.list(path).is_ok());
+        g.go_to(if folder { path } else { &path[..path.rfind('/').unwrap_or(0).max(1)] });
+        let name = path.rsplit('/').next().unwrap_or("");
+        match g.files.entries.iter().position(|e| e.name == name && !folder) {
+            Some(i) => {
+                g.open_entry(i);
+                if g.files.preview.is_some() || !g.files.message.0.is_empty() {
+                    g.show(Kind::Files);
+                }
+            }
+            None => g.show(Kind::Files),
+        }
+    });
 }
 
 /// Un byte dalla tastiera: true se lo riceve un'applicazione o e' una scorciatoia del desktop.
@@ -2723,7 +2769,8 @@ const C_PRE: u32 = rgb(0xB8, 0xE0, 0xA0);
 const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
 const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
-<h1>Navigatore di Universal OS</h1>
+<h1>Navigatore di Universal OS by wolmuti</h1>
+<p>Versione beta, solo per studio e test. <a href="about:manuale">Manuale</a> - <a href="about:licenze">Licenze open source</a> - <a href="about:avviso">Avviso legale</a></p>
 <p>Scrivi un indirizzo nella barra in alto (per esempio <b>example.com</b>) oppure delle parole da cercare, poi premi Invio.</p>
 <form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Cerca sul web"></form>
 <h2>Siti leggeri da provare</h2>
@@ -2749,7 +2796,8 @@ const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
 </body></html>"#;
 
 const HOME_HTML_EN: &str = r#"<html><head><title>Home</title></head><body>
-<h1>Universal OS Navigator</h1>
+<h1>Universal OS by wolmuti Navigator</h1>
+<p>Beta version, for study and testing only. <a href="about:manual">Manual</a> - <a href="about:licenze">Open source licences</a> - <a href="about:avviso">Legal notice</a></p>
 <p>Type an address in the bar above (for example <b>example.com</b>) or some words to search for, then press Enter.</p>
 <form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Search the web"></form>
 <h2>Light sites to try</h2>
@@ -2984,6 +3032,14 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     if url == HOME {
         return (html::render(t(HOME_HTML, HOME_HTML_EN), &http::Url::parse("https://localhost/").unwrap(), cols, &none), String::from(HOME), false, None, Vec::new());
     }
+    if let Some(p) = crate::pagine::get(&url) {
+        let base = http::Url::parse("https://localhost/").unwrap();
+        let page = match p {
+            crate::pagine::Text::Html(s) => html::render(&s, &base, cols, &none),
+            crate::pagine::Text::Plain(s) => html::plain(&s, cols),
+        };
+        return (page, url.clone(), false, None, Vec::new());
+    }
     if let Some(path) = url.strip_prefix("file:") {
         let mut base = http::Url::parse("http://localhost/").unwrap();
         base.path = html::urlpath(path);
@@ -2992,10 +3048,16 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
             let src = format!("<title>{name}</title><img src=\"{}\"><p>{name}</p>", base.path);
             return (html::render(&src, &base, cols, &none), url.clone(), false, Some((src, base)), Vec::new());
         }
-        return match vfs::with(|v| v.read(path)) {
+        // Le licenze stanno nella raccolta delle applicazioni, che ha una sua radice.
+        let data = if path.starts_with("/usr/share/") {
+            crate::fs::lookup(path).and_then(|n| n.bytes().ok()).ok_or("file non trovato")
+        } else {
+            vfs::with(|v| v.read(path))
+        };
+        return match data {
             Ok(d) => {
                 let s = decode_body(&d, "");
-                if path.ends_with(".txt") {
+                if !path.ends_with(".html") && !path.ends_with(".htm") {
                     return (html::plain(&s, cols), url.clone(), false, None, Vec::new());
                 }
                 (html::render(&s, &base, cols, &none), url.clone(), false, Some((s, base)), Vec::new())

@@ -34,7 +34,7 @@ pub fn console_write(b: &[u8]) {
 
 pub fn env() -> Vec<Vec<u8>> {
     let mut v: Vec<String> = [
-        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games",
+        "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games:/opt/wine/bin",
         "SHELL=/bin/bash", "TERM=xterm-256color",
         "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CURRENT_DESKTOP=UniversalOS",
         "NO_AT_BRIDGE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "LIBGL_ALWAYS_SOFTWARE=1",
@@ -46,6 +46,7 @@ pub fn env() -> Vec<Vec<u8>> {
     v.extend([
         format!("HOME={home}"), format!("USER={user}"), format!("LOGNAME={user}"), format!("XDG_CACHE_HOME={home}/.cache"),
         format!("TZ={}", crate::time::ZONES[crate::settings::SETTINGS.lock().zone].0), String::from("HOSTNAME=universal-os"),
+        format!("OSU_IMPOSTAZIONI=/sistema{}", crate::settings::file()),
     ]);
     let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };
     v.push(format!("LANG={lang}.UTF-8"));
@@ -75,7 +76,7 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
         let path = if prog.contains('/') {
             prog.to_string()
         } else {
-            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games"]
+            ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games", "/opt/wine/bin"]
                 .iter()
                 .map(|d| format!("{d}/{prog}"))
                 .find(|p| fs::lookup(p).is_some())
@@ -209,9 +210,9 @@ pub fn windows_programs() -> Vec<(String, String)> {
         if !fs::ready() {
             return;
         }
-        let home = format!("{}/Windows", crate::utenti::home());
-        for base in ["Program Files", "Program Files (x86)"] {
-            {
+        let home = crate::utenti::home();
+        for home in [format!("{home}/Windows"), format!("{home}/.wine/drive_c")] {
+            for base in ["Program Files", "Program Files (x86)"] {
                 let root = format!("{home}/{base}");
                 let Some(d) = fs::lookup(&root) else { continue };
                 for (name, ..) in d.names() {
@@ -356,7 +357,8 @@ pub fn programs() -> Vec<Program> {
     }
     for (name, exe) in windows_programs() {
         // La cartella del programma sta subito sotto Program Files.
-        let folder = exe.match_indices('/').nth(5).map(|x| exe[..x.0].to_string()).unwrap_or_else(|| crate::vfs::parent(&exe));
+        let at = exe.find("/Program Files").map_or(0, |i| i + 1);
+        let folder = exe[at..].match_indices('/').nth(1).map(|x| exe[..at + x.0].to_string()).unwrap_or_else(|| crate::vfs::parent(&exe));
         out.push(Program { id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: size(&folder), remove: Remove::Delete(alloc::vec![folder]), hidden: false });
     }
     out.sort_by_key(|p| p.name.to_lowercase());

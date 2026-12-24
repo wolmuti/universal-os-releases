@@ -1,11 +1,12 @@
+*.img
+*.iso
+/disk.qcow2
+/iso_root
 /kernel/target
 /limine
 /ovmf
-/iso_root
-*.iso
 /user/target
-/disk.qcow2
-*.img
 /windows/out
+__pycache__/
 tools/firma/*.exe
 tools/firma/*.res

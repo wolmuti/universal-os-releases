@@ -5,24 +5,33 @@
 # Con --figlio e' un altro programma Windows ad avviarlo: cartella, uscita ed errori restano i suoi.
 figlio=; [ "$1" = --figlio ] && { figlio=1; shift; }
 f=$1; shift
-imposta=/sistema/config/impostazioni.txt
+. osu-lingua
 registro=/tmp/registro-windows.txt
-inglese() { grep -q '^lingua=1' $imposta 2>/dev/null; }
-avviso() { echo "$1" > /dev/avviso; }
 
 con_wine() {
-  if grep -q '^wine=0' $imposta 2>/dev/null; then
-    if inglese; then avviso "$(basename "$f") needs Windows features that are not ready yet (details in $registro)."
-    else avviso "$(basename "$f") usa funzioni di Windows non ancora pronte (dettagli in $registro)."; fi
+  if scelta wine 0; then
+    avviso "$(t "$(basename "$f") usa funzioni di Windows non ancora pronte (dettagli in $registro)." "$(basename "$f") needs Windows features that are not ready yet (details in $registro).")"
     exit 126
   fi
+  [ -d ~/.wine ] || avviso "$(t "Preparo Wine per la prima volta: può servire un minuto." "Preparing Wine for the first time: it may take a minute.")"
   osu-sessione
   export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
   exec wine "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
 }
 
 case ${f,,} in
-  *.msi) con_wine msiexec /i "$f" "$@" ;;
+  *.msi)
+    # Un pacchetto senza passi speciali si estrae direttamente nella nostra cartella Windows.
+    T=$(mktemp -d ~/.cache/msi.XXXX)
+    if (cd "$T" && msiextract "$f" >/dev/null 2>&1) && [ -n "$(find "$T" -iname '*.exe' | head -1)" ]; then
+      nome=$(msiinfo export "$f" Property 2>/dev/null | tr -d '\r' | sed -n 's/^ProductName\t//p'); nome=${nome:-$(basename "$f" .msi)}
+      D="$HOME/Windows/Program Files/${nome//\//-}"; mkdir -p "$HOME/Windows/Program Files"; rm -rf "$D"
+      # La cartella con il programma piu' grande e' quella giusta.
+      g=$(find "$T" -iname '*.exe' -printf '%s %h\n' | sort -rn | head -1 | cut -d' ' -f2-)
+      mv "$g" "$D"; rm -rf "$T"
+      avviso "$(t "$nome è installato: lo trovi nel menu Orbita." "$nome is installed: find it in the Orbit menu.")"; exit 0
+    fi
+    rm -rf "$T"; con_wine msiexec /i "$f" "$@" ;;
   *.bat|*.cmd) con_wine cmd /c "$f" "$@" ;;
   *.lnk) con_wine start /unix "$f" "$@" ;;
 esac

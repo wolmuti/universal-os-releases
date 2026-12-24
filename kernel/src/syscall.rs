@@ -32,6 +32,10 @@ pub fn dispatch(regs: &mut Regs) {
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} {:x} {:x} {:x} {:x} {:x} {:x}", current().tid, nr, a[0], a[1], a[2], a[3], a[4], a[5]));
     }
+    if let Some(r) = crate::seccomp::check(regs, 0xC000_003E) {
+        regs.rax = r;
+        return;
+    }
     let r = match nr {
         15 => {
             if signal::sigreturn(regs).is_err() {
@@ -59,6 +63,10 @@ pub fn dispatch(regs: &mut Regs) {
 
 /// int 0x80 dai programmi a 64 bit: Wine lo usa solo per set_thread_area.
 pub fn int80(regs: &mut Regs) {
+    // Le chiamate a 32 bit hanno altri numeri: chi ha dei filtri non le puo' usare per aggirarli.
+    if current().seccomp.is_some() {
+        process::exit_group(31);
+    }
     regs.rax = match regs.rax as u32 {
         243 => match set_thread_area(regs.rbx & 0xFFFF_FFFF) {
             Ok(_) => 0,
@@ -745,6 +753,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         }
         149 | 150 | 151 | 152 | 325 => ok, // mlock: non c'e' swap
         157 => prctl(a),
+        317 => crate::seccomp::seccomp(a[0], a[1], a[2]),
         158 => {
             match a[0] {
                 0x1002 => {
@@ -1010,7 +1019,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             drop(dead);
             ok
         }
-        101 | 155 | 161 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 298..=298 | 317 | 321 => Err(EPERM),
+        101 | 155 | 161 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
             // Ogni numero sconosciuto viene segnalato una volta sola.
             let w = &mut UNKNOWN.g()[(nr as usize / 64) & 7];
@@ -2333,6 +2342,7 @@ fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R 
     }
     let settle = |t: &mut process::Thread| {
         process::inherit(t);
+        t.seccomp = me.seccomp.clone();
         if flags & 0x80000 != 0 {
             t.fs_base = tls;
         }
@@ -2647,7 +2657,21 @@ fn prctl(a: [u64; 6]) -> R {
             put(a[1], current().name)?;
             Ok(0)
         }
-        1 | 38 | 29 | 0x5961_6D61 | 41 | 33 => Ok(0),
+        38 => {
+            if a[1] != 1 {
+                return Err(EINVAL);
+            }
+            proc().no_new_privs = true;
+            Ok(0)
+        }
+        39 => Ok(proc().no_new_privs as u64),
+        21 => Ok(if current().seccomp.is_some() { 2 } else { 0 }),
+        22 => match a[1] {
+            1 => crate::seccomp::seccomp(0, 0, 0),
+            2 => crate::seccomp::seccomp(1, 0, a[2]),
+            _ => Err(EINVAL),
+        },
+        1 | 29 | 0x5961_6D61 | 41 | 33 => Ok(0),
         2 => {
             put(a[1], 0u32)?;
             Ok(0)
@@ -2657,7 +2681,6 @@ fn prctl(a: [u64; 6]) -> R {
             proc().dumpable = a[1] as u32;
             Ok(0)
         }
-        21 | 39 => Ok(0),
         23 => Ok(0),
         30 => Ok(50_000),
         36 => {

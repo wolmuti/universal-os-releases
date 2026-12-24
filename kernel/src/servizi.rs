@@ -236,7 +236,7 @@ fn send(f: &Feedback) -> Result<(), String> {
 /// I dati tecnici che accompagnano un feedback: solo il sistema, niente documenti o nomi di file.
 pub fn report() -> String {
     let mem = crate::memory::STATS.lock().total_usable / 1024 / 1024;
-    let mut s = format!("Universal OS by wolmuti {}\n", crate::install::VERSION);
+    let mut s = format!("Universal OS by wolmuti {} beta\n", crate::install::VERSION);
     s += &format!("Applicazioni: {}\n", launch::version_text());
     s += &format!("Avvio: {}\n", if vfs::with(|v| v.installed) { "disco" } else { "CD" });
     s += &format!("Memoria: {mem} MiB, core: {}\n", crate::gdt::NCPU.load(Ordering::Relaxed));

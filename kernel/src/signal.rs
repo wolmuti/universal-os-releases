@@ -53,7 +53,11 @@ impl SigInfo {
         b[4..8].copy_from_slice(&self.errno.to_le_bytes());
         b[8..12].copy_from_slice(&self.code.to_le_bytes());
         let fault = matches!(self.signo, 4 | 5 | 7 | 8 | 11) && self.code > 0;
-        if fault {
+        if self.signo == 31 && self.code > 0 {
+            // Chiamata fermata da un filtro: indirizzo, numero e architettura.
+            b[16..24].copy_from_slice(&self.addr.to_le_bytes());
+            b[24..32].copy_from_slice(&self.value.to_le_bytes());
+        } else if fault {
             b[16..24].copy_from_slice(&self.addr.to_le_bytes());
         } else {
             b[16..20].copy_from_slice(&self.pid.to_le_bytes());

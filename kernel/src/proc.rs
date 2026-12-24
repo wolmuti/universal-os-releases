@@ -434,8 +434,9 @@ fn pid_content(path: &str) -> Vec<u8> {
             let (mask, pend) = th.as_ref().map(|t| (t.sigmask, t.sig.set)).unwrap_or((0, 0));
             let _ = write!(
                 s,
-                "Name:\t{comm}\nUmask:\t{:04o}\nState:\t{st} ({})\nTgid:\t{}\nNgid:\t0\nPid:\t{}\nPPid:\t{}\nTracerPid:\t0\nUid:\t{u}\t{u}\t{u}\t{u}\nGid:\t{g}\t{g}\t{g}\t{g}\nFDSize:\t256\nGroups:\t{g}\nVmPeak:\t{v} kB\nVmSize:\t{v} kB\nVmLck:\t0 kB\nVmHWM:\t{r} kB\nVmRSS:\t{r} kB\nRssAnon:\t{r} kB\nVmData:\t{v} kB\nVmStk:\t132 kB\nVmSwap:\t0 kB\nThreads:\t{}\nSigQ:\t0/63000\nSigPnd:\t{pend:016x}\nShdPnd:\t{:016x}\nSigBlk:\t{mask:016x}\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t0000000000000000\nNoNewPrivs:\t0\nSeccomp:\t0\nCpus_allowed:\t{:x}\nCpus_allowed_list:\t0-{}\nvoluntary_ctxt_switches:\t1\nnonvoluntary_ctxt_switches:\t1\n",
+                "Name:\t{comm}\nUmask:\t{:04o}\nState:\t{st} ({})\nTgid:\t{}\nNgid:\t0\nPid:\t{}\nPPid:\t{}\nTracerPid:\t0\nUid:\t{u}\t{u}\t{u}\t{u}\nGid:\t{g}\t{g}\t{g}\t{g}\nFDSize:\t256\nGroups:\t{g}\nVmPeak:\t{v} kB\nVmSize:\t{v} kB\nVmLck:\t0 kB\nVmHWM:\t{r} kB\nVmRSS:\t{r} kB\nRssAnon:\t{r} kB\nVmData:\t{v} kB\nVmStk:\t132 kB\nVmSwap:\t0 kB\nThreads:\t{}\nSigQ:\t0/63000\nSigPnd:\t{pend:016x}\nShdPnd:\t{:016x}\nSigBlk:\t{mask:016x}\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t0000000000000000\nNoNewPrivs:\t{}\nSeccomp:\t{}\nCpus_allowed:\t{:x}\nCpus_allowed_list:\t0-{}\nvoluntary_ctxt_switches:\t1\nnonvoluntary_ctxt_switches:\t1\n",
                 pp.umask, if st == 'R' { "running" } else { "sleeping" }, p.pid, tid.unwrap_or(p.pid), pp.ppid, pp.threads.len(), pp.sig.set,
+                pp.no_new_privs as u8, if pp.threads.iter().any(|&s| process::thread(s).is_some_and(|t| t.seccomp.is_some())) { 2 } else { 0 },
                 (1u64 << gdt::NCPU.load(Ordering::Relaxed)) - 1, gdt::NCPU.load(Ordering::Relaxed) - 1,
                 u = pp.uid, g = pp.gid, v = total / 1024, r = rss * 4
             );
