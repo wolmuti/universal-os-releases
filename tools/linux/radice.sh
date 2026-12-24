@@ -12,7 +12,7 @@ gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixe
 gcc -O2 -s -o $R/usr/local/bin/osu-mac $O/tools/mac/{carica,sys,rete}.c -lm
 install -m755 $QUI/osu-* $R/usr/local/bin/
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
-install -m644 $O/fonts/* $R/usr/share/fonts/truetype/inter/
+install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
 install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox
 

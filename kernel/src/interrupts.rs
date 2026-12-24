@@ -107,6 +107,37 @@ pub fn init() {
     }
 }
 
+/// Attesa senza interrupt, sul contatore della CPU.
+pub fn pause_ms(ms: u64) {
+    crate::scsi::until(ms, || false);
+}
+
+/// Il timer classico arriva davvero? Nei PC recenti e nelle macchine virtuali nuove puo' mancare.
+pub fn ticking() -> bool {
+    let t = TICKS.load(Ordering::Relaxed);
+    crate::scsi::until(60, || TICKS.load(Ordering::Relaxed) > t + 2)
+}
+
+/// Un battito del timer del processore, al posto di PIT e PIC.
+pub fn own_tick() {
+    TICKS.fetch_add(1, Ordering::Relaxed);
+    crate::time::check();
+    // Senza PIC nemmeno la tastiera avvisa: si guarda se ha qualcosa da dire.
+    for _ in 0..8 {
+        let st: u8 = unsafe { Port::new(0x64).read() };
+        if st == 0xFF || st & 1 == 0 {
+            break;
+        }
+        let b: u8 = unsafe { Port::new(0x60).read() };
+        if st & 0x20 != 0 {
+            crate::mouse::push(b);
+            crate::process::input_event();
+        } else {
+            push_scancode(b);
+        }
+    }
+}
+
 /// Interrupt dei dispositivi (dal PIC). Chiamata con gli interrupt spenti.
 pub fn irq(v: u8) {
     match v - PIC1 {

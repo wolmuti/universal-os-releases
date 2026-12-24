@@ -154,24 +154,8 @@ pub fn parts(d: &Drive) -> Vec<(u64, u64)> {
     let Some(mbr) = crate::block::read_mbr(d) else { return out };
     let fits = |s: u64, n: u64| n > 0 && s > 0 && s < d.sectors && n <= d.sectors - s;
     if mbr.iter().any(|p| p.kind == 0xEE) {
-        let unit = d.block as u64 / 512;
-        let mut h = [0u8; 512];
-        if ide::read(d, unit, &mut h).is_ok() && h[..8] == *b"EFI PART" {
-            let l = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
-            let (at, n, size) = (l(72) * unit, (l(80) as u32).min(128) as usize, (l(80) >> 32) as usize);
-            if (128..=512).contains(&size) {
-                let mut b = alloc::vec![0u8; (n * size).next_multiple_of(512)];
-                if ide::read(d, at, &mut b).is_ok() {
-                    for e in b.chunks_exact(size).take(n).filter(|e| e[..16] != [0; 16]) {
-                        let l = |o: usize| u64::from_le_bytes(e[o..o + 8].try_into().unwrap());
-                        let (s, e) = (l(32) * unit, (l(40).wrapping_add(1)).wrapping_mul(unit));
-                        if e > s && fits(s, e - s) {
-                            out.push((s, e - s));
-                        }
-                    }
-                }
-            }
-            return out;
+        if let Some(l) = crate::block::read_gpt(d) {
+            return l.iter().filter(|g| g.guid != crate::block::OURS && fits(g.start, g.count)).map(|g| (g.start, g.count)).collect();
         }
     }
     for p in mbr {

@@ -20,6 +20,7 @@ def nucleo():
     parts = [
         ("Limine (programma di avvio)", "BSD-2-Clause", [QUI + "/LICENSE-LIMINE"]),
         ("Inter (carattere)", "OFL-1.1", [QUI + "/fonts/OFL-Inter.txt"]),
+        ("JetBrains Mono (carattere del Terminale)", "OFL-1.1", [QUI + "/fonts/OFL-JBMono.txt"]),
         ("zstd (compressione, parte che legge)", "BSD-3-Clause", [QUI + "/kernel/zstd/LICENSE"]),
     ]
     parts.append(("mingw-w64 (pezzi di avvio nello strato Windows)", "ZPL-2.1", [QUI + "/windows/LICENZA-mingw-w64.txt"]))

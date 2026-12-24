@@ -93,9 +93,9 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
     if installed_slot {
         // Il disco del sistema e' quello con la nostra partizione (tipo 0x7F).
         let disks: Vec<_> = crate::ide::DRIVES.lock().iter().filter(|d| d.kind == crate::ide::Kind::Ata).cloned().collect();
-        let ours = disks.iter().find(|d| crate::block::read_mbr(d).map(|p| p[1].kind == 0x7F).unwrap_or(false)).cloned();
+        let ours = disks.iter().find(|d| crate::block::read_table(d).map(|p| p[1].kind == 0x7F).unwrap_or(false)).cloned();
         if let Some(disk) = ours.or_else(|| crate::ide::first(crate::ide::Kind::Ata)) {
-            if let Some(parts) = crate::block::read_mbr(&disk) {
+            if let Some(parts) = crate::block::read_table(&disk) {
                 let dev = |i: usize| -> Arc<dyn BlockDev> {
                     Arc::new(crate::block::Partition { drive: disk.clone(), start: parts[i].start, count: parts[i].count })
                 };

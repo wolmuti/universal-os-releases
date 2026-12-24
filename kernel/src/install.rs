@@ -1,6 +1,6 @@
 //! Installazione sul disco e aggiornamenti A/B.
 //!
-//! Disco installato (MBR):
+//! Disco installato (MBR se il computer parte con il BIOS, GPT con UEFI):
 //!   1. Avvio  FAT16, 32 MiB  (Limine, kernel-a, kernel-b, limine.conf, slots.txt)
 //!   2. Sistema UFS           (journaling e permessi)
 //!   3. Dati   exFAT          (condivisa con gli altri sistemi operativi)
@@ -13,7 +13,7 @@
 //! Lo stesso si puo' fare partendo dal CD di una versione nuova: i file restano. Vale anche per
 //! la 0.7, che dal proprio Aggiorna ora accetta solo aggiornamenti firmati.
 
-use crate::block::{self, BlockDev, Partition};
+use crate::block::{self, BlockDev, MbrPart, Partition};
 use crate::exfat::{self, ExFat};
 use crate::lingua::{err, t};
 use crate::tf;
@@ -58,6 +58,9 @@ pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
 
+/// Avviati da firmware UEFI?
+pub static UEFI: Mutex<bool> = Mutex::new(false);
+
 /// Il disco scelto nel pannello.
 static TARGET: Mutex<Option<usize>> = Mutex::new(None);
 
@@ -83,7 +86,7 @@ pub fn target_disk() -> Option<Drive> {
 pub fn can_install() -> Result<Drive, String> {
     let d = target_disk().ok_or_else(|| String::from("nessun disco trovato"))?;
     if d.block > 512 {
-        // Il BIOS e la tabella MBR contano in settori da 512 byte.
+        // Il menu di avvio conta in settori da 512 byte.
         return Err(tf!("il disco {} usa blocchi da {} byte: va bene per i dati, ma non per avviare il sistema", "disk {} uses {}-byte blocks: fine for data, but it cannot start the system", d.model, d.block));
     }
     if d.sectors < 2048 * MIB {
@@ -91,7 +94,7 @@ pub fn can_install() -> Result<Drive, String> {
     }
     let ok = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")).is_some());
     if !ok {
-        return Err(String::from("il CD di installazione non e' inserito"));
+        return Err(String::from("il CD o la chiavetta di installazione non c'e'"));
     }
     Ok(d)
 }
@@ -117,8 +120,8 @@ pub fn start_upgrade() {
     let r = (|| {
         let (d, _) = installed_version().ok_or("nessun Universal OS su questo disco")?;
         let s = read_slots_of(&d).ok_or("slots.txt mancante")?;
-        let apps = cd_apps().ok_or("il CD di installazione non e' inserito")?;
-        let p = block::read_mbr(&d).ok_or("MBR illeggibile")?[3];
+        let apps = cd_apps().ok_or("il CD o la chiavetta di installazione non c'e'")?;
+        let p = block::read_table(&d).ok_or("tabella delle partizioni non valida")?[3];
         if (apps.size as u64).div_ceil(512) > p.count / 2 {
             return Err("sul disco manca il posto per lo strato dei programmi: serve reinstallare");
         }
@@ -190,11 +193,12 @@ pub fn tick() -> bool {
                 Ok(if done >= total { Step::Partitioning } else { Step::Copying { done, total } })
             }
             Step::Partitioning => {
-                let mut mbr = [0u8; 512];
-                ide::read(&disk, 0, &mut mbr)?;
-                let p1 = block::read_mbr(&disk).ok_or("tabella delle partizioni non valida")?[0];
+                let p1 = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[0];
                 let sys_start = (p1.start + p1.count).div_ceil(MIB) * MIB;
-                let avail = disk.sectors.min(0xFFFF_FFFF) - sys_start;
+                // Con UEFI la tabella e' GPT: va bene anche oltre 2 TB, e i Mac la preferiscono.
+                let gpt = *UEFI.lock();
+                let end = if gpt { disk.sectors - 34 } else { disk.sectors.min(0xFFFF_FFFF) - 34 };
+                let avail = end - sys_start;
                 // Applicazioni: posto per due versioni, con margine perche' crescano.
                 let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB).map(|x| x.max(32 * MIB) * 2).unwrap_or(0);
                 let app = if avail > app + 1536 * MIB { app } else { 0 };
@@ -207,24 +211,15 @@ pub fn tick() -> bool {
                 // I programmi dello Store stanno qui: a questa parte tocca meta' del disco.
                 let sys_len = ((avail / 2).clamp(256 * MIB, 65536 * MIB) / MIB) * MIB;
                 let data_start = sys_start + sys_len;
-                let data_len = (disk.sectors.min(0xFFFF_FFFF) - data_start) / MIB * MIB;
-                let mut put = |i: usize, kind: u8, start: u64, len: u64| {
-                    let e = 446 + i * 16;
-                    mbr[e..e + 16].fill(0);
-                    mbr[e + 1..e + 4].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
-                    mbr[e + 4] = kind;
-                    mbr[e + 5..e + 8].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
-                    mbr[e + 8..e + 12].copy_from_slice(&(start as u32).to_le_bytes());
-                    mbr[e + 12..e + 16].copy_from_slice(&(len as u32).to_le_bytes());
-                };
-                put(1, 0x7F, sys_start, sys_len); // 0x7F: partizione per sistemi sperimentali
-                put(2, 0x07, data_start, data_len); // 0x07: exFAT/NTFS
-                put(3, if app > 0 { 0x7F } else { 0 }, if app > 0 { app_start } else { 0 }, app);
-                ide::write(&disk, 0, &mbr)?;
+                let data_len = (end - data_start) / MIB * MIB;
+                let part = |kind: u8, start: u64, count: u64| MbrPart { kind, start, count };
+                let app = if app > 0 { part(0x7F, app_start, app) } else { part(0, 0, 0) };
+                // 0x7F: partizione per sistemi sperimentali; 0x07: exFAT/NTFS.
+                block::write_table(&disk, &[p1, part(0x7F, sys_start, sys_len), part(7, data_start, data_len), app], gpt)?;
                 Ok(Step::FormatSystem)
             }
             Step::FormatSystem => {
-                let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[1];
+                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[1];
                 let dev: Arc<dyn BlockDev> = Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count });
                 Ufs::format(dev.clone(), ufs::ROOT_CRED)?;
                 let mut fs = Ufs::open(dev)?;
@@ -248,7 +243,7 @@ pub fn tick() -> bool {
                 Ok(Step::FormatData)
             }
             Step::FormatData => {
-                let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[2];
+                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[2];
                 let dev: Arc<dyn BlockDev> = Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count });
                 exfat::format(&*dev, "DATI")?;
                 let mut fs = ExFat::open(dev)?;
@@ -259,7 +254,7 @@ pub fn tick() -> bool {
                 })
             }
             Step::Apps { done, total } => {
-                let p = block::read_mbr(&disk).ok_or("MBR illeggibile")?[3];
+                let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[3];
                 let start = p.start + ins.half.unwrap_or(0) * (p.count / 2);
                 if total.div_ceil(512) > p.count / 2 {
                     return Err("la partizione delle applicazioni e' troppo piccola");
@@ -315,7 +310,7 @@ pub fn progress_text() -> Option<(String, u32)> {
         Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
         Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
         Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
-        Step::Done => Some((say("Fatto: togli il CD e riavvia", "Done: remove the CD and restart"), 100)),
+        Step::Done => Some((say("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart"), 100)),
         Step::Failed(e) => Some((tf!("Installazione non riuscita: {}", "Installation failed: {}", err(e)), 0)),
     }
 }
@@ -358,7 +353,7 @@ pub fn read_slots() -> Option<Slots> {
 }
 
 fn boot_of(disk: &Drive) -> Option<crate::fat::Fat> {
-    let p = block::read_mbr(disk)?[0];
+    let p = block::read_table(disk)?[0];
     crate::fat::Fat::open(Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count }))
 }
 
@@ -393,7 +388,7 @@ pub fn apps_half(slot: char) -> Option<u64> {
 /// Una delle due meta' della partizione delle applicazioni.
 pub fn half(i: u64) -> Option<Partition> {
     let drive = our_disk()?;
-    let p = block::read_mbr(&drive)?[3];
+    let p = block::read_table(&drive)?[3];
     (p.count > 0).then(|| Partition { start: p.start + i * (p.count / 2), count: p.count / 2, drive })
 }
 
@@ -445,7 +440,7 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
 }
 
 fn ours(d: &Drive) -> bool {
-    d.kind == Kind::Ata && block::read_mbr(d).is_some_and(|p| p[1].kind == 0x7F)
+    d.kind == Kind::Ata && block::read_table(d).is_some_and(|p| p[1].kind == 0x7F)
 }
 
 pub fn our_disk() -> Option<Drive> {

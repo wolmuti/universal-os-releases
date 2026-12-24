@@ -11,6 +11,7 @@ use limine::mp::MpInfo;
 
 pub const V_RESCHED: u8 = 0xF0;
 pub const V_FLUSH: u8 = 0xF1;
+pub const V_TIMER: u8 = 0xEF;
 pub const V_SPURIOUS: u8 = 0xFF;
 
 static LAPIC: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +54,23 @@ fn lapic_init(bsp: bool) {
     lapic_w(0x320, 0x1_0000);
     lapic_w(0x370, 0x1_00FE);
     lapic_w(0xF0, 0x100 | V_SPURIOUS as u32);
+}
+
+/// Il timer del primo core al posto del PIT, regolato sul contatore della CPU.
+pub fn own_timer() {
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        lapic_w(0x350, 0x1_0000);
+        lapic_w(0x3E0, 0b0011); // diviso 16
+        lapic_w(0x320, 0x1_0000);
+        lapic_w(0x380, u32::MAX);
+        let t0 = crate::time::mono_ns();
+        crate::interrupts::pause_ms(20);
+        let n = (u32::MAX - lapic_r(0x390)) as u64;
+        let ns = crate::time::mono_ns() - t0;
+        let count = n * (1_000_000_000 / crate::interrupts::TIMER_HZ) / ns.max(1);
+        lapic_w(0x320, 1 << 17 | V_TIMER as u32);
+        lapic_w(0x380, (count as u32).max(1));
+    });
 }
 
 fn send_ipi(target: usize, vector: u8) {

@@ -152,4 +152,4 @@ Versione 0.9: app Android con F-Droid, driver per computer veri, installazione s
 
 ## Licenze
 
-Il codice di Universal OS è sotto la licenza di studio e prova in [LICENZA.txt](LICENZA.txt): gratuito, non vendibile, senza garanzia. Limine, il carattere Inter e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.
+Il codice di Universal OS è sotto la licenza di studio e prova in [LICENZA.txt](LICENZA.txt): gratuito, non vendibile, senza garanzia. Limine, i caratteri Inter e JetBrains Mono e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.

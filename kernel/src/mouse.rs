@@ -54,6 +54,10 @@ fn mouse_write(v: u8) -> bool {
 
 /// Attiva la porta ausiliaria del controller PS/2 e il mouse. Da chiamare con gli interrupt spenti.
 pub fn init() -> bool {
+    // Nei PC senza porte PS/2 (e nei Mac) qui non risponde nessuno.
+    if unsafe { Port::<u8>::new(0x64).read() } == 0xFF {
+        return false;
+    }
     cmd(0xA8); // abilita la porta del mouse
     cmd(0x20); // leggi il byte di configurazione
     let mut config = data_read().unwrap_or(0x47);
@@ -71,7 +75,10 @@ pub fn init() -> bool {
     }
     ok &= mouse_write(0xF4); // invio dati
     // Svuota eventuali byte rimasti.
-    while unsafe { Port::<u8>::new(0x64).read() } & 0x01 != 0 {
+    for _ in 0..256 {
+        if unsafe { Port::<u8>::new(0x64).read() } & 0x01 == 0 {
+            break;
+        }
         unsafe { Port::<u8>::new(0x60).read() };
     }
     ok

@@ -14,8 +14,21 @@ pub fn tsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
-/// Misura la frequenza del TSC con il canale 2 del PIT (50 ms).
-pub fn init() {
+/// Un contatore appena acceso vale solo se la misura e' credibile.
+static MEASURED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn set_rate(ticks: u64, ns: u128) -> bool {
+    let hz = ticks as u128 * 1_000_000_000 / ns;
+    if !(200_000_000..20_000_000_000).contains(&hz) {
+        return false;
+    }
+    SCALE.store(((ns << 32) / ticks as u128) as u64, Ordering::Relaxed);
+    MEASURED.store(true, Ordering::Relaxed);
+    true
+}
+
+/// Misura la frequenza del TSC con il canale 2 del PIT (20 ms).
+fn with_pit() -> bool {
     let mut best = u64::MAX;
     for _ in 0..3 {
         unsafe {
@@ -29,17 +42,67 @@ pub fn init() {
             gate.write(g);
             let t0 = tsc();
             let mut spin = 0u64;
-            while gate.read() & 0x20 == 0 && spin < 5_000_000 {
+            while gate.read() & 0x20 == 0 {
                 spin += 1;
+                if spin > 500_000 {
+                    return false;
+                }
+            }
+            // Nei PC recenti il PIT puo' mancare: la risposta e' immediata.
+            if spin < 50 {
+                return false;
             }
             best = best.min(tsc() - t0);
         }
     }
-    let ns = 23864u128 * 1_000_000_000 / 1_193_182;
-    SCALE.store(((ns << 32) / best.max(1) as u128) as u64, Ordering::Relaxed);
+    set_rate(best, 23864u128 * 1_000_000_000 / 1_193_182)
+}
+
+/// Con il contatore ACPI (40 ms), presente anche dove il PIT e' spento.
+fn with_acpi() -> bool {
+    let Some(a) = crate::acpi::clock() else { return false };
+    let t0 = tsc();
+    for _ in 0..20_000_000u32 {
+        let n = crate::acpi::clock().unwrap_or(a).wrapping_sub(a) & 0xFF_FFFF;
+        if n >= 143_182 {
+            return set_rate(tsc() - t0, n as u128 * 1_000_000_000 / 3_579_545);
+        }
+    }
+    false
+}
+
+/// La frequenza dichiarata: da Hyper-V, o dal processore.
+fn declared() -> bool {
+    let c = |l: u32| core::arch::x86_64::__cpuid(l);
+    if c(1).ecx >> 31 != 0 && c(0x4000_0000).ebx == u32::from_le_bytes(*b"Micr") && c(0x4000_0003).eax & 1 << 11 != 0 {
+        return set_rate(crate::gdt::rdmsr(0x4000_0022), 1_000_000_000);
+    }
+    let top = c(0).eax;
+    if top >= 0x15 {
+        let r = c(0x15);
+        // I primi Core con questa foglia non dicono il cristallo: 24 MHz.
+        let crystal = if r.ecx == 0 { 24_000_000 } else { r.ecx as u64 };
+        if r.eax != 0 && r.ebx != 0 && set_rate(crystal * r.ebx as u64 / r.eax as u64, 1_000_000_000) {
+            return true;
+        }
+    }
+    top >= 0x16 && set_rate((c(0x16).eax & 0xFFFF) as u64 * 1_000_000, 1_000_000_000)
+}
+
+pub fn init() {
+    let _ = with_pit();
     BASE.store(tsc(), Ordering::Relaxed);
     let t = crate::rtc::now();
     EPOCH.store(unix(&t) * 1_000_000_000, Ordering::Relaxed);
+}
+
+/// Quando le tabelle ACPI sono note: se il PIT non ha risposto si misura in un altro modo.
+pub fn settle() -> bool {
+    if !MEASURED.load(Ordering::Relaxed) && (with_acpi() || declared()) {
+        LAST.store(0, Ordering::Relaxed);
+        BASE.store(tsc(), Ordering::Relaxed);
+    }
+    MEASURED.load(Ordering::Relaxed)
 }
 
 pub fn mhz() -> u64 {

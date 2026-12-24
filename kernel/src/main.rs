@@ -189,10 +189,11 @@ extern "C" fn kmain() -> ! {
     interrupts::init();
     time::init();
     boot!(true, "Memoria: {} MiB, recuperata alla chiusura dei programmi", "Memory: {} MiB, reclaimed when programs close", memory::STATS.lock().total_usable / 1024 / 1024);
-    boot!(true, "Processore a {} MHz, eccezioni e interrupt configurati", "Processor at {} MHz, exceptions and interrupts set up", time::mhz());
     if let Some(r) = RSDP.response() {
         acpi::init(r.address as u64);
     }
+    let clock = time::settle();
+    boot!(clock, "Processore a {} MHz, eccezioni e interrupt configurati", "Processor at {} MHz, exceptions and interrupts set up", time::mhz());
     process::init();
     smp::init_bsp();
     let cores = MP.response().map(|r| smp::start_aps(r)).unwrap_or(1);
@@ -219,12 +220,13 @@ extern "C" fn kmain() -> ! {
     }
     let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
     *install::BOOT_SLOT.lock() = slot;
+    *install::UEFI.lock() = FIRMWARE.response().is_some_and(|r| r.firmware_type != firmware::FIRMWARE_TYPE_X86BIOS);
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
     utenti::load();
     let installed = vfs::with(|v| v.installed);
-    boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD (modalità prova)", "from the CD (trial mode)")) });
+    boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD o dalla chiavetta (modalità prova)", "from the CD or USB stick (trial mode)")) });
 
     launch::mount_apps();
     utenti::enter(&utenti::current());
@@ -241,7 +243,11 @@ extern "C" fn kmain() -> ! {
 
     process::start_scheduling();
     x86_64::instructions::interrupts::enable();
-    boot!(true, "Interrupt attivi: timer a {} Hz, tastiera PS/2", "Interrupts on: timer at {} Hz, PS/2 keyboard", interrupts::TIMER_HZ);
+    let pit = interrupts::ticking();
+    if !pit {
+        smp::own_timer();
+    }
+    boot!(true, "Interrupt attivi: timer {} a {} Hz", "Interrupts on: {} timer at {} Hz", if pit { "PIT" } else { "APIC" }, interrupts::TIMER_HZ);
 
     let (bl_name, bl_ver) = BOOTLOADER
         .response()
@@ -313,6 +319,14 @@ pub fn reboot() -> ! {
             }
         }
         status.write(0xFE);
+        interrupts::pause_ms(50);
+        // I PC senza controller della tastiera si riavviano dal firmware o dal chipset.
+        acpi::reset();
+        interrupts::pause_ms(50);
+        let mut reset = x86_64::instructions::port::Port::<u8>::new(0xCF9);
+        reset.write(2);
+        reset.write(6);
+        interrupts::pause_ms(50);
         let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
         x86_64::instructions::tables::lidt(&empty);
         core::arch::asm!("int3");

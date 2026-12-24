@@ -1039,6 +1039,18 @@ extern "C" fn trap_rust(regs: &mut Regs) {
     if v == smp::V_SPURIOUS as u64 {
         return;
     }
+    if v == smp::V_TIMER as u64 {
+        interrupts::own_tick();
+        smp::eoi();
+        smp::broadcast_tick();
+        this().resched.store(true, Ordering::Relaxed);
+        if user {
+            smp::lock();
+            tick_current();
+            exit_to_user(regs);
+        }
+        return;
+    }
     if v == smp::V_RESCHED as u64 {
         smp::eoi();
         this().idle.store(false, Ordering::Relaxed);

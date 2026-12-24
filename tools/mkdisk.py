@@ -46,7 +46,8 @@ with tempfile.TemporaryDirectory() as t:
         m("mcopy", "-i", boot, os.path.join(t, name), "::/" + name)
     m("mcopy", "-i", boot, os.path.join(limine, "limine-bios.sys"), "::/limine-bios.sys")
     m("mmd", "-i", boot, "::/EFI", "::/EFI/BOOT")
-    m("mcopy", "-i", boot, os.path.join(limine, "BOOTX64.EFI"), "::/EFI/BOOT/BOOTX64.EFI")
+    for efi in ("BOOTX64.EFI", "BOOTIA32.EFI"):   # il secondo per i Mac e i tablet con firmware a 32 bit
+        m("mcopy", "-i", boot, os.path.join(limine, efi), "::/EFI/BOOT/" + efi)
 
     img = bytearray(MIB) + bytearray(open(boot, "rb").read())
     e = 446
