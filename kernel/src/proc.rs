@@ -17,7 +17,7 @@ const PID_FILES: [&str; 18] = [
 ];
 const PID_LINKS: [&str; 3] = ["exe", "cwd", "root"];
 const ROOT_FILES: [&str; 13] = ["cpuinfo", "meminfo", "stat", "uptime", "loadavg", "version", "filesystems", "cmdline", "partitions", "swaps", "modules", "devices", "diskstats"];
-const SYS: [(&str, &str); 30] = [
+const SYS: [(&str, &str); 32] = [
     ("sys/kernel/osrelease", "6.8.0-osu\n"),
     ("sys/kernel/ostype", "Linux\n"),
     ("sys/kernel/version", "#1 SMP PREEMPT Universal OS\n"),
@@ -27,6 +27,8 @@ const SYS: [(&str, &str); 30] = [
     ("sys/kernel/threads-max", "16384\n"),
     ("sys/kernel/ngroups_max", "65536\n"),
     ("sys/kernel/cap_last_cap", "40\n"),
+    ("sys/kernel/overflowuid", "65534\n"),
+    ("sys/kernel/overflowgid", "65534\n"),
     ("sys/kernel/shmmax", "18446744073692774399\n"),
     ("sys/kernel/shmall", "18446744073692774399\n"),
     ("sys/kernel/shmmni", "4096\n"),
