@@ -182,7 +182,7 @@ pub fn help(arg: &str) {
         say!("  aiuto come elimino un file    cerca il comando con parole tue", "  help how do I delete a file   find the command in your own words");
         say!("  tasto Tab                     completa comandi e nomi di file", "  Tab key                       complete commands and file names");
         say!("  freccia su                    richiama i comandi già scritti", "  up arrow                      bring back earlier commands");
-        say!("  aiuto tecnici                 altri comandi, per chi sviluppa", "  help tecnici                  more commands, for developers");
+        say!("  aiuto tecnici                 altri comandi, per chi sviluppa", "  help technical                more commands, for developers");
         say!("I tuoi file sono in /dati. Funzionano anche i comandi Linux, come grep o df.", "Your files are in /dati. Linux commands such as grep or df work too.");
         return;
     }

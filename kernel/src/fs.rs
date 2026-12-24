@@ -249,6 +249,10 @@ impl Node {
             return None;
         }
         if off < i.back_len {
+            // Chi legge senza `prepare` non deve trovare zeri al posto del contenuto salvato.
+            if matches!(i.back, Back::None) && i.store_id != 0 && !i.host {
+                i.back = Back::Ext(self.saved().ok()?.1);
+            }
             match &i.back {
                 Back::Image(img, first) => {
                     let c = idx / img.per;
@@ -453,7 +457,7 @@ impl Node {
             return;
         }
         let t = crate::time::mono_ns();
-        if i.listed != 0 && t - i.listed < 1_000_000_000 {
+        if i.listed != 0 && t - i.listed < 1_000_000_000 && i.listed > vfs::TOUCHED.load(Ordering::Relaxed) {
             return;
         }
         i.listed = t.max(1);
@@ -484,6 +488,16 @@ impl Node {
         }
     }
 
+    /// Lunghezza e posizione su disco del contenuto salvato.
+    fn saved(&self) -> Result<(u64, Arc<dyn BlockDev>), i32> {
+        vfs::with(|v| {
+            let s = v.system.as_ref().ok_or("")?;
+            let (n, x) = s.extents(&crate::store::file_path(self.i.g().store_id), crate::ufs::ROOT_CRED)?;
+            Ok::<_, &'static str>((n, crate::block::Extents::new(s.device(), &x) as Arc<dyn BlockDev>))
+        })
+        .map_err(|_| EIO)
+    }
+
     /// Prepara la lettura di un file dei dischi del sistema.
     pub fn prepare(self: &Arc<Node>) -> Result<(), i32> {
         let i = self.i.g();
@@ -495,12 +509,7 @@ impl Node {
             i.back = Back::Ext(dev);
         }
         if i.store_id != 0 && !i.host && !i.modified && i.back_len > 0 && matches!(i.back, Back::None) {
-            let (len, dev) = vfs::with(|v| {
-                let s = v.system.as_ref().ok_or("")?;
-                let (n, x) = s.extents(&crate::store::file_path(i.store_id), crate::ufs::ROOT_CRED)?;
-                Ok::<_, &'static str>((n, crate::block::Extents::new(s.device(), &x)))
-            })
-            .map_err(|_| EIO)?;
+            let (len, dev) = self.saved()?;
             i.set_back(dev, len);
         }
         self.enlist();
@@ -516,7 +525,7 @@ impl Node {
         let data = self.bytes()?;
         let p = self.host_path();
         i.dirty = i.mmap_w;
-        vfs::with(|v| v.write(&p, &data)).map_err(|e| {
+        on_disk(|v| v.write(&p, &data)).map_err(|e| {
             crate::serial_log(format_args!("[file] {p}: {e}"));
             if e.contains("permesso") { EACCES } else if e.contains("nome") { EINVAL } else { ENOSPC }
         })?;
@@ -589,11 +598,11 @@ impl Node {
         if me.host {
             let p = n.path();
             let r = match &i.kind {
-                Kind::Dir(_) => vfs::with(|v| v.mkdir(&p)),
+                Kind::Dir(_) => on_disk(|v| v.mkdir(&p)),
                 Kind::File => {
                     i.dirty = true;
                     i.modified = true;
-                    vfs::with(|v| v.write(&p, &[]))
+                    on_disk(|v| v.write(&p, &[]))
                 }
                 _ => Err("non supportato"),
             };
@@ -636,7 +645,7 @@ impl Node {
             if !dir {
                 crate::guardia::changing(&n, true, true);
             }
-            vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
+            on_disk(|v| v.remove(&p)).map_err(|_| EACCES)?;
         }
         m.remove(name);
         let i = n.i.g();
@@ -693,7 +702,7 @@ pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) ->
             return Err(EXDEV);
         }
         let p = n.path();
-        vfs::with(|v| v.rename(&p, nn)).map_err(|_| EACCES)?;
+        on_disk(|v| v.rename(&p, nn)).map_err(|_| EACCES)?;
         od.entries().unwrap().remove(on);
         nd.attach(nn, n);
         return Ok(());
@@ -711,7 +720,7 @@ pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) ->
     if oh {
         crate::guardia::changing(&n, false, false);
         let p = n.path();
-        vfs::with(|v| v.remove(&p)).map_err(|_| EACCES)?;
+        on_disk(|v| v.remove(&p)).map_err(|_| EACCES)?;
     }
     od.entries().ok_or(ENOTDIR)?.remove(on);
     od.whiteout(on, &n);
@@ -966,7 +975,12 @@ pub fn enter(uid: u32, home: &str, accounts: &str) {
     // /etc/passwd e /etc/group seguono l'elenco degli utenti del pannello.
     for (f, group) in [("passwd", false), ("group", true)] {
         let Some(etc) = lookup("/etc") else { return };
-        let old = etc.lookup(f).and_then(|n| n.bytes().ok()).unwrap_or_default();
+        let old = match etc.lookup(f).map(|n| n.bytes()) {
+            Some(Ok(b)) => b,
+            None => Vec::new(),
+            // Meglio un elenco vecchio che uno senza gli utenti di servizio.
+            Some(Err(_)) => continue,
+        };
         let id = |l: &str| l.split(':').nth(2).and_then(|x| x.parse::<u32>().ok()).unwrap_or(0);
         let mut text: String = String::from_utf8_lossy(&old).lines().filter(|l| !(1000..60_000).contains(&id(l))).map(|l| format!("{l}\n")).collect();
         for l in accounts.lines() {
@@ -1013,6 +1027,14 @@ pub fn may(n: &Node, uid: u32, want: u32) -> bool {
     let m = i.mode;
     let bits = if i.uid == uid { m >> 6 } else if i.gid == uid { m >> 3 } else { m };
     bits & want == want
+}
+
+/// Una modifica chiesta da un programma Linux: i nodi sono gia' aggiornati, gli elenchi non vanno riletti.
+fn on_disk<R>(f: impl FnOnce(&mut vfs::Vfs) -> R) -> R {
+    let t = vfs::TOUCHED.load(Ordering::Relaxed);
+    let r = vfs::with(f);
+    vfs::TOUCHED.store(t, Ordering::Relaxed);
+    r
 }
 
 impl NodeIn {

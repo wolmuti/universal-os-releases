@@ -16,6 +16,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
 
 pub struct VEntry {
@@ -163,6 +164,12 @@ pub fn parent(path: &str) -> String {
     }
 }
 
+/// Ultimo cambiamento fatto dal desktop o dal Terminale: i programmi Linux rileggono subito gli elenchi.
+pub static TOUCHED: AtomicU64 = AtomicU64::new(0);
+fn touch() {
+    TOUCHED.store(crate::time::mono_ns(), Ordering::Relaxed);
+}
+
 impl Vfs {
     /// Disco e percorso dentro il disco. Per gli utenti aggiunti /dati e' la loro cartella.
     fn split<'a>(&self, path: &'a str) -> (&'a str, String) {
@@ -241,6 +248,7 @@ impl Vfs {
     }
 
     pub fn write(&mut self, path: &str, data: &[u8]) -> Result<(), &'static str> {
+        touch();
         let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
@@ -254,6 +262,7 @@ impl Vfs {
     }
 
     pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
+        touch();
         let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {
@@ -267,6 +276,7 @@ impl Vfs {
     }
 
     pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
+        touch();
         let (m, rest) = self.split(path);
         if rest == "/" || m == "dati" && rest == self.base {
             return Err("non si puo' eliminare un disco");
@@ -283,6 +293,7 @@ impl Vfs {
     }
 
     pub fn rename(&mut self, path: &str, new_name: &str) -> Result<(), &'static str> {
+        touch();
         let (m, rest) = self.split(path);
         let cred = self.cred;
         match m {

@@ -1883,7 +1883,8 @@ impl Gui {
             } else {
                 let name = e.name.clone();
                 match vfs::with(|v| v.read(&path)) {
-                    Ok(data) if data.starts_with(b"\x7fELF") && launch::apps_version().is_some() => {
+                    // Programmi Linux e Mac: spesso non hanno estensione.
+                    Ok(data) if [&b"\x7fELF"[..], b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"].iter().any(|m| data.starts_with(m)) && launch::apps_version().is_some() => {
                         self.open(&name, alloc::vec![String::from("osu-apri"), path]);
                     }
                     Ok(data) => {
@@ -2805,11 +2806,11 @@ pub fn run_later(cmd: Vec<String>) {
     change(|g| g.todo.push(cmd));
 }
 
-/// Un utente ha gia' i suoi programmi aperti?
 /// Davanti a tutto c'e' la schermata d'ingresso.
 pub fn locked() -> bool {
     without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.login.is_some()))
 }
+/// Un utente ha gia' i suoi programmi aperti?
 pub fn session_open() -> bool {
     without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.session))
 }
@@ -3094,7 +3095,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
     let total = st.page.as_ref().map(|p| p.lines.len()).unwrap_or(0);
     let pos = if total > rows { format!("{}%", ((st.scroll + rows).min(total) * 100 / total.max(1))) } else { String::new() };
     let mut rx = w - 8;
-    for (label, a) in [("giu", Action::BrDown), ("su", Action::BrUp)] {
+    for (label, a) in [(crate::lingua::t("giù", "down"), Action::BrDown), (crate::lingua::t("su", "up"), Action::BrUp)] {
         let lw = text_width(label) + 12;
         rx -= lw;
         chip(c, hits, rx, sy + 5, label, a);
