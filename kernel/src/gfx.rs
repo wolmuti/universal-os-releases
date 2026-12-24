@@ -105,8 +105,12 @@ impl Canvas {
             return width(f, s);
         }
         let mut at = x * 64;
+        let mut before = '\0';
+        let thick = weight(c);
         for ch in s.chars() {
             let g = t.glyph(ch);
+            at += t.pair(before, ch);
+            before = ch;
             // Quale dei quattro disegni, a un quarto di pixel l'uno dall'altro.
             let near = at + 8;
             let dots = g.at + (near >> 4 & 3) as usize * g.w as usize * g.h as usize;
@@ -121,7 +125,7 @@ impl Canvas {
                     let v = t.dots[dots + (dy * g.w as i32 + dx) as usize];
                     if v > 0 && px >= self.clip.0 && px < self.clip.2 {
                         let i = py as usize * self.w + px as usize;
-                        self.px[i] = blend(self.px[i], c, v as u32);
+                        self.px[i] = blend(self.px[i], c, thick[v as usize] as u32);
                     }
                 }
             }
@@ -132,19 +136,7 @@ impl Canvas {
 
     /// Testo a larghezza fissa (8 pixel), per codice e tabelle.
     pub fn mono(&mut self, x: i32, y: i32, s: &str, c: u32) {
-        use noto_sans_mono_bitmap::{FontWeight, RasterHeight, get_raster};
-        for (i, ch) in s.chars().enumerate() {
-            let Some(r) = get_raster(ch, FontWeight::Regular, RasterHeight::Size16).or_else(|| get_raster('?', FontWeight::Regular, RasterHeight::Size16)) else { continue };
-            for (dy, row) in r.raster().iter().enumerate() {
-                for (dx, &v) in row.iter().enumerate() {
-                    let (px, py) = (x + (i * FONT_W + dx) as i32, y + dy as i32);
-                    if v > 0 && px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
-                        let k = py as usize * self.w + px as usize;
-                        self.px[k] = blend(self.px[k], c, v as u32);
-                    }
-                }
-            }
-        }
+        self.write(Font::Mono, x, y, s, c);
     }
 
     /// Icona 24x24 di un solo colore.
@@ -251,7 +243,9 @@ pub fn text_width(s: &str) -> i32 {
 
 pub fn width(f: Font, s: &str) -> i32 {
     let t = table(f);
-    (s.chars().map(|c| t.glyph(c).adv as i32).sum::<i32>() + 63) >> 6
+    let mut before = '\0';
+    let all: i32 = s.chars().map(|c| t.pair(core::mem::replace(&mut before, c), c) + t.glyph(c).adv as i32).sum();
+    (all + 63) >> 6
 }
 
 /// La parte iniziale di `s` che sta in `room` pixel, con i puntini se e' tagliata.
@@ -288,7 +282,7 @@ pub fn fit_tail(s: &str, room: i32) -> &str {
 
 // ---------------- caratteri ----------------
 
-/// Inter nelle misure usate dal desktop (disegnato da tools/mkfont.py).
+/// Il carattere del desktop nelle sue misure, e quello a larghezza fissa (disegnati da tools/mkfont.py).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Font {
     Ui,
@@ -296,6 +290,7 @@ pub enum Font {
     Small,
     Title,
     Huge,
+    Mono,
 }
 
 #[derive(Clone, Copy)]
@@ -311,9 +306,10 @@ struct Table {
     line: u8,
     base: u8,
     list: &'static [u8],
+    pairs: &'static [u8],
     dots: &'static [u8],
 }
-static INTER: &[u8] = include_bytes!("inter.bin");
+static FONTS: &[u8] = include_bytes!("caratteri.bin");
 static ICONS: &[u8] = include_bytes!("icone.bin");
 
 /// Le icone, nell'ordine di tools/mkicone.js.
@@ -336,20 +332,74 @@ pub enum Icon {
 }
 
 fn table(f: Font) -> Table {
-    let n = u16::from_le_bytes([INTER[0], INTER[1]]) as usize;
-    let count = |o: usize| u16::from_le_bytes([INTER[o + 2], INTER[o + 3]]) as usize;
+    let word = |o: usize| u16::from_le_bytes([FONTS[o], FONTS[o + 1]]) as usize;
     let mut o = 2;
     let mut mine = 2;
-    for i in 0..n {
+    for i in 0..word(0) {
         if i == f as usize {
             mine = o;
         }
-        o += 4 + count(o) * 12;
+        o += 6 + word(o + 2) * 12 + word(o + 4) * 5;
     }
-    Table { line: INTER[mine], base: INTER[mine + 1], list: &INTER[mine + 4..mine + 4 + count(mine) * 12], dots: &INTER[o..] }
+    let list = mine + 6;
+    let pairs = list + word(mine + 2) * 12;
+    Table { line: FONTS[mine], base: FONTS[mine + 1], list: &FONTS[list..pairs], pairs: &FONTS[pairs..pairs + word(mine + 4) * 5], dots: &FONTS[o..] }
+}
+
+/// Quanto pesa la copertura di un punto: chiaro su scuro le aste sembrano piu' sottili, scuro su
+/// chiaro piu' spesse. Cosi' il testo ha lo stesso peso su ogni fondo.
+fn weight(c: u32) -> &'static [u8; 256] {
+    const fn curve(light: bool) -> [u8; 256] {
+        let mut t = [0u8; 256];
+        let mut i = 1;
+        while i < 256 {
+            // Tra la retta e la radice quadrata: basta a imitare la potenza.
+            let mut r = 0u32;
+            while (r + 1) * (r + 1) <= i as u32 * 255 {
+                r += 1;
+            }
+            t[i] = if light { (i as u32 * 6 + r * 4) / 10 } else { (i as u32 * 9 + r) / 10 } as u8;
+            i += 1;
+        }
+        t
+    }
+    static LIGHT: [u8; 256] = curve(true);
+    static DARK: [u8; 256] = curve(false);
+    let y = (c >> 16 & 0xFF) * 3 + (c >> 8 & 0xFF) * 6 + (c & 0xFF);
+    if y > 1100 { &LIGHT } else { &DARK }
+}
+
+/// Il disegno di una lettera a larghezza fissa: per ogni punto acceso chiama `put(x, y, copertura)`.
+pub fn mono_dots(c: char, mut put: impl FnMut(usize, usize, u8)) {
+    let t = table(Font::Mono);
+    let g = t.glyph(c);
+    for dy in 0..g.h as usize {
+        for dx in 0..g.w as usize {
+            let (x, y) = (dx as i32 + g.left as i32, dy as i32 + t.base as i32 + g.top as i32);
+            let v = t.dots[g.at + dy * g.w as usize + dx];
+            if v > 0 && (0..FONT_W as i32).contains(&x) && (0..FONT_H as i32 + 2).contains(&y) {
+                put(x as usize, y as usize, weight(0xFF_FFFF)[v as usize]);
+            }
+        }
+    }
 }
 
 impl Table {
+    /// Quanto avvicinare (o allontanare) due lettere, in 1/64 di pixel.
+    fn pair(&self, a: char, b: char) -> i32 {
+        let want = (a as u32, b as u32);
+        let (mut lo, mut hi) = (0, self.pairs.len() / 5);
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            let e = &self.pairs[m * 5..m * 5 + 5];
+            match (u16::from_le_bytes([e[0], e[1]]) as u32, u16::from_le_bytes([e[2], e[3]]) as u32).cmp(&want) {
+                core::cmp::Ordering::Equal => return e[4] as i8 as i32,
+                core::cmp::Ordering::Less => lo = m + 1,
+                core::cmp::Ordering::Greater => hi = m,
+            }
+        }
+        0
+    }
     fn glyph(&self, c: char) -> Glyph {
         let find = |c: u32| {
             let (mut a, mut b) = (0, self.list.len() / 12);

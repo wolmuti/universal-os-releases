@@ -1,11 +1,9 @@
 //! Console grafica sul framebuffer fornito da Limine (GOP in UEFI, VBE in BIOS).
 
 use core::fmt::{self, Write};
-use noto_sans_mono_bitmap::{FontWeight, RasterHeight, get_raster, get_raster_width};
+use crate::gfx::{FONT_H, FONT_W, mono_dots};
 use spin::Mutex;
 
-const FONT_H: usize = 16;
-const FONT_W: usize = get_raster_width(FontWeight::Regular, RasterHeight::Size16);
 const LINE_H: usize = FONT_H + 2;
 const MARGIN: usize = 8;
 
@@ -124,19 +122,9 @@ impl Console {
     fn draw_char(&mut self, ch: char, col: usize, row: usize) {
         let x0 = MARGIN + col * FONT_W;
         let y0 = MARGIN + row * LINE_H;
-        let glyph = get_raster(ch, FontWeight::Regular, RasterHeight::Size16)
-            .or_else(|| get_raster('?', FontWeight::Regular, RasterHeight::Size16));
         self.fill_rect(x0, y0, FONT_W, LINE_H, BG);
-        if let Some(g) = glyph {
-            for (dy, line) in g.raster().iter().enumerate() {
-                for (dx, &v) in line.iter().enumerate() {
-                    if v > 0 {
-                        let c = Self::blend(BG, self.fg, v);
-                        self.put(x0 + dx, y0 + dy, c);
-                    }
-                }
-            }
-        }
+        let fg = self.fg;
+        mono_dots(ch, |dx, dy, v| self.put(x0 + dx, y0 + dy, Self::blend(BG, fg, v)));
     }
 
     fn newline(&mut self) {
