@@ -24,15 +24,31 @@ fn updating() -> bool {
 }
 
 fn raw() -> [u8; 7] {
-    while updating() {}
+    for _ in 0..20_000 {
+        if !updating() {
+            break;
+        }
+    }
     [reg(0x00), reg(0x02), reg(0x04), reg(0x07), reg(0x08), reg(0x09), reg(0x32)]
 }
 
+/// Ora data dal firmware all'avvio (secondi Unix), per i computer senza orologio CMOS.
+pub static AT_BOOT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
 pub fn now() -> DateTime {
+    let t = cmos();
+    let good = (1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60 && t.second < 61 && (2000..2200).contains(&t.year);
+    if good {
+        return t;
+    }
+    crate::time::civil(AT_BOOT.load(core::sync::atomic::Ordering::Relaxed) + crate::time::mono_ns() / 1_000_000_000)
+}
+
+fn cmos() -> DateTime {
     x86_64::instructions::interrupts::without_interrupts(|| {
         // Legge due volte finche' i valori coincidono, per evitare un aggiornamento a meta'.
         let mut a = raw();
-        loop {
+        for _ in 0..10 {
             let b = raw();
             if a == b {
                 break;
@@ -40,7 +56,7 @@ pub fn now() -> DateTime {
             a = b;
         }
         let status_b = reg(0x0B);
-        let bcd = |v: u8| if status_b & 0x04 == 0 { (v & 0x0F) + (v >> 4) * 10 } else { v };
+        let bcd = |v: u8| if status_b & 0x04 == 0 { (v & 0x0F).wrapping_add((v >> 4).wrapping_mul(10)) } else { v };
         let mut hour = a[2];
         let pm = hour & 0x80 != 0;
         hour = bcd(hour & 0x7F);
@@ -54,7 +70,7 @@ pub fn now() -> DateTime {
             hour,
             day: bcd(a[3]),
             month: bcd(a[4]),
-            year: century * 100 + bcd(a[5]) as u16,
+            year: (century * 100).wrapping_add(bcd(a[5]) as u16),
         }
     })
 }

@@ -178,6 +178,7 @@ pub fn init() -> usize {
     crate::nvme::init(&mut list);
     crate::scsi::init(&mut list);
     crate::virtio::init(&mut list);
+    crate::hyperv::init(&mut list);
     *DRIVES.lock() = list;
     crate::usb::init();
     DRIVES.lock().len()
@@ -202,7 +203,7 @@ pub fn drive(id: usize) -> Option<Drive> {
 /// Il numero per il prossimo disco: quelli dei dischi staccati non si riusano.
 pub fn next_id() -> usize {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1000);
-    NEXT.fetch_add(16, core::sync::atomic::Ordering::Relaxed)
+    NEXT.fetch_add(64, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Ferma un disco esterno prima di staccarlo.

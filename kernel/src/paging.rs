@@ -137,6 +137,13 @@ pub fn map_mmio(phys: u64, size: u64) -> Option<u64> {
     Some(MMIO_BASE + phys)
 }
 
+/// Una pagina di codice fornita dall'ospite (chiamate a Hyper-V).
+pub fn map_code(phys: u64) -> Option<u64> {
+    *pte(kernel_pml4(), MMIO_BASE + phys, true, false)? = phys | P;
+    invlpg(MMIO_BASE + phys);
+    Some(MMIO_BASE + phys)
+}
+
 /// Memoria di una scheda video: scritture raggruppate (voce 5 della tabella PAT di Limine).
 pub fn map_video(phys: u64, size: u64) -> Option<u64> {
     let mut p = phys & !0xFFF;

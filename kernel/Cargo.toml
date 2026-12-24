@@ -10,6 +10,10 @@ name = "kernel"
 test = false
 bench = false
 
+[features]
+# Ospite Hyper-V finto, solo per le prove.
+hvprova = []
+
 [dependencies]
 limine = "0.6.5"
 x86_64 = "0.15"

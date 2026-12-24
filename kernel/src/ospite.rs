@@ -58,6 +58,7 @@ pub fn pointer() -> Vec<Pointer> {
     let mut v = crate::vmware::pointer();
     v.extend(crate::vbox::pointer());
     v.extend(crate::usb::pointer());
+    v.extend(crate::hyperv::pointer());
     v
 }
 

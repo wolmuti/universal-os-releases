@@ -11,6 +11,8 @@ use limine::mp::MpInfo;
 
 pub const V_RESCHED: u8 = 0xF0;
 pub const V_FLUSH: u8 = 0xF1;
+/// Avvisi di Hyper-V: contano solo i messaggi, letti a giri.
+pub const V_HOST: u8 = 0xEE;
 pub const V_TIMER: u8 = 0xEF;
 pub const V_SPURIOUS: u8 = 0xFF;
 

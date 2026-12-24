@@ -101,21 +101,7 @@ impl Hid {
 
     fn report(&mut self, r: &[u8], out: &mut Vec<Pointer>) {
         match &mut self.what {
-            What::Pointer(m) => {
-                if r.is_empty() || m.id != 0 && r[0] != m.id {
-                    return;
-                }
-                let mut b = 0;
-                for (i, f) in m.buttons.iter().enumerate() {
-                    b |= f.is_some_and(|f| f.read(r) != 0) as u8 * [1, 2, 4][i];
-                }
-                let wheel = -m.wheel.map_or(0, |f| f.read(r)).clamp(-8, 8);
-                out.push(if m.x.rel {
-                    Pointer { step: Some((m.x.read(r), m.y.read(r))), buttons: Some(b), wheel, ..Default::default() }
-                } else {
-                    Pointer { x: m.x.scaled(r), y: m.y.scaled(r), buttons: Some(b), wheel, step: None }
-                });
-            }
+            What::Pointer(m) => out.extend(m.pointer(r)),
             What::Keyboard { held, last, again } => {
                 let Some(new) = r.first_chunk::<8>() else { return };
                 if new[2] == 1 {
@@ -134,6 +120,25 @@ impl Hid {
                 *held = *new;
             }
         }
+    }
+}
+
+impl Map {
+    /// Un rapporto diventato movimento, se e' quello del puntatore.
+    pub fn pointer(&self, r: &[u8]) -> Option<Pointer> {
+        if r.is_empty() || self.id != 0 && r[0] != self.id {
+            return None;
+        }
+        let mut b = 0;
+        for (i, f) in self.buttons.iter().enumerate() {
+            b |= f.is_some_and(|f| f.read(r) != 0) as u8 * [1, 2, 4][i];
+        }
+        let wheel = -self.wheel.map_or(0, |f| f.read(r)).clamp(-8, 8);
+        Some(if self.x.rel {
+            Pointer { step: Some((self.x.read(r), self.y.read(r))), buttons: Some(b), wheel, ..Default::default() }
+        } else {
+            Pointer { x: self.x.scaled(r), y: self.y.scaled(r), buttons: Some(b), wheel, step: None }
+        })
     }
 }
 

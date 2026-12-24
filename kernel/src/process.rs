@@ -1039,6 +1039,10 @@ extern "C" fn trap_rust(regs: &mut Regs) {
     if v == smp::V_SPURIOUS as u64 {
         return;
     }
+    if v == smp::V_HOST as u64 {
+        smp::eoi();
+        return;
+    }
     if v == smp::V_TIMER as u64 {
         interrupts::own_tick();
         smp::eoi();

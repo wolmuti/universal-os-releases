@@ -104,7 +104,7 @@ pub fn offer(nic: Nic) {
 pub fn init() -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let mut all: Vec<Nic> = Vec::new();
-    for d in pci::scan().iter().filter(|d| d.class == 0x02) {
+    for d in pci::scan().iter().filter(|d| d.class == 0x02 && !cfg!(feature = "hvprova")) {
         match (nic::supported(d), if nic::supported(d).is_some() { nic::init(d) } else { None }) {
             (_, Some(n)) => all.push(n),
             (Some(name), None) => out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}"))),
@@ -113,6 +113,7 @@ pub fn init() -> Vec<(bool, String)> {
         }
     }
     all.append(&mut OFFERS.lock());
+    all.extend(crate::hyperv::cards());
     if all.is_empty() {
         if out.is_empty() {
             out.push((false, String::from(crate::lingua::t("Rete: nessuna scheda di rete trovata", "Network: no network card found"))));

@@ -60,6 +60,7 @@ mod block;
 mod elf;
 mod exfat;
 mod fat;
+mod hyperv;
 mod ide;
 mod install;
 mod iso9660;
@@ -98,7 +99,7 @@ use lingua::t;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{
-    BootloaderInfoRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest,
+    BootloaderInfoRequest, DateAtBootRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest,
     StackSizeRequest,
 };
 use print::{set_color, status};
@@ -142,6 +143,10 @@ static CMDLINE: ExecutableCmdlineRequest = ExecutableCmdlineRequest::new();
 #[used]
 #[unsafe(link_section = ".limine_requests")]
 static FIRMWARE: FirmwareTypeRequest = FirmwareTypeRequest::new();
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static DATE: DateAtBootRequest = DateAtBootRequest::new();
 
 #[used]
 #[unsafe(link_section = ".limine_requests_start")]
@@ -188,6 +193,7 @@ extern "C" fn kmain() -> ! {
     paging::init();
     gdt::init(0, 0);
     interrupts::init();
+    rtc::AT_BOOT.store(DATE.response().map_or(0, |d| d.timestamp.max(0) as u64), core::sync::atomic::Ordering::Relaxed);
     time::init();
     boot!(true, "Memoria: {} MiB, recuperata alla chiusura dei programmi", "Memory: {} MiB, reclaimed when programs close", memory::STATS.lock().total_usable / 1024 / 1024);
     if let Some(r) = RSDP.response() {
