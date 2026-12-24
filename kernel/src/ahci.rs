@@ -48,9 +48,20 @@ const SCTL: u64 = 0x2C;
 const SERR: u64 = 0x30;
 const CI: u64 = 0x38;
 
+/// I controller Intel in modalita' RAID (RST) hanno gli stessi registri di quelli AHCI.
+fn intel_raid(d: &pci::Device) -> bool {
+    d.class == 1 && d.subclass == 4 && d.vendor == 0x8086 && matches!(d.device, 0x2822 | 0x2826 | 0x2827 | 0x282A | 0x282F)
+}
+
+/// Il disco fa parte di un vero RAID? Intel lo segna nel penultimo settore: da solo non va toccato.
+fn raid_member(x: &Drive) -> bool {
+    let mut b = [0u8; 512];
+    x.kind == Kind::Ata && x.sectors > 2 && crate::ide::read(x, x.sectors - 2, &mut b).is_ok() && b.starts_with(b"Intel Raid ISM Cfg Sig")
+}
+
 /// Cerca i controller e aggiunge i dischi trovati alla lista.
 pub fn init(list: &mut Vec<Drive>) {
-    for d in pci::scan().iter().filter(|d| d.class == 1 && d.subclass == 6) {
+    for d in pci::scan().iter().filter(|d| d.class == 1 && d.subclass == 6 || intel_raid(d)) {
         let Some(bar) = pci::bar_mem(d, 5) else { continue };
         pci::enable_bus_master(d);
         let Some(hba) = paging::map_mmio(bar, 0x1100) else { continue };
@@ -65,6 +76,10 @@ pub fn init(list: &mut Vec<Drive>) {
         for i in 0..32u64 {
             if pi >> i & 1 != 0 {
                 if let Some(x) = port(hba + 0x100 + i * 0x80, list.len()) {
+                    if raid_member(&x) {
+                        crate::serial_log(format_args!("[ahci] {}: fa parte di un RAID Intel, non lo uso", x.model));
+                        continue;
+                    }
                     list.push(x);
                 }
             }

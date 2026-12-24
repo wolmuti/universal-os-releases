@@ -142,8 +142,11 @@ fn valid_name(name: &str) -> Result<Vec<u16>, &'static str> {
 }
 
 /// Formatta un volume exFAT vuoto sul dispositivo.
-pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
-    let total = dev.sectors();
+/// `sector`: byte per blocco del disco. Qui dentro si conta sempre in settori da 512 byte.
+pub fn format(dev: &dyn BlockDev, label: &str, sector: usize) -> Result<(), &'static str> {
+    let unit = (sector as u64 / 512).max(1);
+    let sector = unit as usize * 512;
+    let total = dev.sectors() / unit * unit;
     let spc_shift: u8 = if total <= 512 * 1024 { 3 } else if total <= 64 * 1024 * 1024 { 6 } else { 8 }; // 4K / 32K / 128K
     let spc = 1u64 << spc_shift;
     let fat_off: u64 = 128;
@@ -151,7 +154,7 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     let mut fat_len;
     let mut heap_off;
     loop {
-        fat_len = ((clusters + 2) * 4).div_ceil(512);
+        fat_len = ((clusters + 2) * 4).div_ceil(512).next_multiple_of(unit);
         heap_off = (fat_off + fat_len).div_ceil(spc) * spc;
         let fit = (total - heap_off) / spc;
         if fit >= clusters {
@@ -174,17 +177,18 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     let mut bs = vec![0u8; 512];
     bs[0..3].copy_from_slice(&[0xEB, 0x76, 0x90]);
     bs[3..11].copy_from_slice(b"EXFAT   ");
-    bs[72..80].copy_from_slice(&total.to_le_bytes());
-    bs[80..84].copy_from_slice(&(fat_off as u32).to_le_bytes());
-    bs[84..88].copy_from_slice(&(fat_len as u32).to_le_bytes());
-    bs[88..92].copy_from_slice(&(heap_off as u32).to_le_bytes());
+    bs[72..80].copy_from_slice(&(total / unit).to_le_bytes());
+    bs[80..84].copy_from_slice(&((fat_off / unit) as u32).to_le_bytes());
+    bs[84..88].copy_from_slice(&((fat_len / unit) as u32).to_le_bytes());
+    bs[88..92].copy_from_slice(&((heap_off / unit) as u32).to_le_bytes());
     bs[92..96].copy_from_slice(&(clusters as u32).to_le_bytes());
     bs[96..100].copy_from_slice(&root.to_le_bytes());
     let serial = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed) as u32 ^ crate::time::now_local().to_fat();
     bs[100..104].copy_from_slice(&serial.to_le_bytes());
     bs[104..106].copy_from_slice(&0x0100u16.to_le_bytes());
-    bs[108] = 9;
-    bs[109] = spc_shift;
+    let shift = unit.trailing_zeros() as u8;
+    bs[108] = 9 + shift;
+    bs[109] = spc_shift - shift;
     bs[110] = 1;
     bs[111] = 0x80;
     for b in bs[120..510].iter_mut() {
@@ -192,24 +196,24 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     }
     bs[510] = 0x55;
     bs[511] = 0xAA;
-    let mut region = vec![0u8; 12 * 512];
+    let mut region = vec![0u8; 12 * sector];
     region[..512].copy_from_slice(&bs);
     for s in 1..=8 {
-        region[s * 512 + 510] = 0x55;
-        region[s * 512 + 511] = 0xAA;
+        region[(s + 1) * sector - 2] = 0x55;
+        region[(s + 1) * sector - 1] = 0xAA;
     }
     let mut c: u32 = 0;
-    for (i, &b) in region[..11 * 512].iter().enumerate() {
+    for (i, &b) in region[..11 * sector].iter().enumerate() {
         if i == 106 || i == 107 || i == 112 {
             continue;
         }
         c = c.rotate_right(1).wrapping_add(b as u32);
     }
-    for k in 0..128 {
-        region[11 * 512 + k * 4..11 * 512 + k * 4 + 4].copy_from_slice(&c.to_le_bytes());
+    for k in 0..sector / 4 {
+        region[11 * sector + k * 4..11 * sector + k * 4 + 4].copy_from_slice(&c.to_le_bytes());
     }
     dev.write(0, &region)?;
-    dev.write(12, &region)?; // copia di riserva
+    dev.write(12 * unit, &region)?; // copia di riserva
 
     // FAT: voci 0 e 1, poi le catene di bitmap, tabella maiuscole e radice.
     let mut fat = vec![0u8; fat_len as usize * 512];
@@ -258,14 +262,15 @@ impl ExFat {
         if &bs[3..11] != b"EXFAT   " {
             return Err("non e' un volume exFAT");
         }
-        if bs[108] != 9 {
-            return Err("settori diversi da 512 byte non supportati");
+        if !(9..=12).contains(&bs[108]) || bs[109] > 25 {
+            return Err("volume exFAT rovinato");
         }
+        let more = bs[108] - 9;
         let mut fs = ExFat {
             dev,
-            fat_off: u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64,
-            heap_off: u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64,
-            spc_shift: bs[109],
+            fat_off: (u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64) << more,
+            heap_off: (u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64) << more,
+            spc_shift: bs[109] + more,
             clusters: u32::from_le_bytes(bs[92..96].try_into().unwrap()),
             root: u32::from_le_bytes(bs[96..100].try_into().unwrap()),
             bitmap: Vec::new(),

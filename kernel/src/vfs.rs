@@ -136,7 +136,7 @@ pub fn mount_all(installed_slot: bool) -> Vec<String> {
     }
     if v.data.is_none() {
         let ram: Arc<dyn BlockDev> = RamDisk::new(16 * 1024 * 1024);
-        if crate::exfat::format(&*ram, "DATI").is_ok() {
+        if crate::exfat::format(&*ram, "DATI", 512).is_ok() {
             if let Ok(mut fs) = ExFat::open(ram) {
                 let _ = populate_data(&mut fs);
                 v.data = Some(fs);

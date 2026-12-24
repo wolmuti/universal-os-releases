@@ -111,7 +111,7 @@ const ERRORS: &[(&str, &str)] = &[
     ("il nome contiene caratteri non permessi", "the name contains characters that are not allowed"),
     ("volume troppo piccolo", "volume too small"),
     ("non e' un volume exFAT", "not an exFAT volume"),
-    ("settori diversi da 512 byte non supportati", "sectors other than 512 bytes are not supported"),
+    ("volume exFAT rovinato", "damaged exFAT volume"),
     ("bitmap di allocazione mancante", "allocation bitmap missing"),
     ("cartella non trovata", "folder not found"),
     ("non e' una cartella", "not a folder"),

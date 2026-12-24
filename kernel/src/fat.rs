@@ -66,13 +66,16 @@ impl Fat {
         let l = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as u64;
         let (spc, reserved, nfats, root_entries) = (b[13] as u32, w(14), b[16] as u64, w(17));
         let fat_size = if w(22) != 0 { w(22) } else { l(36) };
-        if w(11) != 512 || !spc.is_power_of_two() || !(1..=2).contains(&nfats) || fat_size == 0 || reserved == 0 {
+        // Tutto si conta in settori da 512 byte, anche se il disco ne ha di piu' grandi.
+        let unit = w(11) / 512;
+        if ![512, 1024, 2048, 4096].contains(&w(11)) || !spc.is_power_of_two() || !(1..=2).contains(&nfats) || fat_size == 0 || reserved == 0 {
             return None;
         }
+        let (spc, reserved, fat_size) = (spc * unit as u32, reserved * unit, fat_size * unit);
         let root_start = reserved + nfats * fat_size;
-        let root_sectors = (root_entries * 32).div_ceil(512);
+        let root_sectors = (root_entries * 32).div_ceil(512).next_multiple_of(unit);
         let data_start = root_start + root_sectors;
-        let total = if w(19) != 0 { w(19) } else { l(32) };
+        let total = if w(19) != 0 { w(19) } else { l(32) } * unit;
         let clusters = (total.checked_sub(data_start)? / spc as u64) as u32;
         let kind = if w(22) == 0 { Kind::F32 } else if clusters < 4085 { Kind::F12 } else { Kind::F16 };
         let raw = if kind == Kind::F32 { &b[71..82] } else { &b[43..54] };
@@ -88,7 +91,7 @@ impl Fat {
             root_cluster: if kind == Kind::F32 { l(44) as u32 } else { 0 },
             data_start,
             clusters,
-            info: if kind == Kind::F32 { w(48) } else { 0 },
+            info: if kind == Kind::F32 { w(48) * unit } else { 0 },
             cache: Mutex::new(BTreeMap::new()),
             next_free: Mutex::new(2),
             label: String::from(String::from_utf8_lossy(raw).trim()),
@@ -601,7 +604,7 @@ fn now() -> u32 {
 fn fill(l: &mut [u8], first: u32, size: u32, attr: u8) {
     let t = now().to_le_bytes();
     l[11] = attr;
-    l[12] = 0;
+    // l[12] resta: dice se il nome breve va mostrato in minuscolo.
     l[18..20].copy_from_slice(&t[2..]);
     l[20..22].copy_from_slice(&((first >> 16) as u16).to_le_bytes());
     l[22..26].copy_from_slice(&t);

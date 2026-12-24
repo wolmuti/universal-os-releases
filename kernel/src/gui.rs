@@ -751,8 +751,6 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             button(c, hits, bx, 8, t("Sfondo", "Wallpaper"), Action::SetWallpaper, true);
         } else if st.cwd.starts_with("/sistema") {
             button(c, hits, bx, 8, t("Privato", "Private"), Action::Private, false);
-        } else if outside(&st.cwd).is_some_and(|d| d.usb) {
-            button(c, hits, bx, 8, t("Rimuovi", "Eject"), Action::Eject, false);
         }
     }
     // A destra del percorso: copia, taglia e incolla.
@@ -772,6 +770,9 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
         if st.cwd != "/" && st.cwd != "/rete" && !st.cwd.starts_with(vfs::TRASH) {
             put(c, t("Cerca", "Search"), Action::FileFind, false);
+        }
+        if outside(&st.cwd).is_some_and(|d| d.usb && d.writable) {
+            put(c, t("Rimuovi", "Eject"), Action::Eject, false);
         }
         if st.selected.and_then(|i| st.entries.get(i)).is_some_and(|e| !e.is_dir && crate::stampa::prints(&e.name)) {
             put(c, t("Stampa", "Print"), Action::FilePrint, false);

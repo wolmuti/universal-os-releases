@@ -10,10 +10,12 @@ use core::sync::atomic::{Ordering, fence};
 use spin::Mutex;
 
 const DEPTH: u16 = 32;
+const APPLE: u16 = 0x106B;
 
 struct Queue {
     sq: u64,
     cq: u64,
+    depth: u16,
     tail: u16,
     head: u16,
     phase: u16,
@@ -23,8 +25,8 @@ struct Queue {
 }
 
 impl Queue {
-    fn new(regs: u64, stride: u64, n: u64) -> Option<Queue> {
-        Some(Queue { sq: memory::alloc_zeroed()?, cq: memory::alloc_zeroed()?, tail: 0, head: 0, phase: 1, id: 0, bells: (regs + 0x1000 + 2 * n * stride, regs + 0x1000 + (2 * n + 1) * stride) })
+    fn new(regs: u64, stride: u64, n: u64, depth: u16) -> Option<Queue> {
+        Some(Queue { sq: memory::alloc_zeroed()?, cq: memory::alloc_zeroed()?, depth, tail: 0, head: 0, phase: 1, id: 0, bells: (regs + 0x1000 + 2 * n * stride, regs + 0x1000 + (2 * n + 1) * stride) })
     }
 
     /// Invia un comando e aspetta la risposta; restituisce la prima parola.
@@ -37,7 +39,7 @@ impl Queue {
                 write_volatile(p.add(i), *v);
             }
         }
-        self.tail = (self.tail + 1) % DEPTH;
+        self.tail = (self.tail + 1) % self.depth;
         fence(Ordering::SeqCst);
         wr(self.bells.0, self.tail as u32);
         let e = unsafe { (paging::phys_to_virt(self.cq) as *const u32).add(self.head as usize * 4) };
@@ -47,7 +49,7 @@ impl Queue {
         fence(Ordering::SeqCst);
         let (r, st) = unsafe { (read_volatile(e), read_volatile(e.add(3)) >> 17) };
         self.head += 1;
-        if self.head == DEPTH {
+        if self.head == self.depth {
             self.head = 0;
             self.phase ^= 1;
         }
@@ -69,19 +71,22 @@ struct Disk {
 static DISKS: Mutex<Vec<Disk>> = Mutex::new(Vec::new());
 
 pub fn init(list: &mut Vec<Drive>) {
-    for d in pci::scan().iter().filter(|d| d.class == 1 && d.subclass == 8) {
+    for d in pci::scan().iter().filter(|d| d.class == 1 && d.subclass == 8 || d.vendor == APPLE && matches!(d.device, 0x2001 | 0x2003)) {
+        // I Mac dal 2015 al 2017 hanno un NVMe che non si presenta come tale; il primo regge solo code corte.
+        let depth = if (d.vendor, d.device) == (APPLE, 0x2001) { 2 } else { DEPTH };
         let Some(bar) = pci::bar_mem(d, 0) else { continue };
         pci::enable_bus_master(d);
         let Some(r) = paging::map_mmio(bar, 0x4000) else { continue };
-        if let Err(e) = controller(r, list) {
+        if let Err(e) = controller(r, depth, list) {
             crate::serial_log(format_args!("[nvme] {e}"));
         }
     }
 }
 
-fn controller(r: u64, list: &mut Vec<Drive>) -> Result<(), &'static str> {
+fn controller(r: u64, depth: u16, list: &mut Vec<Drive>) -> Result<(), &'static str> {
     const NOMEM: &str = "memoria esaurita";
     let cap = rd(r) as u64 | (rd(r + 4) as u64) << 32;
+    let depth = depth.min((cap as u16).saturating_add(1));
     let stride = 4u64 << (cap >> 32 & 0xF);
     let wait = (cap >> 24 & 0xFF).max(4) * 500;
     if cap >> 48 & 0xF != 0 {
@@ -92,8 +97,8 @@ fn controller(r: u64, list: &mut Vec<Drive>) -> Result<(), &'static str> {
     if !until(wait, || rd(r + 0x1C) & 1 == 0) {
         return Err("il controller non si ferma");
     }
-    let mut admin = Queue::new(r, stride, 0).ok_or(NOMEM)?;
-    wr(r + 0x24, (DEPTH as u32 - 1) << 16 | (DEPTH as u32 - 1));
+    let mut admin = Queue::new(r, stride, 0, depth).ok_or(NOMEM)?;
+    wr(r + 0x24, (depth as u32 - 1) << 16 | (depth as u32 - 1));
     for (o, a) in [(0x28, admin.sq), (0x30, admin.cq)] {
         wr(r + o, a as u32);
         wr(r + o + 4, (a >> 32) as u32);
@@ -130,12 +135,12 @@ fn controller(r: u64, list: &mut Vec<Drive>) -> Result<(), &'static str> {
     for (n, (ns, size, block)) in found.iter().enumerate() {
         // Ogni disco ha la sua coda.
         let q = n as u64 + 1;
-        let io = Queue::new(r, stride, q).ok_or(NOMEM)?;
+        let io = Queue::new(r, stride, q, depth).ok_or(NOMEM)?;
         let mut c = [0u32; 16];
-        (c[0], c[6], c[7], c[10], c[11]) = (5, io.cq as u32, (io.cq >> 32) as u32, (DEPTH as u32 - 1) << 16 | q as u32, 1);
+        (c[0], c[6], c[7], c[10], c[11]) = (5, io.cq as u32, (io.cq >> 32) as u32, (depth as u32 - 1) << 16 | q as u32, 1);
         admin.run(c, 10_000)?;
         let mut c = [0u32; 16];
-        (c[0], c[6], c[7], c[10], c[11]) = (1, io.sq as u32, (io.sq >> 32) as u32, (DEPTH as u32 - 1) << 16 | q as u32, (q as u32) << 16 | 1);
+        (c[0], c[6], c[7], c[10], c[11]) = (1, io.sq as u32, (io.sq >> 32) as u32, (depth as u32 - 1) << 16 | q as u32, (q as u32) << 16 | 1);
         admin.run(c, 10_000)?;
         let buf = memory::alloc_order(BOUNCE_ORDER).ok_or(NOMEM)?;
         let prp = memory::alloc_zeroed().ok_or(NOMEM)?;

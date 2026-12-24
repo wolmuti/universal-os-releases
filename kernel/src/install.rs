@@ -84,10 +84,16 @@ pub fn target_disk() -> Option<Drive> {
 }
 
 pub fn can_install() -> Result<Drive, String> {
-    let d = target_disk().ok_or_else(|| String::from("nessun disco trovato"))?;
-    if d.block > 512 {
-        // Il menu di avvio conta in settori da 512 byte.
-        return Err(tf!("il disco {} usa blocchi da {} byte: va bene per i dati, ma non per avviare il sistema", "disk {} uses {}-byte blocks: fine for data, but it cannot start the system", d.model, d.block));
+    let d = target_disk().ok_or_else(|| {
+        // Molti portatili tengono i dischi NVMe dietro il RAID di Intel (RST, VMD).
+        if crate::pci::scan().iter().any(|d| d.vendor == 0x8086 && d.class == 1 && d.subclass == 4) {
+            return String::from(t("nessun disco trovato: questo computer usa la modalità RAID di Intel (RST o VMD). Nelle impostazioni del BIOS scegli AHCI. Se c'è Windows, prima cerca come farlo senza bloccarne l'avvio", "no disk found: this computer uses Intel RAID mode (RST or VMD). Choose AHCI in the BIOS settings. If Windows is there, first look up how to do it without breaking its startup"));
+        }
+        String::from("nessun disco trovato")
+    })?;
+    if d.block > 512 && (!*UEFI.lock() || d.block > 4096) {
+        // Il BIOS sa leggere solo settori da 512 byte.
+        return Err(tf!("il disco {} usa blocchi da {} byte: per avviare il sistema da qui serve l'avvio UEFI, non BIOS", "disk {} uses {}-byte blocks: starting the system from it needs UEFI, not BIOS", d.model, d.block));
     }
     if d.sectors < 2048 * MIB {
         return Err(tf!("il disco e' troppo piccolo ({} MiB, ne servono almeno 2048)", "the disk is too small ({} MiB, at least 2048 are needed)", d.sectors / MIB));
@@ -197,7 +203,7 @@ pub fn tick() -> bool {
                 let sys_start = (p1.start + p1.count).div_ceil(MIB) * MIB;
                 // Con UEFI la tabella e' GPT: va bene anche oltre 2 TB, e i Mac la preferiscono.
                 let gpt = *UEFI.lock();
-                let end = if gpt { disk.sectors - 34 } else { disk.sectors.min(0xFFFF_FFFF) - 34 };
+                let end = if gpt { disk.sectors - 34 * (disk.block as u64 / 512).max(1) } else { disk.sectors.min(0xFFFF_FFFF) - 34 };
                 let avail = end - sys_start;
                 // Applicazioni: posto per due versioni, con margine perche' crescano.
                 let app = ins.apps.as_ref().map(|e| (e.size as u64 * 13 / 10).div_ceil(512).div_ceil(MIB) * MIB).map(|x| x.max(32 * MIB) * 2).unwrap_or(0);
@@ -214,6 +220,9 @@ pub fn tick() -> bool {
                 let data_len = (end - data_start) / MIB * MIB;
                 let part = |kind: u8, start: u64, count: u64| MbrPart { kind, start, count };
                 let app = if app > 0 { part(0x7F, app_start, app) } else { part(0, 0, 0) };
+                if disk.block > 512 {
+                    block::enlarge_sectors(&disk, p1.start)?;
+                }
                 // 0x7F: partizione per sistemi sperimentali; 0x07: exFAT/NTFS.
                 block::write_table(&disk, &[p1, part(0x7F, sys_start, sys_len), part(7, data_start, data_len), app], gpt)?;
                 Ok(Step::FormatSystem)
@@ -245,7 +254,7 @@ pub fn tick() -> bool {
             Step::FormatData => {
                 let p = block::read_table(&disk).ok_or("tabella delle partizioni non valida")?[2];
                 let dev: Arc<dyn BlockDev> = Arc::new(Partition { drive: disk.clone(), start: p.start, count: p.count });
-                exfat::format(&*dev, "DATI")?;
+                exfat::format(&*dev, "DATI", disk.block)?;
                 let mut fs = ExFat::open(dev)?;
                 vfs::populate_data(&mut fs)?;
                 Ok(match &ins.apps {

@@ -266,6 +266,28 @@ pub fn read_table(d: &Drive) -> Option<[MbrPart; 4]> {
     Some(out)
 }
 
+/// Adatta la partizione di avvio (cluster da 4 KiB, tutto allineato) a un disco con blocchi piu'
+/// grandi di 512 byte: cambiano solo le misure scritte nell'intestazione.
+pub fn enlarge_sectors(d: &Drive, start: u64) -> Result<(), &'static str> {
+    let unit = d.block / 512;
+    let mut b = [0u8; 512];
+    ide::read(d, start, &mut b)?;
+    let get = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize;
+    let total = if get(&b, 19) != 0 { get(&b, 19) } else { u32::from_le_bytes(b[32..36].try_into().unwrap()) as usize };
+    let (spc, reserved, size) = (b[13] as usize, get(&b, 14), get(&b, 22));
+    if get(&b, 11) != 512 || [spc, reserved, size, total].iter().any(|x| *x == 0 || x % unit != 0) {
+        return Err("partizione di avvio non adatta a questo disco");
+    }
+    b[11..13].copy_from_slice(&(d.block as u16).to_le_bytes());
+    b[13] = (spc / unit) as u8;
+    b[14..16].copy_from_slice(&((reserved / unit) as u16).to_le_bytes());
+    b[19..21].fill(0);
+    b[22..24].copy_from_slice(&((size / unit) as u16).to_le_bytes());
+    b[28..32].copy_from_slice(&((start as usize / unit) as u32).to_le_bytes());
+    b[32..36].copy_from_slice(&((total / unit) as u32).to_le_bytes());
+    ide::write(d, start, &b)
+}
+
 /// Scrive la tabella: GPT con la copia in fondo al disco, oppure MBR.
 pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'static str> {
     let mut mbr = [0u8; 512];
@@ -282,11 +304,14 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
             mbr[e + 12..e + 16].copy_from_slice(&(len as u32).to_le_bytes());
         }
     };
-    let last = d.sectors - 1;
+    // Con blocchi da 4 KiB la GPT conta in quelli; le partizioni partono sempre da un MiB intero.
+    let unit = (d.block as u64 / 512).max(1);
+    let last = d.sectors / unit - 1;
+    let span = 32u64.div_ceil(unit); // blocchi occupati dalle 128 voci
     if !gpt {
         parts.iter().enumerate().for_each(|(i, p)| put(i, if i == 0 { 0x80 } else { 0 }, p.kind, p.start, p.count));
         // Una vecchia GPT in fondo al disco confonderebbe altri programmi.
-        ide::write(d, last - 33, &[0u8; 34 * 512])?;
+        ide::write(d, d.sectors - 34, &[0u8; 34 * 512])?;
         return ide::write(d, 0, &mbr);
     }
     put(0, 0, 0xEE, 1, last.min(0xFFFF_FFFF));
@@ -306,8 +331,8 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
             _ => BASIC,
         });
         id(&mut e[16..32]);
-        e[32..40].copy_from_slice(&p.start.to_le_bytes());
-        e[40..48].copy_from_slice(&(p.start + p.count - 1).to_le_bytes());
+        e[32..40].copy_from_slice(&(p.start / unit).to_le_bytes());
+        e[40..48].copy_from_slice(&((p.start + p.count) / unit - 1).to_le_bytes());
         names[i].encode_utf16().enumerate().for_each(|(k, c)| e[56 + k * 2..58 + k * 2].copy_from_slice(&c.to_le_bytes()));
     }
     let mut disk_id = [0u8; 16];
@@ -316,7 +341,7 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
         let mut h = [0u8; 512];
         h[..8].copy_from_slice(b"EFI PART");
         h[8..16].copy_from_slice(&[0, 0, 1, 0, 92, 0, 0, 0]);
-        for (o, v) in [(24, me), (32, other), (40, 34), (48, last - 33), (72, at)] {
+        for (o, v) in [(24, me), (32, other), (40, 2 + span), (48, last - span - 1), (72, at)] {
             h[o..o + 8].copy_from_slice(&v.to_le_bytes());
         }
         h[56..72].copy_from_slice(&disk_id);
@@ -326,9 +351,9 @@ pub fn write_table(d: &Drive, parts: &[MbrPart; 4], gpt: bool) -> Result<(), &'s
         h[16..20].copy_from_slice(&c.to_le_bytes());
         h
     };
-    ide::write(d, last - 32, &table)?;
-    ide::write(d, last, &head(last, 1, last - 32))?;
-    ide::write(d, 2, &table)?;
-    ide::write(d, 1, &head(1, last, 2))?;
+    ide::write(d, (last - span) * unit, &table)?;
+    ide::write(d, last * unit, &head(last, 1, last - span))?;
+    ide::write(d, 2 * unit, &table)?;
+    ide::write(d, unit, &head(1, last, 2))?;
     ide::write(d, 0, &mbr)
 }
