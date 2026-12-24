@@ -128,6 +128,10 @@ impl Host for Uhci {
         (v & 1 != 0, v & 2 != 0)
     }
 
+    fn unplugged(&self, port: u8) -> bool {
+        self.r(0x0E + port as u16 * 2) & 3 != 1
+    }
+
     fn reset(&mut self, port: u8) -> Option<Speed> {
         let p = 0x0E + port as u16 * 2;
         self.w(p, 0x200);

@@ -171,6 +171,10 @@ impl Host for Ehci {
         (v & 1 != 0 && v & 1 << 13 == 0, v & 2 != 0)
     }
 
+    fn unplugged(&self, port: u8) -> bool {
+        rd(self.port(port)) & 3 != 1
+    }
+
     fn reset(&mut self, port: u8) -> Option<Speed> {
         let p = self.port(port);
         // Un dispositivo lento si riconosce subito dalle due linee: va al compagno.

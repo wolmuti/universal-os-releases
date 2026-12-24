@@ -67,6 +67,8 @@ trait Host: Send {
     fn ports(&self) -> u8;
     /// (collegato, cambiato dall'ultima domanda)
     fn status(&mut self, port: u8) -> (bool, bool);
+    /// Staccato, anche per un attimo, da quando si e' guardato lo stato.
+    fn unplugged(&self, port: u8) -> bool;
     /// Risveglia il dispositivo su una porta; niente se non e' per questo controller.
     fn reset(&mut self, port: u8) -> Option<Speed>;
     /// Assegna l'indirizzo al dispositivo appena risvegliato.
@@ -554,7 +556,11 @@ impl Handle {
     fn with<T>(&self, f: impl FnOnce(&mut dyn Host, usize) -> T) -> Option<T> {
         locked(|all| {
             let b = all.get_mut(self.bus)?;
-            let id = b.devs.iter().find(|d| d.uid == self.uid)?.id;
+            let (id, root) = b.devs.iter().find(|d| d.uid == self.uid).map(|d| (d.id, d.place.root))?;
+            // Chi e' stato appena staccato non risponde piu': inutile aspettarlo.
+            if b.host.unplugged(root) {
+                return None;
+            }
             Some(f(b.host.as_mut(), id))
         })
     }
@@ -568,6 +574,7 @@ impl Handle {
     pub fn bulk(&self, pipe: usize, phys: u64, len: usize, ms: u64) -> Result<usize, Fault> {
         let mut n = 0;
         loop {
+            let root = locked(|all| all.get(self.bus)?.devs.iter().find(|d| d.uid == self.uid).map(|d| d.place.root)).ok_or(Fault::Broken)?;
             let k = self
                 .with(|h, _| {
                     let k = (len - n).min(h.most());
@@ -575,7 +582,7 @@ impl Handle {
                     let mut r = None;
                     if !until(ms, || {
                         r = h.done(pipe);
-                        r.is_some()
+                        r.is_some() || h.unplugged(root)
                     }) {
                         h.cancel(pipe);
                     }

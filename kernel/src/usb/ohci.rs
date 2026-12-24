@@ -133,6 +133,10 @@ impl Host for Ohci {
         (v & 1 != 0, v & 1 << 16 != 0)
     }
 
+    fn unplugged(&self, port: u8) -> bool {
+        rd(self.r + 0x50 + port as u64 * 4) & 0x1_0001 != 1
+    }
+
     fn reset(&mut self, port: u8) -> Option<Speed> {
         let p = self.r + 0x50 + port as u64 * 4;
         for _ in 0..5 {

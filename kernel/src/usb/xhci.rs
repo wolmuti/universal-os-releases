@@ -257,6 +257,10 @@ impl Host for Xhci {
         (v & 1 != 0, v & 1 << 17 != 0)
     }
 
+    fn unplugged(&self, port: u8) -> bool {
+        rd(self.port(port)) & 0x2_0001 != 1
+    }
+
     fn reset(&mut self, port: u8) -> Option<Speed> {
         let r = self.port(port);
         // I bit da non azzerare per sbaglio: solo alimentazione e spie.
