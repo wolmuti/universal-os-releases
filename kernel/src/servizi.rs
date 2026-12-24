@@ -28,6 +28,10 @@ pub enum Job {
     /// Tutti i documenti cambiati nell'ultima ondata.
     RestoreWave,
     Feedback(Feedback),
+    /// Manda un documento alla stampante predefinita.
+    Print(crate::stampa::What),
+    AddPrinter(String),
+    FindPrinters,
 }
 
 #[derive(Clone, Default)]
@@ -114,6 +118,9 @@ fn run(j: Job) {
             gui::copies_changed();
             done(r.map(|n| tf!("Recuperati {n} documenti.", "{n} documents restored.")).map_err(|e| err(e)));
         }
+        Job::Print(w) => gui::printed(crate::stampa::print(w)),
+        Job::AddPrinter(h) => done(crate::stampa::add(&h).map(|n| tf!("Aggiunta: {n}", "Added: {n}")).map_err(|e| err(&e))),
+        Job::FindPrinters => done(crate::stampa::search().map_err(|e| err(&e))),
         Job::Feedback(f) => gui::feedback_result(send(&f)),
     }
 }

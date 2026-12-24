@@ -46,7 +46,7 @@ impl State {
 
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
-        let native: [(&str, u32, Icon, Kind); 9] = [
+        let native: [(&str, u32, Icon, Kind); 12] = [
             ("Store", 0xFF7A7A, Icon::Update, Kind::Shop),
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
@@ -56,6 +56,9 @@ impl State {
             (t("Personalizza", "Personalize"), 0xFF7AB6, Icon::Palette, Kind::Custom),
             (t("Aggiorna ora", "Update now"), 0x4CD18C, Icon::Update, Kind::Update),
             (t("Processi", "Processes"), 0xFFC857, Icon::Pulse, Kind::Processes),
+            (t("Blocco note", "Notepad"), 0x5AB4FF, Icon::Note, Kind::Notes),
+            (t("Calcolatrice", "Calculator"), 0xB08CFF, Icon::Calc, Kind::Calc),
+            (t("Calendario", "Calendar"), 0xFFA94D, Icon::Calendar, Kind::Calendar),
         ];
         let system = t("Sistema", "System");
         self.all = native.iter().map(|&(n, color, icon, k)| Item { name: n.into(), group: system.into(), color, icon, run: Run::Window(k) }).collect();
@@ -437,6 +440,9 @@ pub fn title(k: Kind) -> String {
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::Feedback => t("Invia feedback", "Send feedback"),
         Kind::Shop => "Store",
+        Kind::Notes => t("Blocco note", "Notepad"),
+        Kind::Calc => t("Calcolatrice", "Calculator"),
+        Kind::Calendar => t("Calendario", "Calendar"),
         Kind::Login | Kind::Dialog | Kind::App => "",
     };
     s.into()

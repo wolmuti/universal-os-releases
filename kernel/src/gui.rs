@@ -1,7 +1,10 @@
 //! Desktop di Universal OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
 //! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
 
+mod agenda;
 mod aggiorna;
+mod blocco;
+pub mod calcola;
 mod dialogo;
 mod negozio;
 mod orbita;
@@ -64,6 +67,10 @@ pub enum Kind {
     Feedback,
     /// Lo Store: programmi da scaricare.
     Shop,
+    Calc,
+    Calendar,
+    /// Blocco note.
+    Notes,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -120,6 +127,11 @@ enum Action {
     FilePick(bool),
     FilePaste,
     FileStop,
+    FileFind,
+    FilePrint,
+    Calc(usize),
+    Cal(agenda::Ca),
+    Note(blocco::No),
     SetWallpaper,
     Private,
     Row(usize),
@@ -235,6 +247,8 @@ struct FilesState {
     shown: String,
     /// Elementi copiati o tagliati (`true`), da incollare altrove.
     held: (Vec<String>, bool),
+    /// L'elenco mostra i risultati di una ricerca.
+    searched: bool,
 }
 
 /// Una piccola domanda con una o due caselle, dentro Esplora.
@@ -249,6 +263,7 @@ enum AskKind {
     Rename,
     AddHost,
     Login,
+    Find,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -313,6 +328,8 @@ struct Jobs {
     programs: bool,
     copies: bool,
     report: bool,
+    /// Cattura: tutto lo schermo, o solo la finestra davanti.
+    shot: Option<bool>,
     resize: Option<(usize, usize)>,
 }
 
@@ -361,6 +378,11 @@ pub struct Gui {
     shop: negozio::ShopState,
     /// Posizione della scritta della rete nella barra in alto.
     net_at: (i32, i32),
+    /// Dove comincia l'orologio: un clic apre il calendario.
+    clock_at: i32,
+    calc: calcola::State,
+    agenda: agenda::State,
+    note: blocco::State,
     browser: BrowserState,
     orbita: orbita::State,
     thumbs: Vec<Canvas>,
@@ -441,6 +463,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Shop, (wi - 880.min(wi - 20)) / 2, TOPBAR + 20, 880.min(wi - 20), avail_h.min(600), false),
         mk(Kind::Dialog, 0, 0, 1, 1, false),
         Window { x: 0, y: 0, cw: wi, ch: hi, ..mk(Kind::Login, 0, 0, 1, 1, false) },
+        mk(Kind::Calc, wi - calcola::SIZE.0 - 60 - bar_x, TOPBAR + 40, calcola::SIZE.0, calcola::SIZE.1, false),
+        mk(Kind::Calendar, (wi - agenda::SIZE.0) / 2, TOPBAR + 30, agenda::SIZE.0, agenda::SIZE.1, false),
+        mk(Kind::Notes, 70, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -454,7 +479,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         back: Canvas::new(w, h, 0),
         wallpaper: wallpaper(w, h),
         windows,
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 10],
+        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 10],
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -479,7 +504,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false) },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false), searched: false },
         panel: pannello::PanelState::new(),
         dialog: None,
         login: None,
@@ -487,6 +512,10 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         feed: dialogo::FeedState::new(),
         shop: negozio::ShopState::new(),
         net_at: (0, 0),
+        clock_at: i32::MAX,
+        calc: calcola::State::new(),
+        agenda: agenda::State::load(),
+        note: blocco::State::new(),
         browser: BrowserState {
             address: String::new(),
             focus: None,
@@ -609,6 +638,11 @@ fn heading(c: &mut Canvas, x: i32, y: i32, t: &str) -> i32 {
     c.write(Font::Bold, x, y, t, settings::accent());
     c.fill(x, y + 19, c.w as i32 - x - 24, 1, C_BORDER);
     y + 28
+}
+
+/// Si apre nel Blocco note?
+fn text_like(name: &str) -> bool {
+    name.contains('.') && matches!(name.rsplit('.').next().unwrap_or(""), "txt" | "md" | "log" | "ini" | "cfg" | "conf" | "json" | "xml" | "csv" | "srt" | "py" | "c" | "h" | "cpp" | "rs" | "js" | "css" | "sh" | "reg" | "inf" | "bat" | "cmd")
 }
 
 pub fn human(n: u64) -> String {
@@ -736,6 +770,12 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         } else if !st.held.0.is_empty() && !ro {
             put(c, t("Incolla", "Paste"), Action::FilePaste, true);
         }
+        if st.cwd != "/" && st.cwd != "/rete" && !st.cwd.starts_with(vfs::TRASH) {
+            put(c, t("Cerca", "Search"), Action::FileFind, false);
+        }
+        if st.selected.and_then(|i| st.entries.get(i)).is_some_and(|e| !e.is_dir && crate::stampa::prints(&e.name)) {
+            put(c, t("Stampa", "Print"), Action::FilePrint, false);
+        }
         if st.selected.is_some() && st.cwd != "/" && st.cwd != "/esterni" && st.cwd != "/rete" && !st.cwd.starts_with(vfs::TRASH) {
             if !ro {
                 put(c, t("Taglia", "Cut"), Action::FilePick(true), false);
@@ -801,6 +841,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         let (title, labels): (&str, &[&str]) = match a.what {
             AskKind::Rename => (t("Nuovo nome", "New name"), &[t("Nome", "Name")]),
             AskKind::AddHost => (t("Aggiungi un computer", "Add a computer"), &[t("Nome o indirizzo IP", "Name or IP address")]),
+            AskKind::Find => (t("Cerca in questa cartella, anche dentro i testi", "Search this folder, inside text files too"), &[t("Parole da cercare", "Words to find")]),
             AskKind::Login => (t("Accedi al computer", "Sign in to the computer"), &[t("Nome utente", "User name"), "Password"]),
         };
         let bh = 84 + labels.len() as i32 * 34;
@@ -996,7 +1037,7 @@ impl Gui {
         v.push(win(Kind::Custom));
         v.push(item(Dock::Window(self.index_of(Kind::Update)), t("Aggiorna", "Update").into()));
         // Le altre finestre del sistema compaiono solo quando sono aperte.
-        for k in [Kind::Panel, Kind::Browser, Kind::Processes, Kind::Feedback] {
+        for k in [Kind::Panel, Kind::Browser, Kind::Processes, Kind::Feedback, Kind::Notes, Kind::Calc, Kind::Calendar] {
             if self.windows[self.index_of(k)].mapped && self.windows[self.index_of(k)].visible {
                 v.push(win(k));
             }
@@ -1042,6 +1083,9 @@ impl Gui {
             Kind::Panel => self.panel_reload(),
             Kind::Feedback => self.feedback_open(),
             _ => {}
+        }
+        if k == Kind::Calendar && !self.windows[i].visible {
+            self.agenda = agenda::State::load();
         }
         if k == Kind::Update && !self.windows[i].visible {
             crate::aggiorna::ask(crate::aggiorna::Ask::Search);
@@ -1473,6 +1517,13 @@ impl Gui {
             self.toggle_orbita();
             return true;
         }
+        // Stamp: cattura lo schermo; con Alt solo la finestra davanti.
+        if code == 107 || code == 92 {
+            if press && !repeat {
+                self.jobs.shot = Some(alt);
+            }
+            return true;
+        }
         if press && alt && code == 23 {
             if let Some(i) = self.order.iter().copied().find(|&i| self.windows[i].visible && self.windows[i].flags & F_OVERRIDE == 0) {
                 self.raise(i);
@@ -1600,6 +1651,10 @@ impl Gui {
                     self.files_msg(r);
                 }
             }
+            AskKind::Find => {
+                crate::cerca::start(&self.files.cwd, &t);
+                self.files.message = (tf!("Cerco '{t}'…", "Searching for '{t}'…"), C_DIM);
+            }
             AskKind::AddHost => {
                 self.files.message = (tf!("Cerco {t}...", "Looking for {t}..."), C_DIM);
                 crate::smb::add(&t);
@@ -1659,6 +1714,8 @@ impl Gui {
             }
         }
         self.files.selected = None;
+        self.files.searched = false;
+        crate::cerca::cancel();
         let rows = self.files_rows();
         self.files.scroll = if cwd == self.files.shown { self.files.scroll.min(self.files.entries.len().saturating_sub(rows)) } else { 0 };
         self.files.shown = cwd;
@@ -1740,6 +1797,7 @@ impl Gui {
             Action::OrbFavorite(i) => self.orbita_favorite(i),
             Action::OrbPlace(i) => self.orbita_place(i),
             Action::Upd(a) => crate::aggiorna::ask(a),
+            Action::PowerOff | Action::Reboot if self.note_unsaved() => self.close_orbita(),
             Action::PowerOff => self.power = 1,
             Action::InstallAsk => self.panel.confirm = true,
             Action::UpgradeDisk => install::start_upgrade(),
@@ -1790,6 +1848,21 @@ impl Gui {
                     self.go_to(if crate::esterni::any() { "/esterni" } else { "/dati" });
                     self.files.message = m;
                 }
+            }
+            Action::FileFind => self.ask(AskKind::Find, ""),
+            Action::FilePrint => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
+                    self.files.message = (tf!("Mando '{}' alla stampante…", "Sending '{}' to the printer…", e.name), C_DIM);
+                    crate::servizi::push(crate::servizi::Job::Print(crate::stampa::What::File(vfs::join(&self.files.cwd, &e.name))));
+                }
+            }
+            Action::Calc(i) => self.calc_button(i),
+            Action::Cal(a) => self.cal_act(a),
+            Action::Note(a) => return self.note_act(a),
+            // Dai risultati di una ricerca si torna alla cartella.
+            Action::Up if self.files.searched => {
+                self.files.message = (String::new(), C_DIM);
+                self.files_refresh();
             }
             Action::Up => {
                 self.files.preview = None;
@@ -1960,6 +2033,8 @@ impl Gui {
             } else if launch::opens(&lower) {
                 let name = e.name.clone();
                 self.open(&name, alloc::vec![String::from("osu-apri"), path]);
+            } else if text_like(&lower) && e.size <= blocco::MAX {
+                self.note_open(&path);
             } else if e.size > 32 << 20 {
                 self.files.message = (tf!("'{}' è grande ({}) e di un tipo che non so aprire.", "'{}' is large ({}) and of a type I cannot open.", e.name, human(e.size)), C_WARN);
             } else {
@@ -1970,6 +2045,10 @@ impl Gui {
                         self.open(&name, alloc::vec![String::from("osu-apri"), path]);
                     }
                     Ok(data) => {
+                        // Un testo senza estensione conosciuta.
+                        if data.len() as u64 <= blocco::MAX && !data.is_empty() && !data.contains(&0) && core::str::from_utf8(&data).is_ok() {
+                            return self.note_open(&path);
+                        }
                         let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
                             alloc::vec![tf!("File binario di {}.", "Binary file, {}.", human(data.len() as u64))]
                         } else {
@@ -2116,6 +2195,16 @@ impl Gui {
             win.y = (self.my - oy).clamp(top, h - bottom - TITLE);
             DIRTY.store(true, Ordering::Release);
         }
+        if self.note.selecting {
+            // Il testo si seleziona finche' il tasto resta giu'.
+            if ev.left {
+                self.note_mouse(false);
+                DIRTY.store(true, Ordering::Release);
+            } else {
+                self.note.selecting = false;
+            }
+            return;
+        }
         if released {
             self.drag = None;
         }
@@ -2176,6 +2265,12 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Panel)) {
                 self.panel_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Notes)) {
+                self.note_scroll(ev.wheel * 3);
+                DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Calendar)) {
+                self.cal_scroll(ev.wheel);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Orbita)) {
                 self.orbita_scroll(ev.wheel * 2);
                 DIRTY.store(true, Ordering::Release);
@@ -2191,6 +2286,9 @@ impl Gui {
             if self.my < TOPBAR && (self.net_at.0..self.net_at.0 + self.net_at.1).contains(&self.mx) {
                 self.panel_section(pannello::NETWORK);
                 return self.show(Kind::Panel);
+            }
+            if self.my < TOPBAR && self.mx >= self.clock_at {
+                return self.show(Kind::Calendar);
             }
             if let Some(d) = self.dock_items().into_iter().find(|d| self.in_dock(d)) {
                 let i = match d.what {
@@ -2318,6 +2416,9 @@ impl Gui {
                 Kind::Feedback => dialogo::draw_feedback(&mut self.windows[i].content, &mut hits, &self.feed),
                 Kind::Dialog => dialogo::draw(&mut self.windows[i].content, &mut hits, self.dialog.as_ref()),
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
+                Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
+                Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
+                Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
             }
             self.windows[i].hits = hits;
@@ -2445,6 +2546,25 @@ impl Gui {
         self.present(r);
     }
 
+    /// I punti dello schermo (o della finestra davanti) senza il puntatore.
+    fn shot(&mut self, window: bool) -> Canvas {
+        let (w, h) = (self.fb.w as i32, self.fb.h as i32);
+        let mouse = core::mem::replace(&mut self.mouse_ok, false);
+        self.render((0, 0, w, h));
+        self.mouse_ok = mouse;
+        let (x0, y0, x1, y1) = match self.top().filter(|_| window) {
+            Some(i) => {
+                let v = &self.windows[i];
+                (v.x.clamp(0, w - 1), v.y.clamp(0, h - 1), (v.x + v.w()).clamp(1, w), (v.y + v.h()).clamp(1, h))
+            }
+            None => (0, 0, w, h),
+        };
+        let mut c = Canvas::new((x1 - x0).max(1) as usize, (y1 - y0).max(1) as usize, 0);
+        let (cw, ch) = (c.w as i32, c.h as i32);
+        c.blit_raw(unsafe { self.back.px.as_ptr().add(y0 as usize * self.back.w + x0 as usize) }, self.back.w, cw, ch, 0, 0);
+        c
+    }
+
     /// Le icone sul desktop: posizione e nome.
     fn desktop_icons(&self) -> [(i32, i32, &'static str, &'static str); 2] {
         // A destra: le finestre si aprono a sinistra e le coprirebbero.
@@ -2486,6 +2606,7 @@ impl Gui {
             };
             let cw = text_width(&clock);
             self.back.text(w - cw - 12, 6, &clock, C_TEXT);
+            self.clock_at = w - cw - 20;
             // La rete: un clic apre la sua pagina del pannello.
             let (label, ok) = pannello::net_label();
             let nw = text_width(&label);
@@ -2582,6 +2703,22 @@ pub fn on_scancode(sc: u8) -> bool {
     r
 }
 
+/// La finestra davanti usa da se' Ctrl+C e Ctrl+V; altrove il primo interrompe e il secondo scrive
+/// il testo copiato.
+pub fn wants_ctrl() -> bool {
+    without_interrupts(|| {
+        GUI.lock().as_ref().is_some_and(|g| {
+            let covered = g.login.is_some() || g.dialog.is_some() || g.windows[g.index_of(Kind::Orbita)].visible;
+            !covered && match g.top().map(|i| g.windows[i].kind) {
+                Some(Kind::Files) => g.files.ask.is_none(),
+                Some(Kind::Notes) => !g.note.naming(),
+                Some(Kind::Calc) => true,
+                _ => false,
+            }
+        })
+    })
+}
+
 /// Un tasto premuto. Se in primo piano c'e' il Navigatore lo riceve lui (true);
 /// altrimenti porta in primo piano il Terminale, che riceve la tastiera.
 pub fn on_key(key: &DecodedKey) -> bool {
@@ -2596,6 +2733,12 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 g.feedback_key(key);
             } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 taken = g.shop_key(key);
+            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
+                match k {
+                    Kind::Calc => g.calc_key(key),
+                    Kind::Calendar => g.cal_key(key),
+                    _ => g.note_key(key),
+                }
             } else {
                 taken = false;
             }
@@ -2610,19 +2753,20 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let b = g.index_of(Kind::Browser);
-            if g.windows[b].visible && g.order.last() == Some(&b) {
+            if g.top() == Some(b) {
                 g.browser_key(key);
                 DIRTY.store(true, Ordering::Release);
                 return true;
             }
             let f = g.index_of(Kind::Files);
-            let front = g.windows[f].visible && g.order.last() == Some(&f);
+            let front = g.top() == Some(f);
             if front && g.files.ask.is_none() {
                 // Ctrl+C, Ctrl+X e Ctrl+V; Canc elimina.
                 let a = match key {
                     DecodedKey::Unicode('\u{3}') => Some(Action::FilePick(false)),
                     DecodedKey::Unicode('\u{18}') => Some(Action::FilePick(true)),
                     DecodedKey::Unicode('\u{16}') => Some(Action::FilePaste),
+                    DecodedKey::Unicode('\u{6}') => Some(Action::FileFind),
                     _ => None,
                 };
                 if let Some(a) = a {
@@ -2650,7 +2794,12 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let i = g.index_of(Kind::Terminal);
-            if !g.windows[i].visible || g.order.last() != Some(&i) {
+            // Ctrl, Maiusc e gli altri tasti che da soli non scrivono non aprono niente.
+            let writes = matches!(key, DecodedKey::Unicode(c) if !c.is_control());
+            if g.top() != Some(i) {
+                if !writes {
+                    return true;
+                }
                 g.windows[i].visible = true;
                 g.raise(i);
                 DIRTY.store(true, Ordering::Release);
@@ -2691,6 +2840,9 @@ pub fn poll() {
         if now / 1000 != g.last_second {
             g.last_second = now / 1000;
             g.damage((0, 0, g.fb.w as i32, TOPBAR));
+            if let Some(m) = if g.session { g.agenda.remind() } else { None } {
+                g.toast = (m, now + 60_000);
+            }
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
@@ -2838,6 +2990,18 @@ fn run_jobs() {
             g.stale(Kind::Panel);
         });
     }
+    if let Some(window) = jobs.shot {
+        let mut c = None;
+        done(&mut |g| c = Some(g.shot(window)));
+        if let Some(c) = c {
+            let m = match crate::schermata::save(&c) {
+                Ok(p) => tf!("Schermata salvata in Immagini: {}", "Screenshot saved in Pictures: {}", p.rsplit('/').next().unwrap_or("")),
+                Err(e) => tf!("Schermata non salvata: {}", "Screenshot not saved: {}", err(e)),
+            };
+            message(&m);
+            done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
+        }
+    }
     if jobs.report {
         let mut r = crate::servizi::report();
         done(&mut |g| g.feedback_report(core::mem::take(&mut r)));
@@ -2936,6 +3100,8 @@ pub fn session_started() {
             w.title = orbita::title(w.kind);
             w.stale = true;
         }
+        g.agenda = agenda::State::load();
+        g.note = blocco::State::new();
         g.go_to("/dati");
         g.bars_moved();
     });
@@ -2953,6 +3119,9 @@ pub fn session_closed() {
         }
         g.dialog = None;
         g.feed = dialogo::FeedState::new();
+        g.calc = calcola::State::new();
+        g.agenda = agenda::State::new();
+        g.note = blocco::State::new();
         g.panel.programs = None;
         g.panel.copies.clear();
         g.panel.section = 0;
@@ -3013,17 +3182,62 @@ pub fn outsiders_changed(fresh: &[String]) {
 }
 
 /// La copia in corso e' andata avanti o e' finita.
-pub fn copy_changed(end: Option<Result<String, &'static str>>) {
+pub fn copy_changed(end: Option<Result<String, String>>) {
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
             if let Some(r) = end {
                 g.files_refresh();
-                g.files_msg(r);
+                g.files.message = match r {
+                    Ok(m) => (m, C_OK),
+                    Err(e) => (tf!("Non riuscito: {}", "Failed: {}", e), C_ERR),
+                };
             }
+            g.stale(Kind::Panel);
             g.stale(Kind::Files);
         }
     });
     DIRTY.store(true, Ordering::Release);
+}
+
+/// Risultati della ricerca nei file.
+pub fn found(root: &str, list: Vec<vfs::VEntry>, seen: usize, done: bool) {
+    change(|g| {
+        if g.files.cwd != root {
+            return;
+        }
+        let n = list.len();
+        (g.files.entries, g.files.searched) = (list, true);
+        g.files.message = if !done {
+            (tf!("Cerco… trovati {} su {} file.", "Searching… found {} of {} files.", n, seen), C_DIM)
+        } else if n == 0 {
+            (tf!("Niente trovato, guardati {} file. Premi Su per tornare alla cartella.", "Nothing found, {} files checked. Press Up to go back to the folder.", seen), C_WARN)
+        } else {
+            (tf!("Trovati: {}. Premi Su per tornare alla cartella.", "Found: {}. Press Up to go back to the folder.", n), C_OK)
+        };
+        g.stale(Kind::Files);
+    });
+}
+
+/// Com'e' andata una stampa.
+pub fn printed(r: Result<String, String>) {
+    change(|g| {
+        let (m, ok) = match r {
+            Ok(m) => (m, true),
+            Err(e) => (err(&e), false),
+        };
+        g.files.message = (m.clone(), if ok { C_OK } else { C_ERR });
+        g.note_say(&m, ok);
+        g.stale(Kind::Files);
+        g.toast = (m, interrupts::uptime_ms() + 9000);
+    });
+}
+
+pub fn open_note(path: &str) {
+    change(|g| g.note_open(path));
+}
+
+pub fn take_shot() {
+    change(|g| g.jobs.shot = Some(false));
 }
 
 /// Avviso temporaneo nella barra in alto.

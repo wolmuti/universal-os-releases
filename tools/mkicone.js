@@ -17,6 +17,10 @@ const icone = [
   'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5', // Aggiorna
   'M3 12h4l3-8l4 16l3-8h4', // Processi
   'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-3c-.5-2 1-3 3-3h2c1.500 0 2.500-1.500 2.500-3a9 9 0 0 0-9-9M7.500 12h.01M10 7.500h.01M15 7.500h.01', // Tavolozza
+  'M5 3h14v18H5zM8 7h8M8.500 12h.01M12 12h.01M15.500 12h.01M8.500 16.500h.01M12 16.500h.01M15.500 16.500h.01', // Calcolatrice
+  'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01', // Calendario
+  'M7 9V3h10v6M7 17H4V9h16v8h-3M7 14h10v7H7z', // Stampante
+  'M12 3l8 3v6c0 5-4 8-8 9c-4-1-8-4-8-9V6zM8.500 12l2.500 2.500l4.500-5', // Copia di sicurezza
 ];
 (async () => {
   const b = await chromium.launch();

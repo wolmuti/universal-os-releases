@@ -329,6 +329,10 @@ pub enum Icon {
     Update,
     Pulse,
     Palette,
+    Calc,
+    Calendar,
+    Printer,
+    Shield,
 }
 
 fn table(f: Font) -> Table {

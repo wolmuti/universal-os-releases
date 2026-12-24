@@ -12,6 +12,7 @@ use spin::Mutex;
 
 type R<T> = Result<T, &'static str>;
 const STEP: usize = 1 << 20;
+const FULL: &str = "spazio su disco insufficiente";
 
 enum Work {
     Copy { from: String, to: String },
@@ -42,6 +43,10 @@ struct Job {
     moving: bool,
     /// Copia di sicurezza: i file gia' uguali si saltano.
     update: bool,
+    /// Ripresa da una copia di sicurezza: si aggiunge solo cio' che manca.
+    fill: bool,
+    /// File non copiati e l'ultimo motivo: una copia di sicurezza va avanti lo stesso.
+    failed: (usize, &'static str),
     skipped: usize,
 }
 
@@ -76,19 +81,20 @@ pub fn start(from: &[String], dir: &str, moving: bool) -> R<()> {
     // L'elenco si consuma dal fondo: gli originali si tolgono solo quando e' tutto copiato.
     last.extend(todo.into_iter().rev());
     if !last.is_empty() {
-        *j = Some(Job { todo: last, open: None, files: 0, bytes: 0, moving, update: false, skipped: 0 });
+        *j = Some(Job { todo: last, open: None, files: 0, bytes: 0, moving, update: false, fill: false, failed: (0, ""), skipped: 0 });
     }
     Ok(())
 }
 
-/// Aggiorna `to` con il contenuto di `from`: si copiano solo i file nuovi o cambiati.
-pub fn sync(list: Vec<(String, String)>) -> R<()> {
+/// Aggiorna `to` con il contenuto di `from`: si copiano solo i file nuovi o cambiati, oppure
+/// (senza `update`) solo quelli che mancano.
+pub fn sync(list: Vec<(String, String)>, update: bool) -> R<()> {
     let mut j = JOB.lock();
     if j.is_some() {
         return Err("c'e' gia' una copia in corso");
     }
     let todo = list.into_iter().rev().map(|(from, to)| Work::Copy { from, to }).collect();
-    *j = Some(Job { todo, open: None, files: 0, bytes: 0, moving: false, update: true, skipped: 0 });
+    *j = Some(Job { todo, open: None, files: 0, bytes: 0, moving: false, update, fill: !update, failed: (0, ""), skipped: 0 });
     Ok(())
 }
 
@@ -98,6 +104,12 @@ pub fn cancel() {
             let _ = vfs::with(|v| v.remove(&o.to));
         }
     }
+}
+
+/// "Conti.xlsx" diventa "Conti (precedente).xlsx".
+fn before_name(name: &str) -> String {
+    let (base, ext) = name.rfind('.').filter(|&i| i > 0).map(|i| name.split_at(i)).unwrap_or((name, ""));
+    format!("{base} ({}){ext}", crate::lingua::t("precedente", "previous"))
 }
 
 fn free_name(v: &vfs::Vfs, dir: &str, name: &str) -> R<String> {
@@ -131,12 +143,20 @@ pub fn tick() -> Option<Result<String, &'static str>> {
             if let Some(o) = j.open.take() {
                 let _ = vfs::with(|v| v.remove(&o.to));
             }
-            *g = None;
-            return Some(Err(e));
+            j.failed = (j.failed.0 + 1, e);
+            // Un file illeggibile non ferma una copia di sicurezza; un disco pieno o staccato si'.
+            if !(j.update || j.fill) || matches!(e, FULL | "disco pieno" | "spazio esaurito") || j.failed.0 > 20 {
+                *g = None;
+                return Some(Err(e));
+            }
         }
         if j.open.is_none() && j.todo.is_empty() {
             let (n, b, s) = (j.files, crate::gui::human(j.bytes), j.skipped);
-            let m = if j.update {
+            let m = if j.failed.0 > 0 {
+                crate::tf!("Copiati {} file ({}); {} non riusciti: {}.", "Copied {} files ({}); {} failed: {}.", n, b, j.failed.0, crate::lingua::err(j.failed.1))
+            } else if j.fill {
+                crate::tf!("Ripresi {} file ({}); {} c'erano già.", "Restored {} files ({}); {} were already there.", n, b, s)
+            } else if j.update {
                 crate::tf!("Copia di sicurezza fatta: {} file nuovi o cambiati ({}), {} già aggiornati.", "Backup done: {} new or changed files ({}), {} already up to date.", n, b, s)
             } else if j.moving {
                 crate::tf!("Spostati {} file ({}).", "Moved {} files ({}).", n, b)
@@ -178,6 +198,8 @@ impl Job {
         match self.todo.pop() {
             None => Ok(()),
             Some(Work::Remove(p)) => vfs::with(|v| v.remove(&p)),
+            // Le versioni precedenti restano nella copia di sicurezza.
+            Some(Work::Copy { from, .. }) if self.fill && [" (precedente)", " (previous)"].iter().any(|m| from.contains(m)) => Ok(()),
             Some(Work::Copy { from, to }) => vfs::with(|v| {
                 let e = v.entry(&from)?;
                 if e.is_dir {
@@ -189,13 +211,20 @@ impl Job {
                     }
                     return Ok(());
                 }
-                if self.update {
+                if self.update || self.fill {
                     if let Ok(old) = v.entry(&to) {
                         // Le date FAT hanno passi di due secondi, e la copia e' sempre piu' recente.
-                        if old.size == e.size && old.modified >= e.modified {
+                        if self.fill || old.size == e.size && old.modified >= e.modified {
                             self.skipped += 1;
                             return Ok(());
                         }
+                        // La versione di prima resta accanto, una sola per file.
+                        let name = before_name(&old.name);
+                        let kept = vfs::join(&vfs::parent(&to), &name);
+                        if v.exists(&kept) {
+                            v.remove(&kept)?;
+                        }
+                        v.rename(&to, &name)?;
                     }
                 }
                 if e.size == 0 {
@@ -233,5 +262,5 @@ fn put(dev: &dyn BlockDev, runs: &[(u64, u64)], mut at: u64, mut b: &[u8]) -> R<
         b = &b[k..];
         at = 0;
     }
-    if b.is_empty() { Ok(()) } else { Err("spazio su disco insufficiente") }
+    if b.is_empty() { Ok(()) } else { Err(FULL) }
 }

@@ -22,6 +22,7 @@ pub enum What {
     Uninstall(Program),
     Address,
     ClockServer,
+    Printer,
 }
 
 pub struct Field {
@@ -277,6 +278,10 @@ impl Gui {
                     SETTINGS.lock().address = s.trim().into();
                     net::set_address(&s);
                     self.save_settings();
+                }
+                What::Printer => {
+                    self.panel.message = (t("Chiedo alla stampante…", "Asking the printer…").into(), C_DIM);
+                    servizi::push(Job::AddPrinter(d.value(0).into()));
                 }
                 What::ClockServer => {
                     SETTINGS.lock().clock_server = d.value(0).into();

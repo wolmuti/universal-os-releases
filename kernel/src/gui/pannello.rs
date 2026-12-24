@@ -38,11 +38,21 @@ pub enum Pa {
     SyncNow,
     Volume(bool),
     Resolution(bool),
+    /// Copia di sicurezza: dove, ogni quanto, Scaricati, adesso, ripresa.
+    Place(usize),
+    Every(u32),
+    Downloads,
+    Backup,
+    Recover,
+    AddPrinter,
+    FindPrinters,
+    Prefer(usize),
+    NoPrinter(usize),
     /// Scheda della sezione Rete: cavo, Wi-Fi, Bluetooth.
     NetTab(usize),
 }
 
-const SECTIONS: [((&str, &str), Icon); 12] = [
+const SECTIONS: [((&str, &str), Icon); 14] = [
     (("Generale", "General"), Icon::Gear),
     (("Utenti", "Users"), Icon::Text),
     (("Programmi", "Programs"), Icon::Windows),
@@ -54,6 +64,8 @@ const SECTIONS: [((&str, &str), Icon); 12] = [
     (("Dischi", "Disks"), Icon::Folder),
     (("Data e ora", "Date and time"), Icon::Table),
     (("Aggiornamenti", "Updates"), Icon::Update),
+    (("Copia di sicurezza", "Backup"), Icon::Shield),
+    (("Stampanti", "Printers"), Icon::Printer),
     (("Informazioni", "About"), Icon::Book),
 ];
 pub const USERS: usize = 1;
@@ -62,6 +74,8 @@ const PERMITS: usize = 3;
 const PROTECT: usize = 4;
 pub const NETWORK: usize = 5;
 pub const DISKS: usize = 8;
+const BACKUP: usize = 11;
+const PRINTERS: usize = 12;
 
 const SIDE: i32 = 186;
 const ROW: i32 = 40;
@@ -79,13 +93,15 @@ pub struct PanelState {
     /// Vuoto finche' l'elenco non e' pronto.
     pub programs: Option<Vec<Program>>,
     pub copies: Vec<Copy>,
+    /// Posti in cui si puo' fare la copia di sicurezza.
+    places: Vec<String>,
     /// Scheda audio trovata all.avvio.
     pub card: Option<String>,
 }
 
 impl PanelState {
     pub fn new() -> PanelState {
-        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM), programs: None, copies: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
     }
 }
 
@@ -191,6 +207,8 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         DISKS => disks(c, hits, st, x, y, maxw),
         9 => clock(c, hits, x, y, maxw),
         10 => updates(c, hits, x, y, maxw),
+        BACKUP => backup(c, hits, st, x, y, maxw),
+        PRINTERS => printers(c, hits, x, y, maxw),
         _ => about(c, hits, x, y, maxw),
     }
     if !st.message.0.is_empty() {
@@ -652,6 +670,69 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     button(c, hits, bx, y, "Feedback", Action::Open(Kind::Feedback), false);
 }
 
+fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
+    use crate::backup;
+    let b = backup::config();
+    y = sentence(c, hits, x, y, maxw, &[(t("Copia i tuoi documenti su una chiavetta, un disco esterno o una cartella di rete. Dopo la prima volta copia solo ciò che è cambiato, e di ogni file cambiato tiene anche la versione di prima.", "Copies your documents to a USB stick, an external disk or a network folder. After the first time it copies only what changed, and it also keeps the previous version of each changed file."), None)], C_TEXT) + 8;
+    y = heading(c, x, y, t("Dove", "Where"));
+    if st.places.is_empty() {
+        y = sentence(c, hits, x, y, maxw, &[(t("Collega una chiavetta o un disco. Per una cartella di rete aprila prima in Esplora, poi torna qui.", "Plug in a USB stick or disk. For a network folder, open it in the file manager first, then come back here."), None)], C_WARN);
+    }
+    for (i, p) in st.places.iter().take(4).enumerate() {
+        let on = *p == b.place;
+        c.circle((x + 9) * 4, (y + 9) * 4, 28, 6, if on { settings::accent() } else { C_DIM });
+        if on {
+            c.circle((x + 9) * 4, (y + 9) * 4, 14, 0, settings::accent());
+        }
+        c.text(x + 28, y + 1, &gfx::fit(Font::Ui, p, maxw - 28), if on { C_TEXT } else { C_DIM });
+        hits.push(Hit { x, y: y - 4, w: maxw, h: 26, a: Action::Panel(Pa::Place(i)) });
+        y += 28;
+    }
+    y = heading(c, x, y + 8, t("Quando", "When"));
+    let mut bx = x;
+    for (n, i, e) in backup::EVERY {
+        bx += button(c, hits, bx, y, t(i, e), Action::Panel(Pa::Every(n)), b.every == n) + 8;
+    }
+    y += 40;
+    y = option(c, hits, x, y, maxw, t("Anche la cartella Scaricati", "The Downloads folder too"), t("Può essere grande: spegnila per risparmiare spazio.", "It can be large: turn it off to save space."), b.downloads, Pa::Downloads);
+    y = fact(c, x, y, maxw, t("Ultima copia", "Last backup"), &backup::last_text()) + 8;
+    if let Some(p) = crate::copia::progress() {
+        y = sentence(c, hits, x, y, maxw, &[(&p, None)], settings::accent());
+        button(c, hits, x, y, t("Interrompi", "Stop"), Action::FileStop, false);
+    } else {
+        let bw = button(c, hits, x, y, t("Fai la copia adesso", "Back up now"), Action::Panel(Pa::Backup), true);
+        button(c, hits, x + bw + 8, y, t("Riprendi i file mancanti", "Restore missing files"), Action::Panel(Pa::Recover), false);
+    }
+}
+
+fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    y = sentence(c, hits, x, y, maxw, &[(t("Le stampanti in rete degli ultimi anni (AirPrint, IPP Everywhere o Mopria) funzionano senza driver. Quelle collegate solo con il cavo USB ancora no.", "Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. Those connected only by USB cable do not yet."), None)], C_TEXT) + 8;
+    let l = crate::stampa::printers();
+    for (i, p) in l.iter().take(6).enumerate() {
+        c.icon(Icon::Printer, x, y - 2, if i == 0 { settings::accent() } else { C_DIM });
+        let mut rx = x + maxw;
+        let mut put = |c: &mut Canvas, s: &str, a: Pa| {
+            rx -= text_width(s) + 20;
+            button(c, hits, rx, y - 2, s, Action::Panel(a), false);
+            rx -= 6;
+        };
+        put(c, t("Togli", "Remove"), Pa::NoPrinter(i));
+        if i > 0 {
+            put(c, t("Usa questa", "Use this one"), Pa::Prefer(i));
+        }
+        c.text(x + 34, y - 3, &gfx::fit(Font::Ui, &p.name, rx - x - 40), C_TEXT);
+        c.write(Font::Small, x + 34, y + 15, &if i == 0 { tf!("Predefinita - {}", "Default - {}", p.at) } else { p.at.clone() }, C_DIM);
+        y += 44;
+    }
+    if l.is_empty() {
+        y = sentence(c, hits, x, y, maxw, &[(t("Nessuna stampante.", "No printers."), None)], C_DIM);
+    }
+    let bw = button(c, hits, x, y, t("Cerca nella rete", "Search the network"), Action::Panel(Pa::FindPrinters), l.is_empty());
+    button(c, hits, x + bw + 8, y, t("Aggiungi con l'indirizzo…", "Add by address…"), Action::Panel(Pa::AddPrinter), false);
+    y += 44;
+    sentence(c, hits, x, y, maxw, &[(t("Per stampare: in Esplora scegli un'immagine, un PDF o un testo e premi Stampa. Dagli altri programmi salva in PDF e stampa quello.", "To print: in the file manager pick an image, a PDF or a text and press Print. From other programs, save as PDF and print that."), None)], C_DIM);
+}
+
 // ---------------- azioni ----------------
 
 impl Gui {
@@ -667,6 +748,9 @@ impl Gui {
     pub(super) fn panel_reload(&mut self) {
         self.jobs.programs |= self.panel.section == PROGRAMS;
         self.jobs.copies |= self.panel.section == PROTECT;
+        if self.panel.section == BACKUP {
+            self.panel.places = crate::backup::places(&self.files.cwd);
+        }
         self.stale(Kind::Panel);
     }
 
@@ -792,6 +876,34 @@ impl Gui {
                     servizi::push(Job::Restore(f.file.clone()));
                 }
             }
+            Pa::Place(i) => {
+                if let Some(p) = self.panel.places.get(i).cloned() {
+                    self.panel_say(crate::backup::set(crate::backup::Config { place: p, last: 0, ..crate::backup::config() }), t("Scelto.", "Chosen."));
+                }
+            }
+            Pa::Every(n) => self.panel_say(crate::backup::set(crate::backup::Config { every: n, ..crate::backup::config() }), t("Salvato.", "Saved.")),
+            Pa::Downloads => {
+                let c = crate::backup::config();
+                self.panel_say(crate::backup::set(crate::backup::Config { downloads: !c.downloads, ..c }), t("Salvato.", "Saved."));
+            }
+            Pa::Backup | Pa::Recover => {
+                let r = if matches!(a, Pa::Backup) { crate::backup::start() } else { crate::backup::restore() };
+                if let Err(e) = r {
+                    self.panel.message = (e, C_ERR);
+                }
+            }
+            Pa::AddPrinter => {
+                let mut d = Dialog::new(What::Printer, t("Aggiungi una stampante", "Add a printer"), t("Scrivi il suo indirizzo nella rete, per esempio 192.168.1.20: di solito si legge nel suo menu Rete.", "Type its network address, for example 192.168.1.20: you usually find it in its Network menu."));
+                d.field(t("Nome o indirizzo", "Name or address"), "", false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::FindPrinters => {
+                self.panel.message = (t("Cerco le stampanti della rete…", "Looking for printers on the network…").into(), C_DIM);
+                servizi::push(Job::FindPrinters);
+            }
+            Pa::Prefer(i) => self.panel_say(crate::stampa::prefer(i), t("Ora è la predefinita.", "It is now the default.")),
+            Pa::NoPrinter(i) => self.panel_say(crate::stampa::remove(i), t("Tolta.", "Removed.")),
             Pa::NetTab(i) => self.panel.net_tab = i,
             Pa::Address => {
                 // Si parte dai valori in uso: spesso basta cambiare l'ultimo numero.

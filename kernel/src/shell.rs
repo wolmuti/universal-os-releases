@@ -62,11 +62,11 @@ pub fn pump_keys() -> bool {
         let taken = crate::gui::on_scancode(sc);
         match sc {
             0x1D | 0x9D => CTRL.store(sc == 0x1D, Relaxed),
-            0x2E if CTRL.load(Relaxed) && !taken => {
+            0x2E if CTRL.load(Relaxed) && !taken && !crate::gui::wants_ctrl() => {
                 STOP.store(true, Relaxed);
                 continue;
             }
-            0x2F if CTRL.load(Relaxed) && !taken => {
+            0x2F if CTRL.load(Relaxed) && !taken && !crate::gui::wants_ctrl() => {
                 paste();
                 continue;
             }
@@ -74,7 +74,7 @@ pub fn pump_keys() -> bool {
         }
         let key = {
             let mut g = KEYS.lock();
-            let kb = g.get_or_insert_with(|| Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::Ignore));
+            let kb = g.get_or_insert_with(|| Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::MapLettersToUnicode));
             kb.add_byte(sc).ok().flatten().and_then(|ev| kb.process_keyevent(ev))
         };
         let Some(key) = key else { continue };
@@ -211,7 +211,10 @@ pub fn run(info: BootInfo) -> ! {
 fn copy_tick() {
     if crate::copia::busy() {
         static SHOWN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-        let end = crate::copia::tick();
+        let end = crate::copia::tick().map(|r| r.map_err(crate::lingua::err));
+        if let Some(r) = &end {
+            crate::backup::ended(r);
+        }
         let now = crate::interrupts::uptime_ms();
         if end.is_some() || now > SHOWN.load(core::sync::atomic::Ordering::Relaxed) {
             SHOWN.store(now + 300, core::sync::atomic::Ordering::Relaxed);
@@ -228,6 +231,10 @@ pub fn pulse() {
     crate::smb::tick();
     crate::ospite::tick();
     copy_tick();
+    crate::backup::tick();
+    if let Some((root, list, seen, done)) = crate::cerca::tick() {
+        crate::gui::found(&root, list, seen, done);
+    }
     crate::gui::poll();
     crate::gui::browser_tick();
     crate::aggiorna::tick();
@@ -477,6 +484,42 @@ fn execute(cmd: &str, info: &BootInfo) {
             Ok(()) => say!("Ora si può staccare.", "It is now safe to unplug it."),
             Err(e) => err(e),
         },
+        "calcola" | "cerca" | "modifica" | "stampa" if arg.is_empty() => crate::comandi::help(name),
+        "calcola" => match crate::gui::calcola::compute(&arg.replace("sqrt", "√")) {
+            Ok(s) => kprintln!("{}", s),
+            Err(e) => err(e),
+        },
+        "schermata" => crate::gui::take_shot(),
+        "modifica" => crate::gui::open_note(&path(unquoted(arg))),
+        "stampa" if matches!(arg.split(' ').next(), Some("aggiungi" | "add")) => match crate::stampa::add(arg.split_once(' ').map(|a| a.1).unwrap_or("")) {
+            Ok(s) => kprintln!("{}", s),
+            Err(e) => err(&e),
+        },
+        "stampa" => {
+            say!("Preparo e mando alla stampante...", "Preparing and sending to the printer...");
+            match crate::stampa::print(crate::stampa::What::File(path(unquoted(arg)))) {
+                Ok(s) => kprintln!("{}", s),
+                Err(e) => err(&e),
+            }
+        }
+        "backup" => {
+            match if matches!(arg, "riprendi" | "restore") { crate::backup::restore() } else { crate::backup::start() } {
+                Ok(()) => wait_copy(),
+                Err(e) => err(&e),
+            }
+        }
+        "cerca" => {
+            crate::cerca::start(&CWD.lock().clone(), unquoted(arg));
+            while let Some((_, list, seen, done)) = crate::cerca::tick() {
+                if done {
+                    for e in &list {
+                        kprintln!("  {}", e.name);
+                    }
+                    say!("Trovati {} su {} file.", "Found {} of {} files.", list.len(), seen);
+                }
+                crate::gui::poll();
+            }
+        }
         "impronta" if arg.is_empty() => crate::comandi::help(name),
         "impronta" => match fingerprint(&path(unquoted(arg))) {
             Ok(s) => kprintln!("{}", s),
@@ -631,6 +674,25 @@ fn is_linux(name: &str) -> bool {
     name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/"].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
 }
 
+/// Porta in fondo la copia cominciata, con il desktop vivo.
+fn wait_copy() {
+    let mut next = 0;
+    while crate::copia::busy() {
+        if let Some(r) = crate::copia::tick() {
+            match &r {
+                Ok(s) => kprintln!("{}", s),
+                Err(e) => err(e),
+            }
+            crate::backup::ended(&r.map_err(crate::lingua::err));
+        }
+        let now = crate::interrupts::uptime_ms();
+        if now > next {
+            next = now + 200;
+            crate::gui::poll();
+        }
+    }
+}
+
 fn copy(from: &str, to: &str, moving: bool) {
     let folder = |p: &str| crate::vfs::with(|v| v.list(p).is_ok());
     if folder(to) || moving || folder(from) {
@@ -639,19 +701,7 @@ fn copy(from: &str, to: &str, moving: bool) {
         if let Err(e) = r.and_then(|_| crate::copia::start(&[String::from(from)], to, moving)) {
             return err(e);
         }
-        let mut next = 0;
-        while crate::copia::busy() {
-            match crate::copia::tick() {
-                Some(Ok(s)) => kprintln!("{}", s),
-                Some(Err(e)) => err(e),
-                None => {}
-            }
-            let now = crate::interrupts::uptime_ms();
-            if now > next {
-                next = now + 200;
-                crate::gui::poll();
-            }
-        }
+        wait_copy();
         return;
     }
     let r = crate::vfs::with(|v| {

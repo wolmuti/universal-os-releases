@@ -12,7 +12,9 @@ extern crate alloc;
 mod acpi;
 mod ahci;
 mod audio;
+mod backup;
 mod cavo;
+mod cerca;
 mod comandi;
 mod console;
 mod copia;
@@ -38,9 +40,11 @@ mod seccomp;
 mod virtio;
 mod proc;
 mod signal;
+mod schermata;
 mod schermo;
 mod smb;
 mod smp;
+mod stampa;
 mod socket;
 mod store;
 mod syscall;
@@ -195,6 +199,8 @@ extern "C" fn kmain() -> ! {
     interrupts::init();
     rtc::AT_BOOT.store(DATE.response().map_or(0, |d| d.timestamp.max(0) as u64), core::sync::atomic::Ordering::Relaxed);
     time::init();
+    // I primi file creati all'avvio devono avere gia' l'ora giusta.
+    time::zone_changed();
     boot!(true, "Memoria: {} MiB, recuperata alla chiusura dei programmi", "Memory: {} MiB, reclaimed when programs close", memory::STATS.lock().total_usable / 1024 / 1024);
     if let Some(r) = RSDP.response() {
         acpi::init(r.address as u64);

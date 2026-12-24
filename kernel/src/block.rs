@@ -207,7 +207,7 @@ pub struct GptPart {
     pub count: u64,
 }
 
-fn crc32(d: &[u8]) -> u32 {
+pub fn crc32(d: &[u8]) -> u32 {
     !d.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 != 0 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
 }
 

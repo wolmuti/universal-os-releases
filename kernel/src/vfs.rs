@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
+#[derive(Clone)]
 pub struct VEntry {
     pub name: String,
     pub is_dir: bool,
