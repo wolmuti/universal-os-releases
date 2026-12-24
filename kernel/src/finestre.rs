@@ -153,6 +153,9 @@ impl Conn {
             3 => What::Title(text()),
             4 => {
                 let surf = if flags & 1 != 0 { Some(map(&text(), arg as usize, r.w, r.h)?) } else { None };
+                if surf.is_some() && text() == "/dev/graphics/fb0" {
+                    crate::android::shown(wid(self.id, u(1)));
+                }
                 What::Buffer(surf, r.w, r.h)
             }
             5 => What::Damage(r),
@@ -209,12 +212,18 @@ impl Conn {
     }
 }
 
+/// Android ha ridisegnato delle righe del suo schermo.
+pub fn damage(win: u32, y: i32, w: i32, h: i32) {
+    st(|s| s.inbox.push((win, What::Damage(Rect { x: 0, y, w, h }))));
+    crate::process::input_event();
+}
+
 /// Rende visibili al desktop le pagine del file con i pixel.
 fn map(path: &str, stride: usize, w: i32, h: i32) -> Result<Arc<Surf>, i32> {
-    if !path.starts_with("/tmp/.fin-") || w <= 0 || h <= 0 || stride < w as usize || stride > 32768 {
+    if !path.starts_with("/tmp/.fin-") && path != "/dev/graphics/fb0" || w <= 0 || h <= 0 || stride < w as usize || stride > 32768 {
         return Err(EINVAL);
     }
-    let n = fs::walk(&fs::root(), path, false)?.node.ok_or(ENOENT)?;
+    let n = if path == "/dev/graphics/fb0" { crate::android::screen().ok_or(ENODEV)? } else { fs::walk(&fs::root(), path, false)?.node.ok_or(ENOENT)? };
     if n.i.g().uid != crate::process::proc().uid {
         return Err(EACCES);
     }

@@ -115,7 +115,7 @@ pub fn scratch(len: usize) -> Result<u64, i32> {
     Ok(a)
 }
 
-fn path(a: u64) -> Result<String, i32> {
+pub fn path(a: u64) -> Result<String, i32> {
     let v = read_cstr(a, 4096)?;
     Ok(match String::from_utf8(v) {
         Ok(s) => s,
@@ -369,7 +369,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             }
             ok
         }
-        39 => Ok(cur_proc().pid as u64),
+        39 => Ok(process::seen_pid(cur_proc().pid) as u64),
         40 => sendfile(fd, fd2, a[2], a[3] as usize),
         326 => copy_range(fd, a[1], a[2] as i32, a[3], a[4] as usize),
         41 => socket::socket(a[0] as u32, a[1] as u32, a[2] as u32),
@@ -415,6 +415,9 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         231 => process::exit_group((a[0] as i32 & 0xFF) << 8),
         61 => wait4(a[0] as i32, a[1], a[2] as u32, a[3]),
         247 => waitid(a[0] as u32, a[1] as i32, a[2], a[3] as u32),
+        // Il segnale con cui Android chiede a un processo di descriversi: serve ptrace, che non c'e'.
+        62 | 129 if a[1] == 35 && proc().droid => Err(EPERM),
+        200 | 234 | 297 if a[if nr == 200 { 1 } else { 2 }] == 35 && proc().droid => Err(EPERM),
         62 => kill(a[0] as i32, a[1] as i32),
         200 => tkill(None, a[0] as u32, a[1] as i32),
         234 => tkill(Some(a[0] as u32), a[1] as u32, a[2] as i32),
@@ -635,7 +638,9 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             }
             Ok(mono_ns() / 10_000_000)
         }
+        102 if proc().droid => Ok(proc().ruid as u64),
         102 | 107 => Ok(proc().uid as u64),
+        105 | 106 | 113 | 114 | 117 | 119 | 116 | 118 | 115 if proc().droid => droid_ids(nr, a),
         104 | 108 => Ok(proc().gid as u64),
         105 | 106 => if a[0] as u32 == proc().uid || proc().uid == 0 { proc().uid = a[0] as u32; ok } else { Err(EPERM) },
         113 | 117 | 114 | 119 => {
@@ -666,7 +671,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             p.p.g().pgid = if a[1] == 0 { p.pid } else { a[1] as u32 };
             ok
         }
-        110 => Ok(proc().ppid as u64),
+        110 => Ok(process::seen_pid(proc().ppid) as u64),
         111 => Ok(proc().pgid as u64),
         121 => Ok(if a[0] == 0 { proc().pgid } else { process::by_pid(a[0] as u32).ok_or(ESRCH)?.p.g().pgid } as u64),
         112 => {
@@ -682,8 +687,22 @@ fn call(nr: u64, a: [u64; 6]) -> R {
                 return if a[1] == 0 { ok } else { Err(EINVAL) };
             }
             if a[1] != 0 {
-                put(a[1], [0u32; 6])?;
+                let who = if h[1] == 0 { cur_proc().clone() } else { process::by_pid(h[1]).ok_or(ESRCH)? };
+                let c = who.p.g().caps;
+                let w = |s: u32| [(c.eff >> s) as u32, (c.perm >> s) as u32, (c.inh >> s) as u32];
+                put(a[1], [w(0), w(32)])?;
             }
+            ok
+        }
+        126 if proc().droid => {
+            let d: [[u32; 3]; 2] = get(a[1])?;
+            let w = |i: usize| d[0][i] as u64 | (d[1][i] as u64) << 32;
+            let c = &mut proc().caps;
+            if w(1) & !c.perm != 0 || w(0) & !w(1) != 0 {
+                return Err(EPERM);
+            }
+            (c.eff, c.perm, c.inh) = (w(0), w(1), w(2));
+            c.amb &= c.perm & c.inh;
             ok
         }
         126 => ok,
@@ -797,6 +816,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
         187 | 221 => ok,
         // Le etichette di sicurezza di Android si accettano e si ignorano: qui i permessi li decide altro.
         188..=190 if android_root() && path(a[1])?.starts_with("security.") => ok,
+        188..=199 if proc().droid => xattr(nr, a),
         188..=190 => Err(EOPNOTSUPP),
         191..=193 => Err(ENODATA),
         194..=196 => ok,
@@ -1044,6 +1064,7 @@ fn call(nr: u64, a: [u64; 6]) -> R {
             crate::serial_log(format_args!("[mount] {nr} '{from}' '{to}' {:#x}", a[3]));
             ok
         }
+        321 if proc().droid => crate::bpf::call(a[0] as u32, a[1], a[2] as usize),
         272 | 308 if android_root() => ok,
         101 | 155 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
@@ -1256,6 +1277,8 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Ponte) => Some(FileKind::Ponte),
             Kind::Dev(Dev::Finestra) => Some(FileKind::Finestra(crate::finestre::open()?)),
             Kind::Dev(Dev::Audio) => Some(FileKind::Audio),
+            Kind::Dev(Dev::Fb | Dev::Input(_)) if !crate::android::allowed() => return Err(EACCES),
+            Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
             Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
@@ -1325,12 +1348,116 @@ fn dev_of(n: &Node) -> u64 {
 }
 /// L'amministratore dentro una radice propria: e' il caso di Android completo.
 fn android_root() -> bool {
-    proc().uid == 0 && proc().root.is_some()
+    (proc().uid == 0 || proc().droid) && proc().root.is_some()
+}
+
+/// Attributi dei file per Android: restano finche' il sistema e' acceso, chi li usa li rimette.
+fn xattr(nr: u64, a: [u64; 6]) -> R {
+    static ATTRS: Bkl<BTreeMap<(u64, String), Vec<u8>>> = Bkl::new(BTreeMap::new());
+    let (op, how) = ((nr - 188) / 3, (nr - 188) % 3);
+    let n = if how == 2 { file::get(a[0] as i32)?.node().cloned().ok_or(EOPNOTSUPP)? } else { find(AT_FDCWD, &path(a[0])?, how == 0)? };
+    let fill = |v: &[u8], at: u64, cap: u64| -> R {
+        if cap != 0 {
+            if v.len() as u64 > cap {
+                return Err(ERANGE);
+            }
+            mm::copy_out(at, v)?;
+        }
+        Ok(v.len() as u64)
+    };
+    if op == 2 {
+        let v: Vec<u8> = ATTRS.g().range((n.ino, String::new())..(n.ino + 1, String::new())).flat_map(|((_, k), _)| k.bytes().chain([0])).collect();
+        return fill(&v, a[1], a[2]);
+    }
+    let k = (n.ino, path(a[1])?);
+    match op {
+        0 if !fs::may(&n, proc().uid, 2) => Err(EACCES),
+        0 => {
+            if a[3] > 4096 || ATTRS.g().len() > 100_000 {
+                return Err(ENOSPC);
+            }
+            ATTRS.g().insert(k, read_vec(a[2], a[3] as usize)?);
+            Ok(0)
+        }
+        1 => {
+            let v = ATTRS.g().get(&k).cloned().ok_or(ENODATA)?;
+            fill(&v, a[2], a[3])
+        }
+        _ => ATTRS.g().remove(&k).map(|_| 0).ok_or(ENODATA),
+    }
+}
+
+/// Utenti e gruppi dei processi di Android: qui contano davvero, perche' ogni app ha il suo.
+fn droid_ids(nr: u64, a: [u64; 6]) -> R {
+    let p = proc();
+    let root = p.uid == 0 || p.ruid == 0;
+    let keep = u32::MAX;
+    let v = [a[0] as u32, a[1] as u32, a[2] as u32];
+    match nr {
+        // setuid, setreuid, setresuid
+        105 | 113 | 117 => {
+            let (r, e) = if nr == 105 { (if p.uid == 0 { v[0] } else { keep }, v[0]) } else { (v[0], v[1]) };
+            if !root && [r, e].iter().any(|x| ![keep, p.uid, p.ruid].contains(x)) {
+                return Err(EPERM);
+            }
+            if r != keep {
+                p.ruid = r;
+            }
+            if e != keep {
+                // Un cambio momentaneo dell'utente effettivo spegne le capacita' senza perderle.
+                if p.uid == 0 && e != 0 && !p.caps.keep {
+                    p.caps = process::Caps { eff: 0, amb: 0, perm: if p.ruid == 0 { p.caps.perm } else { 0 }, ..p.caps };
+                } else if p.uid != 0 && e == 0 {
+                    p.caps.eff = p.caps.perm;
+                }
+                p.uid = e;
+            }
+            Ok(0)
+        }
+        106 | 114 | 119 => {
+            let g = if nr == 106 { v[0] } else if v[1] != keep { v[1] } else { v[0] };
+            if g != keep {
+                if !root && g != p.gid && !p.groups.contains(&g) {
+                    return Err(EPERM);
+                }
+                p.gid = g;
+            }
+            Ok(0)
+        }
+        116 => {
+            if !root {
+                return Err(EPERM);
+            }
+            let n = (a[0] as usize).min(1024);
+            let raw = read_vec(a[1], if n == 0 { 0 } else { n * 4 })?;
+            p.groups = raw.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+            Ok(0)
+        }
+        118 => {
+            for (d, x) in a[..3].iter().zip([p.ruid, p.uid, p.ruid]) {
+                put(*d, x)?;
+            }
+            Ok(0)
+        }
+        _ => {
+            if a[0] > 0 {
+                if (a[0] as usize) < p.groups.len() {
+                    return Err(EINVAL);
+                }
+                for (i, g) in p.groups.iter().enumerate() {
+                    put(a[1] + i as u64 * 4, *g)?;
+                }
+            }
+            Ok(p.groups.len() as u64)
+        }
+    }
 }
 fn rdev(k: &Kind) -> u64 {
     let (a, b) = match k {
         Kind::Dev(Dev::Null) => (1, 3),
         Kind::Dev(Dev::Zero) => (1, 5),
+        Kind::Dev(Dev::Fb) => (29, 0),
+        Kind::Dev(Dev::Input(k)) => (13, 64 + *k as u64),
         Kind::Dev(Dev::Full) => (1, 7),
         Kind::Dev(Dev::Random) => (1, 9),
         Kind::Dev(Dev::Tty) => (5, 0),
@@ -1385,6 +1512,7 @@ fn file_stat(f: &Arc<File>) -> [u64; 18] {
         FileKind::Unix(_) | FileKind::Inet(_) | FileKind::Netlink(_) => (S_IFSOCK | 0o777, 0),
         FileKind::PtyM(_) => (S_IFCHR | 0o666, 5 << 8 | 2),
         FileKind::PtyS(p) => (S_IFCHR | 0o620, 136 << 8 | p.n as u64),
+        FileKind::Input(i) => (S_IFCHR | 0o666, 13 << 8 | 64 + i.number()),
         FileKind::Console | FileKind::Ponte | FileKind::Finestra(_) => (S_IFCHR | 0o666, 5 << 8 | 1),
         _ => (0o600, 0),
     };
@@ -1716,7 +1844,7 @@ fn chmod(n: &Arc<Node>, mode: u32) -> R {
 fn chown(n: &Arc<Node>, u: u32, g: u32) -> R {
     let i = n.i.g();
     let me = proc();
-    if me.uid != 0 && (u != u32::MAX && u != i.uid || g != u32::MAX && g != i.gid) {
+    if me.uid != 0 && (u != u32::MAX && u != i.uid || g != u32::MAX && g != i.gid && !(me.droid && me.uid == i.uid && (g == me.gid || me.groups.contains(&g)))) {
         return Err(EPERM);
     }
     if u != u32::MAX {
@@ -1861,6 +1989,8 @@ fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
         }
         FileKind::PtyS(p) => p.ioctl(cmd, a, false),
         FileKind::Binder(p) => p.ioctl(cmd, a, f.nonblock()),
+        FileKind::Input(i) => i.ioctl(cmd, a),
+        FileKind::Node(n) if matches!(n.i.g().kind, Kind::Dev(Dev::Fb)) => crate::android::fb_ioctl(cmd, a),
         _ if cmd == 0x541B => {
             let n = match &f.kind {
                 FileKind::PipeR(p) => p.buf.g().len(),
@@ -2123,6 +2253,8 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
             }
             node = Some((p.mmap(len)?, 0));
             binder = Some(p.clone());
+        } else if f.node().is_some_and(|n| matches!(n.i.g().kind, Kind::Dev(Dev::Fb))) {
+            node = Some((crate::android::screen().ok_or(ENODEV)?, off));
         }
         let n = match &node {
             Some((n, _)) => n,
@@ -2423,6 +2555,7 @@ fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R 
     cp.root = pp.root.clone();
     cp.app = pp.app.clone();
     cp.no_new_privs = pp.no_new_privs;
+    (cp.droid, cp.ruid, cp.groups, cp.caps) = (pp.droid, pp.ruid, pp.groups.clone(), pp.caps);
     cp.cmdline = pp.cmdline.clone();
     cp.tty = pp.tty.clone();
     cp.rlimit = pp.rlimit;
@@ -2486,7 +2619,7 @@ fn strings(mut a: u64) -> Result<Vec<Vec<u8>>, i32> {
 }
 
 fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
-    let r = (|| {
+    let r: Result<(), i32> = (|| {
         let p = path(pa)?;
         let (argv, envp) = (strings(av)?, strings(ev)?);
         let node = if p.is_empty() && flags & AT_EMPTY_PATH != 0 {
@@ -2499,7 +2632,16 @@ fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
         if TRACE.load(Ordering::Relaxed) {
             crate::serial_log(format_args!("    esegue '{p}'"));
         }
-        elf::exec(regs, &p, node, argv, envp)
+        if android_root() && p == "/system/bin/init" && argv.get(1).is_some_and(|x| x[..] == b"second_stage"[..]) {
+            process::DROID.store(cur_proc().pid, Ordering::Relaxed);
+            (proc().droid, proc().ruid, proc().subreaper) = (true, 0, true);
+        }
+        elf::exec(regs, &p, node, argv, envp)?;
+        if proc().droid {
+            let c = &mut proc().caps;
+            *c = if proc().uid == 0 { process::Caps::FULL } else { process::Caps { eff: c.amb, perm: c.amb, inh: c.inh, amb: c.amb, keep: false } };
+        }
+        Ok(())
     })();
     match r {
         Ok(()) => {}
@@ -2604,7 +2746,10 @@ fn kill(pid: i32, s: i32) -> R {
         .values()
         .filter(|p| match pid {
             0 => p.p.g().pgid == me,
+            // Android non esce dalla sua radice.
+            -1 if proc().droid && !p.p.g().droid => false,
             -1 => p.pid != cur_proc().pid && !p.p.g().native,
+            1 if proc().droid => p.pid == process::DROID.load(Ordering::Relaxed),
             x if x > 0 => p.pid == x as u32,
             x => p.p.g().pgid == -x as u32,
         })
@@ -2730,7 +2875,26 @@ fn prctl(a: [u64; 6]) -> R {
             proc().dumpable = a[1] as u32;
             Ok(0)
         }
-        23 => Ok(0),
+        23 if a[1] > 40 => Err(EINVAL),
+        23 => Ok(proc().droid as u64),
+        // Capacita' che restano dopo il cambio di utente: per init contano come concesse.
+        8 | 28 if proc().droid => {
+            proc().caps.keep = a[1] != 0;
+            Ok(0)
+        }
+        7 if proc().droid => Ok(proc().caps.keep as u64),
+        47 if proc().droid => {
+            let c = &mut proc().caps;
+            let bit = 1u64 << (a[2] & 63);
+            match a[1] {
+                1 => return Ok((c.amb & bit != 0) as u64),
+                2 => c.amb |= bit,
+                3 => c.amb &= !bit,
+                _ => c.amb = 0,
+            }
+            Ok(0)
+        }
+        24 | 26 if proc().droid => Ok(0),
         30 => Ok(50_000),
         36 => {
             proc().subreaper = a[1] != 0;

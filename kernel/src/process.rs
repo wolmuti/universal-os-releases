@@ -166,6 +166,36 @@ pub struct Proc {
     pub app: Option<Arc<crate::guardia::App>>,
     /// Rinuncia a nuovi privilegi: serve per i filtri di seccomp.rs.
     pub no_new_privs: bool,
+    /// Fa parte di Android completo: utenti e gruppi veri, e il suo init ha il numero 1.
+    pub droid: bool,
+    /// Utente reale, quando e' diverso da quello effettivo (solo Android).
+    pub ruid: u32,
+    pub groups: Vec<u32>,
+    pub caps: Caps,
+}
+
+/// Capacita' dei processi di Android: le leggono e le cambiano init e zygote.
+#[derive(Clone, Copy)]
+pub struct Caps {
+    pub eff: u64,
+    pub perm: u64,
+    pub inh: u64,
+    pub amb: u64,
+    /// Restano dopo setuid.
+    pub keep: bool,
+}
+pub const ALL_CAPS: u64 = (1 << 41) - 1;
+impl Caps {
+    pub const NONE: Caps = Caps { eff: 0, perm: 0, inh: 0, amb: 0, keep: false };
+    pub const FULL: Caps = Caps { eff: ALL_CAPS, perm: ALL_CAPS, inh: 0, amb: 0, keep: false };
+}
+
+/// L'init di Android: per i processi della sua radice e' il numero 1.
+pub static DROID: AtomicU32 = AtomicU32::new(0);
+
+/// Il numero con cui un processo di Android vede `pid`.
+pub fn seen_pid(pid: u32) -> u32 {
+    if pid != 0 && pid == DROID.load(Ordering::Relaxed) && proc().droid { 1 } else { pid }
 }
 
 #[derive(Clone, Copy)]
@@ -224,7 +254,18 @@ pub fn by_tid(tid: u32) -> Option<&'static mut Thread> {
     TIDS.g().get(&tid).and_then(|s| thread(*s))
 }
 pub fn by_pid(pid: u32) -> Option<Arc<Process>> {
+    let pid = if pid == 1 && this().current != 0 && current().proc.as_ref().is_some_and(|p| p.p.g().droid) { DROID.load(Ordering::Relaxed) } else { pid };
     PROCS.g().get(&pid).cloned()
+}
+
+/// Per lo sviluppo: nome, stato e registri dei thread fermi di un processo.
+pub fn threads_of(p: &Process) -> Vec<(String, State, Regs)> {
+    let f = |&s: &usize| {
+        let t = thread(s)?;
+        let r = unsafe { *((paging::phys_to_virt(t.kstack) as u64 + KSTACK - core::mem::size_of::<Regs>() as u64) as *const Regs) };
+        Some((String::from_utf8_lossy(&t.name).trim_end_matches('\0').into(), t.state, r))
+    };
+    p.p.g().threads.iter().filter_map(f).collect()
 }
 
 fn new_thread(name: &str, proc: Option<Arc<Process>>, stack: bool) -> Option<&'static mut Thread> {
@@ -675,7 +716,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
             ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd, root: None,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
-            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), app: None, no_new_privs: false,
+            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE,
         }),
         child_wq: WaitQueue::new(),
         exit_wq: WaitQueue::new(),
@@ -1179,6 +1220,9 @@ fn tick_current() {
 }
 
 fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
+    if crate::android::TRACE && proc().droid {
+        crate::android::trace(regs.rip, regs.rsp, addr);
+    }
     if proc().native {
         let what = match regs.vector {
             0 => crate::lingua::t("divisione per zero", "division by zero"),

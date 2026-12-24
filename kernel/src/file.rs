@@ -80,6 +80,8 @@ pub enum FileKind {
     /// Domanda all'utente: la risposta aspetta di essere letta.
     Domanda(Bkl<Option<u8>>),
     Binder(Arc<crate::binder::Proc>),
+    Input(Arc<crate::android::Input>),
+    Bpf(Arc<crate::bpf::Map>),
 }
 
 pub struct File {
@@ -289,6 +291,7 @@ impl File {
             FileKind::PtyS(p) => p.slave_read(a, n, nb),
             FileKind::Ponte => crate::ponte::read(a, n, nb),
             FileKind::Finestra(c) => c.read(a, n, nb),
+            FileKind::Input(i) => i.read(a, n, nb),
             FileKind::Inotify => {
                 if nb {
                     return Err(EAGAIN);
@@ -325,6 +328,13 @@ impl File {
                 match &node.i.g().kind {
                     Kind::Dev(Dev::Full) => return Err(ENOSPC),
                     Kind::Dev(Dev::Kmsg) => {
+                        if crate::android::TRACE && n < 32 {
+                            let v = mm::read_vec(a, n)?;
+                            if let Some(k) = core::str::from_utf8(&v).ok().and_then(|s| s.strip_prefix("TRACCIA ")?.trim().parse().ok()) {
+                                crate::android::dump(k);
+                                return Ok(n);
+                            }
+                        }
                         crate::serial_log(format_args!("[kmsg] {}", String::from_utf8_lossy(&mm::read_vec(a, n.min(900))?).trim_end()));
                         return Ok(n);
                     }
@@ -376,6 +386,7 @@ impl File {
             FileKind::PtyS(p) => p.slave_write(a, n, nb),
             FileKind::Ponte => crate::ponte::write(a, n),
             FileKind::Finestra(c) => c.write(a, n),
+            FileKind::Input(i) => i.write(a, n),
             FileKind::Audio => crate::audio::write(a, n, nb),
             FileKind::Console => {
                 let v = mm::read_vec(a, n.min(8192))?;
@@ -438,8 +449,9 @@ impl File {
             FileKind::Finestra(c) => c.poll(w),
             FileKind::Audio => crate::audio::poll(w),
             FileKind::Binder(p) => p.poll(w),
+            FileKind::Input(i) => i.poll(w),
             FileKind::Inotify => 0,
-            FileKind::Domanda(_) | FileKind::Console => OUT,
+            FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
             FileKind::PidFd(p) => {
                 add(&p.exit_wq);
                 if p.p.g().zombie { IN } else { 0 }
@@ -457,6 +469,7 @@ impl File {
             FileKind::Inet(s) => s.events(),
             FileKind::Event(x) => e(&x.q),
             FileKind::Timer(t) => e(&t.q),
+            FileKind::Input(i) => e(&i.q),
             FileKind::PtyM(p) | FileKind::PtyS(p) => e(&p.q),
             _ => crate::process::SWITCHES.load(Ordering::Relaxed),
         }

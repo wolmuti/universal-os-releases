@@ -52,6 +52,10 @@ pub enum Dev {
     Binder(u8),
     /// Il diario del nucleo: le righe di init di Android finiscono sulla seriale.
     Kmsg,
+    /// Schermo di Android.
+    Fb,
+    /// Dito (0) e tastiera (1) di Android.
+    Input(u8),
 }
 
 pub enum Kind {
@@ -935,6 +939,9 @@ pub fn init(img: Option<&'static Image>) {
     for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio), ("binder", Dev::Binder(0)), ("hwbinder", Dev::Binder(1)), ("vndbinder", Dev::Binder(2)), ("kmsg", Dev::Kmsg)] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
+    for (d, n, k) in [("/dev/graphics", "fb0", Dev::Fb), ("/dev/input", "event0", Dev::Input(0)), ("/dev/input", "event1", Dev::Input(1))] {
+        volatile(d, 0o755, 0).attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
+    }
     volatile("/dev/shm", 0o1777, 0);
     volatile("/dev/pts", 0o755, 0);
     for (n, t) in [("fd", "/proc/self/fd"), ("stdin", "/proc/self/fd/0"), ("stdout", "/proc/self/fd/1"), ("stderr", "/proc/self/fd/2")] {
@@ -1051,7 +1058,11 @@ pub fn may(n: &Node, uid: u32, want: u32) -> bool {
     }
     let i = n.i.g();
     let m = i.mode;
-    let bits = if i.uid == uid { m >> 6 } else if i.gid == uid { m >> 3 } else { m };
+    let group = |g: u32| match crate::process::current().proc.as_ref().map(|p| p.p.g()) {
+        Some(p) if p.droid => p.gid == g || p.groups.contains(&g),
+        _ => g == uid,
+    };
+    let bits = if i.uid == uid { m >> 6 } else if group(i.gid) { m >> 3 } else { m };
     bits & want == want
 }
 

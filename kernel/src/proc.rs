@@ -89,6 +89,8 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Ponte => "/dev/ponte".into(),
         FileKind::Finestra(_) => "/dev/finestra".into(),
         FileKind::Audio => "/dev/audio-osu".into(),
+        FileKind::Bpf(_) => "anon_inode:bpf-map".into(),
+        FileKind::Input(_) => "/dev/input/event".into(),
         FileKind::Console | FileKind::Domanda(_) => "/dev/console".into(),
     }
 }

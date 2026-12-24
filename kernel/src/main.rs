@@ -11,6 +11,7 @@ extern crate alloc;
 
 mod acpi;
 mod ahci;
+mod android;
 mod audio;
 mod backup;
 mod cavo;
@@ -64,6 +65,7 @@ mod http;
 mod html;
 mod pkg;
 mod binder;
+mod bpf;
 mod block;
 mod efi;
 mod elf;

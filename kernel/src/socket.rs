@@ -36,7 +36,8 @@ pub fn socket(dom: u32, ty: u32, proto: u32) -> R {
         2 if t == 1 => FileKind::Inet(Inet::new(true)),
         2 if t == 2 && proto != 1 => FileKind::Inet(Inet::new(false)),
         2 => return Err(EPERM),
-        16 if proto == 0 => FileKind::Netlink(crate::smp::Bkl::new(Default::default())),
+        // Android ascolta anche uevent, netfilter e altri: accettati, senza eventi.
+        16 if proto == 0 || proc().droid && proto < 22 => FileKind::Netlink(crate::smp::Bkl::new(Default::default())),
         1 => return Err(ESOCKTNOSUPPORT),
         16 => return Err(EPROTONOSUPPORT),
         _ => return Err(EAFNOSUPPORT),
@@ -567,13 +568,32 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
     Ok(n as u64)
 }
 
-/// Risposte minime di rtnetlink: elenco di interfacce (lo, eth0) e indirizzi.
-fn netlink(q: &mut alloc::collections::VecDeque<Vec<u8>>, req: &[u8]) {
-    if req.len() < 16 {
-        return;
+/// Una spedizione puo' contenere piu' richieste, ognuna con la sua risposta.
+fn netlink(q: &mut alloc::collections::VecDeque<Vec<u8>>, mut req: &[u8]) {
+    while req.len() >= 16 {
+        let n = u32::from_le_bytes(req[..4].try_into().unwrap()) as usize;
+        if n < 16 || n > req.len() {
+            return;
+        }
+        netlink_one(q, &req[..n]);
+        req = &req[((n + 3) & !3).min(req.len())..];
     }
+}
+
+/// Risposte minime di rtnetlink: elenco di interfacce (lo, eth0) e indirizzi.
+fn netlink_one(q: &mut alloc::collections::VecDeque<Vec<u8>>, req: &[u8]) {
     let ty = u16::from_le_bytes([req[4], req[5]]);
     let seq = &req[8..12];
+    // Android configura la rete da se': gli si dice di si', la rete vera la gestisce il nucleo.
+    if proc().droid && u16::from_le_bytes([req[6], req[7]]) & 0x304 == 4 {
+        let mut o = Vec::from(36u32.to_le_bytes());
+        o.extend_from_slice(&[2, 0, 0, 0]);
+        o.extend_from_slice(seq);
+        o.extend_from_slice(&[0; 8]);
+        o.extend_from_slice(&req[..16]);
+        q.push_back(o);
+        return;
+    }
     let pid = cur_proc().pid.to_le_bytes();
     let mut out: Vec<u8> = Vec::new();
     let mut msg = |t: u16, body: &[u8]| {
