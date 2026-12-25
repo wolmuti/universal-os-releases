@@ -3,7 +3,7 @@
 # Prepara Android completo dalle immagini LineageOS di Waydroid (senza niente di Google): le apre, toglie
 # quello che qui non serve e mette i nostri pezzi, che stanno accanto a questo file.
 # Scrive "percentuale<TAB>testo" come osu-negozio. Serve debugfs (e2fsprogs).
-import glob, json, os, re, shutil, subprocess, sys, zipfile
+import glob, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 QUI = os.path.dirname(os.path.realpath(__file__)) + '/'
 DA, R = sys.argv[1].rstrip('/') + '/', sys.argv[2].rstrip('/') + '/'
 IT = os.environ.get('OSU_LINGUA', 'it') != 'en'
@@ -26,7 +26,15 @@ def apri(nome, dove, da, a):
             if p != ultimo: ultimo = p; passo(p, 'Preparo Android', 'Preparing Android')
     os.remove(f'{DA}{nome}.zip')
     os.makedirs(dove, exist_ok=True)
-    e = subprocess.run(['debugfs', '-R', f'rdump / {dove}', img], stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True).stderr
+    # La copia dura: la barra avanza con lo spazio occupato, se no sembra ferma.
+    prima, meta = shutil.disk_usage(dove).used, (da + a) // 2
+    with tempfile.TemporaryFile('w+') as err:
+        c = subprocess.Popen(['debugfs', '-R', f'rdump / {dove}', img], stdout=subprocess.DEVNULL, stderr=err, stdin=subprocess.DEVNULL)
+        while c.poll() is None:
+            time.sleep(1)
+            p = meta + (a - meta) * min(max(shutil.disk_usage(dove).used - prima, 0), tot) // tot
+            if p > ultimo and p < a: ultimo = p; passo(p, 'Preparo Android', 'Preparing Android')
+        err.seek(0); e = err.read()
     e = [l for l in e.splitlines() if l and not l.startswith('debugfs ')]
     if e: sys.exit('debugfs: ' + e[0])
     os.remove(img)
