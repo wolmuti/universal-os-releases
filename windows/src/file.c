@@ -399,7 +399,7 @@ BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LP
     WCHAR *line = cmd ? wdup(cmd) : 0; if (!line) { line = xmalloc((wcslen(f) + 3) * 2); wcscpy(line, L"\""); wcscat(line, f); wcscat(line, L"\""); }
     int fds[3] = { 0, 1, 2 }; if (si && si->dwFlags & STARTF_USESTDHANDLES) { HANDLE h[3] = { si->hStdInput, si->hStdOutput, si->hStdError }; for (int i = 0; i < 3; i++) { Obj *o = h[i] && h[i] != INVALID_HANDLE_VALUE ? hget(h[i], O_FILE) : 0; fds[i] = o ? o->fd : -1; } } else for (int i = 0; i < 3; i++) { Obj *o = std_[i] ? hget(std_[i], O_FILE) : 0; if (o) fds[i] = o->fd; }
     char *av[] = { "/usr/local/bin/osu-windows", "--figlio", u, 0 }; char **ev = child_env(line, env, fl); char *cd = dir ? upath(dir) : 0;
-    KStat t; i64 pid = kstat(av[0], &t) >= 0 ? spawn(av, ev, fds, cd, 0) : spawn(av + 2, ev, fds, cd, 0); xfree(cd); xfree(line); xfree(u);
+    KStat t; i64 pid = kstat(av[0], &t) >= 0 && kstat("/bin/bash", &t) >= 0 ? spawn(av, ev, fds, cd, 0) : spawn(av + 2, ev, fds, cd, 0); xfree(cd); xfree(line); xfree(u);
     if (pid <= 0) FAIL(pid == -8 ? ERROR_BAD_EXE_FORMAT : kerr(pid), FALSE);
     Obj *o = onew(O_PROC); o->id = (u32)pid; Obj *th = onew(O_THREAD); th->id = (u32)pid; if (pi) { pi->hProcess = hnew(o); pi->hThread = hnew(th); pi->dwProcessId = pi->dwThreadId = (DWORD)pid; } return TRUE;
 }

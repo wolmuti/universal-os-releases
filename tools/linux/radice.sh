@@ -21,6 +21,8 @@ if [ -n "$ANDROID" ]; then
 fi
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
+# Le famiglie che i programmi Windows si aspettano (Arial, Times New Roman, Courier New e i simboli)
+for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install -m644 $O/fonts/$f/* $R/usr/share/fonts/truetype/$f/; done
 # I driver Wi-Fi e di rete originali di Linux (schede/LEGGIMI.md): SCHEDE = albero di Linux compilato, FIRMWARE = uscita di firmware.sh
 [ -z "$SCHEDE" ] || strip -o $R/usr/local/bin/osu-schede $SCHEDE/linux
 [ -z "$FIRMWARE" ] || cp -a $FIRMWARE $R/usr/share/osu/firmware

@@ -2951,6 +2951,9 @@ fn direct_ended() {
     let mut gone = None;
     DIRECT.lock().retain(|(pid, name)| match launch::exit_code(*pid) {
         Some(c) => {
+            if c != 0 {
+                crate::kprintln!("[windows] {}: {:#x}", name, c);
+            }
             if c == 126 << 8 || c == 126 {
                 gone = Some(name.clone());
             }
