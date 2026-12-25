@@ -3177,6 +3177,9 @@ pub fn panel_result(r: Result<String, String>) {
         g.stale(Kind::Panel);
     });
 }
+pub fn panel_changed() {
+    change(|g| g.stale(Kind::Panel));
+}
 pub fn disks_result(r: Result<String, String>) {
     change(|g| g.disks_done(r));
 }

@@ -24,6 +24,8 @@ pub enum What {
     ClockServer,
     Printer,
     NetPassword(u32),
+    /// Password della copia dell'intero computer.
+    CopyPassword,
     /// Rete senza fili, con il nome in esadecimale.
     Wifi(String),
     /// Un disco da cancellare o partizionare.
@@ -308,6 +310,11 @@ impl Gui {
                         return Err(t("La password di una rete ha da 8 a 63 caratteri.", "A network password has 8 to 63 characters.").into());
                     }
                     crate::schede::join(raw, p);
+                }
+                What::CopyPassword => {
+                    twice(&d, 0)?;
+                    crate::intera::set_password(&d.fields[0].text).map_err(err)?;
+                    self.panel_say(Ok(()), t("Salvato: la prossima copia ricomincia da capo.", "Saved: the next copy starts from the beginning."));
                 }
                 What::NetPassword(id) => {
                     twice(&d, 0)?;

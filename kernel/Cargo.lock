@@ -459,6 +459,7 @@ name = "kernel"
 version = "1.0.1"
 dependencies = [
  "cc",
+ "chacha20poly1305",
  "ed25519-dalek",
  "getrandom",
  "hmac",

@@ -234,6 +234,7 @@ pub fn pulse() {
     crate::ospite::tick();
     copy_tick();
     crate::backup::tick();
+    crate::intera::tick();
     if let Some((root, list, seen, done)) = crate::cerca::tick() {
         crate::gui::found(&root, list, seen, done);
     }
@@ -526,6 +527,7 @@ fn execute(cmd: &str, info: &BootInfo) {
                 Err(e) => err(&e),
             }
         }
+        "backup" if matches!(arg.split(' ').next(), Some("computer" | "copie" | "copies" | "apri" | "open" | "controlla" | "check" | "torna" | "bring")) => whole_copy(arg),
         "backup" => {
             match if matches!(arg, "riprendi" | "restore") { crate::backup::restore() } else { crate::backup::start() } {
                 Ok(()) => wait_copy(),
@@ -696,6 +698,85 @@ fn fingerprint(p: &str) -> Result<String, &'static str> {
 
 fn is_linux(name: &str) -> bool {
     name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/"].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
+}
+
+/// La copia dell'intero computer: fa, elenca, apre, controlla, riporta su un disco.
+fn whole_copy(arg: &str) {
+    use crate::intera;
+    let mut w = arg.splitn(4, ' ');
+    let (what, a, b, c) = (w.next().unwrap_or(""), w.next().unwrap_or(""), w.next().unwrap_or(""), w.next().unwrap_or(""));
+    let wait = || {
+        let (mut last, mut next) = (String::new(), 0);
+        while intera::busy() {
+            let now = crate::interrupts::uptime_ms();
+            if let Some(p) = intera::progress().filter(|p| *p != last && now > next) {
+                kprintln!("  {}", p);
+                (last, next) = (p, now + 2000);
+            }
+            if let Some(r) = intera::step() {
+                match r {
+                    Ok(s) => kprintln!("{}", s),
+                    Err(e) => err(&e),
+                }
+            }
+            crate::gui::poll();
+        }
+    };
+    if what == "computer" {
+        // Con un posto dopo, lo sceglie; se no usa quello del Pannello.
+        let place = unquoted(arg["computer".len()..].trim());
+        if !place.is_empty() {
+            if let Err(e) = intera::change(|c| c.place = path(place)) {
+                return err(e);
+            }
+        }
+        return match intera::start() {
+            Ok(()) => wait(),
+            Err(e) => err(&e),
+        };
+    }
+    let l = intera::points(&intera::places(&CWD.lock().clone()));
+    if matches!(what, "copie" | "copies") {
+        for (i, p) in l.iter().enumerate() {
+            kprintln!("  {}. {}{}", i + 1, p.text(), if p.locked { t(", con password", ", with a password") } else { "" });
+        }
+        if l.is_empty() {
+            say!("Nessuna copia: collega il disco che le contiene.", "No copies: plug in the disk that holds them.");
+        }
+        return;
+    }
+    let Some(p) = a.parse::<usize>().ok().and_then(|n| l.get(n.wrapping_sub(1))) else {
+        return err(t("scrivi il numero della copia: li elenca 'backup copie'", "type the number of the copy: 'backup copies' lists them"));
+    };
+    match what {
+        "apri" | "open" => match intera::browse(p, b) {
+            Ok(d) => say!("I documenti della copia sono in {}.", "The documents of the copy are in {}.", d),
+            Err(e) => err(&e),
+        },
+        "controlla" | "check" => match intera::check(p, b) {
+            Ok(()) => wait(),
+            Err(e) => err(&e),
+        },
+        _ => {
+            let (yes, password) = if matches!(b, "conferma" | "confirm") { (true, c) } else { (false, b) };
+            match crate::install::can_install() {
+                Err(e) => err(&e),
+                Ok(d) if yes => match intera::restore(p, password, &d) {
+                    Ok(()) => {
+                        crate::install::start_restore(&d);
+                        install_progress();
+                    }
+                    Err(e) => err(&e),
+                },
+                Ok(d) => {
+                    set_color(WARN);
+                    say!("Il disco {} ({} MiB) verrà cancellato del tutto.", "The disk {} ({} MiB) will be completely erased.", d.model, d.sectors / 2048);
+                    set_color(FG);
+                    say!("Per procedere scrivi 'backup torna {} conferma', seguito dalla password se la copia ne ha una.", "To proceed type 'backup bring {} confirm', followed by the password if the copy has one.", a);
+                }
+            }
+        }
+    }
 }
 
 /// Porta in fondo la copia cominciata, con il desktop vivo.

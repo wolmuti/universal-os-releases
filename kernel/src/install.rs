@@ -40,6 +40,8 @@ pub enum Step {
     FormatData,
     /// Copia delle applicazioni nella prima meta' della quarta partizione.
     Apps { done: u64, total: u64 },
+    /// Una copia dell'intero computer torna sul disco.
+    Restore { done: u64, total: u64 },
     /// Dal CD: sistema nuovo nello slot libero di un disco gia' installato.
     Upgrade,
     Done,
@@ -281,6 +283,14 @@ pub fn start(plan: Plan) {
     }
 }
 
+/// Il ripristino e' pronto (`intera::restore`): lo si porta avanti da qui.
+pub fn start_restore(d: &Drive) {
+    let mut ins = INSTALLER.lock();
+    raid::forget();
+    (ins.disk, ins.half) = (Some(d.clone()), None);
+    ins.step = Step::Restore { done: 0, total: 1 };
+}
+
 /// Dopo un errore si puo' ricominciare.
 pub fn reset() {
     let mut ins = INSTALLER.lock();
@@ -415,6 +425,10 @@ pub fn tick() -> bool {
                 write_config_of(&disk, &s)?;
                 finish(&ins)
             }
+            Step::Restore { .. } => Ok(match crate::intera::restore_step()? {
+                (done, total) if done == total => Step::Done,
+                (done, total) => Step::Restore { done, total },
+            }),
             Step::Upgrade => {
                 upgrade_kernel(&disk, ins.half.ok_or("disco assente")?)?;
                 raid::stop();
@@ -439,17 +453,24 @@ fn finish(ins: &Installer) -> Result<Step, &'static str> {
     if *UEFI.lock() {
         let plan = ins.plan.as_ref().ok_or("disco assente")?;
         // L'ultimo inserito va per primo: il disco scelto per primo.
-        for d in plan.disks.iter().rev() {
-            let unit = (d.block as u64 / 512).max(1);
-            let l = block::read_gpt(d).ok_or(TABLE)?;
-            let Some((i, g)) = l.iter().enumerate().find(|(_, g)| g.start == ins.parts[0].start) else { continue };
-            // Molti firmware partono anche senza: un rifiuto non blocca l'installazione.
-            if let Err(e) = crate::efi::add_boot_entry(i as u32 + 1, g.start / unit, g.count / unit, &g.id) {
-                crate::serial_log(format_args!("[installa] voce di avvio: {e}"));
-            }
-        }
+        plan.disks.iter().rev().for_each(|d| boot_entry(d, ins.parts[0].start));
     }
     Ok(Step::Done)
+}
+
+/// Aggiunge al firmware UEFI la voce per partire da questa partizione.
+pub fn boot_entry(d: &Drive, start: u64) {
+    if !*UEFI.lock() {
+        return;
+    }
+    let unit = (d.block as u64 / 512).max(1);
+    let l = block::read_gpt(d).unwrap_or_default();
+    if let Some((i, g)) = l.iter().enumerate().find(|(_, g)| g.start == start) {
+        // Molti firmware partono anche senza: un rifiuto non blocca l'installazione.
+        if let Err(e) = crate::efi::add_boot_entry(i as u32 + 1, g.start / unit, g.count / unit, &g.id) {
+            crate::serial_log(format_args!("[installa] voce di avvio: {e}"));
+        }
+    }
 }
 
 pub fn progress_text() -> Option<(String, u32)> {
@@ -461,6 +482,7 @@ pub fn progress_text() -> Option<(String, u32)> {
         Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
         Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
         Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Restore { done, total } => Some((tf!("Riporto la copia sul disco: {} MB su {}", "Writing the copy to the disk: {} of {} MB", done, total), 1 + (done * 98 / (*total).max(1)) as u32)),
         Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
         Step::Done => Some((say("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart"), 100)),
         Step::Failed(e) => Some((tf!("Installazione non riuscita: {}", "Installation failed: {}", err(e)), 0)),
@@ -541,6 +563,10 @@ pub fn volumes(d: &Drive) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
     let boots = if group { ata().iter().filter(|x| raid::uses(x.id)).filter_map(|x| Some(part(x, &block::read_table(x)?[0]))).filter(|p| p.count > 0).collect() } else { vec![part(d, &l[0])] };
     if l[0].count > 0 && !boots.is_empty() {
         out[0] = Some(Arc::new(raid::Mirror(boots)));
+    }
+    // Quelli del sistema in uso si possono copiare mentre si lavora.
+    if BOOT_SLOT.lock().is_some() && (group || our_disk().is_some_and(|o| o.id == d.id)) {
+        out = core::array::from_fn(|i| out[i].take().map(|dev| Arc::new(crate::istantanea::Watched { dev, volume: i }) as Arc<dyn BlockDev>));
     }
     Some(out)
 }

@@ -30,6 +30,11 @@ pub enum Su {
     Next,
     Back,
     Upgrade,
+    /// Ripristino di una copia: apre e chiude l'elenco, sceglie la copia, comincia.
+    Copies(bool),
+    Copy(usize),
+    CopyPassword,
+    Restore,
     /// Il disco che sostituisce quello rotto del RAID.
     Repair(usize),
 }
@@ -54,6 +59,10 @@ pub struct Setup {
     accepted: bool,
     error: String,
     old: Option<String>,
+    /// Le copie dell'intero computer trovate, quella scelta e la sua password.
+    copies: Option<Vec<crate::intera::Point>>,
+    copy: usize,
+    secret: String,
 }
 
 enum Row {
@@ -189,14 +198,17 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup) {
     }
     c.write(Font::Small, 22, h - 28, &format!("by wolmuti - {} beta", install::VERSION), C_DIM());
     let (x, maxw) = (RAIL + 28, w - RAIL - 56);
-    let title = [
+    let title = if st.copies.is_some() && !running { t("Ripristina una copia del computer", "Restore a copy of the computer") } else { [
         t("Dove installo Universal OS?", "Where should Universal OS go?"),
         t("Quanto spazio e dove", "How much space and where"),
         t("Chi userà il computer?", "Who will use the computer?"),
         t("Controlla prima di scrivere", "Check before writing"),
         t("Installazione", "Installation"),
-    ][page];
+    ][page] };
     c.write(Font::Title, x, 22, title, C_TEXT());
+    if let (Some(l), false) = (&st.copies, running) {
+        return draw_copies(c, hits, st, l, (x, maxw, w, h));
+    }
     match page {
         0 => draw_disks(c, hits, st, x, 62, maxw),
         1 => draw_space(c, hits, st, x, 62, maxw),
@@ -215,7 +227,44 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup) {
         left += big_button(c, hits, x, y, t("Indietro", "Back"), Action::Setup(Su::Back), false) + 14;
     }
     let msg = if !st.error.is_empty() { st.error.clone() } else { ok.err().filter(|_| page != 2 || !st.user[0].is_empty()).unwrap_or_default() };
+    if page == 0 && !st.group {
+        let s = t("Ripristina una copia…", "Restore a copy…");
+        left += big_button(c, hits, x, y, s, Action::Setup(Su::Copies(true)), false) + 14;
+    }
     c.text(left, y + 11, &gfx::fit(Font::Ui, &msg, w - 42 - nw - left), C_WARN());
+}
+
+/// Quale copia dell'intero computer riportare sul disco scelto.
+fn draw_copies(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, l: &[crate::intera::Point], (x, maxw, w, h): (i32, i32, i32, i32)) {
+    let mut y = 62;
+    let y_end = h - 56;
+    if l.is_empty() {
+        paragraph(c, x, y, maxw, t("Non trovo copie. Collega il disco esterno che le contiene, oppure apri la cartella di rete in Esplora; poi torna indietro e riprova.", "No copies found. Plug in the external disk that holds them, or open the network folder in the file manager; then go back and try again."));
+    } else {
+        y = paragraph_in(c, x, y, maxw, t("Scegli la copia da riportare. Le più recenti sono in alto.", "Choose the copy to bring back. The most recent ones are at the top."), C_DIM()) + 10;
+        for (i, p) in l.iter().take(5).enumerate() {
+            choice(c, hits, (x, y, maxw, 38), st.copy == i, Action::Setup(Su::Copy(i)));
+            c.text(x + 14, y + 11, &gfx::fit(Font::Ui, &if p.locked { tf!("{}, con password", "{}, with a password", p.text()) } else { p.text() }, maxw - 28), C_TEXT());
+            y += 44;
+        }
+        if l.get(st.copy).is_some_and(|p| p.locked) {
+            c.write(Font::Small, x, y + 2, t("Password della copia", "Password of the copy"), C_DIM());
+            textbox(c, hits, x, y + 20, 340.min(maxw), &st.secret, true, true, Action::Setup(Su::CopyPassword));
+            y += 62;
+        }
+        if let Some(d) = drives(&st.picked).first() {
+            y = paragraph_in(c, x, y + 6, maxw, &tf!("Tutto il contenuto del disco {} ({}) verrà cancellato.", "Everything on disk {} ({}) will be erased.", name(d), human(d.sectors * 512)), C_WARN()) + 10;
+        }
+        tick(c, x, y, st.accepted);
+        c.text(x + 28, y + 1, t("Ho capito, cancella questo disco.", "I understand, erase this disk."), C_TEXT());
+        hits.push(Hit { x: x - 4, y: y - 4, w: maxw, h: 28, a: Action::Setup(Su::Accept) });
+        let s = t("Ripristina", "Restore");
+        let ok = st.accepted && !st.picked.is_empty();
+        big_button(c, hits, w - 28 - big_width(s), y_end, s, if ok { Action::Setup(Su::Restore) } else { Action::Nothing }, ok);
+    }
+    c.fill(RAIL, y_end - 12, w - RAIL, 1, C_BORDER());
+    let bw = big_button(c, hits, x, y_end, t("Indietro", "Back"), Action::Setup(Su::Copies(false)), false) + 14;
+    c.text(x + bw, y_end + 11, &gfx::fit(Font::Ui, &st.error, maxw - bw - 120), C_ERR());
 }
 
 fn draw_disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i32, maxw: i32) {
@@ -486,6 +535,21 @@ impl Gui {
             }
             Su::Field(i) => s.focus = i,
             Su::Accept => s.accepted = !s.accepted,
+            Su::Copies(on) => {
+                s.copies = on.then(|| crate::intera::points(&crate::intera::places(&self.files.cwd)));
+                (s.copy, s.accepted) = (0, false);
+                s.secret.clear();
+            }
+            Su::Copy(i) => (s.copy, s.secret) = (i, String::new()),
+            Su::CopyPassword => {}
+            Su::Restore => {
+                let r = match (s.copies.as_ref().and_then(|l| l.get(s.copy)), drives(&s.picked).first()) {
+                    (Some(p), Some(d)) => crate::intera::restore(p, &s.secret, d).map(|_| install::start_restore(d)),
+                    _ => Err(String::from("disco assente")),
+                };
+                s.secret.clear();
+                s.error = r.err().map(|e| err(&e)).unwrap_or_default();
+            }
             Su::Back if install::working() => {
                 install::reset();
                 s.page = 0;
@@ -521,6 +585,16 @@ impl Gui {
     }
 
     pub(super) fn setup_key(&mut self, key: &DecodedKey) -> bool {
+        if let (false, Some(l)) = (install::working(), &self.setup.copies) {
+            if !l.get(self.setup.copy).is_some_and(|p| p.locked) {
+                return false;
+            }
+            if let DecodedKey::Unicode(c) = key {
+                type_in(&mut self.setup.secret, *c, 120);
+            }
+            self.stale(Kind::Setup);
+            return true;
+        }
         if install::working() || self.setup.page != 2 {
             return false;
         }

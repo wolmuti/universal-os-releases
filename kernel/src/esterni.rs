@@ -27,7 +27,12 @@ enum Fs {
     Ntfs(Arc<Ntfs>),
     Ext(Arc<Ext4>),
     Iso(Iso),
+    /// I documenti dentro una copia dell'intero computer: si leggono soltanto.
+    Copy(ExFat),
 }
+
+/// Il disco finto a cui appartengono le copie aperte.
+const COPY: usize = usize::MAX;
 
 struct Item {
     /// Nome della cartella dentro /esterni.
@@ -69,7 +74,7 @@ pub fn tick() -> Option<Vec<String>> {
     let drives = ide::DRIVES.lock().clone();
     let mut fresh = Vec::new();
     let here = |id: usize| drives.iter().any(|d| d.id == id);
-    ALL.lock().retain(|i| here(i.drive));
+    ALL.lock().retain(|i| i.drive == COPY || here(i.drive));
     SEEN.lock().retain(|i| here(*i));
     let installed = crate::vfs::with(|v| v.installed);
     let boot = crate::vfs::boot_cd();
@@ -108,6 +113,24 @@ pub fn calm(id: Option<usize>, now: bool) {
             f.rest(now);
         }
     }
+}
+
+/// Mostra una copia di sicurezza accanto ai dischi.
+pub fn show_copy(name: &str, dev: Arc<dyn BlockDev>) -> R<()> {
+    let fs = ExFat::open(dev)?;
+    let mut all = ALL.lock();
+    all.retain(|i| i.name != name);
+    all.push(Item { name: name.into(), drive: COPY, fs: Fs::Copy(fs) });
+    drop(all);
+    TURN.fetch_add(1, Ordering::Relaxed);
+    crate::vfs::touch();
+    Ok(())
+}
+
+/// Chi entra dopo non deve trovare aperti i documenti di tutti.
+pub fn hide_copies() {
+    ALL.lock().retain(|i| i.drive != COPY);
+    TURN.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Il disco sta per essere cancellato: i suoi file non si vedono piu'.
@@ -151,7 +174,7 @@ fn size_text(fs: &Fs) -> String {
 fn total(fs: &Fs) -> u64 {
     match fs {
         Fs::Fat(f) => f.total_bytes(),
-        Fs::ExFat(f) => f.total_bytes(),
+        Fs::ExFat(f) | Fs::Copy(f) => f.total_bytes(),
         Fs::Ntfs(f) => f.total_bytes(),
         Fs::Ext(f) => f.total_bytes(),
         Fs::Iso(_) => 0,
@@ -161,6 +184,7 @@ fn kind(fs: &Fs) -> &'static str {
     match fs {
         Fs::Fat(_) => "FAT",
         Fs::ExFat(_) => "exFAT",
+        Fs::Copy(_) => t("copia", "copy"),
         Fs::Ntfs(_) => "NTFS",
         Fs::Ext(_) => "ext4",
         Fs::Iso(_) => "ISO",
@@ -251,7 +275,7 @@ pub fn any() -> bool {
 pub fn eject(name: &str) -> R<()> {
     let id = ALL.lock().iter().find(|i| i.name == name).map(|i| i.drive).ok_or(GONE)?;
     calm(Some(id), true);
-    ALL.lock().retain(|i| i.drive != id);
+    ALL.lock().retain(|i| i.drive != id || id == COPY && i.name != name);
     if let Some(d) = ide::drive(id) {
         ide::stop(&d);
     }
@@ -278,7 +302,7 @@ pub fn list(path: &str) -> R<Vec<VEntry>> {
             let d = f.find(p).filter(|d| d.is_dir).ok_or("cartella non trovata")?;
             Ok(f.list(d.cluster)?.into_iter().map(|e| folder(e.name, e.is_dir, e.size as u64, e.modified)).collect())
         }
-        Fs::ExFat(f) => Ok(f.list(p)?.into_iter().map(|e| folder(e.name, e.is_dir, e.size, e.modified)).collect()),
+        Fs::ExFat(f) | Fs::Copy(f) => Ok(f.list(p)?.into_iter().map(|e| folder(e.name, e.is_dir, e.size, e.modified)).collect()),
         Fs::Ntfs(f) => f.list(p),
         Fs::Ext(f) => f.list(p),
         Fs::Iso(f) => {
@@ -291,7 +315,7 @@ pub fn list(path: &str) -> R<Vec<VEntry>> {
 pub fn read(path: &str) -> R<Vec<u8>> {
     with(path, |fs, p| match fs {
         Fs::Fat(f) => f.read_file(&f.find(p).filter(|e| !e.is_dir).ok_or("file non trovato")?),
-        Fs::ExFat(f) => f.read(p),
+        Fs::ExFat(f) | Fs::Copy(f) => f.read(p),
         Fs::Ntfs(f) => f.read(p),
         Fs::Ext(f) => f.read(p),
         Fs::Iso(f) => f.read_file(&f.find(p).filter(|e| !e.is_dir).ok_or("file non trovato")?),
@@ -304,7 +328,7 @@ pub fn open(path: &str) -> R<(u64, Arc<dyn BlockDev>)> {
             let e = f.find(p).filter(|e| !e.is_dir).ok_or("file non trovato")?;
             Ok((e.size as u64, Extents::new(f.device(), &f.extents(&e)) as Arc<dyn BlockDev>))
         }
-        Fs::ExFat(f) => {
+        Fs::ExFat(f) | Fs::Copy(f) => {
             let (n, x) = f.extents(p)?;
             Ok((n, Extents::new(f.device(), &x) as Arc<dyn BlockDev>))
         }

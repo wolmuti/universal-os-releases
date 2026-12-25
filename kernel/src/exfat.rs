@@ -340,6 +340,18 @@ impl ExFat {
         self.heap_off + ((c as u64 - 2) << self.spc_shift)
     }
 
+    /// La mappa dello spazio occupato, un bit per blocco da 4 KiB: prima dei dati e' tutto occupato.
+    pub fn used_map(&self) -> Vec<u8> {
+        let blocks = self.dev.sectors() / 8;
+        let mut m = vec![0u8; blocks.div_ceil(8) as usize];
+        let mut set = |from: u64, to: u64| (from / 8..to.div_ceil(8).min(blocks)).for_each(|b| m[b as usize / 8] |= 1 << (b % 8));
+        set(0, self.heap_off);
+        for i in (0..self.clusters as u64).filter(|i| self.bitmap[*i as usize / 8] & 1 << (i % 8) != 0) {
+            set(self.heap_off + (i << self.spc_shift), self.heap_off + ((i + 1) << self.spc_shift));
+        }
+        m
+    }
+
     pub fn total_bytes(&self) -> u64 {
         self.clusters as u64 * self.cbytes() as u64
     }

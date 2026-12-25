@@ -43,6 +43,16 @@ pub enum Pa {
     Downloads,
     Backup,
     Recover,
+    /// Copia dell'intero computer: scheda, dove, ogni quanto, quante, password, adesso, ferma, apri, controlla.
+    CopyTab(usize),
+    WholePlace(usize),
+    WholeEvery(u32),
+    WholeKeep(u32),
+    WholeKey,
+    WholeNow,
+    WholeStop,
+    WholeOpen(usize),
+    WholeCheck,
     AddPrinter,
     FindPrinters,
     Prefer(usize),
@@ -94,6 +104,9 @@ pub struct PanelState {
     pub rows: core::cell::Cell<(usize, usize)>,
     pub confirm: bool,
     net_tab: usize,
+    copy_tab: usize,
+    /// Copie dell'intero computer trovate.
+    points: Vec<crate::intera::Point>,
     /// Reti senza fili, com'erano all'ultimo disegno.
     pub air: Option<crate::schede::Wifi>,
     /// Schede senza fili trovate all'avvio.
@@ -114,7 +127,7 @@ impl PanelState {
         (&self.radio.wifi, &self.radio.bluetooth)
     }
     pub fn new() -> PanelState {
-        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, air: None, radio: Radio::find(), message: (String::new(), C_DIM()), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, copy_tab: 0, points: Vec::new(), air: None, radio: Radio::find(), message: (String::new(), C_DIM()), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
     }
 }
 
@@ -704,22 +717,21 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
 
 fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     use crate::backup;
+    let mut bx = x;
+    for (i, name) in [t("Documenti", "Documents"), t("Tutto il computer", "The whole computer")].iter().enumerate() {
+        bx += button(c, hits, bx, y, name, Action::Panel(Pa::CopyTab(i)), st.copy_tab == i) + 8;
+    }
+    y += 44;
+    if st.copy_tab == 1 {
+        return whole(c, hits, st, x, y, maxw);
+    }
     let b = backup::config();
     y = sentence(c, hits, x, y, maxw, &[(t("Copia i tuoi documenti su una chiavetta, un disco esterno o una cartella di rete. Dopo la prima volta copia solo ciò che è cambiato, e di ogni file cambiato tiene anche la versione di prima.", "Copies your documents to a USB stick, an external disk or a network folder. After the first time it copies only what changed, and it also keeps the previous version of each changed file."), None)], C_TEXT()) + 8;
     y = heading(c, x, y, t("Dove", "Where"));
     if st.places.is_empty() {
         y = sentence(c, hits, x, y, maxw, &[(t("Collega una chiavetta o un disco. Per una cartella di rete aprila prima in Esplora, poi torna qui.", "Plug in a USB stick or disk. For a network folder, open it in the file manager first, then come back here."), None)], C_WARN());
     }
-    for (i, p) in st.places.iter().take(4).enumerate() {
-        let on = *p == b.place;
-        c.circle((x + 9) * 4, (y + 9) * 4, 28, 6, if on { settings::accent() } else { C_DIM() });
-        if on {
-            c.circle((x + 9) * 4, (y + 9) * 4, 14, 0, settings::accent());
-        }
-        c.text(x + 28, y + 1, &gfx::fit(Font::Ui, p, maxw - 28), if on { C_TEXT() } else { C_DIM() });
-        hits.push(Hit { x, y: y - 4, w: maxw, h: 26, a: Action::Panel(Pa::Place(i)) });
-        y += 28;
-    }
+    y = pick_place(c, hits, st, x, y, maxw, &b.place, Pa::Place);
     y = heading(c, x, y + 8, t("Quando", "When"));
     let mut bx = x;
     for (n, i, e) in backup::EVERY {
@@ -734,6 +746,66 @@ fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i
     } else {
         let bw = button(c, hits, x, y, t("Fai la copia adesso", "Back up now"), Action::Panel(Pa::Backup), true);
         button(c, hits, x + bw + 8, y, t("Riprendi i file mancanti", "Restore missing files"), Action::Panel(Pa::Recover), false);
+    }
+}
+
+/// I posti dove salvare, con quello scelto.
+fn pick_place(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32, now: &str, a: fn(usize) -> Pa) -> i32 {
+    for (i, p) in st.places.iter().take(4).enumerate() {
+        let on = p == now;
+        c.circle((x + 9) * 4, (y + 9) * 4, 28, 6, if on { settings::accent() } else { C_DIM() });
+        if on {
+            c.circle((x + 9) * 4, (y + 9) * 4, 14, 0, settings::accent());
+        }
+        c.text(x + 28, y + 1, &gfx::fit(Font::Ui, p, maxw - 28), if on { C_TEXT() } else { C_DIM() });
+        hits.push(Hit { x, y: y - 4, w: maxw, h: 26, a: Action::Panel(a(i)) });
+        y += 28;
+    }
+    y
+}
+
+/// La copia dell'intero computer.
+fn whole(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
+    use crate::intera;
+    let b = intera::config();
+    if !vfs::with(|v| v.installed) {
+        sentence(c, hits, x, y, maxw, &[(t("Qui si copia un computer con Universal OS installato. Per riportare una copia su un disco apri Installa sul computer e scegli Ripristina una copia.", "This copies a computer with Universal OS installed. To bring a copy back to a disk, open Install on this computer and choose Restore a copy."), None)], C_TEXT());
+        return;
+    }
+    y = sentence(c, hits, x, y, maxw, &[(t("Copia sistema, programmi, impostazioni e documenti di tutti gli utenti, mentre continui a lavorare. Se il disco si rompe riporti tutto su uno nuovo partendo dal CD.", "Copies the system, programs, settings and documents of all users while you keep working. If the disk breaks, start from the CD and bring everything back to a new one."), None)], C_TEXT()) + 4;
+    if st.places.is_empty() {
+        y = sentence(c, hits, x, y, maxw, &[(t("Collega un disco esterno. Per una cartella di rete aprila prima in Esplora, poi torna qui.", "Plug in an external disk. For a network folder, open it in the file manager first, then come back here."), None)], C_WARN());
+    }
+    y = pick_place(c, hits, st, x, y + 4, maxw, &b.place, Pa::WholePlace) + 6;
+    let mut bx = x;
+    for (n, i, e) in crate::backup::EVERY {
+        bx += button(c, hits, bx, y, t(i, e), Action::Panel(Pa::WholeEvery(n)), b.every == n) + 8;
+    }
+    (bx, y) = (x, y + 34);
+    for n in intera::KEEP {
+        bx += button(c, hits, bx, y, &tf!("Tieni {} copie", "Keep {} copies", n), Action::Panel(Pa::WholeKeep(n)), b.keep == n) + 8;
+    }
+    y += 40;
+    let k = if b.locked() { t("Cambia la password…", "Change the password…") } else { t("Metti una password…", "Set a password…") };
+    let bw = button(c, hits, x, y, k, Action::Panel(Pa::WholeKey), false);
+    c.text(x + bw + 12, y + 4, &gfx::fit(Font::Ui, if b.locked() { t("La copia è cifrata.", "The copy is encrypted.") } else { t("Senza password chi ha il disco legge tutto.", "Without a password, whoever has the disk can read everything.") }, maxw - bw - 12), if b.locked() { C_OK() } else { C_WARN() });
+    y += 38;
+    y = fact(c, x, y, maxw, t("Ultima copia", "Last copy"), &intera::last_text()) + 6;
+    if let Some(p) = intera::progress() {
+        y = sentence(c, hits, x, y, maxw, &[(&p, None)], settings::accent());
+        button(c, hits, x, y, t("Interrompi", "Stop"), Action::Panel(Pa::WholeStop), false);
+        return;
+    }
+    let bw = button(c, hits, x, y, t("Copia adesso", "Copy now"), Action::Panel(Pa::WholeNow), true);
+    if !st.points.is_empty() {
+        button(c, hits, x + bw + 8, y, t("Controlla l'ultima", "Check the latest"), Action::Panel(Pa::WholeCheck), false);
+        y = heading(c, x, y + 42, t("Riprendi un documento da una copia", "Get a document back from a copy"));
+        for (i, p) in st.points.iter().take(4).enumerate() {
+            c.text(x, y + 4, &gfx::fit(Font::Ui, &p.text(), maxw - 90), C_TEXT());
+            let s = t("Apri", "Open");
+            button(c, hits, x + maxw - text_width(s) - 20, y, s, Action::Panel(Pa::WholeOpen(i)), false);
+            y += 30;
+        }
     }
 }
 
@@ -843,6 +915,13 @@ impl Gui {
         self.jobs.copies |= self.panel.section == PROTECT;
         if self.panel.section == BACKUP {
             self.panel.places = crate::backup::places(&self.files.cwd);
+            let now = crate::intera::config().place;
+            if !now.is_empty() && !self.panel.places.contains(&now) {
+                self.panel.places.push(now);
+            }
+            if self.panel.copy_tab == 1 {
+                self.panel.points = crate::intera::points(&crate::intera::places(&self.files.cwd));
+            }
         }
         self.stale(Kind::Panel);
     }
@@ -982,6 +1061,46 @@ impl Gui {
                 let r = if matches!(a, Pa::Backup) { crate::backup::start() } else { crate::backup::restore() };
                 if let Err(e) = r {
                     self.panel.message = (e, C_ERR());
+                }
+            }
+            Pa::CopyTab(i) => {
+                self.panel.copy_tab = i;
+                self.panel_reload();
+            }
+            Pa::WholePlace(i) => {
+                if let Some(p) = self.panel.places.get(i).cloned() {
+                    self.panel_say(crate::intera::change(|c| (c.place, c.last) = (p, 0)), t("Scelto.", "Chosen."));
+                }
+            }
+            Pa::WholeEvery(n) => self.panel_say(crate::intera::change(|c| c.every = n), t("Salvato.", "Saved.")),
+            Pa::WholeKeep(n) => self.panel_say(crate::intera::change(|c| c.keep = n), t("Salvato.", "Saved.")),
+            Pa::WholeKey if !admin => self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_ERR()),
+            Pa::WholeKey => {
+                let mut d = Dialog::new(What::CopyPassword, t("Password della copia", "Password of the copy"), t("Cifra le copie da qui in avanti e serve per ripristinarle: se la perdi non si recuperano. Le copie già fatte restano come sono. Vuota: nessuna cifratura.", "It encrypts copies from now on and is needed to restore them: if you lose it they cannot be recovered. Copies already made stay as they are. Empty: no encryption."));
+                d.field(t("Password", "Password"), "", true);
+                d.field(t("Ripeti la password", "Repeat the password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::WholeNow => self.panel.message = crate::intera::start().map_or_else(|e| (e, C_ERR()), |_| (String::new(), C_DIM())),
+            Pa::WholeStop => {
+                crate::intera::cancel();
+                self.panel.message = (t("Copia interrotta.", "Copy stopped.").into(), C_DIM());
+            }
+            Pa::WholeCheck => {
+                if let Some(p) = self.panel.points.first() {
+                    self.panel.message = crate::intera::check(p, "").map_or_else(|e| (e, C_ERR()), |_| (String::new(), C_DIM()));
+                }
+            }
+            Pa::WholeOpen(i) => {
+                if let Some(p) = self.panel.points.get(i) {
+                    match crate::intera::browse(p, "") {
+                        Ok(dir) => {
+                            self.go_to(&dir);
+                            self.show(Kind::Files);
+                        }
+                        Err(e) => self.panel.message = (e, C_ERR()),
+                    }
                 }
             }
             Pa::AddPrinter => {

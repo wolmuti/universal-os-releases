@@ -75,7 +75,8 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn digest(salt: &str, password: &str) -> String {
+/// Una chiave ricavata dalla password.
+pub fn stretch(salt: &str, password: &str) -> [u8; 32] {
     use hmac::Mac;
     let mac = |d: &[u8]| {
         let mut m = <hmac::Hmac<Sha256> as Mac>::new_from_slice(password.as_bytes()).expect("chiave");
@@ -89,7 +90,11 @@ fn digest(salt: &str, password: &str) -> String {
         u = mac(&u);
         out.iter_mut().zip(u).for_each(|(a, b)| *a ^= b);
     }
-    hex(&out)
+    out
+}
+
+fn digest(salt: &str, password: &str) -> String {
+    hex(&stretch(salt, password))
 }
 
 pub fn check(u: &User, password: &str) -> bool {
@@ -238,6 +243,7 @@ pub fn remove(id: u32) -> Result<(), &'static str> {
 /// Entra nel sistema come `u`: da qui cartelle, impostazioni e programmi sono i suoi.
 pub fn enter(u: &User) {
     CURRENT.store(u.uid, Ordering::Relaxed);
+    crate::esterni::hide_copies();
     vfs::with(|v| {
         v.cred = cred();
         v.base = if u.uid == FIRST { String::new() } else { format!("/Utenti/{}", u.dir) };

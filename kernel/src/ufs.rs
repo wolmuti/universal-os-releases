@@ -896,6 +896,16 @@ impl Ufs {
         })
     }
 
+    /// La mappa dei blocchi occupati, un bit per blocco da 4 KiB.
+    pub fn used_map(&self) -> Result<Vec<u8>, &'static str> {
+        let mut m = Vec::with_capacity(self.sb.bitmap_len as usize * BS);
+        for k in 0..self.sb.bitmap_len {
+            m.extend(self.rb(self.sb.bitmap_start + k)?);
+        }
+        m.truncate(self.sb.blocks.div_ceil(8) as usize);
+        Ok(m)
+    }
+
     pub fn usage(&self) -> Result<(u64, u64), &'static str> {
         let mut used = 0u64;
         for k in 0..self.sb.bitmap_len {
