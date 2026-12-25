@@ -2434,7 +2434,9 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         if free {
             h
         } else {
-            let top = if flags & 0x40 != 0 { 0x8000_0000 } else { mm::MMAP_TOP };
+            // In un programma a 32 bit lo stack sta in cima a questa zona: sotto gli si lasciano gli 8 MiB in cui puo' crescere.
+            let low = if m.stack_top <= 0x8000_0000 { m.stack_top.saturating_sub(9 << 20) } else { 0x8000_0000 };
+            let top = if flags & 0x40 != 0 { low } else { mm::MMAP_TOP };
             // Le mappe grandi si allineano a 2 MiB, cosi' le tabelle restano compatte.
             let al = if len >= 0x20_0000 && node.is_none() { 0x20_0000 } else { 4096 };
             m.find_hole(len, top, al).or_else(|| m.find_hole(len, top, 4096)).ok_or(ENOMEM)?
