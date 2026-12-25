@@ -15,7 +15,8 @@ rete=$(t "Non riesco a scaricare: controlla la rete e riprova." "Cannot download
 # Una rete diversa (proxy) si indica in /etc/apt/apt.conf.d/, come su ogni Ubuntu, e in /etc/osu-rete
 # (https_proxy=..., SSL_CERT_FILE=...) per il resto.
 [ -f /etc/osu-rete ] && { set -a; . /etc/osu-rete; set +a; }
-apt() { apt-get -q -y -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-unsafe-io -o APT::Sandbox::User=root "$@"; }
+apt() { apt-get -q -y -o Acquire::Retries=3 -o Acquire::Max-FutureTime=86400 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-unsafe-io -o APT::Sandbox::User=root "$@"; }
+# (Max-FutureTime: un orologio indietro di qualche ora non deve fermare lo Store.)
 # apt racconta quello che fa sul descrittore 3: diventa la barra di avanzamento da $1 a $2.
 con_barra() {
   local da=$1 a=$2; shift 2
@@ -31,7 +32,9 @@ con_barra() {
 elenchi() {   # aggiorna gli elenchi se sono piu' vecchi di un giorno
   [ -n "$(find /var/lib/apt/lists -name '*_Packages*' -mtime -1 2>/dev/null | head -1)" ] && [ "$1" != forza ] && return 0
   passo "${2:-2}" "$(t "Leggo gli elenchi dei programmi" "Reading the program lists")..."
-  apt update >>$registro 2>&1 || return 1
+  apt update >>$registro 2>&1 && return 0
+  grep -q 'not valid yet' <(tail -20 $registro) && fallito "$(t "L'orologio del computer è indietro: correggi data e ora nel Pannello di controllo e riprova." "The computer clock is behind: correct date and time in the Control panel and try again.")"
+  return 1
 }
 causa() { grep -E '^(E:|dpkg: error|fatal:)' $registro | tail -2 | tr '\n\t' '  '; }
 metti() { local da=$1 a=$2; shift 2; con_barra "$da" "$a" install --no-install-recommends "$@"; }
