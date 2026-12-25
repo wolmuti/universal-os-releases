@@ -705,6 +705,7 @@ static struct lavoro *prendi(struct coda *q) { pthread_mutex_lock(&q->mu); struc
 
 static void albero(NSView *v, int d) {
     fprintf(stderr, "osu-mac: %*s%s %s maschera=%d%s\n", d * 2, "", class_getName([v class]), [NSStringFromRect([v frame]) UTF8String], (int)[v autoresizingMask], [v isHidden] ? " nascosta" : "");
+    if ([v isKindOfClass:[NSButton class]]) { NSButtonCell *c = [(NSButton *)v cell]; fprintf(stderr, "osu-mac: %*s  \"%s\" posto=%d figura=%s allineato=%d\n", d * 2, "", [[c title] UTF8String], (int)[c imagePosition], [[[c image] description] UTF8String], (int)[c alignment]); }
     if (d < 9) for (NSView *q in [v subviews]) albero(q, d + 1);
 }
 @interface OSUCoda : NSObject @end
@@ -982,7 +983,14 @@ static void ev_accoda(NSApplication *a, SEL s, NSEvent *e, BOOL primo) {
 }
 
 // Metodi con una risposta diversa solo per chi chiama dal programma Mac: GNUstep al suo interno non li vede.
+// Sul Mac 1 e' "a destra" e 2 "al centro"; in GNUstep il contrario.
+#define GIRA(a) ((a) == 1 || (a) == 2 ? 3 - (a) : (a))
+static NSInteger allineato(id o, SEL s) { NSInteger a = [(NSCell *)o alignment]; return GIRA(a); }
+static void allinea(id o, SEL s, NSInteger a) { [(NSCell *)o setAlignment:GIRA(a)]; }
+static void allinea_tratto(id o, SEL s, NSInteger a, NSRange r) { [(NSTextView *)o setAlignment:GIRA(a) range:r]; }
 static const struct { const char *c, *s; void *f; int meta; } per_il_mac[] = {
+    { "NSCell", "alignment", allineato }, { "NSCell", "setAlignment:", allinea }, { "NSControl", "alignment", allineato }, { "NSControl", "setAlignment:", allinea }, { "NSText", "alignment", allineato }, { "NSText", "setAlignment:", allinea },
+    { "NSParagraphStyle", "alignment", allineato }, { "NSMutableParagraphStyle", "setAlignment:", allinea }, { "NSTextView", "setAlignment:range:", allinea_tratto },
     { "NSBundle", "principalClass", bundle_principal }, { "NSBundle", "classNamed:", bundle_named }, { "NSBundle", "executablePath", bundle_exe },
     { "NSBundle", "bundlePath", bundle_path }, { "NSBundle", "bundleURL", bundle_url }, { "NSBundle", "bundleForClass:", bundle_di_classe, 1 },
     { "NSView", "interpretKeyEvents:", cocoa_tasti }, { "NSEvent", "keyCode", tasto }, { "NSApplication", "postEvent:atStart:", ev_accoda },
@@ -1007,7 +1015,7 @@ static int m_NSApplicationMain(int argc, const char **argv) {
     NSString *nib = [info objectForKey:@"NSMainNibFile"];
     if (parla) fprintf(stderr, "osu-mac: %s, finestra principale %s\n", [[[NSBundle mainBundle] bundlePath] UTF8String], [nib UTF8String]);
     if (nib && ![NSBundle loadNibNamed:nib owner:NSApp]) fprintf(stderr, "osu-mac: la finestra principale (%s) non si carica\n", [nib UTF8String]);
-    if (parla) [OSUCoda performSelector:@selector(elenca) withObject:nil afterDelay:3];
+    if (parla) [OSUCoda performSelector:@selector(elenca) withObject:nil afterDelay:getenv("OSU_MAC_ALBERO") ? MAX(3, atoi(getenv("OSU_MAC_ALBERO"))) : 3];
     [NSApp run];
     [pool release];
     return 0;
