@@ -89,7 +89,7 @@ S
     metti "$T/squashfs-root" "$nome"
     scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "$A/$nome/AppRun" ;;
   *.apk)
-    [ -x /opt/android/usr/bin/android-translation-layer ] || errore "$(t "Per aprire le app Android installa prima \"Componenti Android\" dallo Store." "To open Android apps, first install \"Android components\" from the Store.")"
+    [ -f /opt/android-completo/.pronto ] || [ -x /opt/android/usr/bin/android-translation-layer ] || errore "$(t "Per aprire le app Android installa prima \"Android completo\" dallo Store." "To open Android apps, first install \"Android completo\" from the Store.")"
     7z l "$f" AndroidManifest.xml 2>/dev/null | grep -q AndroidManifest || errore "$rotto"
     nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
     mkdir "$T/r"; cp "$f" "$T/r/app.apk"; metti "$T/r" "$nome"

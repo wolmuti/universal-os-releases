@@ -1,0 +1,47 @@
+#!/system/bin/sh
+# osu-android.sh: la parte che lavora dentro Android completo. La chiama osu-android-servizio come amministratore.
+#   avvio <lingua> <fuso> <disposizione tastiera>  |  app <file> <chiave>  |  ferma
+. /system/etc/osu-ambiente
+export PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/vendor/bin
+unset LD_LIBRARY_PATH LD_PRELOAD
+E=/data/local/osu
+pronto() { [ "$(getprop sys.boot_completed)" = 1 ]; }
+case $1 in
+  avvio)
+    mkdir -p /dev/socket /data/property
+    osu-registro >/data/local/registro.txt 2>/dev/null </dev/null &
+    /system/bin/init second_stage &
+    # La rete si collega solo quando le prove verso i server di Google sono spente.
+    until settings put global captive_portal_mode 0 2>/dev/null; do sleep 1; done
+    settings put global auto_time 0; settings put global auto_time_zone 0; settings put global wifi_on 0
+    settings put secure show_ime_with_hard_keyboard 0
+    echo "RETE SU" > /dev/kmsg
+    n=0; until pronto || [ $n -gt 900 ]; do sleep 1; n=$((n+1)); done
+    pronto || exit 1
+    [ "$(getprop persist.sys.locale)" = "$2" ] || setprop persist.sys.locale "$2"
+    [ -z "$3" ] || [ "$(getprop persist.sys.timezone)" = "$3" ] || service call alarm 3 s16 "$3" >/dev/null
+    # Lo schermo resta acceso e senza blocco: c'e' gia' quello di Universal OS. Un'app fatta per stare
+    # in piedi si vede in piedi al centro, invece di girare tutto lo schermo.
+    settings put system screen_off_timeout 2147483647; settings put secure lockscreen.disabled 1
+    cmd window set-ignore-orientation-request true >/dev/null
+    input keyevent 82
+    mkdir -p $E; : > /dev/osu-android-pronto ;;
+  app)
+    n=0; until [ -e /dev/osu-android-pronto ] || [ $n -gt 900 ]; do sleep 1; n=$((n+1)); done
+    p=$(cat "$E/$3" 2>/dev/null)
+    if [ -z "$p" ] || ! pm path "$p" >/dev/null 2>&1; then
+      prima=$(ls -d /data/app/*/*/ 2>/dev/null)
+      r=$(pm install -S "$(stat -c %s "$2")" -r < "$2" 2>&1)
+      case $r in *Success*) ;; *) echo "${r##*Failure }"; exit 1 ;; esac
+      # La cartella nuova porta il nome del pacchetto.
+      for d in $(ls -td /data/app/*/*/); do case $prima in *$d*) ;; *) d=${d%/}; d=${d##*/}; p=${d%-*}; case $d in *==) p=${d%-??????????????????????==} ;; esac; break ;; esac; done
+      [ -n "$p" ] || exit 1
+      echo "$p" > "$E/$3"
+    fi
+    a=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER -a android.intent.action.MAIN "$p" | tail -n 1)
+    case $a in */*) am start -n "$a" >/dev/null 2>&1 ;; *) exit 2 ;; esac ;;
+  ferma)
+    pronto && { svc power shutdown >/dev/null 2>&1 & n=0; while pidof system_server >/dev/null && [ $n -lt 12 ]; do sleep 1; n=$((n+1)); done; }
+    sync ;;
+esac
+exit 0

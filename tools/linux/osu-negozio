@@ -131,6 +131,7 @@ android_app() {   # <id> <file di F-Droid> <impronta> <nome>
   for u in repo archive; do scarica "https://f-droid.org/$u/$2" "$a.nuovo" 82 92 8000000 "$4" && break; done || { rm -f "$a.nuovo"; fallito "$rete"; }
   impronta "$a.nuovo" "$3" || { rm -f "$a.nuovo"; fallito "$(t "L'app scaricata non è quella pubblicata da F-Droid: non la installo." "The downloaded app is not the one published by F-Droid: not installing it.")"; }
   mv "$a.nuovo" "$a"; chmod 644 "$a"
+  [ -f $AC/.pronto ] && return
   passo 93 "$(t "Preparo" "Preparing") $4..."
   traduci "/app/android-$1.apk"; chmod -R go+rX $D/var/pronta
 }
@@ -139,8 +140,29 @@ android_togli() {
   rm -f "$D/app/android-$1.apk" $D/var/pronta/.cache/art/*/"app@android-$1.apk@"*
   # I componenti restano finche' c'e' un'altra app, anche se installata da un file .apk.
   compgen -G "$D/app/*.apk" >/dev/null && return
-  compgen -G '/home/*/.programmi/android-*' >/dev/null && return
+  [ -f $AC/.pronto ] || { compgen -G '/home/*/.programmi/android-*' >/dev/null && return; }
   grep -q "^android$(printf '\t')" $O/negozio.txt || rm -rf $D
+}
+
+# Android completo: le immagini LineageOS 20 del progetto Waydroid, senza niente di Google, prese dal loro sito e
+# preparate qui da componi.py. Le app e i dati dell'utente stanno in /opt/android-completo/data.
+AC=/opt/android-completo
+WAY=https://sourceforge.net/projects/waydroid/files/images
+android_completo() {
+  local T=/var/cache/android-completo n
+  [ "$(df --output=avail -m /opt 2>/dev/null | tail -1)" -lt 6500 ] 2>/dev/null && fallito "$(t "Servono 6,5 GB liberi sul disco." "6.5 GB of free disk space are needed.")"
+  metti 1 8 python3 e2fsprogs || fallito "$(causa)"
+  mkdir -p $T
+  impronta $T/system.zip 053552725bf4ae25e2d3f7e6f1947203294aa9d73dc17fe1f3abe646e5d3bd8a 2>/dev/null || scarica $WAY/system/lineage/waydroid_x86_64/lineage-20.0-20260927-VANILLA-waydroid_x86_64-system.zip/download $T/system.zip 8 50 847449341 Android || fallito "$rete"
+  impronta $T/vendor.zip 91663c337013145208b6c533d7e1fa2a915a9864ddc8fc56966f40cd759648ac 2>/dev/null || scarica $WAY/vendor/waydroid_x86_64/lineage-20.0-20261022-MAINLINE-waydroid_x86_64-vendor.zip/download $T/vendor.zip 50 60 189818691 Android || fallito "$rete"
+  { impronta $T/system.zip 053552725bf4ae25e2d3f7e6f1947203294aa9d73dc17fe1f3abe646e5d3bd8a && impronta $T/vendor.zip 91663c337013145208b6c533d7e1fa2a915a9864ddc8fc56966f40cd759648ac; } || { rm -rf $T; fallito "$(t "I file scaricati sono rovinati: riprova." "The downloaded files are damaged: try again.")"; }
+  { OSU_LINGUA=$(t it en) python3 /usr/share/osu/android/componi.py $T $AC.nuovo 2>>$registro; echo "esito	$?"; } | while IFS=$'\t' read -r n testo; do
+    [ "$n" = esito ] && exit "$testo"; passo $((60 + n * 38 / 100)) "$testo"
+  done || { rm -rf $T $AC.nuovo; return 1; }
+  rm -rf $T
+  # Una versione nuova tiene le app e i dati di prima.
+  [ -d $AC/data ] && { rm -rf $AC.nuovo/data; mv $AC/data $AC.nuovo/data; }
+  rm -rf $AC; mv $AC.nuovo $AC
 }
 
 O=/usr/share/osu
@@ -189,7 +211,8 @@ S
   installa)
     id=$1; shift
     if [ "$1" = --android ]; then
-      android || fallito "$(t "I componenti Android non si sono installati." "The Android components were not installed.")"
+      # Con Android completo i componenti leggeri non servono.
+      if [ -f $AC/.pronto ] && [ -n "$2" ]; then mkdir -p $D/app; else android; fi || fallito "$(t "I componenti Android non si sono installati." "The Android components were not installed.")"
       segna "$id"
       if [ -n "$2" ]; then
         android_app "$id" "$2" "$3" "$4"
@@ -204,6 +227,10 @@ S
         firefox || fallito "$rete"
         segna firefox; mkdir -p $O/schede
         printf 'nome=Firefox\nname=Firefox\ngenere=browser\nprogramma=firefox\navvio=osu-avvia\tfirefox\n' > $O/schede/firefox-firefox.txt ;;
+      android-completo)
+        android_completo || fallito "$(t "Android non si è installato." "Android was not installed.") $(tail -1 $registro)"
+        segna android-completo; mkdir -p $O/schede
+        printf 'nome=Android\nname=Android\ngenere=android\nsistema=android\nprogramma=android-completo\navvio=osu-avvia\tosu-android\n' > $O/schede/android-completo-android.txt ;;
       wine) dpkg --add-architecture i386; elenchi forza && metti 8 98 wine wine32:i386 wine64 || fallito "$(causa)"
         # I programmi Windows a 32 bit girano in Wine a 64 bit: accanto alle loro librerie serve la parte Linux a 64.
         ln -sfn /usr/lib/x86_64-linux-gnu/wine/x86_64-unix /usr/lib/i386-linux-gnu/wine/x86_64-unix; segna wine wine ;;
@@ -213,6 +240,7 @@ S
     id=$1; p=$(sed -n "s/^$id\t//p" $O/negozio.txt)
     [ "$id" = android ] && ls $D/app/*.apk >/dev/null 2>&1 && fallito "$(t "Togli prima le app Android." "Remove the Android apps first.")"
     if [ "$id" = android ] || [ -f "$D/app/android-$id.apk" ]; then dimentica "$id"; android_togli "$id"
+    elif [ "$id" = android-completo ]; then pgrep -x osu-cornice >/dev/null && fallito "$(t "Chiudi prima la finestra di Android." "Close the Android window first.")"; rm -rf $AC
     elif [ "$id" = firefox ]; then rm -rf /opt/firefox /usr/local/bin/firefox; else con_barra 5 90 purge $p && con_barra 90 99 autoremove --purge || fallito "$(causa)"; fi
     dimentica "$id" ;;
   aggiorna)

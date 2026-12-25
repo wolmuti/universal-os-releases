@@ -13,6 +13,12 @@ gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete}.
 [ ! -d /opt/mac ] || bash $O/tools/mac/componenti.sh $R      # GNUstep compilato con tools/mac/gnustep
 gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c
 install -m755 $QUI/osu-* $R/usr/local/bin/
+# Android completo: i nostri pezzi, da mettere nelle immagini che scarica lo Store. ANDROID = uscita di tools/android/compila.sh
+if [ -n "$ANDROID" ]; then
+  mkdir -p $R/usr/share/osu/android; install -m755 $ANDROID/osu-cornice $R/usr/local/bin/
+  install -m755 $ANDROID/{audio64,libnetd_updatable.so,gralloc.osu.so,libasound.so,lmkd,osu-registro} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
+  install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
+fi
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
 # I driver Wi-Fi e di rete originali di Linux (schede/LEGGIMI.md): SCHEDE = albero di Linux compilato, FIRMWARE = uscita di firmware.sh

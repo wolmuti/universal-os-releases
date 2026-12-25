@@ -1,0 +1,33 @@
+#!/bin/bash
+# osu-android-servizio <utente>: accende Android completo, lo serve finche' la sua finestra e' aperta, poi lo spegne.
+# Lo avvia il sistema come amministratore quando si apre osu-cornice.
+. osu-lingua
+R=/opt/android-completo; U=$1; S=/tmp/android-$U; F=/run/osu-android.pid
+[ "$(id -u)" = 0 ] && [ -f $R/.pronto ] || exit 1
+dentro() { env -i /usr/sbin/chroot $R /system/bin/sh /system/bin/osu-android.sh "$@"; }
+# Se un altro sta ancora spegnendo, si aspetta che finisca.
+for i in $(seq 60); do p=$(cat $F 2>/dev/null); [ -n "$p" ] && [ -d "/proc/$p" ] || break; sleep 1; done
+echo $$ > $F
+finestra() { pgrep -x osu-cornice >/dev/null; }
+residui() { local p; for p in /proc/[0-9]*; do [ "$(readlink "$p/root" 2>/dev/null)" = $R ] && echo "${p#/proc/}"; done; }
+rm -f $R/dev/osu-android-pronto /dev/osu-android-pronto
+L=it-IT; scelta lingua 1 && L=en-US
+Z=$(sed -n 's/^fuso=//p' "$imposta" 2>/dev/null)
+dentro avvio $L "$Z" >/tmp/registro-android.txt 2>&1 &
+( while finestra; do
+    for f in "$S"/*.apri; do
+      [ -e "$f" ] || continue
+      # Il file lo prepara l'utente: si apre una volta sola e deve essere suo.
+      exec 5<"$f" || continue
+      k=$(basename "$f" .apri); rm -f "$f"
+      [ "$(stat -Lc %u /proc/self/fd/5)" = "$U" ] || { exec 5<&-; continue; }
+      mkdir -p $R/data/local; cat <&5 > $R/data/local/apri.apk; exec 5<&-
+      e=$(dentro app /data/local/apri.apk "$k"); r=$?
+      rm -f $R/data/local/apri.apk
+      [ $r = 0 ] || avviso "$(t "Android non ha installato l'app" "Android did not install the app"): ${e:-$(t "file non valido" "invalid file")}"
+    done
+    sleep 0.5
+  done )
+timeout 20 env -i /usr/sbin/chroot $R /system/bin/sh /system/bin/osu-android.sh ferma
+for i in 1 2 3; do l=$(residui); [ -z "$l" ] && break; kill -9 $l 2>/dev/null; sleep 0.3; done
+rm -f $F; sync

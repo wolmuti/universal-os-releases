@@ -1,6 +1,19 @@
 #!/bin/bash
-# osu-android <app.apk>: apre un'app Android nei componenti messi dallo Store in /opt/android.
+# osu-android [app.apk]: apre un'app Android. Se c'e' Android completo la installa e la apre li'; altrimenti
+# usa i componenti leggeri messi dallo Store in /opt/android.
 . osu-lingua
+if [ -f /opt/android-completo/.pronto ]; then
+  S=/tmp/android-$(id -u); mkdir -p -m 700 "$S"
+  if [ -n "$1" ]; then
+    f=$(realpath "$1"); k=$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)
+    cp "$f" "$S/$k.nuovo" && mv "$S/$k.nuovo" "$S/$k.apri" || exit 1
+  fi
+  pgrep -x osu-cornice >/dev/null && exit 0
+  avviso "$(t "Android si sta accendendo: la prima volta ci vuole qualche minuto." "Android is starting: the first time it takes a few minutes.")"
+  read -r W H _ < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; }
+  w=$((W * 82 / 100)); h=$((H * 80 / 100)); [ $w -gt 1280 ] && w=1280; [ $h -gt 800 ] && h=800
+  exec osu-cornice $((w / 8 * 8)) $((h / 8 * 8)) Android
+fi
 A=/opt/android
 [ -x $A/usr/bin/android-translation-layer ] || { avviso "$(t "Per le app Android installa dallo Store le app che vuoi: i componenti arrivano con la prima." "For Android apps, install the ones you want from the Store: the components come with the first one.")"; exit 1; }
 f=$(realpath "$1"); shift

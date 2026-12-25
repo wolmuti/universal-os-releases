@@ -80,6 +80,7 @@ pub static CATALOG: &[Item] = &[
     item("jq", MAC, "jq", ("Legge e trasforma dati JSON (programma Mac da terminale).", "Reads and transforms JSON data (Mac command-line program)."), "jq developers", "MIT", How::File("https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64", "4155822bbf5ea90f5c79cf254665975eb4274d426d0709770c21774de5407443")),
     item("ripgrep", MAC, "ripgrep", ("Cerca nei file, velocissimo (programma Mac da terminale).", "Searches inside files, very fast (Mac command-line program)."), "Andrew Gallant", "MIT", How::File("https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-apple-darwin.tar.gz", "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3")),
     item("android", ANDROID, "Componenti Android", ("Fanno girare le app Android: circa 700 MB sul disco. Arrivano da soli con la prima app; da soli servono per aprire i tuoi file .apk.", "They run Android apps: about 700 MB on the disk. They come with the first app; on their own they let you open your .apk files."), "Android Translation Layer, Alpine Linux", "GPL 3", How::Droid("", "")),
+    item("android-completo", ANDROID, "Android completo", ("Un Android intero in una finestra, senza niente di Google: ci girano molte più app, quelle dello Store e i tuoi file .apk. Scarica 1 GB e occupa circa 2 GB; servono 6 GB di memoria.", "A whole Android in a window, with nothing from Google: many more apps run in it, those of the Store and your own .apk files. It downloads 1 GB and takes about 2 GB; 6 GB of memory are needed."), "LineageOS, Waydroid", "Apache 2.0, GPL 2", How::Own),
     item("unitto", ANDROID, "Unitto", ("Calcolatrice chiara, con convertitore di unità.", "Clear calculator with a unit converter."), "Sad Ellie", "GPL 3", How::Droid("com.sadellie.unitto_76.apk", "84867d992141704758dd24f6a89e1b9642aa4655c82ada5613ed562426fa936c")),
     item("numio", ANDROID, "Numio", ("Calcolatrice che mostra il risultato mentre scrivi.", "Calculator that shows the result as you type."), "rag-creation", "GPL 3", How::Droid("com.rr.numio_10.apk", "4ce21e718861b45d1d02e8af38fc5d1f5bca8e38adf601be85d4bc449ae57ca8")),
     item("soulcalc", ANDROID, "SoulCalc", ("Calcoli su più righe, come su un foglio.", "Calculations on several lines, like on a sheet."), "Albert Zenkoff", "MIT", How::Droid("net.tigr.soulcalc_6.apk", "f97b7f79a681d5ee44309366a9080f55840f2fb0bca03ed34c8526cee907d99e")),
@@ -274,6 +275,9 @@ fn run(op: &Op) -> Result<String, String> {
             let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
             if id == "android" {
                 return Ok(t("I componenti Android sono pronti: ora puoi aprire i file .apk da Esplora.", "The Android components are ready: you can now open .apk files from Explorer.").into());
+            }
+            if id == "android-completo" {
+                return Ok(t("Android è pronto: lo trovi nel menu Orbita. I file .apk si aprono lì.", "Android is ready: find it in the Orbit menu. Your .apk files open there.").into());
             }
             if id == "mac" {
                 return Ok(t("I componenti Mac sono pronti: ora puoi aprire i file .dmg, .pkg e .app da Esplora.", "The Mac components are ready: you can now open .dmg, .pkg and .app files from Explorer.").into());

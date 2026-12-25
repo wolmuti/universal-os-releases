@@ -61,6 +61,10 @@ pub fn fb_ioctl(cmd: u32, a: u64) -> Result<u64, i32> {
         node.truncate((w * h) as u64 * 4);
         node.i.g().uid = proc().uid;
         *FB.g() = Some(Screen { node, w, h, uid: proc().uid, win: 0 });
+        // Con la finestra parte il servizio che accende Android (se c'e') e lo spegne quando si chiude.
+        if fs::lookup("/opt/android-completo/.pronto").is_some() {
+            let _ = crate::launch::start(&["osu-android-servizio", &proc().uid.to_string()], "/", None, None, &[], 0);
+        }
         return Ok(0);
     }
     let (w, h) = FB.g().as_ref().map(|s| (s.w, s.h)).ok_or(ENODEV)?;
@@ -224,7 +228,7 @@ impl Input {
 }
 
 /// Per lo sviluppo: dove si e' fermato un programma di Android, sulla seriale.
-pub const TRACE: bool = true;
+pub const TRACE: bool = false;
 pub fn trace(rip: u64, rsp: u64, addr: u64) {
     // I riferimenti nulli di Java li gestisce da se' la macchina virtuale.
     if addr < 4096 {
