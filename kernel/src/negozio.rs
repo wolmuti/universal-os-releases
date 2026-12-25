@@ -274,13 +274,13 @@ fn run(op: &Op) -> Result<String, String> {
             script(&v)?;
             let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
             if id == "android" {
-                return Ok(t("I componenti Android sono pronti: ora puoi aprire i file .apk da Esplora.", "The Android components are ready: you can now open .apk files from Explorer.").into());
+                return Ok(t("I componenti Android sono pronti: ora puoi aprire i file .apk da Esplora.", "The Android components are ready: you can now open .apk files from Files.").into());
             }
             if id == "android-completo" {
                 return Ok(t("Android è pronto: lo trovi nel menu Orbita. I file .apk si aprono lì.", "Android is ready: find it in the Orbit menu. Your .apk files open there.").into());
             }
             if id == "mac" {
-                return Ok(t("I componenti Mac sono pronti: ora puoi aprire i file .dmg, .pkg e .app da Esplora.", "The Mac components are ready: you can now open .dmg, .pkg and .app files from Explorer.").into());
+                return Ok(t("I componenti Mac sono pronti: ora puoi aprire i file .dmg, .pkg e .app da Esplora.", "The Mac components are ready: you can now open .dmg, .pkg and .app files from Files.").into());
             }
             if id == "wine" {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());

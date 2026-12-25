@@ -23,7 +23,12 @@
 </ul>
 
 <h2 id="avvio">1. First start and installation</h2>
-<p>When starting from the CD or USB stick choose <b>italiano</b> or <b>English</b>. From there you can look at everything, but what you save stays in memory and is lost at shutdown. To keep it, install the system.</p>
+<p>When you start from the CD or USB stick a single window opens. Choose <b>Italiano</b> or <b>English</b>, then:</p>
+<ul>
+<li><b>Try without installing</b> opens the empty desktop: the disk is not touched and nothing is kept after shutdown;</li>
+<li><b>Install on this computer</b> guides you step by step;</li>
+<li><b>Update an installation</b> brings an installed system to the new version.</li>
+</ul>
 <p>The recommended virtual machine:</p>
 <ul>
 <li>type: other 64-bit system; memory: 4 GB; processors: 2 or more;</li>
@@ -34,7 +39,7 @@
 <h3>What changes in each virtualization program</h3>
 <ul>
 <li><b>VirtualBox</b> (6.1 or later): the mouse is precise and moves in and out of the window without a click, and the screen follows the window. To copy and paste with your computer choose Devices, Shared Clipboard, Bidirectional. VirtualBox <b>shared folders</b> appear in <code>/condivise</code>. Guest Additions are not needed.</li>
-<li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Explorer.</li>
+<li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Files.</li>
 <li><b>Proxmox, KVM and QEMU</b>: precise mouse with the USB tablet, which is on by default; virtio disks and network. Copy and paste with your computer is missing.</li>
 <li><b>Hyper-V</b>: both <b>generation 1</b> and <b>generation 2</b> work. For generation 2 turn off <b>Secure Boot</b> in the settings of the machine, Security section.</li>
 </ul>
@@ -53,29 +58,31 @@
 <li>Use a USB keyboard and mouse: the built-in ones of laptops from 2015 on often do not respond. The network port of Macs does not work yet: use a USB adapter or the phone.</li>
 </ul>
 <h3>Installing</h3>
+<p>Press <b>Install on this computer</b>. Nothing is written until the summary.</p>
 <ol>
-<li>open the <b>Control panel</b>, <b>Disks</b> section;</li>
-<li>press the install button and read the warning: <b>everything on the disk will be erased</b>;</li>
-<li>press the button to accept and install;</li>
-<li>at the end remove the CD or USB stick and restart.</li>
+<li><b>Disk</b>: choose where to install. With two or more disks you can use <b>software RAID</b>: <b>RAID 1</b> keeps a copy of everything, <b>RAID 0</b> adds up the space but one broken disk loses everything, <b>RAID 10</b> does both and needs at least 4 disks.</li>
+<li><b>Space</b>: using the whole disk erases what it contains. Choosing the partitions keeps the other systems and uses free space: it needs UEFI start and a disk with a GPT table. The installer does not shrink other systems' partitions: free some space first, for example from Windows.</li>
+<li><b>User</b>: the name and, if you like, a password. This is the first user and administers the computer. The password cannot be recovered.</li>
+<li><b>Summary</b>: check what will be erased, tick the box and press <b>Install</b>.</li>
+<li>At the end remove the CD or USB stick and restart.</li>
 </ol>
-<p>The disk is split into four parts: the boot part with two copies of the system, the system and program files, your <b>Data</b> (also readable by Windows, Linux and Mac) and two copies of the layer for programs.</p>
+<p>Your <b>Data</b> is in a part of the disk that Windows, Linux and Mac can read too. If a disk of a RAID 1 or 10 breaks the system keeps working: connect a new disk and add it in the Control panel, <b>Disks</b> section.</p>
 <p>Always shut down from Orbit or the Control panel: files changed by programs are written to the disk at intervals and at shutdown.</p>
-<h3>You already have Universal OS 0.7 or 0.8</h3>
-<p>Start from the CD or USB stick of the new version, open the <b>Control panel</b>, <b>Disks</b> section, and press <b>Update the system on the disk</b>. Documents, settings and users stay. The Linux programs that used to be included come back from the Store, with their settings. The old version stays in the boot menu. Make a copy of what matters first anyway.</p>
+<h3>You already have an earlier version</h3>
+<p>Start from the CD or USB stick of the new version and press <b>Update an installation</b>. Documents, settings and users stay. The Linux programs that used to be included come back from the Store, with their settings. The old version stays in the boot menu. Make a copy of what matters first anyway.</p>
 <p>On a 0.7 disk the space for programs is smaller: to install many of them, it is better to copy your documents elsewhere and install from scratch.</p>
 
 <h2 id="desktop">2. The desktop and Orbit</h2>
 <ul>
-<li><b>Orbit</b> is the main menu: open it with the round button on the bar or with the Windows key. Around the clock are the main programs, on the left your folders, on the right all programs with the system they come from.</li>
+<li><b>Orbit</b> is the main menu: open it with the button <b>at the bottom left</b>, the only one on the desktop, or with the Windows key. In the middle are the main programs, on the left the open windows and your folders, on the right all programs with the system they come from.</li>
 <li>Just type to search for a program, a file or a command.</li>
 <li>At the bottom you find Update now, Customise, Control panel, Feedback, Sign out, Restart and Shut down.</li>
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
 <li><b>Ctrl+C</b> and <b>Ctrl+V</b> copy and paste text between Windows programs, Linux programs and the desktop. In the Terminal Ctrl+V pastes the first line and does not press Enter for you; <code>clipboard</code> shows the copied text.</li>
 <li><b>Alt+Tab</b> moves between windows, <b>Alt+F4</b> closes the active one.</li>
 <li>The <b>Print Screen</b> key saves a picture of the screen in Pictures.</li>
-<li>At the top right are network and time: a click on the network opens its settings, a click on the time opens the calendar.</li>
-<li><b>Customise</b> changes wallpaper, colour and bar position. In Explorer, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
+<li>At the top right are network, volume, language and time. A click on the <b>network</b> opens a menu with its state, the Wi-Fi networks and nearby computers; a click on the time opens the calendar.</li>
+<li><b>Customise</b> changes light or dark theme, colour and wallpaper. There are nine included wallpapers, with embossed lettering that you can shrink or remove. In Files, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
 </ul>
 
 <h3>The included programs</h3>
@@ -86,7 +93,7 @@
 </ul>
 
 <h2 id="file">3. Files, folders and Trash</h2>
-<p><b>Explorer</b> shows the places on the left:</p>
+<p><b>Files</b> shows the places on the left:</p>
 <ul>
 <li><b>Data</b>: your documents, pictures, music and downloads;</li>
 <li><b>System</b>: system files, protected by permissions;</li>
@@ -99,13 +106,16 @@
 <h3>Searching</h3>
 <p>Press <b>Search</b> or <b>Ctrl+F</b> and type a word: the search looks at file names in the open folder and the folders inside it, and also inside text files. <b>Up</b> goes back to the folder.</p>
 <h3>USB sticks and external disks</h3>
-<p>When you connect one, you find it under <b>External</b>. FAT and exFAT can be read and written; NTFS (Windows) and ext4 (Linux) can only be read. Press <b>Eject</b> before unplugging it.</p>
+<p>When you connect one, you find it under <b>External</b>. FAT, exFAT and NTFS (Windows) can be read and written; ext4 (Linux) can only be read. Press <b>Eject</b> before unplugging it. Disks are known by their name: there are no drive letters.</p>
+<p>An <b>NTFS</b> disk stays read-only if Windows is hibernated, uses fast startup or did not close it properly: Files tells you why. Start Windows, shut it down completely and try again. Disks protected by <b>BitLocker</b> do not open. Writing to NTFS was tested on disk images, not yet with a real Windows: keep a copy of what matters.</p>
+<h3>Disk utility</h3>
+<p>From Orbit open <b>Disk utility</b> to prepare sticks and disks: <b>Create partition</b>, <b>Format</b>, <b>Rename</b>, <b>Delete partition</b> and <b>Erase and format</b> the whole disk. You can format as <b>exFAT</b>, good for almost everything, or <b>FAT32</b>, for car radios and old TVs. The system disk is protected. What you erase here cannot be recovered.</p>
 <h3>Printing</h3>
-<p>In Explorer choose a text, a picture or a PDF and press <b>Print</b>. The printer is added only once, in the <b>Control panel</b>, <b>Printers</b> section: press <b>Search the network</b> or type its address. Network printers with AirPrint, IPP Everywhere or Mopria work; those connected only by USB cable do not. From other programs save as PDF and print that.</p>
+<p>In Files choose a text, a picture or a PDF and press <b>Print</b>. The printer is added only once, in the <b>Control panel</b>, <b>Printers</b> section: press <b>Search the network</b> or type its address. Network printers with AirPrint, IPP Everywhere or Mopria work; those connected only by USB cable do not. From other programs save as PDF and print that.</p>
 
 <h2 id="recupero">4. Getting back a deleted or damaged file</h2>
 <h3>I deleted it</h3>
-<p>Open Explorer, <b>Trash</b>, select the file and press <b>Restore</b>. The file goes back where it was. After <b>Empty the trash</b> it can no longer be taken back from there.</p>
+<p>Open Files, <b>Trash</b>, select the file and press <b>Restore</b>. The file goes back where it was. After <b>Empty the trash</b> it can no longer be taken back from there.</p>
 <h3>A program changed, damaged or deleted it</h3>
 <p>Before a program changes or deletes a document in Data, the system sets a copy aside.</p>
 <ol>
@@ -116,7 +126,7 @@
 <p>From the Terminal: <code>restore</code> shows the list, <code>restore 3</code> restores copy number 3, <code>restore all</code> restores the last ones changed together.</p>
 <p>The version you replace becomes a copy itself, so you can go back.</p>
 <h3>The backup</h3>
-<p>In the <b>Control panel</b>, <b>Backup</b> section, choose a USB stick, an external disk or a network folder open in Explorer, and whether to do it by hand, every day or every week. After the first time only what changed is copied; of every changed file the previous version is kept too. <b>Restore missing files</b> returns those you no longer have, without touching the others. From the Terminal: <code>backup</code> and <code>backup restore</code>.</p>
+<p>In the <b>Control panel</b>, <b>Backup</b> section, choose a USB stick, an external disk or a network folder open in Files, and whether to do it by hand, every day or every week. After the first time only what changed is copied; of every changed file the previous version is kept too. <b>Restore missing files</b> returns those you no longer have, without touching the others. From the Terminal: <code>backup</code> and <code>backup restore</code>.</p>
 <h3>What the automatic copies do not cover</h3>
 <ul>
 <li>Copies last 30 days, with at most 8 for each document.</li>
@@ -144,19 +154,24 @@
 
 <h2 id="programmi">6. Windows, Linux, Mac and Android programs</h2>
 <p>In Orbit and in the Control panel, next to each program you can read which system it comes from.</p>
+<h3>Installing a file you downloaded</h3>
+<p>In Files double-click an <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> or <code>.pkg</code> file. If it has no signature a warning appears, but the choice is yours.</p>
 <h3>Windows</h3>
-<p>Open the <code>.exe</code> file from Explorer with a double click. It opens with our own layer, written from scratch, 32 and 64 bit. Many programs use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. <code>.msi</code> packages always use Wine.</p>
+<p><code>.exe</code> programs open with our own layer, written from scratch, 32 and 64 bit. We tried it with 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE and DOSBox, among others. Many more use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. 3D games and programs that install a driver do not work.</p>
 <h3>Linux</h3>
 <p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts.</p>
 <h3>Mac</h3>
-<p>Only <b>command-line programs</b> for Intel Macs open. Apps with windows, those for Apple processors only and programs in Swift or Objective-C do not work, and the system tells you so. The Store has two tested examples.</p>
+<p>Install <b>Mac components</b> from the Store, then open the <code>.dmg</code>, <code>.pkg</code> or <code>.zip</code> file with a double click. You need a program for <b>Intel</b> Macs. This part is at an early stage: we tried Seashore (drawing) and TigerVNC, and many others do not open. Programs in Swift, those made with Electron and those for Apple processors only do not work, and the system tells you so.</p>
 <h3>Android</h3>
-<p>In the Store, group <b>Android apps</b>, you find free apps from <b>F-Droid</b> that we tried one by one. The first one brings the <b>Android components</b>: about 300 MB to download and 700 MB on the disk. The app opens from Orbit in a window the size of a phone, which you can enlarge: the mouse acts as your finger, the arrow at the top left is the Back key.</p>
+<p>There are two ways, both in the Store.</p>
 <ul>
-<li>You can also open an <code>.apk</code> file you downloaded, with a double click in Explorer. Install <b>Android components</b> from the Store first. The system asks for confirmation, because it cannot know whether the site is trustworthy.</li>
-<li>This part is <b>at an early stage</b>: about half of the apps we tried do not open, and in those that do some pictures or buttons may be missing.</li>
-<li>There is no <b>Play Store</b>: Google grants it only under its own licence. Apps that depend on Google services, banking apps and 3D games do not work.</li>
-<li>An app's data stays in your home folder, and in the Control panel you can take permissions away from it as from any other program.</li>
+<li><b>Full Android</b> is a whole Android in a window, with nothing from Google: many more apps run in it. It downloads about 1 GB, takes up 2 and needs 6 GB of memory. The first start can take a few minutes. <code>.apk</code> files open there with a double click.</li>
+<li><b>Android components</b> is lighter: about 300 MB to download. It opens one app per window, but many do not work.</li>
+</ul>
+<p>In the <b>Android apps</b> group of the Store you find free apps from <b>F-Droid</b>. In both ways the mouse acts as your finger.</p>
+<ul>
+<li>There is no <b>Play Store</b> and there are no Google services. Apps that depend on them and banking apps do not work, and neither do videos in many apps.</li>
+<li>In full Android every app can read Android's shared storage: do not keep private documents there.</li>
 </ul>
 <h3>Uninstalling</h3>
 <p>Control panel, <b>Programs</b> section: they are grouped by system of origin, with buttons to uninstall them, remove them from the menu or open them at start.</p>
@@ -168,7 +183,7 @@
 <li><b>Programs</b>: list, uninstall, automatic start.</li>
 <li><b>Permissions</b>: what each program may see.</li>
 <li><b>Protection</b>: warning about unsigned programs, ransomware defence, document copies.</li>
-<li><b>Network and Wi-Fi</b>: cable, IP address, Wi-Fi, Bluetooth.</li>
+<li><b>Network and Wi-Fi</b>: cable, IP address, Wi-Fi, shared folders.</li>
 <li><b>Screen</b>: resolution and look. <b>Sound</b>: volume and card.</li>
 <li><b>Disks</b>: space, connected disks, installation.</li>
 <li><b>Date and time</b>: time zone and exact time from the Internet.</li>
@@ -178,6 +193,8 @@
 <li><b>About</b>: version, computer, licences, legal notice and this manual.</li>
 </ul>
 <p>Press the coloured words inside sentences to change them.</p>
+<h3>Device manager</h3>
+<p>From Orbit open <b>Device manager</b>: it shows every part of the computer and whether it has a driver. For what is missing press <b>Save the list</b> and send it with <b>Send feedback</b>: it tells us which drivers to write first.</p>
 
 <h2 id="utenti">8. Users and passwords</h2>
 <p>In <b>Users</b> press <b>+ New user</b> and choose name and password. Every user has their own documents, settings and programs.</p>
@@ -191,10 +208,20 @@
 <p>Control panel, <b>Network and Wi-Fi</b> section, or a click on the network at the top right.</p>
 <ul>
 <li><b>Cable</b>: usually the address arrives by itself. To choose it press <b>Static address</b> and enter IP address, mask, gateway and DNS, for example 192.168.1.50, 255.255.255.0, 192.168.1.1 and 1.1.1.1. <b>Automatic address</b> goes back.</li>
-<li><b>Wi-Fi</b>: the page recognises the card, but <b>the drivers are still missing</b> and you cannot connect. In a virtual machine the Wi-Fi of the host computer appears as a cable network, so the Internet works anyway.</li>
-<li><b>Bluetooth</b>: not available yet, for the same reason.</li>
-<li><b>Shared folders</b>: in Explorer, Network, press <b>Find computers</b> or <b>Add computer</b>. User name and password are those of the computer you open.</li>
+<li><b>Wi-Fi</b>: open the network menu at the top right, choose the network and type the password. It uses the original Linux drivers for the most common built-in cards from Intel, Realtek, Atheros, Broadcom, MediaTek and others. <b>We have not tested them on real cards yet</b>: if yours does not work, tell us which card it is. WPA3-only networks, company networks with a user name and USB Wi-Fi adapters are missing.</li>
+<li>In a virtual machine the Wi-Fi of the host computer appears as a cable network, so the Internet works anyway.</li>
+<li><b>Bluetooth</b>: not available yet.</li>
 </ul>
+<h3>Opening the folders of another computer</h3>
+<p>In Files, <b>Network</b>, press <b>Find computers</b> or <b>Add computer</b>. User name and password are those of the computer you open.</p>
+<h3>Sharing one of your folders</h3>
+<ol>
+<li>In Files choose a folder inside Data and press <b>Share</b>. At first only your user can open it.</li>
+<li>In the Control panel, <b>Network and Wi-Fi</b> section, give each person a <b>network password</b> of at least 8 characters, different from the one used to sign in.</li>
+<li>Click a person's name to choose: <b>no access</b>, <b>reads</b>, <b>reads and writes</b>.</li>
+<li>From Windows open File Explorer and type <code>\\address</code>, for example <code>\\192.168.1.50</code>: the computer does not show up by itself under Network.</li>
+</ol>
+<p>Access is only from the home or office network, never from the Internet, and never without a password. Data travels signed but not encrypted. We have not tested this with a real Windows or Mac yet.</p>
 
 <h2 id="sicurezza">10. Security</h2>
 <ul>
@@ -250,23 +277,21 @@
 <li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
 <li><b>A program does not respond</b>: open Processes from Orbit and close it.</li>
 <li><b>The new system does not start</b>: choose the other copy in the boot menu.</li>
-<li><b>Little memory</b>: give the virtual machine at least 4 GB, above all with Firefox.</li>
+<li><b>Little memory</b>: give the virtual machine at least 4 GB, above all with Firefox, and 6 GB for full Android.</li>
 </ul>
 
 <h2 id="limiti">15. What is missing</h2>
 <ul>
-<li>Wi-Fi and Bluetooth: the drivers are missing.</li>
-<li>The reason is practical: every Wi-Fi card needs its own driver and a closed file from its maker. Meanwhile a cable, a USB adapter or a phone with USB tethering give you the Internet.</li>
-<li>USB: keyboards, mice, hubs, sticks, disks and network adapters work; printers, audio and webcams do not.</li>
+<li>Bluetooth, USB printers, USB audio, webcam and microphone.</li>
+<li>Wi-Fi: the drivers are there but were not tested on real cards.</li>
 <li>The built-in touchpads and keyboards of many recent laptops, and many other parts of real computers.</li>
-<li>3D graphics: 3D games and programs do not work.</li>
-<li>Mac apps with windows, the Play Store and many Android apps.</li>
-<li>Many Windows programs, even with Wine.</li>
-<li>Secure Boot, webcam and microphone.</li>
+<li>3D graphics: the processor computes them, so 3D games and programs are slow or do not work.</li>
+<li>Many Windows and Mac programs, and Android apps tied to Google.</li>
+<li>Secure Boot, and disks in the BIOS RAID, RST or VMD mode.</li>
 <li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. We have not tested it on real computers or Macs yet.</li>
 </ul>
 
 <h2 id="licenze">16. Licences and responsibility</h2>
-<p>Universal OS is by wolmuti and is free, for study and testing only. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Universal OS contains no Microsoft or Apple files and is not affiliated with them.</p>
+<p>Universal OS is by wolmuti and is free, for study and testing only. Its code is open, under the GPL version 2 licence; other people's components stay under their own licences. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Universal OS contains no Microsoft or Apple files and is not affiliated with them.</p>
 <p><a href="about:avviso">Legal notice</a> - <a href="about:licenze">Open source licences</a></p>
 </body></html>

@@ -748,7 +748,7 @@ fn restore(arg: &str) {
                 let d = crate::time::local(c.when);
                 kprintln!("  {:>3}  {:02}/{:02} {:02}:{:02}  {:>8}  {}", i + 1, d.day, d.month, d.hour, d.minute, crate::gui::human(c.size), c.path);
             }
-            return if l.is_empty() { say!("Nessuna copia per ora. I file eliminati da Esplora sono nel Cestino.", "No copies yet. Files deleted in Explorer are in the Trash.") } else { say!("Per recuperarne uno: ripristina <numero>.", "To restore one: restore <number>.") };
+            return if l.is_empty() { say!("Nessuna copia per ora. I file eliminati da Esplora sono nel Cestino.", "No copies yet. Files deleted in Files are in the Trash.") } else { say!("Per recuperarne uno: ripristina <numero>.", "To restore one: restore <number>.") };
         }
         "tutti" => guardia::restore_wave().map(|n| tf!("Documenti recuperati: {n}.", "Documents restored: {n}.")),
         n => match n.parse::<usize>().ok().and_then(|n| l.get(n.wrapping_sub(1))) {
