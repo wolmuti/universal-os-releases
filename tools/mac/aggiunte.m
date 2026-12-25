@@ -464,7 +464,7 @@ PIU(NSFont)
 PIU(NSColor)
 + (NSArray *)readableTypesForPasteboard:(NSPasteboard *)p { return [NSArray arrayWithObject:NSColorPboardType]; } + (unsigned long)readingOptionsForType:(NSString *)t pasteboard:(NSPasteboard *)p { return 0; }
 #define C(n, r, g, b) + (NSColor *)n { return [NSColor colorWithCalibratedRed:r / 255. green:g / 255. blue:b / 255. alpha:1]; }
-C(linkColor, 0, 104, 218) C(systemBlueColor, 0, 122, 255) C(systemRedColor, 255, 59, 48) C(systemGreenColor, 40, 205, 65) C(systemOrangeColor, 255, 149, 0) C(systemYellowColor, 255, 204, 0) C(systemGrayColor, 142, 142, 147) C(systemPurpleColor, 175, 82, 222) C(systemPinkColor, 255, 45, 85) C(controlAccentColor, 43, 149, 229)
+C(findHighlightColor, 255, 245, 80) C(linkColor, 0, 104, 218) C(systemBlueColor, 0, 122, 255) C(systemRedColor, 255, 59, 48) C(systemGreenColor, 40, 205, 65) C(systemOrangeColor, 255, 149, 0) C(systemYellowColor, 255, 204, 0) C(systemGrayColor, 142, 142, 147) C(systemPurpleColor, 175, 82, 222) C(systemPinkColor, 255, 45, 85) C(controlAccentColor, 43, 149, 229)
 + (NSColor *)separatorColor { return [NSColor colorWithCalibratedWhite:0 alpha:.12]; } + (NSColor *)labelColor { return [NSColor controlTextColor]; } + (NSColor *)secondaryLabelColor { return [NSColor colorWithCalibratedWhite:0 alpha:.5]; }
 + (NSColor *)tertiaryLabelColor { return [NSColor colorWithCalibratedWhite:0 alpha:.26]; } + (NSColor *)placeholderTextColor { return [NSColor colorWithCalibratedWhite:0 alpha:.26]; } + (NSColor *)unemphasizedSelectedContentBackgroundColor { return [NSColor colorWithCalibratedWhite:.86 alpha:1]; }
 + (NSColor *)selectedContentBackgroundColor { return [NSColor alternateSelectedControlColor]; } + (NSColor *)windowFrameTextColor { return [NSColor controlTextColor]; }

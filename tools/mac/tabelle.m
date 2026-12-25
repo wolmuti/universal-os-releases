@@ -1,4 +1,5 @@
 // Tabelle ed elenchi con una vista per riga: i modelli delle righe stanno, in archivio, dentro la tabella stessa.
+#import <GNUstepGUI/GSTheme.h>
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 
@@ -26,6 +27,7 @@ static id tab_leggi(NSTableView *s, SEL c, NSCoder *k) {
     }
     return s;
 }
+static BOOL di_viste(NSTableView *s) { Ivar v = class_getInstanceVariable([NSTableView class], "_viewBased"); return v && *((BOOL *)s + ivar_getOffset(v)); }
 static NSView *tab_crea(NSTableView *s, SEL c, NSString *n, id padrone) {
     NSNib *b = [[s registeredNibsByIdentifier] objectForKey:n]; NSArray *l = nil; if (!b) return nil;
     if (![b instantiateWithOwner:padrone topLevelObjects:&l]) return nil;
@@ -50,28 +52,53 @@ static void valore(NSTableView *s, NSView *v, NSInteger col, NSInteger riga) {
 static NSView *(*vista_t)(id, SEL, NSInteger, NSInteger, BOOL), *(*vista_o)(id, SEL, NSInteger, NSInteger, BOOL);
 static NSView *vista(NSView *(*f)(id, SEL, NSInteger, NSInteger, BOOL), NSTableView *s, SEL c, NSInteger col, NSInteger riga, BOOL crea) {
     if (col < 0 || col >= [s numberOfColumns] || riga < 0 || riga >= [s numberOfRows]) return nil;
-    NSView *prima = f(s, c, col, riga, NO); if (prima || !crea) return prima;
+    NSView *prima = [s _renderedViewForPath:[NSIndexPath indexPathForItem:col inSection:riga]]; if (prima || !crea) return prima;   // senza toccarne il posto: lo decide sistema()
     NSView *v = f(s, c, col, riga, YES); if (v) valore(s, v, col, riga); return v;
 }
 static NSView *t_vista(id s, SEL c, NSInteger col, NSInteger riga, BOOL crea) { return vista(vista_t, s, c, col, riga, crea); }
 static NSView *o_vista(id s, SEL c, NSInteger col, NSInteger riga, BOOL crea) { return vista(vista_o, s, c, col, riga, crea); }
 
-// La riga di un elenco ad albero rientra di un passo per livello.
-static void (*riga_vera)(id, SEL, NSInteger, NSRect);
 // Le righe di gruppo hanno una vista sola, larga quanto la tabella, chiesta al programma senza colonna.
 static char chiave_gruppo;
-static void t_gruppo(NSTableView *s, NSInteger r) {
-    id d = [s delegate]; if (r < 0 || r >= [s numberOfRows] || ![d respondsToSelector:@selector(tableView:isGroupRow:)] || ![d tableView:s isGroupRow:r] || ![d respondsToSelector:@selector(tableView:viewForTableColumn:row:)]) return;
-    NSView *riga = [s rowViewAtRow:r makeIfNecessary:NO]; if (!riga) return; NSView *v = m_getAssociated(riga, &chiave_gruppo);
-    if (!v) { v = [d tableView:s viewForTableColumn:nil row:r]; if (!v) return; m_setAssociated(riga, &chiave_gruppo, v, 0x301); valore(s, v, 0, r); }
+static BOOL gruppo(NSTableView *s, NSInteger r) {
+    id d = [s delegate]; if (r < 0 || r >= [s numberOfRows] || ![d respondsToSelector:@selector(tableView:isGroupRow:)] || ![d tableView:s isGroupRow:r] || ![d respondsToSelector:@selector(tableView:viewForTableColumn:row:)]) return NO;
+    NSView *riga = [s rowViewAtRow:r makeIfNecessary:NO]; if (!riga) return NO; NSView *v = m_getAssociated(riga, &chiave_gruppo);
+    if (!v) { v = [d tableView:s viewForTableColumn:nil row:r]; if (!v) return NO; m_setAssociated(riga, &chiave_gruppo, v, 0x301); valore(s, v, 0, r); }
     for (NSView *k in [[[riga subviews] copy] autorelease]) if (k != v) [k setHidden:YES];
-    if ([v superview] != riga) [riga addSubview:v]; if (!NSEqualRects([v frame], [riga bounds])) [v setFrame:[riga bounds]];
+    if ([v superview] != riga) [riga addSubview:v]; if (!NSEqualRects([v frame], [riga bounds])) [v setFrame:[riga bounds]]; return YES;
 }
+// Una riga: la sua vista, e dentro una vista per colonna. Il posto si cambia solo se e' diverso, altrimenti ogni disegno
+// rifarebbe la disposizione e la disposizione un altro disegno, senza fine. Un elenco ad albero rientra di un passo per livello.
+static void sistema(NSTableView *s, NSInteger r, BOOL crea) {
+    BOOL albero = [s isKindOfClass:[NSOutlineView class]]; NSOutlineView *o = (id)s; id d = [s delegate]; if (r < 0 || r >= [s numberOfRows]) return;
+    NSTableRowView *riga = [s rowViewAtRow:r makeIfNecessary:NO];
+    if (!riga) {
+        if (!crea) return;
+        if (albero && [d respondsToSelector:@selector(outlineView:rowViewForItem:)]) { riga = [d outlineView:o rowViewForItem:[o itemAtRow:r]]; if (riga) { [s rowViewAtRow:r makeIfNecessary:YES]; NSMutableDictionary *l = *(id *)((char *)s + ivar_getOffset(class_getInstanceVariable([NSTableView class], "_rowViews"))); [l setObject:riga forKey:[NSNumber numberWithInteger:r]]; } }
+        if (!riga) riga = [s rowViewAtRow:r makeIfNecessary:YES]; if (!riga) return; [riga setAutoresizingMask:0];
+    }
+    NSRect q = [s rectOfRow:r]; q.origin.x = 0; q.size.width = [s frame].size.width; if ([riga superview] != s) [s addSubview:riga]; if (!NSEqualRects(q, [riga frame])) [riga setFrame:q];
+    if (!albero && gruppo(s, r)) return;
+    for (NSInteger col = 0, n = [s numberOfColumns]; col < n; col++) {
+        NSView *v = [s viewAtColumn:col row:r makeIfNecessary:crea]; if (!v) continue; if ([v superview] != riga) [riga addSubview:v];
+        NSRect f = [s frameOfCellAtColumn:col row:r]; f.origin.y -= q.origin.y;
+        if (albero && [[s tableColumns] objectAtIndex:col] == [o outlineTableColumn]) { double k = ([o levelForRow:r] + 1) * [o indentationPerLevel]; f.origin.x += k; f.size.width = MAX(0, f.size.width - k); }
+        if (!NSEqualRects(f, [v frame])) [v setFrame:f];
+    }
+}
+static void (*riga_vera)(id, SEL, NSInteger, NSRect), (*tutte_vere)(id, SEL);
 static void t_riga(NSTableView *s, SEL c, NSInteger r, NSRect q) {
-    riga_vera(s, c, r, q); if (![s isKindOfClass:[NSOutlineView class]]) { t_gruppo(s, r); return; }
-    NSOutlineView *o = (id)s; NSInteger col = [[o tableColumns] indexOfObjectIdenticalTo:[o outlineTableColumn]]; if (col == NSNotFound || r >= [o numberOfRows]) return;
-    NSView *v = [o viewAtColumn:col row:r makeIfNecessary:NO]; NSRect f = [o frameOfCellAtColumn:col row:r]; double d = ([o levelForRow:r] + 1) * [o indentationPerLevel]; if (!v) return;
-    f.origin.y -= NSMinY([[v superview] frame]); f.origin.x += d; f.size.width = MAX(0, f.size.width - d); if (!NSEqualRects(f, [v frame])) [v setFrame:f];
+    if (r < 0 || r >= [s numberOfRows]) return; sistema(s, r, YES); if (![s isKindOfClass:[NSOutlineView class]]) return;
+    NSOutlineView *o = (id)s; if ([o outlineTableColumn]) [[GSTheme theme] drawOutlineCell:[o outlineTableColumn] outlineView:o item:[o itemAtRow:r] drawingRect:[s rectOfRow:r] rowIndex:r];   // il triangolino
+}
+static void t_tutte(NSTableView *s, SEL c) { if (!di_viste(s)) return; NSDictionary *l = *(id *)((char *)s + ivar_getOffset(class_getInstanceVariable([NSTableView class], "_rowViews"))); for (NSNumber *n in [l allKeys]) sistema(s, [n integerValue], NO); }
+// Un clic su un'etichetta o un'immagine e' un clic sulla riga.
+static NSView *(*tocca_vera)(id, SEL, NSPoint);
+static NSView *t_tocca(NSTableView *s, SEL c, NSPoint p) {
+    NSView *v = tocca_vera(s, c, p); if (!v || v == s || !di_viste(s)) return v;
+    if ([v isKindOfClass:[NSTextField class]]) return [(NSTextField *)v isEditable] || [(NSTextField *)v isSelectable] ? v : s;
+    if ([v isKindOfClass:[NSImageView class]]) return [(NSImageView *)v isEditable] ? v : s;
+    return [v isKindOfClass:[NSControl class]] || [v isKindOfClass:[NSText class]] ? v : s;
 }
 // I margini di uno scorrevole lasciano libero lo spazio sotto una barra sovrapposta.
 static char chiave_margini;
@@ -156,8 +183,7 @@ static void t_colonne(NSTableView *s) {
     for (i = 0; i < n; i++) { NSTableColumn *k = [c objectAtIndex:i]; if (![k isHidden] && fabs([k width] - w[i]) > .25) [k setWidth:w[i]]; }
 }
 static void t_cambia(NSTableView *s, SEL c, id n) {
-    Ivar v = class_getInstanceVariable([NSTableView class], "_viewBased");
-    if (!v || !*((BOOL *)s + ivar_getOffset(v))) { cambia_vera(s, c, n); return; }
+    if (!di_viste(s)) { cambia_vera(s, c, n); return; }
     t_colonne(s); [s setFrame:[s frame]];
 }
 
@@ -192,11 +218,44 @@ static void kvo_osserva(id s, SEL c, NSString *chiave) {
 static NSSize (*misura_testo)(id, SEL);
 static NSSize c_misura(NSTextFieldCell *s, SEL c) { NSSize m = misura_testo(s, c); if (![s isBezeled] && ![s isBordered]) m.width += [[s controlView] isKindOfClass:[NSTextField class]] ? 4 : 10; return m; }
 
+// Nelle tabelle fatte di viste non c'e' una cella da seguire col mouse: seguirla mangiava il rilascio del pulsante.
+static void (*segue_vera)(id, SEL, NSInteger, NSInteger, id);
+static void t_segue(NSTableView *s, SEL c, NSInteger col, NSInteger riga, id e) { if (!di_viste(s)) segue_vera(s, c, col, riga, e); }
+
+// Altezza riga per riga, chiesta al programma. Si tiene la posizione di ogni riga, cosi' trovarne una non le riconta tutte.
+static char chiave_alte; static BOOL contando;
+static BOOL (*varia_vera)(id, SEL); static CGFloat (*alta_vera)(id, SEL, NSInteger), (*tutta_vera)(id, SEL), (*cima_vera)(id, SEL, NSInteger); static NSInteger (*punto_vero)(id, SEL, NSPoint);
+static BOOL a_varia(NSTableView *s, SEL c) { return [s isKindOfClass:[NSOutlineView class]] ? varia_vera(s, c) : [[s delegate] respondsToSelector:@selector(tableView:heightOfRow:)]; }
+static CGFloat *posti(NSTableView *s, NSInteger *n) {
+    if (contando || ![s _usesVariableRowHeights]) return 0; Ivar v = class_getInstanceVariable([NSTableView class], "_numberOfRows"); *n = *(NSInteger *)((char *)s + ivar_getOffset(v));
+    NSMutableData *d = m_getAssociated(s, &chiave_alte); if (*n >= 0 && [d length] == (*n + 1) * sizeof(CGFloat)) return [d mutableBytes];
+    d = [NSMutableData dataWithLength:(*n + 1) * sizeof(CGFloat)]; CGFloat *p = [d mutableBytes]; BOOL o = [s isKindOfClass:[NSOutlineView class]]; contando = YES;
+    @try { for (NSInteger i = 0; i < *n; i++) { CGFloat h = o ? alta_vera(s, @selector(_rowHeightForRow:), i) : [[s delegate] tableView:s heightOfRow:i]; p[i + 1] = p[i] + (h > 0 ? h : [s rowHeight]); } } @finally { contando = NO; }
+    m_setAssociated(s, &chiave_alte, d, 0x301); return p;
+}
+static CGFloat a_alta(NSTableView *s, SEL c, NSInteger r) { NSInteger n; CGFloat *p = posti(s, &n); return p && r >= 0 && r < n ? p[r + 1] - p[r] : p || contando || ![s isKindOfClass:[NSOutlineView class]] ? [s rowHeight] : alta_vera(s, c, r); }
+static CGFloat a_tutta(NSTableView *s, SEL c) { NSInteger n; CGFloat *p = posti(s, &n); return p ? p[n] : tutta_vera(s, c); }
+static CGFloat a_cima(NSTableView *s, SEL c, NSInteger r) { NSInteger n; CGFloat *p = posti(s, &n); return p ? [s bounds].origin.y + p[MAX(0, MIN(r, n))] : cima_vera(s, c, r); }
+static NSInteger a_punto(NSTableView *s, SEL c, NSPoint q) {
+    NSInteger n; CGFloat *p = posti(s, &n); if (!p) return punto_vero(s, c, q); NSRect b = [s bounds]; if (!NSMouseInRect(q, b, YES)) return -1;
+    CGFloat y = q.y - b.origin.y; if (y >= p[n]) return -1; NSInteger a = 0, z = n; while (z - a > 1) { NSInteger m = (a + z) / 2; if (p[m] <= y) a = m; else z = m; } return a;
+}
+static void dimentica(NSTableView *s) { m_setAssociated(s, &chiave_alte, nil, 0x301); }
+static void (*righe_vere)(id, SEL), (*fila_vera)(id, SEL, CGFloat);
+static void a_righe(NSTableView *s, SEL c) { dimentica(s); righe_vere(s, c); }
+static void a_fila(NSTableView *s, SEL c, CGFloat h) { dimentica(s); fila_vera(s, c, h); }
+static void a_nota(NSTableView *s, SEL c, NSIndexSet *i) { dimentica(s); [s tile]; if (di_viste(s)) [s _layoutViewBasedRows]; [s setNeedsDisplay:YES]; }
+
 void cocoa_tabelle(void) {
     Class t = [NSTableView class], o = [NSOutlineView class], n = [NSNib class]; void *x;
     SOST(t, @selector(superviewFrameChanged:), t_cambia, cambia_vera);
     SOST(NSClassFromString(@"GSKVOReplacement"), @selector(overrideSetterFor:), kvo_osserva, osserva_vera);
     SOST([NSTextFieldCell class], @selector(cellSize), c_misura, misura_testo);
+    SOST(t, @selector(_trackCellAtColumn:row:withEvent:), t_segue, segue_vera);
+    SOST(t, @selector(_layoutViewBasedRows), t_tutte, tutte_vere); SOST(t, @selector(hitTest:), t_tocca, tocca_vera);
+    SOST(o, @selector(_usesVariableRowHeights), a_varia, varia_vera); SOST(t, @selector(_usesVariableRowHeights), a_varia, x); SOST(o, @selector(_rowHeightForRow:), a_alta, alta_vera); SOST(t, @selector(_rowHeightForRow:), a_alta, x);
+    SOST(t, @selector(_rowsHeight), a_tutta, tutta_vera); SOST(t, @selector(_yOriginForRow:), a_cima, cima_vera); SOST(t, @selector(_rowAtPointUsingVariableHeights:), a_punto, punto_vero);
+    SOST(t, @selector(noteNumberOfRowsChanged), a_righe, righe_vere); SOST(t, @selector(setRowHeight:), a_fila, fila_vera); SOST(t, @selector(noteHeightOfRowsWithIndexesChanged:), a_nota, x);
     Class e = [NSArrayController class]; SOST(e, @selector(setFilterPredicate:), e_filtro, filtro_vero); SOST(e, @selector(setSortDescriptors:), e_ordine, ordine_vero); SOST(e, @selector(rearrangeObjects), e_rifai, rifai_vero);
     SOST([NSIndexSet class], @selector(initWithIndex:), i_nuovo, indice_vero);
     SOST(n, @selector(initWithCoder:), nib_leggi, nib_vero); SOST(t, @selector(initWithCoder:), tab_leggi, tab_vera); SOST(t, @selector(makeViewWithIdentifier:owner:), tab_crea, x);

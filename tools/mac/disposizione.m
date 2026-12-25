@@ -81,6 +81,7 @@ static struct cosa *cose; static int ncose, capcose, *tabella, captab, nvar;
 static struct riga *righe; static int nrighe, caprighe;
 
 static BOOL ferma(NSView *v) {
+    if ([[v superview] isKindOfClass:[NSTableRowView class]]) return YES;   // il posto di una cella lo decide la tabella
     NSView *p = [v superview];
     return !p || [v translatesAutoresizingMaskIntoConstraints] || [p isKindOfClass:[NSSplitView class]] || [p isKindOfClass:[NSClipView class]] || [p isKindOfClass:[NSTabView class]] || [p isKindOfClass:[NSStackView class]] || [p isKindOfClass:[NSScrollView class]] || [[v window] contentView] == v;
 }
