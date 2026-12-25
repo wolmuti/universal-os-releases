@@ -190,6 +190,32 @@ pub fn free_order(p: u64, order: usize) {
     without_interrupts(|| BUDDY.lock().free(p, order));
 }
 
+/// Un blocco contiguo grande (multiplo di 8 MiB) sotto i 4 GiB, che non si restituisce piu'.
+pub fn alloc_low(bytes: u64) -> Option<u64> {
+    let block = PAGE << MAX_ORDER;
+    let n = bytes.div_ceil(block) as usize;
+    let mut l = alloc::vec::Vec::with_capacity(512);
+    without_interrupts(|| {
+        let mut b = BUDDY.lock();
+        let mut p = b.lists[MAX_ORDER];
+        while p != NIL && l.len() < 512 {
+            if p + block <= 1 << 32 {
+                l.push(p);
+            }
+            p = b.link(p).next;
+        }
+        l.sort_unstable();
+        // I piu' alti: la memoria bassa serve anche ad altri.
+        let i = (n - 1..l.len()).rev().find(|&i| l[i] - l[i + 1 - n] == block * (n as u64 - 1))?;
+        let first = l[i + 1 - n];
+        for k in 0..n as u64 {
+            b.unlink(first + k * block, MAX_ORDER);
+        }
+        FREE_PAGES.fetch_sub((n as u64) << MAX_ORDER, Ordering::Relaxed);
+        Some(first)
+    })
+}
+
 /// Una pagina non azzerata, con un riferimento.
 pub fn alloc_frame() -> Option<u64> {
     alloc_order(0)

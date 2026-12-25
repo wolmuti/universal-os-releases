@@ -38,6 +38,7 @@ mod ponte;
 mod finestre;
 mod ntfs;
 mod nvme;
+mod schede;
 mod scsi;
 mod seccomp;
 mod virtio;
@@ -243,7 +244,8 @@ extern "C" fn kmain() -> ! {
         Some(n) => boot!(true, "Suono: scheda {}", "Sound: {} card", n),
         None => boot!(false, "Suono: nessuna scheda riconosciuta (HD Audio, AC97, Ensoniq)", "Sound: no known card (HD Audio, AC97, Ensoniq)"),
     }
-    for (ok, line) in net::init() {
+    // Per le prove, o se un nostro driver fa i capricci: tutte le schede di rete ai driver di Linux.
+    for (ok, line) in net::init(cmdline.split_whitespace().any(|w| w == "retelinux")) {
         status(ok, format_args!("{}", line));
     }
     let slot = cmdline.split_whitespace().find_map(|w| w.strip_prefix("slot=")).and_then(|v| v.chars().next());
@@ -283,6 +285,8 @@ extern "C" fn kmain() -> ! {
         smp::own_timer();
     }
     boot!(true, "Interrupt attivi: timer {} a {} Hz", "Interrupts on: {} timer at {} Hz", if pit { "PIT" } else { "APIC" }, interrupts::TIMER_HZ);
+
+    schede::start();
 
     let (bl_name, bl_ver) = BOOTLOADER
         .response()

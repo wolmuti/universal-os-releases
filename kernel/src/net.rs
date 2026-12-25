@@ -103,13 +103,17 @@ pub fn offer(nic: Nic) {
 
 /// Cerca le schede di rete supportate e avvia lo stack con quella che ha il cavo collegato.
 /// Restituisce le righe di stato.
-pub fn init() -> Vec<(bool, String)> {
+pub fn init(linux: bool) -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let mut all: Vec<Nic> = Vec::new();
     for d in pci::scan().iter().filter(|d| d.class == 0x02 && !cfg!(feature = "hvprova")) {
+        if linux && crate::schede::claim(d) {
+            continue;
+        }
         match (nic::supported(d), if nic::supported(d).is_some() { nic::init(d) } else { None }) {
             (_, Some(n)) => all.push(n),
             (Some(name), None) => out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}"))),
+            (None, _) if crate::schede::claim(d) => out.push((true, crate::tf!("Rete: scheda {:04x}:{:04x} affidata ai driver di Linux", "Network: card {:04x}:{:04x} handed to the Linux drivers", d.vendor, d.device))),
             (None, _) if d.subclass == 0x80 => out.push((false, crate::tf!("Rete: Wi-Fi {:04x}:{:04x} senza driver", "Network: Wi-Fi {:04x}:{:04x} without a driver", d.vendor, d.device))),
             (None, _) => out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata", "Network: card {:04x}:{:04x} not supported", d.vendor, d.device))),
         }

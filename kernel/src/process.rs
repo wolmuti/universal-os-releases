@@ -401,6 +401,7 @@ fn run_timers() {
     if now < NEXT_TIMER.load(Ordering::Relaxed) {
         return;
     }
+    crate::schede::wake();
     let q = TIMERS.g();
     while let Some(&(d, slot, seq)) = q.first() {
         if d > now {
@@ -686,6 +687,10 @@ pub fn relax() {
 /// Chiamato dagli interrupt di tastiera e mouse.
 pub fn input_event() {
     MAIN_WAKE.store(true, Ordering::Release);
+    NEXT_TIMER.fetch_min(1, Ordering::AcqRel);
+}
+/// C'e' qualcosa da guardare subito tra le attese a tempo.
+pub fn due_now() {
     NEXT_TIMER.fetch_min(1, Ordering::AcqRel);
 }
 /// Il ciclo principale (thread 0) deve ripartire subito.
@@ -1090,6 +1095,15 @@ extern "C" fn trap_rust(regs: &mut Regs) {
     if v == smp::V_SPURIOUS as u64 {
         return;
     }
+    if (crate::schede::V_FIRST as u64..crate::schede::V_FIRST as u64 + 8).contains(&v) {
+        crate::schede::irq(v);
+        smp::eoi();
+        if user {
+            smp::lock();
+            exit_to_user(regs);
+        }
+        return;
+    }
     if v == smp::V_HOST as u64 {
         smp::eoi();
         return;
@@ -1160,7 +1174,7 @@ extern "C" fn trap_rust(regs: &mut Regs) {
                 exit_group(9);
             }
             let (s, code) = match r {
-                Fault::Bus => (7, 2),
+                Fault::Bus => { crate::serial_log(format_args!("DBG bus {addr:x} rip {:x} {:?}", regs.rip, m2(addr))); (7, 2) }
                 Fault::Access => (11, 2),
                 _ => (11, 1),
             };
@@ -1331,3 +1345,4 @@ pub extern "C" fn syscall_entry() {
 }
 
 pub type WeakProc = Weak<Process>;
+fn m2(a: u64) -> alloc::string::String { proc().mm.as_ref().and_then(|m| m.g().find(a).map(|(s, v)| alloc::format!("{s:x}-{:x} prot {} sh {} off {:?} kind {}", v.end, v.prot, v.shared, v.node.as_ref().map(|n| n.1), v.node.as_ref().is_some_and(|n| matches!(n.0.i.g().kind, crate::fs::Kind::Dev(_)))))).unwrap_or_default() }

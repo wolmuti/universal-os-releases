@@ -1346,6 +1346,8 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Fb | Dev::Fuse | Dev::Input(_)) if !crate::android::allowed() => return Err(EACCES),
             Kind::Dev(Dev::Fuse) => Some(FileKind::Fuse(Arc::new(crate::android::Fuse::new()))),
             Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
+            Kind::Dev(Dev::Scheda) => crate::schede::open().map(|_| Some(FileKind::Scheda))?,
+            Kind::Dev(Dev::Rete) => crate::schede::open().map(|_| Some(FileKind::Rete))?,
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
             Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
@@ -2089,6 +2091,7 @@ fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
         FileKind::PtyS(p) => p.ioctl(cmd, a, false),
         FileKind::Binder(p) => p.ioctl(cmd, a, f.nonblock()),
         FileKind::Input(i) => i.ioctl(cmd, a),
+        FileKind::Scheda => crate::schede::card_ioctl(cmd, a),
         FileKind::Node(n) if matches!(n.i.g().kind, Kind::Dev(Dev::Fb)) => crate::android::fb_ioctl(cmd, a),
         _ if cmd == 0x541B => {
             let n = match &f.kind {
@@ -2356,6 +2359,8 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
             binder = Some(p.clone());
         } else if f.node().is_some_and(|n| matches!(n.i.g().kind, Kind::Dev(Dev::Fb))) {
             node = Some((crate::android::screen().ok_or(ENODEV)?, off));
+        } else if matches!(f.kind, FileKind::Scheda) {
+            node = Some((crate::schede::node(), off));
         }
         let n = match &node {
             Some((n, _)) => n,
@@ -2366,7 +2371,7 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         }
         match &n.i.g().kind {
             Kind::File => {}
-            Kind::Dev(Dev::Zero) => {}
+            Kind::Dev(Dev::Zero | Dev::Scheda) => {}
             _ => return Err(ENODEV),
         }
         if shared && prot & PROT_WRITE != 0 {

@@ -91,6 +91,8 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Audio => "/dev/audio-osu".into(),
         FileKind::Bpf(_) => "anon_inode:bpf-map".into(),
         FileKind::Fuse(_) => "/dev/fuse".into(),
+        FileKind::Scheda => "/dev/osu-scheda".into(),
+        FileKind::Rete => "/dev/osu-rete".into(),
         FileKind::Input(_) => "/dev/input/event".into(),
         FileKind::Console | FileKind::Domanda(_) => "/dev/console".into(),
     }

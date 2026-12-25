@@ -23,17 +23,39 @@ pub fn read32(d: &Device, off: u8) -> u32 {
 }
 
 fn raw_read(bus: u8, dev: u8, func: u8, off: u8) -> u32 {
-    unsafe {
-        Port::<u32>::new(0xCF8).write(addr(bus, dev, func, off));
-        Port::<u32>::new(0xCFC).read()
-    }
+    at(addr(bus, dev, func, off), || unsafe { Port::<u32>::new(0xCFC).read() })
+}
+
+/// L'indirizzo e il dato sono due porte: nessuno deve infilarsi in mezzo.
+fn at<R>(a: u32, f: impl FnOnce() -> R) -> R {
+    static ONE: spin::Mutex<()> = spin::Mutex::new(());
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        let _g = ONE.lock();
+        unsafe { Port::<u32>::new(0xCF8).write(a) };
+        f()
+    })
 }
 
 pub fn write32(d: &Device, off: u8, v: u32) {
-    unsafe {
-        Port::<u32>::new(0xCF8).write(addr(d.bus, d.dev, d.func, off));
-        Port::<u32>::new(0xCFC).write(v);
-    }
+    write(d, off, 4, v);
+}
+
+/// Legge 1, 2 o 4 byte.
+pub fn read(d: &Device, off: u8, n: usize) -> u32 {
+    let v = read32(d, off & 0xFC) >> ((off as u32 & 3) * 8);
+    if n == 4 { v } else { v & ((1 << (n * 8)) - 1) }
+}
+
+/// Scrive proprio 1, 2 o 4 byte: alcuni bit vicini si azzerano scrivendoci sopra.
+pub fn write(d: &Device, off: u8, n: usize, v: u32) {
+    let p = 0xCFC + (off as u16 & 3);
+    at(addr(d.bus, d.dev, d.func, off), || unsafe {
+        match n {
+            1 => Port::<u8>::new(p).write(v as u8),
+            2 => Port::<u16>::new(p).write(v as u16),
+            _ => Port::<u32>::new(0xCFC).write(v),
+        }
+    })
 }
 
 /// Indirizzo fisico di un BAR di memoria (32 o 64 bit).

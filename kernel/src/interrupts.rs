@@ -122,6 +122,7 @@ pub fn ticking() -> bool {
 pub fn own_tick() {
     TICKS.fetch_add(1, Ordering::Relaxed);
     crate::time::check();
+    crate::schede::tick();
     // Senza PIC nemmeno la tastiera avvisa: si guarda se ha qualcosa da dire.
     for _ in 0..8 {
         let st: u8 = unsafe { Port::new(0x64).read() };
@@ -144,6 +145,7 @@ pub fn irq(v: u8) {
         0 => {
             TICKS.fetch_add(1, Ordering::Relaxed);
             crate::time::check();
+            crate::schede::tick();
         }
         1 => {
             let sc: u8 = unsafe { Port::new(0x60).read() };

@@ -83,6 +83,8 @@ pub enum FileKind {
     Input(Arc<crate::android::Input>),
     Fuse(Arc<crate::android::Fuse>),
     Bpf(Arc<crate::bpf::Map>),
+    Scheda,
+    Rete,
 }
 
 pub struct File {
@@ -229,7 +231,9 @@ impl File {
                 }
                 Ok(k)
             }
+            FileKind::Scheda => crate::schede::card_read(a, n, at, nb),
             _ if at.is_some() => Err(ESPIPE),
+            FileKind::Rete => crate::schede::net_read(a, n, nb),
             FileKind::PipeR(p) => p.read(a, n, nb),
             FileKind::Unix(u) => crate::socket::recv_simple(u, a, n, nb),
             FileKind::Inet(s) => s.recv(a, n, nb, NO_DEADLINE, false).map(|r| r.0),
@@ -369,7 +373,9 @@ impl File {
                 *r.g() = Some(crate::guardia::free_question(&String::from_utf8_lossy(&mm::read_vec(a, n.min(4000))?))?);
                 Ok(n)
             }
+            FileKind::Scheda => crate::schede::card_write(a, n, at),
             _ if at.is_some() => Err(ESPIPE),
+            FileKind::Rete => crate::schede::net_write(a, n),
             FileKind::PipeW(p) => p.write(a, n, nb),
             FileKind::Unix(u) => crate::socket::send_simple(u, a, n, nb),
             FileKind::Inet(s) => s.send(a, n, None, nb, NO_DEADLINE),
@@ -467,6 +473,8 @@ impl File {
             FileKind::Binder(p) => p.poll(w),
             FileKind::Input(i) => i.poll(w),
             FileKind::Fuse(x) => x.poll(w),
+            FileKind::Scheda => crate::schede::card_poll(w),
+            FileKind::Rete => crate::schede::net_poll(w),
             FileKind::Inotify => 0,
             FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
             FileKind::PidFd(p) => {
@@ -488,6 +496,8 @@ impl File {
             FileKind::Event(x) => e(&x.q),
             FileKind::Timer(t) => e(&t.q),
             FileKind::Input(i) => e(&i.q),
+            FileKind::Scheda => crate::schede::card_events(),
+            FileKind::Rete => crate::schede::net_events(),
             FileKind::PtyM(p) | FileKind::PtyS(p) => e(&p.q),
             _ => crate::process::SWITCHES.load(Ordering::Relaxed),
         }

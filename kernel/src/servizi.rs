@@ -65,6 +65,10 @@ pub fn tick() {
     match job {
         Some(j) => run(j),
         None => {
+            if crate::schede::SAVE.swap(false, Ordering::AcqRel) {
+                let _ = settings::save();
+            }
+            crate::schede::poll();
             let now = interrupts::uptime_ms();
             if now > NEXT_CLOCK.load(Ordering::Relaxed) && net::configured() && !SETTINGS.lock().clock_server.is_empty() {
                 // Se il server non risponde si riprova piu' tardi, in silenzio.

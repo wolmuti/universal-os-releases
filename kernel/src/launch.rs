@@ -18,6 +18,7 @@ static ENDED: Bkl<BTreeMap<u32, i32>> = Bkl::new(BTreeMap::new());
 static WATCHED: Bkl<Vec<u32>> = Bkl::new(Vec::new());
 
 pub fn process_ended(pid: u32, code: i32) {
+    crate::schede::ended(pid);
     if let Some(i) = WATCHED.g().iter().position(|p| *p == pid) {
         WATCHED.g().remove(i);
         ENDED.g().insert(pid, code);
