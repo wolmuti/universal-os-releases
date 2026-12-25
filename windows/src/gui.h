@@ -99,6 +99,12 @@ enum { E_MOTION = 1, E_BUTTON, E_WHEEL, E_KEY, E_FOCUS, E_CONFIG, E_CLOSE, E_STA
 enum { UF_NOFRAME = 1, UF_MENU = 2, UF_NOSIZE = 4, UF_NOMIN = 8, UF_NOMAX = 16, UF_TOPMOST = 32, UF_DIALOG = 64, UF_NOACT = 128 };
 #define FR_T 30 // barra del titolo disegnata dal desktop
 #define FR_B 1
+#define MDI_T 24 // titolo e bordo dei documenti dentro la finestra
+#define MDI_B 4
+int mdi_bottone(Wnd *w, int x, int y); // HTCLOSE, HTMAXBUTTON o 0
+void mdi_bottoni(Wnd *w); // li disegna
+void mdi_trascina(Wnd *w, int ht);
+HWND mdi_ingrandita(Wnd *cornice); // il documento ingrandito, se c'e'
 int osu_en(void); // 1 se la lingua scelta nel sistema e' l'inglese
 #define T_(it, en) (osu_en() ? L##en : L##it)
 RECT osu_work(void); void txt(HDC h, int x, int y, const WCHAR *s);

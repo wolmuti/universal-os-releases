@@ -11,9 +11,29 @@ LPVOID WINAPI CoTaskMemAlloc(SIZE_T);
 typedef struct { HWND act; HMENU wm; UINT first, next; } Mdi;
 void reg_sys(const WCHAR *n, WNDPROC p, int st, int cb, int cur); // user.c
 static int figlio(HWND h) { return h && GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_MDICHILD; }
+int mdi_bottone(Wnd *w, int x, int y) { int i = w->r.right - w->r.left - 6 - x; if (i < 0 || y < MDI_B || y >= MDI_T) return 0; i /= 22; return i == 0 ? HTCLOSE : i == 1 && w->st & WS_MAXIMIZEBOX ? HTMAXBUTTON : 0; }
+static void segno(HDC h, int k, int x, int y) { // 0 chiudi, 1 ingrandisci, 2 ripristina; quadrato di 9
+    HPEN p = CreatePen(PS_SOLID, 1, 0x5A4A3A), o = SelectObject(h, p); HBRUSH b = SelectObject(h, GetStockObject(NULL_BRUSH));
+    if (!k) { MoveToEx(h, x, y, 0); LineTo(h, x + 9, y + 9); MoveToEx(h, x + 1, y, 0); LineTo(h, x + 9, y + 8); MoveToEx(h, x + 8, y, 0); LineTo(h, x - 1, y + 9); MoveToEx(h, x + 7, y, 0); LineTo(h, x - 1, y + 8); }
+    else if (k == 1) Rectangle(h, x, y, x + 9, y + 9); else { Rectangle(h, x, y + 2, x + 7, y + 9); MoveToEx(h, x + 2, y + 2, 0); LineTo(h, x + 2, y); LineTo(h, x + 8, y); LineTo(h, x + 8, y + 6); LineTo(h, x + 6, y + 6); }
+    SelectObject(h, b); DeleteObject(SelectObject(h, o));
+}
+void mdi_bottoni(Wnd *w) { HDC h = GetWindowDC(w->h); int W = w->r.right - w->r.left; if (w->st & WS_CHILD) { segno(h, 0, W - 6 - 15, 8); if (w->st & WS_MAXIMIZEBOX) segno(h, 1, W - 6 - 37, 8); } else { RECT o; nc_size(w->st, w->ex & ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE), 0, 1, &o); segno(h, 0, W - 4 - 16, o.top + 8); segno(h, 2, W - 4 - 40, o.top + 8); } ReleaseDC(w->h, h); }
+HWND mdi_ingrandita(Wnd *f) { for (Wnd *k = f->kid; k; k = k->next) if (k->c && !wcscmp(k->c->name, L"MDIClient")) { HWND a = (HWND)SendMessageW(k->h, WM_MDIGETACTIVE, 0, 0); return a && IsZoomed(a) ? a : 0; } return 0; }
+void mdi_trascina(Wnd *w, int ht) { // sposta o ridimensiona un documento seguendo il mouse
+    HWND h = w->h; RECT r0 = w->r; POINT p0, p; GetCursorPos(&p0); MSG m; SendMessageW(h, WM_ENTERSIZEMOVE, 0, 0); SetCapture(h);
+    while (GetCapture() == h && GetMessageW(&m, 0, 0, 0)) {
+        if (m.message == WM_LBUTTONUP || (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE)) break; if (m.message != WM_MOUSEMOVE) { TranslateMessage(&m); DispatchMessageW(&m); if (!IsWindow(h)) return; continue; }
+        GetCursorPos(&p); int dx = p.x - p0.x, dy = p.y - p0.y; RECT r = r0; if (ht == HTCAPTION) { OffsetRect(&r, dx, dy); if (r.top < 0) OffsetRect(&r, 0, -r.top); }
+        if (ht == HTLEFT || ht == HTTOPLEFT || ht == HTBOTTOMLEFT) r.left = MINI(r.left + dx, r.right - 120); if (ht == HTRIGHT || ht == HTTOPRIGHT || ht == HTBOTTOMRIGHT) r.right = MAXI(r.right + dx, r.left + 120);
+        if (ht == HTTOP || ht == HTTOPLEFT || ht == HTTOPRIGHT) r.top = MINI(MAXI(0, r.top + dy), r.bottom - 60); if (ht == HTBOTTOM || ht == HTBOTTOMLEFT || ht == HTBOTTOMRIGHT) r.bottom = MAXI(r.bottom + dy, r.top + 60);
+        SetWindowPos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); UpdateWindow(h);
+    }
+    if (GetCapture() == h) ReleaseCapture(); SendMessageW(h, WM_EXITSIZEMOVE, 0, 0);
+}
 static void titolo(HWND cl) { // "Programma - [Documento]" quando il documento e' ingrandito
     HWND f = GetParent(cl); Wnd *w = wget(f), *c = wget(cl); if (!w || !c) return; Mdi *m = c->data; WCHAR b[600], t[300]; const WCHAR *base = GetPropW(f, L"osu.mdi"); if (!base) return;
-    if (m->act && IsZoomed(m->act) && GetWindowTextW(m->act, t, 300)) sfW(b, 600, L"%s - [%s]", base, t); else lstrcpynW(b, base, 600); DefWindowProcW(f, WM_SETTEXT, 0, (LPARAM)b);
+    if (m->act && IsZoomed(m->act) && GetWindowTextW(m->act, t, 300)) sfW(b, 600, L"%s - [%s]", base, t); else lstrcpynW(b, base, 600); DefWindowProcW(f, WM_SETTEXT, 0, (LPARAM)b); if (w->menu) DrawMenuBar(f);
 }
 static void attiva(HWND cl, HWND n) {
     Wnd *c = wget(cl); if (!c) return; Mdi *m = c->data; HWND o = m->act; if (o == n) { if (n && GetFocus() != n && !IsChild(n, GetFocus())) SetFocus(n); return; }
@@ -46,7 +66,7 @@ static LRESULT CALLBACK mdiclient(HWND h, UINT m, WPARAM a, LPARAM l) {
     case WM_MDITILE: case WM_MDICASCADE: disponi(h, m, a); titolo(h); return TRUE; case WM_MDIICONARRANGE: return 0;
     case WM_MDISETMENU: { HWND f = GetParent(h); HMENU o = GetMenu(f); if (a) SetMenu(f, (HMENU)a); if (l) d->wm = (HMENU)l; return (LRESULT)o; } case WM_MDIREFRESHMENU: return (LRESULT)GetMenu(GetParent(h));
     case WM_SETFOCUS: if (d->act) SetFocus(d->act); return 0;
-    case WM_SIZE: if (d->act && IsZoomed(d->act)) { RECT r; GetClientRect(h, &r); SetWindowPos(d->act, 0, -1, -22, r.right + 2, r.bottom + 23, SWP_NOZORDER | SWP_NOACTIVATE); } return 0;
+    case WM_SIZE: if (d->act && IsZoomed(d->act)) { RECT r; GetClientRect(h, &r); SetWindowPos(d->act, 0, -MDI_B, -MDI_T, r.right + 2 * MDI_B, r.bottom + MDI_T + MDI_B, SWP_NOZORDER | SWP_NOACTIVATE); } return 0;
     case WM_PARENTNOTIFY: if (LOWORD(a) == WM_LBUTTONDOWN || LOWORD(a) == WM_RBUTTONDOWN) { POINT p = { (short)LOWORD(l), (short)HIWORD(l) }; HWND k = ChildWindowFromPointEx(h, p, CWP_SKIPINVISIBLE); if (figlio(k)) attiva(h, k); } return 0;
     }
     return DefWindowProcW(h, m, a, l);
