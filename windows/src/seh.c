@@ -77,7 +77,7 @@ void __attribute__((used)) osu_exc(Saved *s) {
     volatile u64 mark[3] = { 0x4F53554D41524B31, 0x9E3779B97F4A7C15, P(&c) }; (void)mark; // riconosciuto da trap_ctx
     osu_dispatch(&r, &c);
 }
-void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; RtlCaptureContext(&c); osu_dispatch(r, &c); }
+void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
 PRUNTIME_FUNCTION WINAPI RtlLookupFunctionEntry(DWORD64 pc, PDWORD64 base, PUNWIND_HISTORY_TABLE h) {
     Mod *m = mod_of((void *)pc); u8 *b = m ? m->base : pc >= P(g_self) && pc < P(g_self) + nth(g_self)->OptionalHeader.SizeOfImage ? g_self : 0; if (!b) return 0; *base = P(b);
     IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[3]; RUNTIME_FUNCTION *f = (void *)(b + d.VirtualAddress); int lo = 0, hi = d.VirtualAddress ? (int)(d.Size / sizeof *f) - 1 : -1; u32 rva = (u32)(pc - P(b));
@@ -173,7 +173,7 @@ static Reg *head(void) { return *(Reg **)teb(); }
 void __attribute__((used)) osu_exc(Saved *s0) { // il puntatore sta in 4(%esp) gia' al suo posto
     Saved *s = s0; EXCEPTION_RECORD r; CONTEXT c; memset(&c, 0, sizeof c); fill(s, &r); c.ContextFlags = CONTEXT_FULL; c.Edi = s->di; c.Esi = s->si; c.Ebp = s->bp; c.Ebx = s->bx; c.Edx = s->dx; c.Eax = s->ax; c.Ecx = s->cx; c.Esp = s->sp; c.Eip = s->ip; c.EFlags = s->fl; c.SegCs = 0x23; c.SegSs = 0x2B; osu_dispatch(&r, &c);
 }
-void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; RtlCaptureContext(&c); osu_dispatch(r, &c); }
+void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c) {
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
     if (vectored(r, c)) osu_restore(c); u32 lo = (u32)*(void **)(teb() + 8), hi = (u32)*(void **)(teb() + 4);

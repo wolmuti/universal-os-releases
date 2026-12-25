@@ -201,7 +201,7 @@ LPVOID WINAPI VirtualAllocEx(HANDLE h, LPVOID a, SIZE_T n, DWORD t, DWORD p) { r
 BOOL WINAPI VirtualFreeEx(HANDLE h, LPVOID a, SIZE_T n, DWORD t) { return h == GetCurrentProcess() ? VirtualFree(a, n, t) : 0; }
 BOOL WINAPI VirtualProtect(LPVOID a, SIZE_T n, DWORD p, PDWORD old) {
     u8 *s = (u8 *)((uintptr_t)a & ~(uintptr_t)(PAGE - 1)), *e = (u8 *)(((uintptr_t)a + n + PAGE - 1) & ~(uintptr_t)(PAGE - 1));
-    MEMORY_BASIC_INFORMATION mi; VirtualQuery(a, &mi, sizeof mi); if (old) *old = mi.Protect ? mi.Protect : PAGE_READWRITE;
+    MEMORY_BASIC_INFORMATION mi; VirtualQuery(a, &mi, sizeof mi); if (old) *old = mi.Protect > 1 || mi.State == MEM_RESERVE ? mi.Protect : PAGE_EXECUTE_READWRITE;
     i64 r = sys3(S_MPROTECT, P(s), e - s, kprot(p)); if (r < 0) FAIL(ERROR_INVALID_ADDRESS, FALSE);
     lock(&vl); VReg *v = vfind(a); if (v) for (u8 *q = s; q < e && q < v->base + v->size; q += PAGE) v->state[(q - v->base) / PAGE] = (u8)p; unlock(&vl);
     return TRUE;

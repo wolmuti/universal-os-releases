@@ -5,7 +5,9 @@ typedef long double ld;
 
 
 // ---------------- caratteri ----------------
-u16 osu_ct[257]; u16 *_pctype = osu_ct + 1, *_pwctype = osu_ct + 1; u8 _mbctype[257]; int __mb_cur_max = 1;
+u16 _ctype[257]; // il nome che esporta anche msvcrt
+#define osu_ct _ctype
+ u16 *_pctype = osu_ct + 1, *_pwctype = osu_ct + 1; u8 _mbctype[257]; int __mb_cur_max = 1;
 static void ctinit(void) { if (osu_ct[1 + 'A']) return; for (int i = 0; i < 256; i++) { char c = i; WCHAR w; MultiByteToWideChar(1252, 0, &c, 1, &w, 1); osu_ct[i + 1] = i < 128 ? ctypeW(w) & 0x1FF : 0; } }
 u16 *__pctype_func(void) { ctinit(); return _pctype; } u16 **__p__pctype(void) { ctinit(); return &_pctype; } u16 **__p__pwctype(void) { ctinit(); return &_pctype; } u16 *__pwctype_func(void) { ctinit(); return _pctype; } u8 *__p__mbctype(void) { return _mbctype; } int ___mb_cur_max_func(void) { return 1; } int *__p___mb_cur_max(void) { return &__mb_cur_max; } int ___mb_cur_max_l_func(void *l) { return 1; } u32 ___lc_codepage_func(void) { return 1252; } u32 ___lc_collate_cp_func(void) { return 1252; } static WCHAR *lcnames[6]; WCHAR **___lc_locale_name_func(void) { return lcnames; } u32 *___lc_handle_func(void) { static u32 z[6]; return z; }
 static int ct(int c, int m) { ctinit(); return c >= -1 && c < 256 ? osu_ct[c + 1] & m : 0; }

@@ -7,7 +7,7 @@ static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWOR
 static int g_missing;
 
 // Librerie di sistema che questo file realizza da solo.
-static const char *const builtin = " kernel32 kernelbase ntdll user32 gdi32 gdi32full advapi32 sechost shell32 shlwapi shcore comctl32 comdlg32 msvcrt ucrtbase crtdll msvcrt20 msvcrt40 ole32 oleaut32 combase rpcrt4 ws2_32 wsock32 mswsock winmm version psapi imm32 uxtheme dwmapi msimg32 setupapi userenv bcrypt crypt32 cryptbase iphlpapi wtsapi32 powrprof winspool.drv secur32 dbghelp imagehlp netapi32 mpr normaliz bcryptprimitives usp10 oledlg propsys hid cfgmgr32 ncrypt cryptprimitives vcruntime140 msvcr100 msvcr110 msvcr120 msvcr90 msvcr80 msvcr71 msvcr70 wintrust sensapi wininet msimg32 netapi32 wtsapi32 ";
+static const char *const builtin = " kernel32 kernelbase ntdll user32 gdi32 gdi32full advapi32 sechost shell32 shlwapi shcore comctl32 comdlg32 msvcrt ucrtbase crtdll msvcrt20 msvcrt40 ole32 oleaut32 combase rpcrt4 ws2_32 wsock32 mswsock winmm version psapi imm32 uxtheme dwmapi msimg32 setupapi userenv bcrypt crypt32 cryptbase iphlpapi wtsapi32 powrprof winspool.drv secur32 dbghelp imagehlp netapi32 mpr normaliz bcryptprimitives usp10 oledlg propsys hid cfgmgr32 ncrypt cryptprimitives vcruntime140 msvcr100 msvcr110 msvcr120 msvcr90 msvcr80 msvcr71 msvcr70 wintrust sensapi wininet msimg32 netapi32 wtsapi32 gdiplus msacm32 msvfw32 avifil32 opengl32 winhttp oleacc urlmon shfolder msi windowscodecs ";
 static int is_builtin(const WCHAR *n) {
     char b[80]; int i = 0; b[i++] = ' ';
     for (; n[i - 1] && i < 70; i++) b[i] = (char)lowW(n[i - 1]);
@@ -26,7 +26,8 @@ static const struct { const char *dll; u16 ord; const char *name; } ords[] = {
     { "ws2_32", 1, "accept" }, { "ws2_32", 2, "bind" }, { "ws2_32", 3, "closesocket" }, { "ws2_32", 4, "connect" }, { "ws2_32", 5, "getpeername" }, { "ws2_32", 6, "getsockname" }, { "ws2_32", 7, "getsockopt" }, { "ws2_32", 8, "htonl" }, { "ws2_32", 9, "htons" }, { "ws2_32", 10, "ioctlsocket" }, { "ws2_32", 11, "inet_addr" }, { "ws2_32", 12, "inet_ntoa" }, { "ws2_32", 13, "listen" }, { "ws2_32", 14, "ntohl" }, { "ws2_32", 15, "ntohs" }, { "ws2_32", 16, "recv" }, { "ws2_32", 17, "recvfrom" }, { "ws2_32", 18, "select" }, { "ws2_32", 19, "send" }, { "ws2_32", 20, "sendto" }, { "ws2_32", 21, "setsockopt" }, { "ws2_32", 22, "shutdown" }, { "ws2_32", 23, "socket" }, { "ws2_32", 51, "gethostbyaddr" }, { "ws2_32", 52, "gethostbyname" }, { "ws2_32", 53, "getprotobyname" }, { "ws2_32", 55, "getservbyname" }, { "ws2_32", 56, "getservbyport" }, { "ws2_32", 57, "gethostname" }, { "ws2_32", 101, "WSAAsyncSelect" }, { "ws2_32", 111, "WSAGetLastError" }, { "ws2_32", 112, "WSASetLastError" }, { "ws2_32", 115, "WSAStartup" }, { "ws2_32", 116, "WSACleanup" }, { "ws2_32", 151, "__WSAFDIsSet" },
     { "comctl32", 17, "InitCommonControls" }, { "comctl32", 410, "SetWindowSubclass" }, { "comctl32", 411, "GetWindowSubclass" }, { "comctl32", 412, "RemoveWindowSubclass" }, { "comctl32", 413, "DefSubclassProc" }, { "comctl32", 6, "CreateStatusWindowA" }, { "comctl32", 380, "LoadIconMetric" },
     { "oleaut32", 2, "SysAllocString" }, { "oleaut32", 3, "SysReAllocString" }, { "oleaut32", 4, "SysAllocStringLen" }, { "oleaut32", 6, "SysFreeString" }, { "oleaut32", 7, "SysStringLen" }, { "oleaut32", 8, "VariantInit" }, { "oleaut32", 9, "VariantClear" }, { "oleaut32", 10, "VariantCopy" }, { "oleaut32", 15, "SafeArrayCreate" }, { "oleaut32", 16, "SafeArrayDestroy" }, { "oleaut32", 17, "SafeArrayGetDim" }, { "oleaut32", 18, "SafeArrayGetElemsize" }, { "oleaut32", 19, "SafeArrayGetUBound" }, { "oleaut32", 20, "SafeArrayGetLBound" }, { "oleaut32", 21, "SafeArrayLock" }, { "oleaut32", 22, "SafeArrayUnlock" }, { "oleaut32", 23, "SafeArrayAccessData" }, { "oleaut32", 24, "SafeArrayUnaccessData" }, { "oleaut32", 411, "SafeArrayCreateVector" }, { "oleaut32", 149, "SysStringByteLen" }, { "oleaut32", 150, "SysAllocStringByteLen" },
-    { "shell32", 680, "IsUserAnAdmin" }, { "shell32", 155, "ILFree" }, { "shell32", 165, "SHCreateDirectory" }, { "comctl32", 381, "LoadIconWithScaleDown" },
+    { "shell32", 680, "IsUserAnAdmin" }, { "shell32", 155, "ILFree" }, { "shell32", 16, "ILFindLastID" }, { "shell32", 17, "ILRemoveLastID" }, { "shell32", 18, "ILClone" }, { "shell32", 19, "ILCloneFirst" }, { "shell32", 21, "ILIsEqual" }, { "shell32", 23, "ILIsParent" }, { "shell32", 24, "ILFindChild" }, { "shell32", 25, "ILCombine" }, { "shell32", 28, "SHILCreateFromPath" }, { "shell32", 152, "ILGetSize" }, { "shell32", 153, "ILGetNext" }, { "shell32", 154, "ILAppendID" }, { "shell32", 157, "ILCreateFromPathW" }, { "shell32", 189, "ILCreateFromPathA" }, { "shell32", 727, "SHGetImageList" }, { "shell32", 165, "SHCreateDirectory" }, { "comctl32", 381, "LoadIconWithScaleDown" },
+    { "oleaut32", 5, "SysReAllocStringLen" }, { "oleaut32", 11, "VariantCopyInd" }, { "oleaut32", 12, "VariantChangeType" }, { "oleaut32", 25, "SafeArrayGetElement" }, { "oleaut32", 26, "SafeArrayPutElement" }, { "oleaut32", 35, "GetActiveObject" }, { "oleaut32", 40, "SafeArrayRedim" }, { "oleaut32", 114, "VarBstrFromDate" }, { "oleaut32", 147, "VariantChangeTypeEx" }, { "oleaut32", 148, "SafeArrayPtrOfIndex" }, { "oleaut32", 161, "LoadTypeLib" }, { "oleaut32", 162, "LoadRegTypeLib" }, { "oleaut32", 163, "RegisterTypeLib" }, { "oleaut32", 183, "LoadTypeLibEx" }, { "oleaut32", 184, "SystemTimeToVariantTime" }, { "oleaut32", 185, "VariantTimeToSystemTime" }, { "oleaut32", 186, "UnRegisterTypeLib" }, { "oleaut32", 200, "GetErrorInfo" }, { "oleaut32", 201, "SetErrorInfo" }, { "oleaut32", 202, "CreateErrorInfo" }, { "oleaut32", 277, "VarUI4FromStr" }, { "oleaut32", 417, "OleCreatePropertyFrame" }, { "oleaut32", 418, "OleLoadPicture" }, { "oleaut32", 419, "OleCreatePictureIndirect" }, { "oleaut32", 420, "OleCreateFontIndirect" }, { "oleaut32", 421, "OleTranslateColor" }, { "comctl32", 16, "CreateUpDownControl" }, { "oledlg", 8, "OleUIBusyA" }, { "winspool", 203, "osu_nulla4" }, { "ws2_32", 103, "WSAAsyncGetHostByName" }, { "ws2_32", 108, "WSACancelAsyncRequest" }, { "msi", 70, "MsiGetProductInfoW" }, { "msi", 205, "MsiLocateComponentW" }, { "shell32", 190, "ILCreateFromPathW" }, { "shell32", 2, "SHChangeNotifyRegister" }, { "shell32", 4, "SHChangeNotifyDeregister" }, { "shell32", 644, "SHChangeNotification_Lock" }, { "shell32", 645, "SHChangeNotification_Unlock" }, { "shell32", 701, "osu_nulla4" }, { "shlwapi", 2, "ParseURLW" }, { "shlwapi", 12, "SHCreateMemStream" },
 };
 static const char *ordname(const char *dll, int ord) {
     int n = 0; while (dll[n] && dll[n] != '.') n++;
@@ -69,6 +70,21 @@ static void *resolve(Mod *m, const char *dll, const char *name, int ord) {
     }
     return p;
 }
+#ifdef TRACCIA // solo per le prove: scrive ogni funzione chiamata e da dove
+static void trace_log(const char *n, void *from, ULONG_PTR *a) { LOG("%s(%llx,%llx,%llx,%llx) da %p", n, (u64)a[0], (u64)a[1], (u64)a[2], (u64)a[3], from); if (a[0] == 0xEEDFADE && n[0] == 'R') { ULONG_PTR *v = (void *)a[3], *o = (void *)v[1]; char *m = W2A((WCHAR *)o[1]); LOG("  Delphi: %s", m); } }
+static void *traced(const char *n, void *p) {
+    static const char *const no[] = { "EnterCriticalSection", "LeaveCriticalSection", "TlsGetValue", "FlsGetValue", "GetLastError", "SetLastError", "HeapAlloc", "HeapFree", "HeapSize", "MultiByteToWideChar", "WideCharToMultiByte", "EncodePointer", "DecodePointer", "InterlockedDecrement", "InterlockedIncrement", "_acmdln", "_wcmdln", "_iob", "__initenv", "_ctype" }; if (!n || n[0] == '_' && RVA64 == 0 && 0) return p; for (int i = 0; i < LEN(no); i++) if (!strcmp(n, no[i])) return p;
+    if ((u8 *)p < g_self || !uenv("TRACCIA")) return p; extern char dati_[] asm("__data_start__"); if ((char *)p >= dati_) return p;
+    static u8 *z; static int left; if (left < 192) { z = (u8 *)(uintptr_t)sc(S_MMAP, 0, 1 << 20, 7, RVA64 ? 0x22 : 0x62, ~0ull, 0); left = 1 << 20; } u8 *s = z, *q = z; z += 192; left -= 192;
+#define B(...) do { static const u8 c_[] = { __VA_ARGS__ }; memcpy(q, c_, sizeof c_); q += sizeof c_; } while (0)
+#define V(x) do { ULONG_PTR v_ = (ULONG_PTR)(x); memcpy(q, &v_, sizeof v_); q += sizeof v_; } while (0)
+    if (RVA64) { // salva gli argomenti nello spazio del chiamante
+        B(0x48,0x89,0x4C,0x24,8, 0x48,0x89,0x54,0x24,16, 0x4C,0x89,0x44,0x24,24, 0x4C,0x89,0x4C,0x24,32, 0x48,0x8B,0x14,0x24, 0x4C,0x8D,0x44,0x24,8, 0x48,0x83,0xEC,0x68, 0x0F,0x11,0x44,0x24,0x20, 0x0F,0x11,0x4C,0x24,0x30, 0x0F,0x11,0x54,0x24,0x40, 0x0F,0x11,0x5C,0x24,0x50, 0x48,0xB9); V(n); B(0x48,0xB8); V(trace_log);
+        B(0xFF,0xD0, 0x0F,0x10,0x44,0x24,0x20, 0x0F,0x10,0x4C,0x24,0x30, 0x0F,0x10,0x54,0x24,0x40, 0x0F,0x10,0x5C,0x24,0x50, 0x48,0x83,0xC4,0x68, 0x48,0x8B,0x4C,0x24,8, 0x48,0x8B,0x54,0x24,16, 0x4C,0x8B,0x44,0x24,24, 0x4C,0x8B,0x4C,0x24,32, 0x48,0xB8); V(p); B(0xFF,0xE0);
+    } else { B(0x60, 0x8D,0x44,0x24,36, 0x8B,0x54,0x24,32, 0x50,0x52,0x68); V(n); B(0xB8); V(trace_log); B(0xFF,0xD0, 0x83,0xC4,12, 0x61, 0x68); V(p); B(0xC3); }
+    return s;
+}
+#endif
 static int bind(Mod *m, const WCHAR *dir) {
     u8 *b = m->base; IMAGE_NT_HEADERS *h = nth(b); IMAGE_DATA_DIRECTORY d = h->OptionalHeader.DataDirectory[1];
     if (d.VirtualAddress) for (IMAGE_IMPORT_DESCRIPTOR *i = (void *)(b + d.VirtualAddress); i->Name; i++) {
@@ -82,6 +98,9 @@ static int bind(Mod *m, const WCHAR *dir) {
                 if (nm) LOG("manca %s!%s", dn, nm); else LOG("manca %s!#%d", dn, (int)IMAGE_ORDINAL(t->u1.Ordinal));
                 p = (void *)not_there;
             }
+#ifdef TRACCIA
+            if (o && o->builtin) p = traced(nm ? nm : ordname(dn, (int)IMAGE_ORDINAL(t->u1.Ordinal)), p);
+#endif
             a->u1.Function = (ULONG_PTR)p;
         }
     }
@@ -161,7 +180,7 @@ static BOOL call_main(Mod *m, int reason) {
 }
 void tls_thread(int reason) {
     if (reason == DLL_THREAD_ATTACH) for (int i = 0; i < n_tls; i++) tls_block(i);
-    for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited) call_main(m, reason);
+    for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1) call_main(m, reason);
 }
 static int exists(const char *u) { KStat s; return sys2(S_STAT, P(u), P(&s)) >= 0 && (s.mode & 0xF000) == 0x8000; }
 static WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
@@ -218,7 +237,7 @@ HMODULE WINAPI LoadLibraryExW(LPCWSTR n, HANDLE f, DWORD fl) {
     if (!n || !*n) FAIL(ERROR_MOD_NOT_FOUND, 0);
     if (fl & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE)) {
         WCHAR *p = fullpath(n); char *u = upath(p); for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->path, p)) return (HMODULE)m->base;
-        Mod *m = u && exists(u) ? map_image(u, p, 0) : 0; if (m) { m->inited = 1; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
+        Mod *m = u && exists(u) ? map_image(u, p, 0) : 0; if (m) { m->inited = 2; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
     }
     lock(&ml); int miss = g_missing; Mod *m = load(n, 0, 0); int bad = g_missing > miss; unlock(&ml);
     if (bad && !uenv("OSU_FORZA")) LOG("[osu] %S caricata con funzioni mancanti", n);
@@ -256,7 +275,10 @@ DWORD WINAPI GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { retu
 DWORD WINAPI K32GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { return GetModuleFileNameW(h, o, n); }
 FARPROC WINAPI GetProcAddress(HMODULE h, LPCSTR n) {
     Mod *m = by_base(h); if (!m) { if ((u8 *)h == g_self) { static Mod s; s.base = g_self; s.builtin = 1; m = &s; } else FAIL(ERROR_MOD_NOT_FOUND, 0); }
-    void *p = ISRES(n) ? (m->builtin ? 0 : exp_find(m, 0, (int)(ULONG_PTR)n, 0)) : exp_find(m, n, 0, 0);
+    void *p = ISRES(n) ? (m->builtin ? 0 : exp_find(m, 0, (int)(ULONG_PTR)n, 0))   : resolve(m, "", n, 0);
+#ifdef TRACCIA
+    if (uenv("TRACCIA")) LOG("GetProcAddress %s -> %p", ISRES(n) ? "#" : n, p); if (p && m->builtin && !ISRES(n)) p = traced(n, p);
+#endif
     if (!p) SetLastError(ERROR_PROC_NOT_FOUND); return (FARPROC)p;
 }
 BOOL WINAPI K32EnumProcessModules(HANDLE p, HMODULE *h, DWORD cb, LPDWORD need) { DWORD n = 0; for (Mod *m = g_mods; m; m = m->next, n++) if ((n + 1) * sizeof *h <= cb) h[n] = (HMODULE)m->base; *need = n * sizeof *h; return TRUE; }
