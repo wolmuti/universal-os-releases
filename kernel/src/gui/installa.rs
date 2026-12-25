@@ -228,7 +228,12 @@ fn draw_disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i3
         c.round_rect(x, y, maxw, 62, 10, C_TITLE_OFF());
         let label = t("Aggiorna", "Update");
         let bw = big_width(label);
-        paragraph(c, x + 14, y + 12, maxw - bw - 40, &tf!("C'è già Universal OS {}: puoi portarlo alla {} tenendo documenti, impostazioni e utenti.", "Universal OS {} is already here: you can bring it to {} and keep documents, settings and users.", v, install::VERSION));
+        let text = if v == install::VERSION {
+            tf!("C'è già Universal OS {}: puoi rimetterlo a nuovo tenendo documenti, impostazioni e utenti.", "Universal OS {} is already here: you can refresh it and keep documents, settings and users.", v)
+        } else {
+            tf!("C'è già Universal OS {}: puoi portarlo alla {} tenendo documenti, impostazioni e utenti.", "Universal OS {} is already here: you can bring it to {} and keep documents, settings and users.", v, install::VERSION)
+        };
+        paragraph(c, x + 14, y + 12, maxw - bw - 40, &text);
         big_button(c, hits, x + maxw - bw - 12, y + 12, label, Action::Setup(Su::Upgrade), true);
         y += 74;
     }

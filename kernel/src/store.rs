@@ -485,8 +485,13 @@ pub fn tick() {
 /// le sue pagine si possono liberare. La chiama chi scrive, che intanto aspetta.
 pub fn relieve() {
     static LAST: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-    let low = (crate::memory::total_pages() / 8).min(65_536);
+    let low = (crate::memory::total_pages() / 16).min(32_768);
     if crate::memory::free_pages() > low || !fs::ready() || !installed() {
+        return;
+    }
+    // Di solito a riempirla e' la cache dei file, che si butta senza scrivere niente.
+    fs::shrink_cache(low);
+    if crate::memory::free_pages() > low {
         return;
     }
     let st = ST.g();
