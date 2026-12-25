@@ -483,6 +483,8 @@ PIU(NSSavePanel)
 - (void)setAccessoryViewDisclosed:(BOOL)b { } - (void)setShowsTagField:(BOOL)b { } - (void)setIdentifier:(id)s { }
 @end
 PIU(NSTextView)
+- (void)setGrammarCheckingEnabled:(BOOL)b { }
+- (BOOL)isGrammarCheckingEnabled { return NO; }
 - (void)setAutomaticQuoteSubstitutionEnabled:(BOOL)b { } - (void)setAutomaticDashSubstitutionEnabled:(BOOL)b { } - (void)setAutomaticLinkDetectionEnabled:(BOOL)b { } - (void)setAutomaticTextReplacementEnabled:(BOOL)b { } - (void)setAutomaticSpellingCorrectionEnabled:(BOOL)b { }
 - (void)setAutomaticDataDetectionEnabled:(BOOL)b { } - (void)setUsesAdaptiveColorMappingForDarkAppearance:(BOOL)b { } - (void)setUsesFindBar:(BOOL)b { } - (void)setIncrementalSearchingEnabled:(BOOL)b { }
 @end
@@ -613,4 +615,7 @@ PIU(NSBitmapImageRep)
 @end
 PIU(NSSharingService)
 + (NSArray *)sharingServicesForItems:(NSArray *)a { return [NSArray array]; }
+@end
+PIU(NSAnimationContext)
++ (void)runAnimationGroup:(void *)b { [self runAnimationGroup:b completionHandler:NULL]; }
 @end

@@ -4,7 +4,7 @@
 
 @interface NSObject (OSUTabelle)
 - (id)modelLoaderForFileType:(NSString *)t;
-- (void)setObjectValue:(id)v;
+- (void)setObjectValue:(id)v; - (Class)replacement;
 @end
 void m_setAssociated(id, const void *, id, unsigned long); id m_getAssociated(id, const void *);
 // class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia anche a chi lo presta: prima si prova ad aggiungerlo.
@@ -36,7 +36,15 @@ static NSView *tab_crea(NSTableView *s, SEL c, NSString *n, id padrone) {
 static void valore(NSTableView *s, NSView *v, NSInteger col, NSInteger riga) {
     id f = [s dataSource], x = nil; NSTableColumn *t = [[s tableColumns] objectAtIndex:col]; if (![v respondsToSelector:@selector(setObjectValue:)]) return;
     if ([s isKindOfClass:[NSOutlineView class]]) { if (![f respondsToSelector:@selector(outlineView:objectValueForTableColumn:byItem:)]) return; x = [f outlineView:(id)s objectValueForTableColumn:t byItem:[(NSOutlineView *)s itemAtRow:riga]]; }
-    else { if (![f respondsToSelector:@selector(tableView:objectValueForTableColumn:row:)]) return; x = [f tableView:s objectValueForTableColumn:t row:riga]; }
+    else {
+        if ([f respondsToSelector:@selector(tableView:objectValueForTableColumn:row:)]) x = [f tableView:s objectValueForTableColumn:t row:riga];
+        if (!x) {   // tabella legata a un elenco: alla vista va l'elemento intero della riga
+            NSDictionary *l = [s infoForBinding:@"content"]; if (!l) return;
+            NSArray *a = [[l objectForKey:NSObservedObjectKey] valueForKeyPath:[l objectForKey:NSObservedKeyPathKey]];
+            if (![a respondsToSelector:@selector(objectAtIndex:)] || riga < 0 || riga >= (NSInteger)[a count]) return;
+            x = [a objectAtIndex:riga];
+        }
+    }
     [(id)v setObjectValue:x];
 }
 static NSView *(*vista_t)(id, SEL, NSInteger, NSInteger, BOOL), *(*vista_o)(id, SEL, NSInteger, NSInteger, BOOL);
@@ -114,8 +122,69 @@ static BOOL (*raccolto_vero)(id, SEL, NSView *); static BOOL s_raccolto(NSSplitV
 static void (*divisa_vera)(id, SEL);
 static void divisa(NSSplitViewController *s, SEL c) { divisa_vera(s, c); if (![s nibName]) { [[s splitView] setVertical:YES]; [[s splitView] setDividerStyle:NSSplitViewDividerStyleThin]; } }
 
+// NSArrayController di GNUstep: filtro e ordine nuovi non rifacevano l'elenco, e un indice "nessuno" fermava il programma.
+static void (*filtro_vero)(id, SEL, id), (*ordine_vero)(id, SEL, id), (*rifai_vero)(id, SEL); static id (*indice_vero)(id, SEL, NSUInteger);
+static void e_filtro(id s, SEL c, NSPredicate *p) { if (p == [s filterPredicate]) return; filtro_vero(s, c, p); [s rearrangeObjects]; }
+static void e_ordine(id s, SEL c, NSArray *d) { ordine_vero(s, c, d); [s rearrangeObjects]; }
+static void e_rifai(id s, SEL c) {
+    rifai_vero(s, c);
+    if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: elenco %p %d %d\n", s, (int)[[s content] count], (int)[[s arrangedObjects] count]);
+}
+static id i_nuovo(id s, SEL c, NSUInteger i) { return i == NSNotFound ? [s init] : indice_vero(s, c, i); }
+
+// Le colonne riempiono la larghezza: la differenza si divide fra quelle che possono cambiare, senza uscire dai loro limiti.
+static void (*cambia_vera)(id, SEL, id);
+static void t_colonne(NSTableView *s) {
+    NSArray *c = [s tableColumns]; NSUInteger n = [c count], i; if (!n || ![s superview]) return;
+    CGFloat w[n], tot = 0, sp = [s intercellSpacing].width, spazio = NSWidth([[s superview] bounds]); if (spazio < 8) return;
+    for (i = 0; i < n; i++) { NSTableColumn *k = [c objectAtIndex:i]; w[i] = [k isHidden] ? -sp : MAX([k minWidth], MIN([k maxWidth], [k width])); tot += w[i] + sp; }
+    for (int giro = 0; giro < 8 && fabs(spazio - tot) > .5; giro++) {
+        int liberi = 0; CGFloat d = spazio - tot;
+        for (i = 0; i < n; i++) { NSTableColumn *k = [c objectAtIndex:i]; if (![k isHidden] && ([k resizingMask] & 1) && (d > 0 ? w[i] < [k maxWidth] : w[i] > [k minWidth])) liberi++; }
+        if (!liberi) break;
+        for (i = 0; i < n; i++) { NSTableColumn *k = [c objectAtIndex:i]; if ([k isHidden] || !([k resizingMask] & 1) || !(d > 0 ? w[i] < [k maxWidth] : w[i] > [k minWidth])) continue; CGFloat v = MAX([k minWidth], MIN([k maxWidth], w[i] + d / liberi)); tot += v - w[i]; w[i] = v; }
+    }
+    for (i = 0; i < n; i++) { NSTableColumn *k = [c objectAtIndex:i]; if (![k isHidden] && fabs([k width] - w[i]) > .25) [k setWidth:w[i]]; }
+}
+static void t_cambia(NSTableView *s, SEL c, id n) {
+    Ivar v = class_getInstanceVariable([NSTableView class], "_viewBased");
+    if (!v || !*((BOOL *)s + ivar_getOffset(v))) { cambia_vera(s, c, n); return; }
+    t_colonne(s); [s setFrame:[s frame]];
+}
+
+// GNUstep con libobjc di GCC osserva solo "setXxx:": un elenco cambiato con insertObject:inXxxAtIndex: e simili non avvisava nessuno.
+static NSString *kvo_chiave(SEL c) {   // insertObject:inNotesAtIndex: -> notes
+    NSString *n = NSStringFromSelector(c); const char *capi[][2] = { {"insertObject:in", "AtIndex:"}, {"removeObjectFrom", "AtIndex:"}, {"replaceObjectIn", "AtIndex:withObject:"}, {"insert", ":atIndexes:"}, {"remove", "AtIndexes:"} };
+    for (int i = 0; i < 5; i++) {
+        NSString *a = [NSString stringWithUTF8String:capi[i][0]], *b = [NSString stringWithUTF8String:capi[i][1]];
+        if (![n hasPrefix:a] || ![n hasSuffix:b] || [n length] <= [a length] + [b length]) continue;
+        NSString *k = [n substringWithRange:NSMakeRange([a length], [n length] - [a length] - [b length])];
+        return [[[k substringToIndex:1] lowercaseString] stringByAppendingString:[k substringFromIndex:1]];
+    }
+    return nil;
+}
+static IMP kvo_vero(id s, SEL c) { Class k = object_getClass(s); while (k && strncmp(class_getName(k), "GSKVO", 5)) k = class_getSuperclass(k); return class_getMethodImplementation(class_getSuperclass(k), c); }
+#define AVVISA(TIPO, INDICI, FAI) NSString *k = kvo_chiave(c); NSIndexSet *q = INDICI; [s willChange:TIPO valuesAtIndexes:q forKey:k]; FAI; [s didChange:TIPO valuesAtIndexes:q forKey:k]
+static void kvo_metti(id s, SEL c, id x, NSUInteger i) { AVVISA(NSKeyValueChangeInsertion, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, id, NSUInteger))kvo_vero(s, c))(s, c, x, i)); }
+static void kvo_togli(id s, SEL c, NSUInteger i) { AVVISA(NSKeyValueChangeRemoval, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, NSUInteger))kvo_vero(s, c))(s, c, i)); }
+static void kvo_cambia(id s, SEL c, NSUInteger i, id x) { AVVISA(NSKeyValueChangeReplacement, [NSIndexSet indexSetWithIndex:i], ((void (*)(id, SEL, NSUInteger, id))kvo_vero(s, c))(s, c, i, x)); }
+static void kvo_mettine(id s, SEL c, id x, NSIndexSet *i) { AVVISA(NSKeyValueChangeInsertion, i, ((void (*)(id, SEL, id, id))kvo_vero(s, c))(s, c, x, i)); }
+static void kvo_togline(id s, SEL c, NSIndexSet *i) { AVVISA(NSKeyValueChangeRemoval, i, ((void (*)(id, SEL, id))kvo_vero(s, c))(s, c, i)); }
+static void (*osserva_vera)(id, SEL, NSString *);
+static void kvo_osserva(id s, SEL c, NSString *chiave) {
+    osserva_vera(s, c, chiave); if (![chiave length]) return;
+    Class r = [s replacement], o = class_getSuperclass(r); NSString *X = [[[chiave substringToIndex:1] uppercaseString] stringByAppendingString:[chiave substringFromIndex:1]];
+    struct { NSString *n; void *f; } v[] = { {[NSString stringWithFormat:@"insertObject:in%@AtIndex:", X], kvo_metti}, {[NSString stringWithFormat:@"removeObjectFrom%@AtIndex:", X], kvo_togli}, {[NSString stringWithFormat:@"replaceObjectIn%@AtIndex:withObject:", X], kvo_cambia},
+        {[NSString stringWithFormat:@"insert%@:atIndexes:", X], kvo_mettine}, {[NSString stringWithFormat:@"remove%@AtIndexes:", X], kvo_togline} };
+    for (int i = 0; i < 5; i++) { SEL q = NSSelectorFromString(v[i].n); Method m = class_getInstanceMethod(o, q); if (m && [kvo_chiave(q) isEqual:chiave]) class_addMethod(r, q, (IMP)v[i].f, method_getTypeEncoding(m)); }
+}
+
 void cocoa_tabelle(void) {
     Class t = [NSTableView class], o = [NSOutlineView class], n = [NSNib class]; void *x;
+    SOST(t, @selector(superviewFrameChanged:), t_cambia, cambia_vera);
+    SOST(NSClassFromString(@"GSKVOReplacement"), @selector(overrideSetterFor:), kvo_osserva, osserva_vera);
+    Class e = [NSArrayController class]; SOST(e, @selector(setFilterPredicate:), e_filtro, filtro_vero); SOST(e, @selector(setSortDescriptors:), e_ordine, ordine_vero); SOST(e, @selector(rearrangeObjects), e_rifai, rifai_vero);
+    SOST([NSIndexSet class], @selector(initWithIndex:), i_nuovo, indice_vero);
     SOST(n, @selector(initWithCoder:), nib_leggi, nib_vero); SOST(t, @selector(initWithCoder:), tab_leggi, tab_vera); SOST(t, @selector(makeViewWithIdentifier:owner:), tab_crea, x);
     SOST(t, @selector(viewAtColumn:row:makeIfNecessary:), t_vista, vista_t); SOST(o, @selector(viewAtColumn:row:makeIfNecessary:), o_vista, vista_o);
     Class v = [NSSplitView class], i = [NSSplitViewItem class];

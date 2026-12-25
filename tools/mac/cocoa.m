@@ -689,6 +689,16 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
 }
 void cocoa_load(void *c, const char *n, const char *t, IMP i) { if (!strcmp(n, "load")) ((void (*)(id, SEL))i)((id)c, @selector(load)); }
 
+// Niente animazioni: quel che un programma mette nel gruppo si fa subito, e la conclusione arriva al giro dopo.
+@interface OSUFine : NSObject @end
+@implementation OSUFine
++ (void)fine:(id)b { CHIAMA(b); }
+@end
+static void gruppo_animato(id s, SEL c, id cambi, id fine) {
+    if (cambi) ((void (*)(void *, id))((struct blocco *)cambi)->invoke)(cambi, [NSAnimationContext currentContext]);
+    if (fine) { id b = [[fine copy] autorelease]; [OSUFine performSelector:@selector(fine:) withObject:b afterDelay:0 inModes:[NSArray arrayWithObjects:NSDefaultRunLoopMode, NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode, nil]]; }
+}
+
 // ---------------- code di lavoro (Grand Central Dispatch) ----------------
 
 struct lavoro { void *ctx; void (*f)(void *); int blocco; struct lavoro *next; struct gruppo *g; };
@@ -1124,7 +1134,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
-    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_tabelle(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); cocoa_menu(); cocoa_disposizione(); cocoa_tabelle(); }
+    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_tabelle(void), cocoa_nib(void); cocoa_aggiunte(); rimpiazza(object_getClass([NSAnimationContext class]), @selector(runAnimationGroup:completionHandler:), (IMP)gruppo_animato, "v@:@@"); cocoa_nib(); cocoa_menu(); cocoa_disposizione(); cocoa_tabelle(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[3] = [[NSArray alloc] init]; cf_costanti[4] = [[NSDictionary alloc] init];
