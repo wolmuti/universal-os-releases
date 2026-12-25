@@ -661,6 +661,7 @@ pub fn ping(ip: Ipv4Addr, seq: u16) -> Result<Option<u64>, &'static str> {
     Ok(r.ok())
 }
 
+#[derive(Clone)]
 pub struct Status {
     pub nic: String,
     pub mac: String,
@@ -673,10 +674,12 @@ pub struct Status {
     pub tx: u64,
 }
 
+/// L'ultimo stato letto: quando qualcuno sta usando la rete si mostra quello, non "Rete assente".
+static LAST: Mutex<Option<Status>> = Mutex::new(None);
+
 pub fn status() -> Option<Status> {
-    let g = NET.try_lock()?;
-    let n = g.as_ref()?;
-    Some(Status {
+    let Some(g) = NET.try_lock() else { return LAST.try_lock().and_then(|l| l.clone()) };
+    let s = g.as_ref().map(|n| Status {
         nic: n.nic.name.clone(),
         mac: mac_str(&n.nic.mac),
         link: n.nic.link_up(),
@@ -686,5 +689,10 @@ pub fn status() -> Option<Status> {
         dns: n.dns_servers.clone(),
         rx: n.nic.rx_packets,
         tx: n.nic.tx_packets,
-    })
+    });
+    drop(g);
+    if let Some(mut l) = LAST.try_lock() {
+        *l = s.clone();
+    }
+    s
 }
