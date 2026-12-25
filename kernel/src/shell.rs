@@ -1106,6 +1106,11 @@ pub fn shutdown() {
         Port::<u16>::new(0x4004).write(0x3400); // VirtualBox
         Port::<u16>::new(0xB004).write(0x2000); // Bochs / vecchio QEMU
     }
+    // Lo spegnimento non e' immediato: prima di dire che non riesce si aspetta un po'.
+    let from = crate::time::mono_ns();
+    while crate::time::mono_ns() < from + 3_000_000_000 {
+        core::hint::spin_loop();
+    }
     set_color(WARN);
     say!("Non riesco a spegnere questa macchina: i dati sono salvati, puoi chiuderla.", "I can't power off this machine: your data is saved, you can close it.");
     set_color(FG);
