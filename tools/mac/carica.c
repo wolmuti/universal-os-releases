@@ -571,6 +571,7 @@ int main(int argc, char **argv, char **envp) {
         char real[4096]; int d = open("/dev/programma", O_WRONLY);
         if (d >= 0) { if (realpath(exe, real)) { ssize_t r = write(d, real, strlen(real)); (void)r; } close(d); }
     }
+    if (prova) setenv("OSU_MAC_PROVA", "1", 1);   // si guarda soltanto: niente finestre
     struct img *m = carica(exe, 0);
     if (!m || motivo[0][0]) {
         if (!motivo[0][0]) no("il file è rovinato", "the file is damaged");

@@ -76,6 +76,7 @@ pub static CATALOG: &[Item] = &[
     item("gcc", 5, "GCC e make", ("Compilatore C e C++ (comandi `gcc`, `g++`, `make`).", "C and C++ compiler (`gcc`, `g++`, `make` commands)."), "GNU", "GPL 3", How::Apt(&["gcc", "g++", "make"])),
     item("wine", WINDOWS, "Wine", ("Riserva per i programmi Windows che il nostro strato non apre ancora.", "Fallback for Windows programs that our own layer cannot open yet."), "Wine project", "LGPL 2.1", How::Own),
     item("putty", WINDOWS, "PuTTY", ("Collegamento a computer lontani con SSH.", "Connects to remote computers with SSH."), "Simon Tatham", "MIT", How::File("https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe", "")),
+    item("mac", MAC, "Componenti Mac", ("Fanno girare i programmi Mac con finestre (.app dentro file .dmg, .pkg o .zip) per processori Intel. In prova: molti non si aprono ancora.", "They run Mac programs with windows (.app inside .dmg, .pkg or .zip files) for Intel processors. Being tested: many do not open yet."), "GNUstep, wolmuti", "LGPL 2.1, GPL 3", How::Apt(&["libcairo2", "libffi8", "libgif7", "libgnutls30t64", "libicu74", "libjpeg-turbo8", "libobjc4", "libpng16-16t64", "libtiff6", "libxml2", "libxslt1.1", "zlib1g", "libx11-6", "libxcursor1", "libxext6", "libxfixes3", "libxrandr2", "libcups2t64", "libfontconfig1", "libfreetype6", "libc++1", "libc++abi1", "libunwind8", "libicns1", "fonts-liberation"])),
     item("jq", MAC, "jq", ("Legge e trasforma dati JSON (programma Mac da terminale).", "Reads and transforms JSON data (Mac command-line program)."), "jq developers", "MIT", How::File("https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64", "4155822bbf5ea90f5c79cf254665975eb4274d426d0709770c21774de5407443")),
     item("ripgrep", MAC, "ripgrep", ("Cerca nei file, velocissimo (programma Mac da terminale).", "Searches inside files, very fast (Mac command-line program)."), "Andrew Gallant", "MIT", How::File("https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-apple-darwin.tar.gz", "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3")),
     item("android", ANDROID, "Componenti Android", ("Fanno girare le app Android: circa 700 MB sul disco. Arrivano da soli con la prima app; da soli servono per aprire i tuoi file .apk.", "They run Android apps: about 700 MB on the disk. They come with the first app; on their own they let you open your .apk files."), "Android Translation Layer, Alpine Linux", "GPL 3", How::Droid("", "")),
@@ -273,6 +274,9 @@ fn run(op: &Op) -> Result<String, String> {
             let icon = smp::with_bkl(|| fs::lookup(CARDS).is_some_and(|d| d.names().iter().any(|n| n.0.starts_with(&format!("{id}-")))));
             if id == "android" {
                 return Ok(t("I componenti Android sono pronti: ora puoi aprire i file .apk da Esplora.", "The Android components are ready: you can now open .apk files from Explorer.").into());
+            }
+            if id == "mac" {
+                return Ok(t("I componenti Mac sono pronti: ora puoi aprire i file .dmg, .pkg e .app da Esplora.", "The Mac components are ready: you can now open .dmg, .pkg and .app files from Explorer.").into());
             }
             if id == "wine" {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());

@@ -75,7 +75,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     let note = match st.group {
         SEARCH => t("Cerca fra tutti i programmi degli archivi di Ubuntu. Non li abbiamo provati uno per uno: alcuni potrebbero non aprirsi.", "Search all the programs in the Ubuntu archives. We have not tried them one by one: some may not open."),
         negozio::WINDOWS => t("Esempi liberi. Puoi aprire anche programmi Windows presi da altri siti: li scegli tu e valgono le loro licenze.", "Free examples. You can also open Windows programs from other sites: you choose them and their licences apply."),
-        negozio::MAC => t("Funzionano i programmi Mac da terminale per processori Intel; quelli con finestre non ancora.", "Mac command-line programs for Intel processors work; programs with windows do not yet."),
+        negozio::MAC => t("Programmi Mac per processori Intel. Quelli con finestre sono in prova e vogliono i Componenti Mac; quelli scritti con Swift non si aprono.", "Mac programs for Intel processors. Programs with windows are being tested and need the Mac components; those written with Swift do not open."),
         negozio::ANDROID => t("App libere da F-Droid, provate da noi; quasi tutte sono in inglese. Puoi aprire anche altri file .apk, ma molte app non funzionano ancora.", "Free apps from F-Droid that we have tried. You can open other .apk files too, but many apps do not work yet."),
         _ => t("Non sono inclusi nel sistema: arrivano dai siti ufficiali di chi li fa, senza modifiche.", "They are not included in the system: they come unchanged from their makers' official sites."),
     };

@@ -14,6 +14,7 @@
 #include <sys/mman.h>
 #include <dlfcn.h>
 #include <unwind.h>
+#include <errno.h>
 #include "cocoa.h"
 #include <fcntl.h>
 
@@ -1086,10 +1087,29 @@ void *cocoa_nome(const char *n) {
     return [[NSString alloc] initWithUTF8String:n];
 }
 
+// Il sistema da' il fuso orario nella forma POSIX ("<+0100>-1:00<+0200>-2:00,M3.5.0/2,..."): GNUstep vuole un nome.
+static void fuso(void) {
+    const char *z = getenv("TZ"), *p; int h = 0, m = 0; char s = 0, b[32];
+    if (!z || *z != '<' || !(p = strchr(z, '>')) || sscanf(p + 1, "%c%d:%d", &s, &h, &m) < 2) return;
+    if (s != '-' && s != '+') { sscanf(p + 1, "%d:%d", &h, &m); s = '+'; }
+    int est = (s == '-' ? 1 : -1) * (h * 60 + m); const char *n = 0;   // minuti a est di Greenwich
+    if (strstr(z, "M3.5.0")) n = est == 0 ? "Europe/London" : est == 60 ? "Europe/Rome" : est == 120 ? "Europe/Athens" : 0;
+    else if (strstr(z, "M3.2.0")) n = est == -300 ? "America/New_York" : est == -360 ? "America/Chicago" : est == -420 ? "America/Denver" : est == -480 ? "America/Los_Angeles" : 0;
+    if (!n) { snprintf(b, sizeof b, "GMT%c%02d%02d", est < 0 ? '-' : '+', abs(est) / 60, abs(est) % 60); n = b; }
+    setenv("GNUSTEP_TZ", n, 1);
+}
+
+// Con OSU_MAC_DIAGNOSI, "kill -USR2" scrive dove si trova il programma (per capire i blocchi).
+#include <execinfo.h>
+#include <signal.h>
+static void dove(int s) { void *p[64]; int e = errno; backtrace_symbols_fd(p, backtrace(p, 64), 2); errno = e; }
+
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
+    extern char **environ; fuso();
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
+    if (parla) signal(SIGUSR2, dove);
     if (getenv("OSU_MAC_CENSO")) censo = calloc(65536, sizeof *censo);
-    [NSProcessInfo initializeWithArguments:argv count:argc environment:envp];
+    [NSProcessInfo initializeWithArguments:argv count:argc environment:environ];
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     if (getenv("OSU_GNUSTEP_DEBUG")) for (id n in [[NSString stringWithUTF8String:getenv("OSU_GNUSTEP_DEBUG")] componentsSeparatedByString:@","]) [[[NSProcessInfo processInfo] debugSet] addObject:n];
     sel_costruisci = sel_registerTypedName(".cxx_construct", "@16@0:8"); sel_distruggi = sel_registerTypedName(".cxx_destruct", "v16@0:8");
@@ -1120,7 +1140,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
         @"YES", @"GSSuppressAppIcon", @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
-    { extern void cocoa_tema(void); cocoa_tema(); }
+    if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void); cocoa_tema(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;

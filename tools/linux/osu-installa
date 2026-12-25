@@ -13,15 +13,25 @@ trap 'rm -rf "$T"' EXIT
 metti() { mkdir -p "$A"; rm -rf "${A:?}/$2"; mv "$1" "$A/$2" || errore "$rotto"; }
 
 mac() {   # <cartella estratta>: installa la prima applicazione, o il primo comando, che contiene
-  local app; app=$(find "$1" -maxdepth 4 -name '*.app' -type d | head -1)
-  if [ -n "$app" ]; then
-    local nome; nome=$(basename "$app" .app)
-    local exe; exe=$(osu-mac --principale "$app") || errore "$(t "$nome non è un'applicazione Mac riconosciuta." "$nome is not a recognised Mac application.")"
-    if ! osu-mac --prova "$exe" >"$T/motivo" 2>&1; then
-      errore "$(t "$nome non si può aprire: $(sed -n 1p "$T/motivo")" "$nome cannot be opened: $(sed -n 2p "$T/motivo")")"
-    fi
-    metti "$app" "$nome.app"
-    scheda "mac-$nome" "$nome" mac "$A/$nome.app" osu-mac "$A/$nome.app"
+  # Solo le applicazioni piu' in alto: quelle in sottocartelle ("Extra") sono accessori.
+  local app p='' q; local -a tutte
+  while IFS=$'\t' read -r q app; do
+    [ "${p:=$q}" = "$q" ] && tutte+=("$app")
+  done < <(find "$1" -maxdepth 5 -name '*.app' -type d -prune ! -path '*/__MACOSX/*' -printf '%d\t%p\n' | sort -n)
+  if [ ${#tutte[@]} -gt 0 ]; then
+    local nome exe no=
+    for app in "${tutte[@]}"; do
+      nome=$(basename "$app" .app)
+      if ! exe=$(osu-mac --principale "$app" 2>/dev/null); then
+        no=$(t "$nome non è un'applicazione Mac riconosciuta." "$nome is not a recognised Mac application."); continue
+      fi
+      if ! osu-mac --prova "$exe" >"$T/motivo" 2>/dev/null; then
+        no=$(t "$nome non si può aprire: $(sed -n 1p "$T/motivo")" "$nome cannot be opened: $(sed -n 2p "$T/motivo")"); continue
+      fi
+      metti "$app" "$nome.app"
+      scheda "mac-$nome" "$nome" mac "$A/$nome.app" osu-avvia osu-mac "$A/$nome.app"
+    done
+    [ -z "$no" ] || errore "$no"
     return 0
   fi
   local c
@@ -93,7 +103,7 @@ S
       mkdir -p "$T/r/dati"
       (cd "$T/r/dati" && { gzip -dc "$v" 2>/dev/null || cat "$v"; } | 7z x -y -si -tcpio >/dev/null 2>&1)
     done < <(find "$T/r" -name 'Payload*' -type f)
-    mac "$T/r" || errore "$(t "$n non contiene programmi Mac che si possano aprire: servono programmi da terminale per processori Intel." "$n contains no Mac program that can be opened: it must be a command-line program for Intel processors.")" ;;
+    mac "$T/r" || errore "$(t "$n non contiene programmi Mac che si possano aprire: servono programmi per processori Intel." "$n contains no Mac program that can be opened: it must be a program for Intel processors.")" ;;
   *)
     case ${f,,} in
       *.tar.*|*.tgz|*.tbz2|*.txz) mkdir "$T/r"; tar xf "$f" -C "$T/r" --no-same-owner 2>/dev/null || errore "$rotto" ;;

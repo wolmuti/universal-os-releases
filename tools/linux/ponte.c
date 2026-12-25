@@ -488,6 +488,10 @@ int main(void) {
     XChangeProperty(dpy, root, at("_NET_NUMBER_OF_DESKTOPS"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&uno, 1);
     XChangeProperty(dpy, root, at("_NET_CURRENT_DESKTOP"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&zero, 1);
 
+    /* Quanto e' grande la nostra cornice, per i 15 stili di finestra di GNUstep: altrimenti apre finestre di prova per misurarla. */
+    unsigned short cornici[60];
+    for (int i = 0; i < 60; i++) cornici[i] = i % 4 == 2 ? TITOLO : 1;
+    XChangeProperty(dpy, root, at("_GNUSTEP_FRAME_OFFSETS"), XA_CARDINAL, 16, PropModeReplace, (unsigned char *)cornici, 60);
     XSelectInput(dpy, root, SubstructureRedirectMask | SubstructureNotifyMask | PropertyChangeMask);
     int err;
     if (XDamageQueryExtension(dpy, &danno_ev, &err)) XDamageCreate(dpy, root, XDamageReportNonEmpty);
