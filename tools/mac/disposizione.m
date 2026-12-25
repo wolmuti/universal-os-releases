@@ -16,7 +16,8 @@ static NSMutableArray *attive, *attesa;     // regole attive, e quelle lette da 
 static NSHashTable *legate;                 // le viste nominate da una regola
 static BOOL sporco, dentro, prenotato;
 
-#define SOST(C, S, F, V) do { Method m_ = class_getInstanceMethod(C, S); V = (void *)class_replaceMethod(C, S, (IMP)(F), method_getTypeEncoding(m_)); if (!V) V = (void *)method_getImplementation(m_); } while (0)
+// class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia anche a chi lo presta: prima si prova ad aggiungerlo.
+#define SOST(C, S, F, V) do { Method m_ = class_getInstanceMethod(C, S); void *v_ = m_ ? (void *)method_getImplementation(m_) : 0; const char *t_ = m_ ? method_getTypeEncoding(m_) : "@@:"; if (!class_addMethod(C, S, (IMP)(F), t_)) class_replaceMethod(C, S, (IMP)(F), t_); V = v_; } while (0)
 
 static void passa(void);
 @interface OSUDisposizione : NSObject @end
@@ -256,6 +257,8 @@ static id v_leggi(NSView *s, SEL c, NSCoder *k) {
     return s;
 }
 
+static NSSize gruppo_largo(id s, SEL c_) { NSSegmentedControl *c = s; double w = 0; NSInteger n = [c segmentCount]; for (NSInteger i = 0; i < n; i++) { double k = [c widthForSegment:i]; if (k <= 0) { NSString *t = [c labelForSegment:i]; NSImage *m = [c imageForSegment:i]; k = 14 + (m ? [m size].width : 0) + ([t length] ? [t sizeWithAttributes:[NSDictionary dictionaryWithObject:[c font] ? [c font] : [NSFont systemFontOfSize:0] forKey:NSFontAttributeName]].width : 0); } w += k; } return NSMakeSize(w + 2, 24); }
+
 void cocoa_disposizione(void) {
     [NSWindow class]; [objc_getClass("GSTheme") class]; [NSLayoutGuide class];     // le classi partono prima di cambiarle: il loro avvio usa oggetti di altri programmi
     attive = [NSMutableArray new]; attesa = [NSMutableArray new]; legate = [[NSHashTable hashTableWithOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality] retain];
@@ -268,6 +271,7 @@ void cocoa_disposizione(void) {
     SOST(v, @selector(layoutSubtreeIfNeeded), v_disponi, x); SOST(v, @selector(updateConstraints), v_regole_base, x);
     class_replaceMethod(v, @selector(invalidateIntrinsicContentSize), (IMP)v_cambia, "v@:");
     SOST(v, @selector(setTranslatesAutoresizingMaskIntoConstraints:), v_traduci, traduci_vera); SOST(v, @selector(setNeedsLayout:), v_serve, serve_vera);
+    SOST([NSSegmentedControl class], @selector(intrinsicContentSize), gruppo_largo, x);
     disposta_base = class_getMethodImplementation(v, @selector(layout));
     SOST(v, @selector(setFrameSize:), v_misura, misura_vera); SOST(v, @selector(setFrame:), v_riquadro, riquadro_vero); SOST(v, @selector(initWithCoder:), v_leggi, vista_vera);
     SOST(v, @selector(resizeWithOldSuperviewSize:), v_molle, molle_vere);

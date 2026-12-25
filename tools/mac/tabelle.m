@@ -7,7 +7,8 @@
 - (void)setObjectValue:(id)v;
 @end
 void m_setAssociated(id, const void *, id, unsigned long); id m_getAssociated(id, const void *);
-#define SOST(C, S, F, V) do { Method m_ = class_getInstanceMethod(C, S); V = (void *)class_replaceMethod(C, S, (IMP)(F), method_getTypeEncoding(m_)); if (!V) V = (void *)method_getImplementation(m_); } while (0)
+// class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia anche a chi lo presta: prima si prova ad aggiungerlo.
+#define SOST(C, S, F, V) do { Method m_ = class_getInstanceMethod(C, S); void *v_ = m_ ? (void *)method_getImplementation(m_) : 0; const char *t_ = m_ ? method_getTypeEncoding(m_) : "@@:"; if (!class_addMethod(C, S, (IMP)(F), t_)) class_replaceMethod(C, S, (IMP)(F), t_); V = v_; } while (0)
 static void metti(id o, const char *n, id v) { Ivar i = class_getInstanceVariable(object_getClass(o), n); if (i) { id *p = (id *)((char *)o + ivar_getOffset(i)); [v retain]; [*p release]; *p = v; } }
 
 static id (*nib_vero)(id, SEL, NSCoder *);
@@ -69,6 +70,12 @@ static void s_piastra(NSScrollView *s, SEL c) {
         if (v != [s verticalScroller]) { q.origin.x += sx; q.size.width = MAX(0, q.size.width - sx - dx); }
         if (!NSEqualRects(p, q)) [v setFrame:q]; }
 }
+static void (*fondo_vero)(id, SEL, NSRect);
+static void s_fondo(NSScrollView *s, SEL c, NSRect q) {     // il fondo non copre la barra che sta nei margini
+    NSValue *k = m_getAssociated(s, &chiave_margini); if (!k) { fondo_vero(s, c, q); return; } NSRect r = [k rectValue], b = [s bounds]; BOOL f = [s isFlipped];
+    b.origin.x += r.origin.x; b.size.width -= r.origin.x + r.size.width; b.origin.y += f ? r.origin.y : r.size.height; b.size.height -= r.origin.y + r.size.height; if (b.size.width <= 0 || b.size.height <= 0) return;
+    [NSGraphicsContext saveGraphicsState]; NSRectClip(b); fondo_vero(s, c, q); [NSGraphicsContext restoreGraphicsState];
+}
 // ---- pannelli affiancati ----
 // NSSplitViewController: i pannelli laterali tengono la loro larghezza e si chiudono; quello principale prende il resto.
 static char chiave_chiuso, chiave_misura;
@@ -109,7 +116,7 @@ void cocoa_tabelle(void) {
     Class v = [NSSplitView class], i = [NSSplitViewItem class];
     SOST(v, @selector(adjustSubviews), s_regola, regola_vera); SOST(v, @selector(resizeSubviewsWithOldSize:), s_misura, misura_vera); SOST(v, @selector(isSubviewCollapsed:), s_raccolto, raccolto_vero);
     SOST(t, @selector(_drawCellViewRow:clipRect:), t_riga, riga_vera); Class r = [NSScrollView class];
-    SOST(r, @selector(setContentInsets:), s_margini, x); SOST(r, @selector(contentInsets), s_leggi_margini, x); SOST(r, @selector(tile), s_piastra, piastra_vera);
+    SOST(r, @selector(setContentInsets:), s_margini, x); SOST(r, @selector(contentInsets), s_leggi_margini, x); SOST(r, @selector(tile), s_piastra, piastra_vera); SOST(r, @selector(drawRect:), s_fondo, fondo_vero);
     SOST(i, @selector(setCollapsed:), i_chiudi, x); SOST(i, @selector(isCollapsed), i_chiuso, x);
     SOST([NSSplitViewController class], @selector(loadView), divisa, divisa_vera);
 }

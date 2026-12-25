@@ -490,6 +490,8 @@ PIU(NSSegmentedCell)
 - (void)setImageScaling:(long)s forSegment:(long)i { } - (void)setShowsMenuIndicator:(BOOL)b forSegment:(long)i { }
 @end
 PIU(NSSegmentedControl)
+- (long)tagForSegment:(long)n { return [(id)[(id)self cell] tagForSegment:n]; }
+- (void)setTag:(long)t forSegment:(long)n { [(id)[(id)self cell] setTag:t forSegment:n]; }
 - (void)setSegmentDistribution:(long)n { }
 - (long)segmentDistribution { return 0; }
 - (void)setToolTip:(NSString *)t forSegment:(long)n { }
@@ -607,4 +609,7 @@ PIU(NSURL)
 PIU(NSBitmapImageRep)
 - (id)bitmapImageRepByRetaggingWithColorSpace:(id)c { return self; }
 - (id)bitmapImageRepByConvertingToColorSpace:(id)c renderingIntent:(long)n { return self; }
+@end
+PIU(NSSharingService)
++ (NSArray *)sharingServicesForItems:(NSArray *)a { return [NSArray array]; }
 @end
