@@ -1,5 +1,6 @@
 // Universal OS - componenti Mac: funzioni di CoreFoundation e metodi di AppKit che GNUstep non ha.
 // Scritto dalla documentazione pubblica delle funzioni; nessun codice di Apple. Licenza: GPL 2 o successiva.
+#include <dlfcn.h>
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <pthread.h>
@@ -357,7 +358,11 @@ PUB BOOL UTTypeConformsTo(NSString *a, NSString *b) {
 PUB id UTTypeCopyDescription(NSString *u) { NSString *s = [[dichiarati() objectForKey:[u lowercaseString]] objectForKey:@"UTTypeDescription"]; return [s ? s : u copy]; }
 // GNUstep conosce i documenti per estensione: ogni tipo dichiarato con LSItemContentTypes diventa una voce con il nome dell'UTI, come fa AppKit.
 static NSDictionary *info_nuovo; static NSDictionary *(*info_vero)(id, SEL);
-static NSDictionary *info_bundle(NSBundle *b, SEL s) { return info_nuovo && b == [NSBundle mainBundle] ? info_nuovo : info_vero(b, s); }
+// La vede solo GNUstep: il programma legge il suo Info.plist com'e' (Seashore ci cerca i nomi dei suoi tipi).
+static NSDictionary *info_bundle(NSBundle *b, SEL s) {
+    Dl_info d; if (!info_nuovo || !dladdr(__builtin_return_address(0), &d) || !d.dli_fname || !strstr(d.dli_fname, "gnustep-gui")) return info_vero(b, s);
+    return b == [NSBundle mainBundle] ? info_nuovo : info_vero(b, s);
+}
 void cocoa_tipi(void) {
     NSMutableDictionary *i = [[[[NSBundle mainBundle] infoDictionary] mutableCopy] autorelease]; NSMutableArray *r = [NSMutableArray array]; BOOL c = NO;
     for (NSDictionary *t in lista([i objectForKey:@"CFBundleDocumentTypes"])) { NSArray *l = [t objectForKey:@"LSItemContentTypes"]; if (![l count]) { [r addObject:t]; continue; } c = YES; for (NSString *u in l) { NSMutableDictionary *n = [[t mutableCopy] autorelease]; NSMutableArray *e = [NSMutableArray array]; for (NSString *x in etichette(u, 0)) { [e addObject:[x lowercaseString]]; [e addObject:[x uppercaseString]]; } if ([t objectForKey:@"CFBundleTypeName"]) [n setObject:[t objectForKey:@"CFBundleTypeName"] forKey:@"NSHumanReadableName"]; [n setObject:u forKey:@"CFBundleTypeName"]; [n setObject:e forKey:@"CFBundleTypeExtensions"]; [r addObject:n]; } }

@@ -386,6 +386,19 @@ static int sv(int r, const struct statvfs *s, struct m_statvfs *m) { if (r) retu
 static int m_statvfs(const char *p, struct m_statvfs *m) { struct statvfs s; return sv(statvfs(p, &s), &s, m); }
 static int m_fstatvfs(int f, struct m_statvfs *m) { struct statvfs s; return sv(fstatvfs(f, &s), &s, m); }
 
+// Operazioni atomiche di una volta (OSAtomic): tutte con barriera, che e' sempre corretto.
+#define ATOM(T, B) \
+static int atom_cas##B(T a, T n, volatile T *p) { return __sync_bool_compare_and_swap(p, a, n); } \
+static T atom_add##B(T v, volatile T *p) { return __sync_add_and_fetch(p, v); } \
+static T atom_inc##B(volatile T *p) { return __sync_add_and_fetch(p, 1); } \
+static T atom_dec##B(volatile T *p) { return __sync_sub_and_fetch(p, 1); }
+ATOM(int, 32) ATOM(long, 64)
+static u32 atom_or(u32 v, volatile u32 *p) { return __sync_or_and_fetch(p, v); } static u32 atom_oro(u32 v, volatile u32 *p) { return __sync_fetch_and_or(p, v); }
+static u32 atom_and(u32 v, volatile u32 *p) { return __sync_and_and_fetch(p, v); } static u32 atom_ando(u32 v, volatile u32 *p) { return __sync_fetch_and_and(p, v); }
+static u32 atom_xor(u32 v, volatile u32 *p) { return __sync_xor_and_fetch(p, v); } static u32 atom_xoro(u32 v, volatile u32 *p) { return __sync_fetch_and_xor(p, v); }
+static int atom_set(u32 n, volatile unsigned char *p) { unsigned char b = 0x80 >> (n & 7); return !!(__sync_fetch_and_or(p + (n >> 3), b) & b); }
+static int atom_clr(u32 n, volatile unsigned char *p) { unsigned char b = 0x80 >> (n & 7); return !!(__sync_fetch_and_and(p + (n >> 3), ~b) & b); }
+static void atom_barriera(void) { __sync_synchronize(); }
 static int non_qui(void) { FALLITO(EOPNOTSUPP); }
 static int niente(void) { FALLITO(ENOENT); }
 // attributi.c
@@ -742,6 +755,7 @@ const struct nome funzioni[] = {
     F("utimensat", m_utimensat), F("futimens", m_futimens), F("utimes", m_utimes), F("futimes", m_futimes), F("lseek", m_lseek),
     F("opendir", m_opendir), F("fdopendir", m_fdopendir), F("closedir", m_closedir), F("dirfd", m_dirfd), F("rewinddir", m_rewinddir), F("telldir", m_telldir), F("seekdir", m_seekdir), F("readdir", m_readdir), F("readdir_r", m_readdir_r),
     F("statfs", m_statfs), F("fstatfs", m_fstatfs), F("statfs64", m_statfs), F("fstatfs64", m_fstatfs), F("statvfs", m_statvfs), F("fstatvfs", m_fstatvfs),
+    F("OSAtomicCompareAndSwap32", atom_cas32), F("OSAtomicCompareAndSwap32Barrier", atom_cas32), F("OSAtomicAdd32", atom_add32), F("OSAtomicAdd32Barrier", atom_add32), F("OSAtomicIncrement32", atom_inc32), F("OSAtomicIncrement32Barrier", atom_inc32), F("OSAtomicDecrement32", atom_dec32), F("OSAtomicDecrement32Barrier", atom_dec32), F("OSAtomicCompareAndSwap64", atom_cas64), F("OSAtomicCompareAndSwap64Barrier", atom_cas64), F("OSAtomicAdd64", atom_add64), F("OSAtomicAdd64Barrier", atom_add64), F("OSAtomicIncrement64", atom_inc64), F("OSAtomicIncrement64Barrier", atom_inc64), F("OSAtomicDecrement64", atom_dec64), F("OSAtomicDecrement64Barrier", atom_dec64), F("OSAtomicCompareAndSwapInt", atom_cas32), F("OSAtomicCompareAndSwapIntBarrier", atom_cas32), F("OSAtomicCompareAndSwapLong", atom_cas64), F("OSAtomicCompareAndSwapLongBarrier", atom_cas64), F("OSAtomicCompareAndSwapPtr", atom_cas64), F("OSAtomicCompareAndSwapPtrBarrier", atom_cas64), F("OSAtomicOr32", atom_or), F("OSAtomicOr32Barrier", atom_or), F("OSAtomicOr32Orig", atom_oro), F("OSAtomicOr32OrigBarrier", atom_oro), F("OSAtomicAnd32", atom_and), F("OSAtomicAnd32Barrier", atom_and), F("OSAtomicAnd32Orig", atom_ando), F("OSAtomicAnd32OrigBarrier", atom_ando), F("OSAtomicXor32", atom_xor), F("OSAtomicXor32Barrier", atom_xor), F("OSAtomicXor32Orig", atom_xoro), F("OSAtomicXor32OrigBarrier", atom_xoro), F("OSAtomicTestAndSet", atom_set), F("OSAtomicTestAndSetBarrier", atom_set), F("OSAtomicTestAndClear", atom_clr), F("OSAtomicTestAndClearBarrier", atom_clr), F("OSMemoryBarrier", atom_barriera),
     F("getxattr", m_getxattr), F("fgetxattr", m_fgetxattr), F("listxattr", m_listxattr), F("flistxattr", m_flistxattr), F("setxattr", m_setxattr), F("fsetxattr", m_fsetxattr), F("removexattr", m_removexattr), F("fremovexattr", m_fremovexattr), F("rename", m_rename_a), F("unlink", m_unlink_a), F("chflags", zero), F("fchflags", zero), F("lchflags", zero), F("getattrlist", non_qui), F("fgetattrlist", non_qui), F("setattrlist", non_qui), F("fsetattrlist", non_qui), F("getattrlistbulk", non_qui),
     F("clonefile", non_qui), F("fclonefileat", non_qui), F("clonefileat", non_qui), F("copyfile", m_copyfile), F("fcopyfile", m_fcopyfile), F("copyfile_state_alloc", m_copystate), F("copyfile_state_free", m_copystate_free), F("copyfile_state_get", m_copystate_get),
     F("mmap", m_mmap), F("madvise", m_madvise), F("posix_madvise", zero), F("msync", m_msync), F("__bzero", m_bzero), F("bzero", m_bzero), F("memset_pattern4", m_pattern4), F("memset_pattern8", m_pattern8), F("memset_pattern16", m_pattern16), F("malloc_size", malloc_usable_size), F("malloc_good_size", zero), F("reallocf", m_reallocf),
