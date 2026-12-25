@@ -31,8 +31,8 @@ static NSData *dati(Archivio *a, Valore *v) { return v && v->tipo == 8 ? [NSData
 static id valore(Archivio *a, Valore *v) {
     switch (v->tipo) {
     case 0: case 1: case 2: case 3: return [NSNumber numberWithLongLong:v->v.i];
-    case 4: return [NSNumber numberWithBool:YES];
-    case 5: return [NSNumber numberWithBool:NO];
+    case 4: return [NSNumber numberWithBool:NO];
+    case 5: return [NSNumber numberWithBool:YES];
     case 6: case 7: return [NSNumber numberWithDouble:v->v.r];
     case 8: return dati(a, v);
     case 10: return uid(v->v.i + 1);   // al posto 0 c'e' "$null"
@@ -52,7 +52,7 @@ static id oggetto(Archivio *a, Oggetto *o) {
     }
     if (uno_di(c, @"NSData", @"NSMutableData")) { NSData *d = dati(a, cerca(a, o, @"NS.bytes")); return d ? d : [NSData data]; }
     if ([c isEqual:@"NSNumber"]) {
-        if ((v = cerca(a, o, @"NS.boolval"))) return [NSNumber numberWithBool:v->tipo == 4 || v->tipo < 4 && v->v.i];
+        if ((v = cerca(a, o, @"NS.boolval"))) return [NSNumber numberWithBool:v->tipo == 5 || v->tipo < 4 && v->v.i];
         if ((v = cerca(a, o, @"NS.intval")) || (v = cerca(a, o, @"NS.dblval"))) return valore(a, v);
     }
     NSMutableDictionary *r = [NSMutableDictionary dictionaryWithObject:uid_classe(a, c) forKey:@"$class"];

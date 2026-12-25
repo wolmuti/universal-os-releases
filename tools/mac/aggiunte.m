@@ -423,7 +423,8 @@ PIU(NSView)
 - (void)noteFocusRingMaskChanged { } - (NSRect)focusRingMaskBounds { return NSZeroRect; } - (void)drawFocusRingMask { }
 @end
 PIU(NSWindow)
-- (NSRect)contentLayoutRect { return [[self contentView] frame]; }
+// Chi mette il contenuto sotto la barra del titolo ne ricava quanto spazio lasciare: qui la barra sta fuori, quindi niente.
+- (NSRect)contentLayoutRect { NSSize z = [(NSWindow *)self styleMask] & 0x8000 ? [(NSWindow *)self frame].size : [[(NSWindow *)self contentView] frame].size; return NSMakeRect(0, 0, z.width, z.height); }
 - (void)setRestorable:(BOOL)b { } - (BOOL)isRestorable { return NO; } - (void)setRestorationClass:(Class)c { } - (void)invalidateRestorableState { } - (void)disableSnapshotRestoration { }
 - (double)backingScaleFactor { return 1; } - (NSRect)convertRectToBacking:(NSRect)r { return r; } - (NSRect)convertRectFromBacking:(NSRect)r { return r; }
 - (void)setTitleVisibility:(long)v { } - (long)titleVisibility { return 0; } - (void)setTitlebarAppearsTransparent:(BOOL)b { } - (void)setMovableByWindowBackground:(BOOL)b { }
@@ -583,7 +584,7 @@ PIU(NSControl)
 - (void)setControlSize:(unsigned long)n { if ([[self cell] respondsToSelector:_cmd]) [[self cell] setControlSize:n]; }
 @end
 PIU(NSSplitViewItem)
-- (void)setCanCollapse:(BOOL)b { }
+- (void)setCanCollapse:(BOOL)b { Ivar i = class_getInstanceVariable(object_getClass(self), "_canCollapse"); if (i) *((BOOL *)self + ivar_getOffset(i)) = b; }
 @end
 PIU(NSURL)
 + (NSURL *)URLByResolvingBookmarkData:(NSData *)d options:(unsigned long)o relativeToURL:(NSURL *)r bookmarkDataIsStale:(BOOL *)v error:(NSError **)e {

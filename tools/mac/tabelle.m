@@ -6,6 +6,7 @@
 - (id)modelLoaderForFileType:(NSString *)t;
 - (void)setObjectValue:(id)v;
 @end
+void m_setAssociated(id, const void *, id, unsigned long); id m_getAssociated(id, const void *);
 #define SOST(C, S, F, V) do { Method m_ = class_getInstanceMethod(C, S); V = (void *)class_replaceMethod(C, S, (IMP)(F), method_getTypeEncoding(m_)); if (!V) V = (void *)method_getImplementation(m_); } while (0)
 static void metti(id o, const char *n, id v) { Ivar i = class_getInstanceVariable(object_getClass(o), n); if (i) { id *p = (id *)((char *)o + ivar_getOffset(i)); [v retain]; [*p release]; *p = v; } }
 
@@ -46,23 +47,47 @@ static NSView *vista(NSView *(*f)(id, SEL, NSInteger, NSInteger, BOOL), NSTableV
 static NSView *t_vista(id s, SEL c, NSInteger col, NSInteger riga, BOOL crea) { return vista(vista_t, s, c, col, riga, crea); }
 static NSView *o_vista(id s, SEL c, NSInteger col, NSInteger riga, BOOL crea) { return vista(vista_o, s, c, col, riga, crea); }
 
+// La riga di un elenco ad albero rientra di un passo per livello.
+static void (*riga_vera)(id, SEL, NSInteger, NSRect);
+static void t_riga(NSTableView *s, SEL c, NSInteger r, NSRect q) {
+    riga_vera(s, c, r, q); if (![s isKindOfClass:[NSOutlineView class]]) return;
+    NSOutlineView *o = (id)s; NSInteger col = [[o tableColumns] indexOfObjectIdenticalTo:[o outlineTableColumn]]; if (col == NSNotFound || r >= [o numberOfRows]) return;
+    NSView *v = [o viewAtColumn:col row:r makeIfNecessary:NO]; NSRect f = [o frameOfCellAtColumn:col row:r]; double d = ([o levelForRow:r] + 1) * [o indentationPerLevel]; if (!v) return;
+    f.origin.y -= NSMinY([[v superview] frame]); f.origin.x += d; f.size.width = MAX(0, f.size.width - d); if (!NSEqualRects(f, [v frame])) [v setFrame:f];
+}
+// I margini di uno scorrevole lasciano libero lo spazio sotto una barra sovrapposta.
+static char chiave_margini;
+static void s_margini(NSScrollView *s, SEL c, NSEdgeInsets m) { m_setAssociated(s, &chiave_margini, [NSValue valueWithRect:NSMakeRect(m.left, m.top, m.right, m.bottom)], 0x301); [s tile]; }
+static NSEdgeInsets s_leggi_margini(NSScrollView *s, SEL c) { NSRect r = [m_getAssociated(s, &chiave_margini) rectValue]; NSEdgeInsets m = { r.origin.y, r.origin.x, r.size.height, r.size.width }; return m; }
+static void (*piastra_vera)(id, SEL);
+static void s_piastra(NSScrollView *s, SEL c) {
+    piastra_vera(s, c); NSValue *k = m_getAssociated(s, &chiave_margini); if (!k) return; NSRect r = [k rectValue], b = [s bounds]; double su = r.origin.y, giu = r.size.height, sx = r.origin.x, dx = r.size.width;
+    BOOL f = [s isFlipped]; double giuF = f ? su : giu;
+    for (NSView *v in [s subviews]) { if ([v isHidden]) continue; NSRect q = [v frame], p = q; double alto = f ? q.origin.y - b.origin.y : NSMaxY(b) - NSMaxY(q), basso = b.size.height - alto - q.size.height;
+        // Chi va da cima a fondo si accorcia; chi sta attaccato a un bordo (intestazione, barra orizzontale) si sposta con lui.
+        if (v == [s contentView] || v == [s verticalScroller]) { q.size.height = MAX(0, q.size.height - su - giu); q.origin.y += giuF; } else if (alto <= basso) q.origin.y += f ? su : -su; else q.origin.y += f ? -giu : giu;
+        if (v != [s verticalScroller]) { q.origin.x += sx; q.size.width = MAX(0, q.size.width - sx - dx); }
+        if (!NSEqualRects(p, q)) [v setFrame:q]; }
+}
 // ---- pannelli affiancati ----
 // NSSplitViewController: i pannelli laterali tengono la loro larghezza e si chiudono; quello principale prende il resto.
-void m_setAssociated(id, const void *, id, unsigned long); id m_getAssociated(id, const void *);
 static char chiave_chiuso, chiave_misura;
 static BOOL chiuso(NSSplitViewItem *i) { return [m_getAssociated(i, &chiave_chiuso) boolValue]; }
 static NSSplitViewController *guida(NSSplitView *v) { id d = [v delegate]; return [d isKindOfClass:[NSSplitViewController class]] && [[d splitViewItems] count] ? d : nil; }
 static void affianca(NSSplitView *v, NSSplitViewController *g) {
     NSArray *l = [g splitViewItems]; NSUInteger n = [l count]; BOOL o = [v isVertical]; NSSize z = [v bounds].size; double tot = o ? z.width : z.height, spessore = [v dividerThickness], m[n], resto; int aperti = 0, larghi = 0;
     if (tot <= 0) return;
+    // Principale e' chi non si puo' chiudere; se sono tutti uguali, chi e' tenuto meno stretto.
+    BOOL pr[n], uno = NO; double tenuta = 1e9; for (NSUInteger i = 0; i < n; i++) { NSSplitViewItem *x = [l objectAtIndex:i]; pr[i] = [x behavior] == NSSplitViewItemBehaviorDefault && ![x canCollapse] && !chiuso(x); uno |= pr[i]; if (!chiuso(x)) tenuta = MIN(tenuta, [x holdingPriority]); }
+    if (!uno) for (NSUInteger i = 0; i < n; i++) pr[i] = !chiuso([l objectAtIndex:i]) && [[l objectAtIndex:i] holdingPriority] <= tenuta;
     for (NSUInteger i = 0; i < n; i++) { NSSplitViewItem *x = [l objectAtIndex:i]; NSView *w = [[x viewController] view]; if ([w superview] != v) return; if (chiuso(x)) { m[i] = 0; continue; } aperti++;
-        double k = o ? [w frame].size.width : [w frame].size.height; if ([x behavior] == NSSplitViewItemBehaviorDefault) { larghi++; m[i] = k; continue; }
-        NSNumber *q = m_getAssociated(x, &chiave_misura); if (!q || k <= 0) k = q ? [q doubleValue] : 200;
+        double k = o ? [w frame].size.width : [w frame].size.height; if (pr[i]) { larghi++; m[i] = k; continue; }
+        NSNumber *q = m_getAssociated(x, &chiave_misura); if (!q || k <= 0) k = q ? [q doubleValue] : 200; if (!q) { double a = [x automaticMaximumThickness]; k = MIN(k, a > 0 ? a : 250); }
         if ([x maximumThickness] > 0) k = MIN(k, [x maximumThickness]); if ([x minimumThickness] > 0) k = MAX(k, [x minimumThickness]);
         m[i] = k; m_setAssociated(x, &chiave_misura, [NSNumber numberWithDouble:k], 0x301); }
-    resto = tot - (aperti > 1 ? (aperti - 1) * spessore : 0); for (NSUInteger i = 0; i < n; i++) if ([[l objectAtIndex:i] behavior] != NSSplitViewItemBehaviorDefault) resto -= m[i];
+    resto = tot - (aperti > 1 ? (aperti - 1) * spessore : 0); for (NSUInteger i = 0; i < n; i++) if (!pr[i]) resto -= m[i];
     double p = 0; for (NSUInteger i = 0; i < n; i++) { NSSplitViewItem *x = [l objectAtIndex:i]; NSView *w = [[x viewController] view]; [w setHidden:chiuso(x)]; if (chiuso(x)) continue;
-        if ([x behavior] == NSSplitViewItemBehaviorDefault) m[i] = MAX(0, round(resto / larghi));
+        if (pr[i]) m[i] = MAX(0, round(resto / larghi));
         [w setFrame:o ? NSMakeRect(p, 0, m[i], z.height) : NSMakeRect(0, p, z.width, m[i])]; p += m[i] + spessore; }
     [v setNeedsDisplay:YES];
 }
@@ -83,6 +108,8 @@ void cocoa_tabelle(void) {
     SOST(t, @selector(viewAtColumn:row:makeIfNecessary:), t_vista, vista_t); SOST(o, @selector(viewAtColumn:row:makeIfNecessary:), o_vista, vista_o);
     Class v = [NSSplitView class], i = [NSSplitViewItem class];
     SOST(v, @selector(adjustSubviews), s_regola, regola_vera); SOST(v, @selector(resizeSubviewsWithOldSize:), s_misura, misura_vera); SOST(v, @selector(isSubviewCollapsed:), s_raccolto, raccolto_vero);
+    SOST(t, @selector(_drawCellViewRow:clipRect:), t_riga, riga_vera); Class r = [NSScrollView class];
+    SOST(r, @selector(setContentInsets:), s_margini, x); SOST(r, @selector(contentInsets), s_leggi_margini, x); SOST(r, @selector(tile), s_piastra, piastra_vera);
     SOST(i, @selector(setCollapsed:), i_chiudi, x); SOST(i, @selector(isCollapsed), i_chiuso, x);
     SOST([NSSplitViewController class], @selector(loadView), divisa, divisa_vera);
 }
