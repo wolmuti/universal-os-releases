@@ -1,3 +1,121 @@
+--- a/Source/GSNibLoader.m
++++ b/Source/GSNibLoader.m
+@@ -43,6 +43,8 @@
+ @interface GSNibLoader : GSModelLoader
+ @end
+ 
++extern BOOL GSNibFrontFirst;
++
+ @implementation GSNibLoader
+ + (void) initialize
+ {
+@@ -111,7 +113,11 @@
+ 	      
+ 	      NSDebugLog(@"Invoking unarchiver");
+ 	      [unarchiver setObjectZone: zone];
++	      /* Older nibs, which lack this key, list subviews from front to back. */
++	      GSNibFrontFirst = ![unarchiver containsValueForKey:
++		@"IB.systemFontUpdateVersion"];
+ 	      obj = [unarchiver decodeObjectForKey: @"IB.objectdata"];
++	      GSNibFrontFirst = NO;
+ 	      if (obj != nil)
+ 		{
+ 		  if ([obj isKindOfClass: [NSIBObjectData class]])
+--- a/Source/GSNibLoading.m
++++ b/Source/GSNibLoading.m
+@@ -102,6 +102,9 @@
+ - (BOOL) _isMainMenu;
+ @end
+ 
++extern void GSApplyNibConstraints(void);
++extern BOOL GSNibFrontFirst;
++
+ @implementation NSMenu (NibCompatibility)
+ // FIXME: Why can't this be merged with setMain: ?
+ - (void) _setMain: (BOOL)isMain
+@@ -202,6 +205,19 @@
+ 	    }
+ 	}
+ 
++      else if ([[self itemAtIndex: 0] submenu] != nil)
++	{
++	  /* Mac OS X always shows the name of the application here, whatever
++	     the nib says.  */
++	  NSString *name = [[[NSBundle mainBundle] infoDictionary]
++	    objectForKey: @"CFBundleName"];
++
++	  if ([name length] > 0)
++	    {
++	      [(NSMenuItem*)[self itemAtIndex: 0] setTitle: name];
++	    }
++	}
++
+       [self _setGeometry];
+       [self sizeToFit];
+ 
+@@ -534,8 +550,10 @@
+ 
+       // FIXME What is the point of calling -setFrame:display: here? It looks
+       // like an effective no op to me.
+-      // resize the window...
+-      [_realObject setFrame: [NSWindow frameRectForContentRect: [self windowRect]
++      // resize the window... (with a toolbar it has already grown to hold it,
++      // and this would take that room from the content view)
++      if ([_realObject toolbar] == nil)
++        [_realObject setFrame: [NSWindow frameRectForContentRect: [self windowRect]
+ 				       styleMask: [self windowStyle]]
+ 		   display: NO];
+       [_realObject setFrameAutosaveName: _autosaveName];
+@@ -1156,7 +1174,7 @@
+ 	{
+ 	  int vFlags = [coder decodeIntForKey: @"NSvFlags"];
+ 	  [_view setAutoresizingMask: vFlags & 0x3F];
+-	  [_view setAutoresizesSubviews: ((vFlags & 0x100) == 0x100)];
++	  [_view setAutoresizesSubviews: YES];	/* see NSView.m */
+ 	  [_view setHidden: ((vFlags & 0x80000000) == 0x80000000)];
+ 	}
+       /*
+@@ -1170,7 +1188,8 @@
+       // [_view setBounds: [_view frame]];
+ 
+       subs = [coder decodeObjectForKey: @"NSSubviews"];
+-      en = [subs objectEnumerator];
++      en = GSNibFrontFirst ? [subs reverseObjectEnumerator]
++	: [subs objectEnumerator];
+       while((v = [en nextObject]) != nil)
+ 	{
+ 	  [_view addSubview: v];
+@@ -1946,6 +1965,9 @@
+      initialized before being used. This sequence is important when, e.g.,
+      the nib defines a shared document controller that is an instance of a
+      subclass of NSDocumentController. */
++  /* Before the windows: a saved frame may resize them at once. */
++  GSApplyNibConstraints();
++
+   objs = NSAllMapTableKeys(_objects);
+   en = [objs objectEnumerator];
+   while ((obj = [en nextObject]) != nil)
+@@ -1978,6 +2000,7 @@
+ 	}
+     }
+ 
++
+   // iterate over connections, instantiate and then establish them.
+   en = [_connections objectEnumerator];
+   while ((obj = [en nextObject]) != nil)
+--- a/Source/GSTheme.m
++++ b/Source/GSTheme.m
+@@ -62,6 +62,10 @@
+ #import "AppKit/NSBezierPath.h"
+ #import "AppKit/PSOperators.h"
+ #import "GSThemePrivate.h"
++#ifndef GS_FOR_IN
++#define GS_FOR_IN(T, V, C) for (T V in C) {
++#define GS_END_FOR(C) }
++#endif
+ 
+ NSString	*GSSwitch = @"GSSwitch";
+ NSString        *GSRadio = @"GSRadio";
 --- a/Source/GSThemeMenu.m
 +++ b/Source/GSThemeMenu.m
 @@ -229,6 +229,22 @@
@@ -23,78 +141,6 @@
  
        if (horizontal == YES)
          {
---- a/Source/GSNibLoading.m
-+++ b/Source/GSNibLoading.m
-@@ -102,6 +102,8 @@
- - (BOOL) _isMainMenu;
- @end
- 
-+extern void GSApplyNibConstraints(void);
-+
- @implementation NSMenu (NibCompatibility)
- // FIXME: Why can't this be merged with setMain: ?
- - (void) _setMain: (BOOL)isMain
-@@ -1978,6 +1980,8 @@
- 	}
-     }
- 
-+  GSApplyNibConstraints();
-+
-   // iterate over connections, instantiate and then establish them.
-   en = [_connections objectEnumerator];
-   while ((obj = [en nextObject]) != nil)
---- a/Source/NSWindow.m
-+++ b/Source/NSWindow.m
-@@ -2644,11 +2644,18 @@
-  */
- - (NSRect) convertRectFromScreen: (NSRect)aRect
- {
--  NSRect result = aRect;
--  NSPoint origin = result.origin;
--  NSPoint newOrigin = [self convertScreenToBase: origin];
--  result.origin = newOrigin;
--  return result;
-+  // Not through -convertScreenToBase:, which programs override with this one.
-+  return NSOffsetRect(aRect, -_frame.origin.x, -_frame.origin.y);
-+}
-+
-+- (NSPoint) convertPointFromScreen: (NSPoint)aPoint
-+{
-+  return NSMakePoint(aPoint.x - _frame.origin.x, aPoint.y - _frame.origin.y);
-+}
-+
-+- (NSPoint) convertPointToScreen: (NSPoint)aPoint
-+{
-+  return NSMakePoint(aPoint.x + _frame.origin.x, aPoint.y + _frame.origin.y);
- }
- 
- /**
-@@ -2657,11 +2664,7 @@
-  */
- - (NSRect) convertRectToScreen: (NSRect)aRect
- {
--  NSRect result = aRect;
--  NSPoint origin = result.origin;
--  NSPoint newOrigin = [self convertBaseToScreen: origin];
--  result.origin = newOrigin;
--  return result;
-+  return NSOffsetRect(aRect, _frame.origin.x, _frame.origin.y);
- }
- 
- /*
---- a/Source/GSTheme.m
-+++ b/Source/GSTheme.m
-@@ -62,6 +62,10 @@
- #import "AppKit/NSBezierPath.h"
- #import "AppKit/PSOperators.h"
- #import "GSThemePrivate.h"
-+#ifndef GS_FOR_IN
-+#define GS_FOR_IN(T, V, C) for (T V in C) {
-+#define GS_END_FOR(C) }
-+#endif
- 
- NSString	*GSSwitch = @"GSSwitch";
- NSString        *GSRadio = @"GSRadio";
 --- a/Source/NSApplication.m
 +++ b/Source/NSApplication.m
 @@ -1201,7 +1201,9 @@
@@ -140,30 +186,75 @@
  }
  
  /**<p>Implemented by subclasses to Return the tag.
---- a/Source/NSScrollView.m
-+++ b/Source/NSScrollView.m
-@@ -1940,8 +1940,19 @@
-         && (documentSize.width > (availWidth - footprint));
-     }
- 
--  [self _setHasVertScroller: needsVert];
--  [self _setHasHorizScroller: needsHoriz];
-+  {
-+    /* A document view that follows the clip view can make each scroller
-+       appear and vanish in turn: decide once per layout pass.  */
-+    static NSScrollView *busy = nil;
-+    NSScrollView	*outer = busy;
+@@ -2505,7 +2502,11 @@
+       cFlags2 |= [self sendsActionOnEndEditing] ? 0x400000 : 0;
+       cFlags2 |= [self allowsMixedState] ? 0x1000000 : 0;
+       cFlags2 |= [self refusesFirstResponder] ? 0x2000000 : 0;
+-      cFlags2 |= ([self alignment] << 26);
++      {
++        int a = [self alignment];
 +
-+    if (busy == self)
-+      return;
-+    busy = self;
-+    [self _setHasVertScroller: needsVert];
-+    [self _setHasHorizScroller: needsHoriz];
-+    busy = outer;
-+  }
++        cFlags2 |= ((a == 1 || a == 2) ? 3 - a : a) << 26;
++      }
+       cFlags2 |= [self importsGraphics] ? 0x20000000 : 0;
+       cFlags2 |= [self allowsEditingTextAttributes] ? 0x40000000 : 0;
+       [aCoder encodeInt: cFlags2 forKey: @"NSCellFlags2"];
+@@ -2682,7 +2683,12 @@
+           [self setSendsActionOnEndEditing: ((cFlags2 & 0x400000) == 0x400000)];
+           [self setAllowsMixedState: ((cFlags2 & 0x1000000) == 0x1000000)];
+           [self setRefusesFirstResponder: ((cFlags2 & 0x2000000) == 0x2000000)];
+-          [self setAlignment: ((cFlags2 & 0x1C000000) >> 26)];
++          /* Nibs store 1 for right and 2 for centre, as the Mac does. */
++          {
++            int a = (cFlags2 & 0x1C000000) >> 26;
++
++            [self setAlignment: (a == 1 || a == 2) ? 3 - a : a];
++          }
+           [self setImportsGraphics: ((cFlags2 & 0x20000000) == 0x20000000)];
+           [self setAllowsEditingTextAttributes: ((cFlags2 & 0x40000000) == 0x40000000)];
+         }
+--- a/Source/NSImage.m
++++ b/Source/NSImage.m
+@@ -1180,6 +1180,11 @@
+  if (imgSize.width <= 0 || imgSize.height <= 0)
+     return;
+ 
++  if (_flags.flipDraw)
++    {
++      srcRect.origin.y = imgSize.height - NSMaxY(srcRect);
++    }
++
+   // Select a rep
+ 
+   rep = [self bestRepresentationForRect: dstRect
+@@ -1224,6 +1229,15 @@
+   
+   // FIXME: Draw background?
+   
++  if (_flags.flipDraw)
++    {
++      /* A flipped image is drawn upside down, which puts it the right way up
++	 in a flipped view: old Mac programs count on it.  */
++      DPSgsave(ctxt);
++      DPStranslate(ctxt, 0, 2 * NSMidY(dstRect));
++      DPSscale(ctxt, 1, -1);
++    }
++
+   if ([self isTemplate])
+     {
+       [self _drawTemplateRep: rep
+@@ -1243,6 +1257,11 @@
+        respectFlipped: respectFlipped
+ 		hints: hints];
+     }
++
++  if (_flags.flipDraw)
++    {
++      DPSgrestore(ctxt);
++    }
  }
  
- - (void) _setHasHorizScroller: (BOOL)flag
+ - (void) addRepresentation: (NSImageRep *)imageRep
 --- a/Source/NSLayoutConstraint.m
 +++ b/Source/NSLayoutConstraint.m
 @@ -46,6 +46,8 @@
@@ -386,6 +477,139 @@
 +    }
 +  RELEASE(l);
 +}
+--- a/Source/NSParagraphStyle.m
++++ b/Source/NSParagraphStyle.m
+@@ -476,6 +476,16 @@
+       ASSIGN(_tabStops, [aCoder decodeObjectForKey: @"NSTabStops"]);
+       ASSIGN(_textLists, [aCoder decodeObjectForKey: @"NSTextLists"]);
+       _baseDirection = [aCoder decodeIntForKey: @"NSWritingDirection"];
++      _alignment = NSNaturalTextAlignment;
++      if ([aCoder containsValueForKey: @"NSAlignment"])
++	{
++	  /* On the Mac 1 is right and 2 is centre. */
++	  _alignment = [aCoder decodeIntForKey: @"NSAlignment"];
++	  if (_alignment == 1 || _alignment == 2)
++	    {
++	      _alignment = 3 - _alignment;
++	    }
++	}
+     }
+   else
+     {
+--- a/Source/NSScrollView.m
++++ b/Source/NSScrollView.m
+@@ -1940,8 +1940,19 @@
+         && (documentSize.width > (availWidth - footprint));
+     }
+ 
+-  [self _setHasVertScroller: needsVert];
+-  [self _setHasHorizScroller: needsHoriz];
++  {
++    /* A document view that follows the clip view can make each scroller
++       appear and vanish in turn: decide once per layout pass.  */
++    static NSScrollView *busy = nil;
++    NSScrollView	*outer = busy;
++
++    if (busy == self)
++      return;
++    busy = self;
++    [self _setHasVertScroller: needsVert];
++    [self _setHasHorizScroller: needsHoriz];
++    busy = outer;
++  }
+ }
+ 
+ - (void) _setHasHorizScroller: (BOOL)flag
+--- a/Source/NSTableView.m
++++ b/Source/NSTableView.m
+@@ -2999,8 +2999,13 @@
+     {
+       if ([indexes lastIndex] >= _numberOfRows)
+ 	{
+-	  [NSException raise: NSInvalidArgumentException
+-		      format: @"Row index out of table in selectRow"];
++	  /* Mac OS X ignores rows past the end instead of raising. */
++	  NSMutableIndexSet *valid = AUTORELEASE([indexes mutableCopy]);
++
++	  [valid removeIndexesInRange:
++	    NSMakeRange(_numberOfRows, NSNotFound - 1 - _numberOfRows)];
++	  indexes = valid;
++	  empty = ([indexes firstIndex] == NSNotFound);
+ 	}
+ 
+       /* This check is not fully correct, as both sets may contain just
+--- a/Source/NSToolbarItem.m
++++ b/Source/NSToolbarItem.m
+@@ -610,7 +610,7 @@
+   
+   font = NormalFont;
+   
+-  if ([view superview] == nil) // Show the view to eventually hide it later
++  if ([view superview] != self) // Show the view to eventually hide it later (it may still be in a previous back view)
+     [self addSubview: view];
+ 	
+   if ([view respondsToSelector: @selector(sizeToFit)])
+@@ -634,21 +634,15 @@
+       case NSToolbarSizeModeDefault:
+         layoutedWidth = ItemBackViewDefaultWidth;
+         layoutedHeight = ItemBackViewDefaultHeight;
+-        if ([view frame].size.height > 32)
+-          [view removeFromSuperview];
+         break;
+       case NSToolbarSizeModeRegular:
+         layoutedWidth = ItemBackViewRegularWidth;
+         layoutedHeight = ItemBackViewRegularHeight;
+-        if ([view frame].size.height > 32)
+-          [view removeFromSuperview];
+         break;
+       case NSToolbarSizeModeSmall:
+         layoutedWidth = ItemBackViewSmallWidth;
+         layoutedHeight = ItemBackViewSmallHeight;
+         font = SmallFont;
+-        if ([view frame].size.height > 24)
+-          [view removeFromSuperview];
+         break;
+       default:
+         NSLog(@"Invalid NSToolbarSizeMode"); // Invalid
+--- a/Source/NSView.m
++++ b/Source/NSView.m
+@@ -70,6 +70,7 @@
+ #import "AppKit/NSPrintInfo.h"
+ #import "AppKit/NSPrintOperation.h"
+ #import "AppKit/NSScrollView.h"
++#import "AppKit/NSSplitView.h"
+ #import "AppKit/NSShadow.h"
+ #import "AppKit/NSView.h"
+ #import "AppKit/NSWindow.h"
+@@ -155,6 +156,9 @@
+   can also be overridden to handle user generated events.</p>
+ */
+   
++/* Set while loading a nib whose subviews are listed from front to back. */
++BOOL GSNibFrontFirst = NO;
++
+ @implementation NSView
+ 
+ /*
+@@ -4941,13 +4945,16 @@
+           // We are lucky here, Apple use the same constants
+           // in the lower bits of the flags
+           [self setAutoresizingMask: vFlags & 0x3F];
+-          [self setAutoresizesSubviews: ((vFlags & 0x100) == 0x100)];
++          /* Interface Builder leaves bit 0x100 out of ordinary container views
++             whose subviews do resize on the Mac, so it can't mean "no". */
++          [self setAutoresizesSubviews: YES];
+           [self setHidden: ((vFlags & 0x80000000) == 0x80000000)];
+         }
+ 
+       // iterate over subviews and put them into the view...
+       subs = [aDecoder decodeObjectForKey: @"NSSubviews"];
+-      e = [subs objectEnumerator];
++      e = (GSNibFrontFirst && ![self isKindOfClass: [NSSplitView class]])
++	? [subs reverseObjectEnumerator] : [subs objectEnumerator];
+       while ((sub = [e nextObject]) != nil)
+ 	{
+ 	  NSAssert([sub class] != [NSCustomView class],
 --- a/Source/NSViewController.m
 +++ b/Source/NSViewController.m
 @@ -42,6 +42,24 @@
@@ -413,3 +637,76 @@
  @implementation NSViewController
  
  /* Weak association from a view back to its controller, so the view can drive
+--- a/Source/NSWindow.m
++++ b/Source/NSWindow.m
+@@ -2644,11 +2644,18 @@
+  */
+ - (NSRect) convertRectFromScreen: (NSRect)aRect
+ {
+-  NSRect result = aRect;
+-  NSPoint origin = result.origin;
+-  NSPoint newOrigin = [self convertScreenToBase: origin];
+-  result.origin = newOrigin;
+-  return result;
++  // Not through -convertScreenToBase:, which programs override with this one.
++  return NSOffsetRect(aRect, -_frame.origin.x, -_frame.origin.y);
++}
++
++- (NSPoint) convertPointFromScreen: (NSPoint)aPoint
++{
++  return NSMakePoint(aPoint.x - _frame.origin.x, aPoint.y - _frame.origin.y);
++}
++
++- (NSPoint) convertPointToScreen: (NSPoint)aPoint
++{
++  return NSMakePoint(aPoint.x + _frame.origin.x, aPoint.y + _frame.origin.y);
+ }
+ 
+ /**
+@@ -2657,11 +2664,7 @@
+  */
+ - (NSRect) convertRectToScreen: (NSRect)aRect
+ {
+-  NSRect result = aRect;
+-  NSPoint origin = result.origin;
+-  NSPoint newOrigin = [self convertBaseToScreen: origin];
+-  result.origin = newOrigin;
+-  return result;
++  return NSOffsetRect(aRect, _frame.origin.x, _frame.origin.y);
+ }
+ 
+ /*
+@@ -3758,14 +3761,31 @@
+ 
+   if (aResponder != nil)
+     {
++      /* A view may make itself first responder from -acceptsFirstResponder:
++         do not ask it again while it is answering.  */
++      static NSResponder *asking = nil;
++
+       if (![aResponder isKindOfClass: responderClass])
+         {
+           return NO;
+         }
+ 
+-      if (![aResponder acceptsFirstResponder])
++      if (asking != aResponder)
+         {
+-          return NO;
++          NSResponder *previous = asking;
++          BOOL accepts;
++
++          asking = aResponder;
++          accepts = [aResponder acceptsFirstResponder];
++          asking = previous;
++          if (!accepts)
++            {
++              return NO;
++            }
++          if (_firstResponder == aResponder)
++            {
++              return YES;
++            }
+         }
+     }
+ 

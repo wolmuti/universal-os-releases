@@ -1,3 +1,58 @@
+--- a/Source/gsc/GSGState.m
++++ b/Source/gsc/GSGState.m
+@@ -1,3 +1,4 @@
++#include <math.h>
+ /* GSGState - Generic graphic state
+ 
+    Copyright (C) 1998-2010 Free Software Foundation, Inc.
+@@ -222,21 +223,37 @@
+ 
+   soffset = [_shadow shadowOffset];
+   savedPath = path;
+-  shadowPath = [path copy];
+-  xform = [NSAffineTransform transform];
+-  [xform translateXBy: soffset.width yBy: soffset.height];
+-  [shadowPath transformUsingAffineTransform: xform];
+-
+   savedColor = (cs == COLOR_STROKE) ? strokeColor : fillColor;
+   gsMakeColor(&dc, rgb_colorspace, r, g, b, 0);
+-  dc.field[AINDEX] = a;
+ 
+-  path = shadowPath;
+-  [self setColor: &dc state: cs];
+-  [self _paintPath: drawType];
++  /* The blur is approximated with faint copies of the path spread over the
++     blur radius.  */
++  {
++    CGFloat blur = [_shadow shadowBlurRadius];
++    int n = (blur < 1.0) ? 0 : 2;
++    int i, j;
++
++    dc.field[AINDEX] = 1.0 - pow(1.0 - MIN(a, 0.995), 1.0 / ((2 * n + 1) * (2 * n + 1)));
++    for (i = -n; i <= n; i++)
++      {
++	for (j = -n; j <= n; j++)
++	  {
++	    CGFloat step = (n > 0) ? blur / (2.0 * n) : 0.0;
++
++	    shadowPath = [savedPath copy];
++	    xform = [NSAffineTransform transform];
++	    [xform translateXBy: soffset.width + i * step
++			    yBy: soffset.height + j * step];
++	    [shadowPath transformUsingAffineTransform: xform];
++	    path = shadowPath;
++	    [self setColor: &dc state: cs];
++	    [self _paintPath: drawType];
++	    RELEASE(shadowPath);
++	  }
++      }
++  }
+   [self setColor: &savedColor state: cs];
+   path = savedPath;
+-  RELEASE(shadowPath);
+ }
+ 
+ // This is only a fall back, the method should not be called any more.
 --- a/Source/x11/XGServerEvent.m
 +++ b/Source/x11/XGServerEvent.m
 @@ -24,6 +24,8 @@

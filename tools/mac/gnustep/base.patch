@@ -1,8 +1,6 @@
-diff --git a/Source/GSAttributedString.m b/Source/GSAttributedString.m
-index c15177d..579f001 100644
 --- a/Source/GSAttributedString.m
 +++ b/Source/GSAttributedString.m
-@@ -492,8 +492,7 @@ _attributesAtIndexEffectiveRange(
+@@ -492,8 +492,7 @@
  
    if (nil == aString)
      {
@@ -12,7 +10,7 @@ index c15177d..579f001 100644
      }
    if (![aString respondsToSelector: @selector(length)])
      {
-@@ -603,8 +602,7 @@ _attributesAtIndexEffectiveRange(
+@@ -603,8 +602,7 @@
  
    if (nil == aString)
      {
@@ -22,11 +20,9 @@ index c15177d..579f001 100644
      }
    if (![aString respondsToSelector: @selector(length)])
      {
-diff --git a/Source/GSFFIInvocation.m b/Source/GSFFIInvocation.m
-index 5215a99..2b202ba 100644
 --- a/Source/GSFFIInvocation.m
 +++ b/Source/GSFFIInvocation.m
-@@ -119,6 +119,9 @@ gs_find_best_typed_sel (SEL sel)
+@@ -119,6 +119,9 @@
  
  @implementation GSFFIInvocation
  
@@ -36,7 +32,7 @@ index 5215a99..2b202ba 100644
  static IMP gs_objc_msg_forward2 (id receiver, SEL sel)
  {
    NSMethodSignature     *sig = nil;
-@@ -171,6 +174,8 @@ static IMP gs_objc_msg_forward2 (id receiver, SEL sel)
+@@ -171,6 +174,8 @@
                 */
                return NULL;
              }
@@ -45,8 +41,6 @@ index 5215a99..2b202ba 100644
  	  [NSException raise: NSInvalidArgumentException
  	    format: @"%c[%s %s]: unrecognized selector sent to instance %p",
  	    (class_isMetaClass(c) ? '+' : '-'),
-diff --git a/Source/NSBundle.m b/Source/NSBundle.m
-index 1762a8e..0e51c74 100644
 --- a/Source/NSBundle.m
 +++ b/Source/NSBundle.m
 @@ -33,6 +33,7 @@
@@ -57,7 +51,7 @@ index 1762a8e..0e51c74 100644
  #import "Foundation/NSException.h"
  #import "Foundation/NSArray.h"
  #import "Foundation/NSDictionary.h"
-@@ -855,6 +856,9 @@ _find_paths(NSString *rootPath, NSString *subPath, NSString *localization)
+@@ -855,6 +856,9 @@
    array = [NSMutableArray arrayWithCapacity: 8];
    languages = localization ? nil : [[NSUserDefaults standardUserDefaults]
      stringArrayForKey: @"NSLanguages"];
@@ -67,7 +61,7 @@ index 1762a8e..0e51c74 100644
  
    primary = [rootPath stringByAppendingPathComponent: @"Resources"];
    contents = bundle_directory_readable(primary);
-@@ -2891,8 +2895,30 @@ IF_NO_ARC(
+@@ -2891,8 +2895,30 @@
              {
                encoding = NSUTF8StringEncoding;
              }
@@ -100,7 +94,7 @@ index 1762a8e..0e51c74 100644
            if (tableContent == nil && encoding == NSUTF8StringEncoding)
              {
                encoding = [NSString defaultCStringEncoding];
-@@ -2913,7 +2939,7 @@ IF_NO_ARC(
+@@ -2913,7 +2939,7 @@
                NSWarnMLog(@"Failed to load strings file %@ - bad character"
                           @" encoding", tablePath);
              }
@@ -109,11 +103,9 @@ index 1762a8e..0e51c74 100644
              {
                NS_DURING
                  {
-diff --git a/Source/NSKeyedUnarchiver.m b/Source/NSKeyedUnarchiver.m
-index 6da12f5..705c119 100644
 --- a/Source/NSKeyedUnarchiver.m
 +++ b/Source/NSKeyedUnarchiver.m
-@@ -76,6 +76,9 @@ static NSMapTable	*globalClassMap = 0;
+@@ -76,6 +76,9 @@
  - (id) _decodeObject: (unsigned)index;
  @end
  
@@ -123,12 +115,10 @@ index 6da12f5..705c119 100644
  @implementation NSKeyedUnarchiver (Internal)
  /**
   * Internal method used to decode an array relatively efficiently.<br />
-@@ -208,6 +211,22 @@ static NSMapTable	*globalClassMap = 0;
- 		  c = [_delegate unarchiver: self
- 		    cannotDecodeObjectOfClassName: classname
+@@ -210,6 +213,22 @@
  		    originalClasses: classes];
-+		  if (c == nil)
-+		    {
+ 		  if (c == nil)
+ 		    {
 +		      /* The archive lists the superclasses: use the nearest one we
 +		       * have, then whatever the runtime handler can offer.  */
 +		      NSEnumerator	*e = [classes objectEnumerator];
@@ -143,10 +133,12 @@ index 6da12f5..705c119 100644
 +			c = GSUnknownArchivedClass
 +			  ? (*GSUnknownArchivedClass)(classname) : Nil;
 +		    }
- 		  if (c == nil)
- 		    {
++		  if (c == nil)
++		    {
  		      [NSException raise:
-@@ -230,7 +249,7 @@ static NSMapTable	*globalClassMap = 0;
+ 			NSInvalidUnarchiveOperationException
+ 			format: @"[%@ +%@]: no class for name '%@'",
+@@ -230,7 +249,7 @@
        o = [c allocWithZone: _zone];	// Create instance.
        // Store object in map so that decoding of it can be self referential.
        GSIArraySetItemAtIndex(_objMap, (GSIArrayItem)o, index);
