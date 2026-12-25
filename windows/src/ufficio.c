@@ -192,3 +192,17 @@ DWORD WINAPI WNetGetUserW(LPCWSTR n, LPWSTR o, LPDWORD l) { DWORD k = *l; if (!G
 LPCWSTR WINAPI PropVariantToStringWithDefault(const PROPVARIANT *v, LPCWSTR d) { return v->vt == VT_LPWSTR && v->pwszVal ? v->pwszVal : v->vt == VT_BSTR && v->bstrVal ? v->bstrVal : d; }
 
 BOOL WINAPI SymFromAddr(HANDLE p, DWORD64 a, DWORD64 *d, void *s) { FAIL(ERROR_NOT_SUPPORTED, FALSE); }
+
+// ---------------- percorsi lunghi e console, come li usa Python ----------------
+static const WCHAR *dopo_radice(const WCHAR *p) { if (!_wcsnicmp(p, L"\\\\?\\UNC\\", 8)) p += 6; else if (!wcsncmp(p, L"\\\\?\\", 4)) p += 4; if (p[0] && p[1] == ':') return p + 2 + (p[2] == '\\'); if (p[0] == '\\' && p[1] == '\\') { p += 2; for (int i = 0; i < 2; i++) { while (*p && *p != '\\') p++; if (*p) p++; } return p; } return *p == '\\' ? p + 1 : 0; }
+HRESULT WINAPI PathCchSkipRoot(PCWSTR p, PCWSTR *o) { const WCHAR *r = p && *p ? dopo_radice(p) : 0; if (!r) return E_INVALIDARG; *o = r; return S_OK; }
+BOOL WINAPI PathCanonicalizeW(LPWSTR, LPCWSTR);
+HRESULT WINAPI PathCchCanonicalizeEx(PWSTR o, size_t n, PCWSTR p, ULONG f) { WCHAR *t = xalloc((wcslen(p) + 8) * 2); PathCanonicalizeW(t, p); if (!*t) wcscpy(t, L"\\"); HRESULT r = wcslen(t) < n ? S_OK : HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER); if (!r) wcscpy(o, t); else if (n) *o = 0; xfree(t); return r; } HRESULT WINAPI PathCchCanonicalize(PWSTR o, size_t n, PCWSTR p) { return PathCchCanonicalizeEx(o, n, p, 0); }
+HRESULT WINAPI PathCchCombineEx(PWSTR o, size_t n, PCWSTR a, PCWSTR b, ULONG f) {
+    if (!a) a = L""; if (!b) b = L""; WCHAR *t = xalloc((wcslen(a) + wcslen(b) + 4) * 2); const WCHAR *r = dopo_radice(b);
+    if (r && !(b[0] == '\\' && b[1] != '\\')) wcscpy(t, b); else if (r) { const WCHAR *q = dopo_radice(a); int k = q ? (int)(q - a) : 0; memcpy(t, a, k * 2); while (k && t[k - 1] == '\\') k--; wcscpy(t + k, b); } else { wcscpy(t, a); int k = wcslen(t); if (k && *b && t[k - 1] != '\\') t[k++] = '\\'; wcscpy(t + k, b); }
+    HRESULT h = PathCchCanonicalizeEx(o, n, t, f); xfree(t); return h;
+}
+HRESULT WINAPI PathCchCombine(PWSTR o, size_t n, PCWSTR a, PCWSTR b) { return PathCchCombineEx(o, n, a, b, 0); }
+intptr_t _wspawnv(int, const WCHAR *, const WCHAR *const *); intptr_t _wspawnve(int, const WCHAR *, const WCHAR *const *, const WCHAR *const *); intptr_t _wexecv(const WCHAR *f, const WCHAR *const *v) { return _wspawnv(2, f, v); } intptr_t _wexecve(const WCHAR *f, const WCHAR *const *v, const WCHAR *const *e) { return _wspawnve(2, f, v, e); }
+wint_t _putwch(WCHAR c) { DWORD k; return WriteConsoleW(GetStdHandle(STD_OUTPUT_HANDLE), &c, 1, &k, 0) ? c : 0xFFFF; } int _ungetch(int); wint_t _ungetwch(wint_t c) { return _ungetch(c) < 0 ? 0xFFFF : c; }

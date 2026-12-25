@@ -599,7 +599,7 @@ HANDLE WINAPI CreateThread(LPSECURITY_ATTRIBUTES a, SIZE_T st, LPTHREAD_START_RO
 HANDLE WINAPI CreateRemoteThread(HANDLE p, LPSECURITY_ATTRIBUTES a, SIZE_T st, LPTHREAD_START_ROUTINE f, LPVOID arg, DWORD fl, LPDWORD id) { return p == GetCurrentProcess() ? CreateThread(a, st, f, arg, fl, id) : 0; }
 DWORD WINAPI ResumeThread(HANDLE h) { Obj *o = hget(h, O_THREAD); if (!o) return -1; LONG c = o->count; if (c > 0) { InterlockedDecrement((LONG *)&o->count); fwake((LONG *)&o->count, 1); } return c; }
 DWORD WINAPI SuspendThread(HANDLE h) { FAIL(ERROR_NOT_SUPPORTED, (DWORD)-1); }
-BOOL WINAPI TerminateThread(HANDLE h, DWORD c) { Obj *o = hget(h, O_THREAD); if (!o) return FALSE; if (o->id == GetCurrentThreadId()) ExitThread(c); o->code = c; o->done = 1; signal_all(); return TRUE; }
+BOOL WINAPI TerminateThread(HANDLE h, DWORD c) { Obj *o = hget(h, O_THREAD); if (!o) return FALSE; if (o->id == GetCurrentThreadId()) ExitThread(c); if (o->done) return TRUE; o->code = c; o->done = 1; sys2(200, o->id, 12); InterlockedDecrement(&nthreads); signal_all(); return TRUE; }
 BOOL WINAPI GetExitCodeThread(HANDLE h, LPDWORD c) { Obj *o = hget(h, O_THREAD); if (!o) return FALSE; *c = o->done ? o->code : STILL_ACTIVE; return TRUE; }
 DWORD WINAPI GetThreadId(HANDLE h) { Obj *o = hget(h, O_THREAD); return o ? o->id : 0; }
 int WINAPI GetThreadPriority(HANDLE h) { return 0; }
@@ -619,7 +619,7 @@ BOOL WINAPI QueueUserWorkItem(LPTHREAD_START_ROUTINE f, PVOID a, ULONG fl) { Wor
 // Fibre: non ancora disponibili.
 
 // ---------------- processo ----------------
-static char **g_uargv, **g_uenvp; static WCHAR *g_cmdW; static char *g_cmdA; WCHAR *g_env; Lock g_envl;
+static char **g_uargv, **g_uenvp; static WCHAR *g_cmdW; static char *g_cmdA; Lock g_envl;
 char *uenv(const char *n) { int l = strlen(n); for (char **e = g_uenvp; e && *e; e++) if (!strncmp(*e, n, l) && (*e)[l] == '=') return *e + l + 1; return 0; }
 char **uenvp(void) { return g_uenvp; }
 LPWSTR WINAPI GetCommandLineW(void) { return g_cmdW; }

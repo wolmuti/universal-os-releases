@@ -22,15 +22,16 @@ asm(".text\n"
 #endif
 " andq $~0x500,176(%rdx)\n ret\n"
 #ifndef _WIN64
-"_osu_rest:\n mov $15,%eax\n syscall\n.code32\n"
+"_osu_rest:\n mov $15,%eax\n syscall\n_osu_via:\n mov $60,%eax\n xor %edi,%edi\n syscall\n.code32\n"
 #else
-"osu_rest:\n mov $15,%eax\n syscall\n"
+"osu_rest:\n mov $15,%eax\n syscall\nosu_via:\n mov $60,%eax\n xor %edi,%edi\n syscall\n"
 #endif
 );
-void osu_sig(void); void osu_rest(void);
+void osu_sig(void); void osu_rest(void); void osu_via(void);
 void seh_init(void) {
     u64 a[4] = { P(osu_sig), 0x04000000 | 4 | 0x40000000, P(osu_rest), 0 };
     static const int s[] = { 11, 7, 8, 4, 5 }; for (int i = 0; i < 5; i++) sys4(S_SIGACTION, s[i], P(a), 0, 8);
+    u64 via[4] = { P(osu_via), 0x04000000, P(osu_rest), 0 }; sys4(S_SIGACTION, 12, P(via), 0, 8);  // TerminateThread: il thread esce senza eseguire altro
     u64 ign[4] = { 1, 0x04000000, P(osu_rest), 0 }; sys4(S_SIGACTION, 13, P(ign), 0, 8);
 }
 static PVECTORED_EXCEPTION_HANDLER veh[16]; static int nveh; static LPTOP_LEVEL_EXCEPTION_FILTER topf;

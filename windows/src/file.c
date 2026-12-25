@@ -304,7 +304,7 @@ void env_init(char **e) {
 }
 DWORD WINAPI GetEnvironmentVariableW(LPCWSTR k, LPWSTR o, DWORD n) { lock(&el); for (int i = 0; i < nev; i++) if (!_wcsicmp(evs[i].k, k)) { DWORD r = outs(evs[i].v, o, n); unlock(&el); SetLastError(0); return r; } unlock(&el); FAIL(ERROR_ENVVAR_NOT_FOUND, 0); }
 DWORD WINAPI GetEnvironmentVariableA(LPCSTR k, LPSTR o, DWORD n) { WCHAR *w = A2W(k); DWORD r = 0; int f = 0; lock(&el); for (int i = 0; i < nev; i++) if (!_wcsicmp(evs[i].k, w)) { r = outsA(evs[i].v, o, n); f = 1; break; } unlock(&el); xfree(w); SetLastError(f ? 0 : ERROR_ENVVAR_NOT_FOUND); return r; }
-BOOL WINAPI SetEnvironmentVariableW(LPCWSTR k, LPCWSTR v) { eset(k, v); return TRUE; }
+BOOL WINAPI SetEnvironmentVariableW(LPCWSTR k, LPCWSTR v) { if (uenv("OSU_ECC")) { char *a = W2U(k), *b = W2U(v ? v : L"(tolta)"); LOG("ambiente %s=%s", a, b); xfree(a); xfree(b); } eset(k, v); return TRUE; }
 BOOL WINAPI SetEnvironmentVariableA(LPCSTR k, LPCSTR v) { WCHAR *a = A2W(k), *b = v ? A2W(v) : 0; eset(a, b); xfree(a); xfree(b); return TRUE; }
 LPWCH WINAPI GetEnvironmentStringsW(void) { lock(&el); int n = 2; for (int i = 0; i < nev; i++) n += wcslen(evs[i].k) + wcslen(evs[i].v) + 2; WCHAR *r = xmalloc(n * 2), *o = r; for (int i = 0; i < nev; i++) { wcscpy(o, evs[i].k); wcscat(o, L"="); wcscat(o, evs[i].v); o += wcslen(o) + 1; } *o++ = 0; *o = 0; unlock(&el); return r; }
 #undef GetEnvironmentStrings
