@@ -1185,9 +1185,13 @@ impl Gui {
     }
 
     /// Chiede di aprire un'applicazione (parte appena il desktop e' libero).
-    fn open(&mut self, name: &str, cmd: Vec<String>) {
-        // Senza i componenti Linux funzionano solo i programmi nostri, compresi quelli Windows inclusi.
-        let ours = cmd[0].starts_with('@') || cmd.get(1).is_some_and(|p| cmd[0] == "osu-windows" && p.starts_with("/usr/lib/osu-windows/"));
+    fn open(&mut self, name: &str, mut cmd: Vec<String>) {
+        let exe = cmd.get(1).is_some_and(|p| p.to_ascii_lowercase().ends_with(".exe"));
+        if !launch::linux() && exe && cmd[0] == "osu-apri" {
+            cmd[0] = String::from("osu-windows");
+        }
+        // Senza i componenti Linux funzionano i programmi nostri e quelli Windows che stanno nel nostro livello.
+        let ours = cmd[0].starts_with('@') || (exe && cmd[0] == "osu-windows");
         if !launch::linux() && !ours {
             self.toast = (tf!("Per aprire {name} servono i componenti Linux: installali dallo Store.", "To open {name} you need the Linux components: install them from the Store."), interrupts::uptime_ms() + 9000);
             self.show(Kind::Shop);
@@ -2941,8 +2945,27 @@ pub fn on_key(key: &DecodedKey) -> bool {
     })
 }
 
+/// Programmi Windows partiti senza i componenti Linux: se chiedono funzioni che mancano (uscita 126) lo si dice.
+static DIRECT: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+fn direct_ended() {
+    let mut gone = None;
+    DIRECT.lock().retain(|(pid, name)| match launch::exit_code(*pid) {
+        Some(c) => {
+            if c == 126 << 8 || c == 126 {
+                gone = Some(name.clone());
+            }
+            false
+        }
+        None => true,
+    });
+    if let Some(name) = gone {
+        message(&tf!("{name} usa funzioni di Windows non ancora pronte: dallo Store puoi installare i componenti e Wine, poi riprova.", "{name} needs Windows features that are not ready yet: install the components and Wine from the Store, then try again."));
+    }
+}
+
 pub fn poll() {
     let busy = install::tick();
+    direct_ended();
     without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
@@ -3032,9 +3055,14 @@ pub fn poll() {
             continue;
         }
         // Prima dei componenti non c'e' bash: i nostri programmi Windows partono direttamente.
-        let v = if !launch::linux() && v[0] == "osu-windows" { &v[1..] } else { &v[..] };
-        if let Err(e) = launch::start(v, &crate::utenti::home(), None, None, &[], crate::utenti::uid()) {
-            message(&tf!("Non riuscito: {}", "Failed: {}", err(&e)));
+        let direct = !launch::linux() && v[0] == "osu-windows";
+        let v = if direct { &v[1..] } else { &v[..] };
+        // Un programma Windows si aspetta di partire dalla sua cartella.
+        let dir = if direct { v[0].rsplit_once('/').map(|d| String::from(d.0)) } else { None }.unwrap_or_else(crate::utenti::home);
+        match launch::start(v, &dir, None, None, &[], crate::utenti::uid()) {
+            Ok(pid) if direct => DIRECT.lock().push((pid, v[0].rsplit('/').next().unwrap_or("").into())),
+            Ok(_) => {}
+            Err(e) => message(&tf!("Non riuscito: {}", "Failed: {}", err(&e))),
         }
     }
 }
