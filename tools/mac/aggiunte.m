@@ -502,6 +502,15 @@ PIU(NSSegmentedControl)
 PIU(NSCell)
 - (void)setAllowsExpansionToolTips:(BOOL)b { } - (void)setUserInterfaceLayoutDirection:(long)d { }
 @end
+// Chi modifica un testo si annuncia al documento; quando il documento si salva, le modifiche aperte vanno chiuse.
+#define MODIFICHE - (void)objectDidBeginEditing:(id)o { osu_modifica(self, o, YES); } - (void)objectDidEndEditing:(id)o { osu_modifica(self, o, NO); }
+static void osu_modifica(id chi, id o, BOOL si) {
+    static char k; NSMutableArray *l = m_getAssociated(chi, &k); if (!l) { l = [NSMutableArray array]; m_setAssociated(chi, &k, l, 0x301); }
+    if (!o) return; if (si) [l addObject:o]; else { NSUInteger i = [l indexOfObjectIdenticalTo:o]; if (i != NSNotFound) [l removeObjectAtIndex:i]; }
+}
+PIU(NSDocument) MODIFICHE @end
+PIU(NSWindowController) MODIFICHE @end
+PIU(NSViewController) MODIFICHE @end
 PIU(NSTableView)
 - (void)enumerateAvailableRowViewsUsingBlock:(void *)b { }
 - (void)setStronglyReferencesItems:(BOOL)b { } - (void)setAllowsTypeSelect:(BOOL)b { } - (void)setDraggingDestinationFeedbackStyle:(long)s { } - (void)setFloatsGroupRows:(BOOL)b { }

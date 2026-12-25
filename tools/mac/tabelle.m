@@ -58,8 +58,17 @@ static NSView *o_vista(id s, SEL c, NSInteger col, NSInteger riga, BOOL crea) { 
 
 // La riga di un elenco ad albero rientra di un passo per livello.
 static void (*riga_vera)(id, SEL, NSInteger, NSRect);
+// Le righe di gruppo hanno una vista sola, larga quanto la tabella, chiesta al programma senza colonna.
+static char chiave_gruppo;
+static void t_gruppo(NSTableView *s, NSInteger r) {
+    id d = [s delegate]; if (r < 0 || r >= [s numberOfRows] || ![d respondsToSelector:@selector(tableView:isGroupRow:)] || ![d tableView:s isGroupRow:r] || ![d respondsToSelector:@selector(tableView:viewForTableColumn:row:)]) return;
+    NSView *riga = [s rowViewAtRow:r makeIfNecessary:NO]; if (!riga) return; NSView *v = m_getAssociated(riga, &chiave_gruppo);
+    if (!v) { v = [d tableView:s viewForTableColumn:nil row:r]; if (!v) return; m_setAssociated(riga, &chiave_gruppo, v, 0x301); valore(s, v, 0, r); }
+    for (NSView *k in [[[riga subviews] copy] autorelease]) if (k != v) [k setHidden:YES];
+    if ([v superview] != riga) [riga addSubview:v]; if (!NSEqualRects([v frame], [riga bounds])) [v setFrame:[riga bounds]];
+}
 static void t_riga(NSTableView *s, SEL c, NSInteger r, NSRect q) {
-    riga_vera(s, c, r, q); if (![s isKindOfClass:[NSOutlineView class]]) return;
+    riga_vera(s, c, r, q); if (![s isKindOfClass:[NSOutlineView class]]) { t_gruppo(s, r); return; }
     NSOutlineView *o = (id)s; NSInteger col = [[o tableColumns] indexOfObjectIdenticalTo:[o outlineTableColumn]]; if (col == NSNotFound || r >= [o numberOfRows]) return;
     NSView *v = [o viewAtColumn:col row:r makeIfNecessary:NO]; NSRect f = [o frameOfCellAtColumn:col row:r]; double d = ([o levelForRow:r] + 1) * [o indentationPerLevel]; if (!v) return;
     f.origin.y -= NSMinY([[v superview] frame]); f.origin.x += d; f.size.width = MAX(0, f.size.width - d); if (!NSEqualRects(f, [v frame])) [v setFrame:f];
@@ -179,10 +188,15 @@ static void kvo_osserva(id s, SEL c, NSString *chiave) {
     for (int i = 0; i < 5; i++) { SEL q = NSSelectorFromString(v[i].n); Method m = class_getInstanceMethod(o, q); if (m && [kvo_chiave(q) isEqual:chiave]) class_addMethod(r, q, (IMP)v[i].f, method_getTypeEncoding(m)); }
 }
 
+// Un testo senza bordo misurato dal programma tiene conto dei due punti di margine per lato che ha sul Mac.
+static NSSize (*misura_testo)(id, SEL);
+static NSSize c_misura(NSTextFieldCell *s, SEL c) { NSSize m = misura_testo(s, c); if (![s isBezeled] && ![s isBordered]) m.width += [[s controlView] isKindOfClass:[NSTextField class]] ? 4 : 10; return m; }
+
 void cocoa_tabelle(void) {
     Class t = [NSTableView class], o = [NSOutlineView class], n = [NSNib class]; void *x;
     SOST(t, @selector(superviewFrameChanged:), t_cambia, cambia_vera);
     SOST(NSClassFromString(@"GSKVOReplacement"), @selector(overrideSetterFor:), kvo_osserva, osserva_vera);
+    SOST([NSTextFieldCell class], @selector(cellSize), c_misura, misura_testo);
     Class e = [NSArrayController class]; SOST(e, @selector(setFilterPredicate:), e_filtro, filtro_vero); SOST(e, @selector(setSortDescriptors:), e_ordine, ordine_vero); SOST(e, @selector(rearrangeObjects), e_rifai, rifai_vero);
     SOST([NSIndexSet class], @selector(initWithIndex:), i_nuovo, indice_vero);
     SOST(n, @selector(initWithCoder:), nib_leggi, nib_vero); SOST(t, @selector(initWithCoder:), tab_leggi, tab_vera); SOST(t, @selector(makeViewWithIdentifier:owner:), tab_crea, x);

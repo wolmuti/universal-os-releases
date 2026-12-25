@@ -388,7 +388,10 @@ static int m_fstatvfs(int f, struct m_statvfs *m) { struct statvfs s; return sv(
 
 static int non_qui(void) { FALLITO(EOPNOTSUPP); }
 static int niente(void) { FALLITO(ENOENT); }
-static ssize_t m_getxattr(void) { FALLITO(ENODATA); }
+// attributi.c
+long m_getxattr(const char *, const char *, void *, size_t, u32, int), m_fgetxattr(int, const char *, void *, size_t, u32, int), m_listxattr(const char *, char *, size_t, int), m_flistxattr(int, char *, size_t, int);
+int m_setxattr(const char *, const char *, const void *, size_t, u32, int), m_fsetxattr(int, const char *, const void *, size_t, u32, int), m_removexattr(const char *, const char *, int), m_fremovexattr(int, const char *, int), m_rename_a(const char *, const char *), m_unlink_a(const char *);
+void attributi_copia(const char *, const char *);
 static int m_fcopyfile(int a, int b, void *s, u32 f) {
     if (f & 8) { char *buf = malloc(1 << 17); ssize_t n; while ((n = read(a, buf, 1 << 17)) > 0) for (ssize_t w = 0, k; w < n; w += k) if ((k = write(b, buf + w, n - w)) < 0) { free(buf); return -1; } else if (s) *(long *)s += k; free(buf); if (n < 0) return -1; }
     struct stat st; if (f & 2 && !fstat(a, &st)) { fchmod(b, st.st_mode & 07777); struct timespec t[2] = { st.st_atim, st.st_mtim }; futimens(b, t); }
@@ -397,7 +400,7 @@ static int m_fcopyfile(int a, int b, void *s, u32 f) {
 static int m_copyfile(const char *a, const char *b, void *s, u32 f) {
     int x = open(a, O_RDONLY | O_CLOEXEC); if (x < 0) return -1;
     int y = open(b, O_WRONLY | O_CREAT | O_CLOEXEC | (f & (1 << 17) ? O_EXCL : O_TRUNC), 0644); if (y < 0) { int e = errno; close(x); FALLITO(e); }
-    int r = m_fcopyfile(x, y, s, f), e = errno; close(x); if (close(y) && !r) return -1; errno = r ? e : 0; return r;
+    int r = m_fcopyfile(x, y, s, f), e = errno; close(x); if (close(y) && !r) return -1; if (!r && f & 4) attributi_copia(a, b); errno = r ? e : 0; return r;
 }
 static void *m_copystate(void) { return calloc(1, 64); }
 static int m_copystate_get(void *s, u32 what, void *out) { if (what != 8) FALLITO(EINVAL); *(long *)out = *(long *)s; return 0; }
@@ -739,7 +742,7 @@ const struct nome funzioni[] = {
     F("utimensat", m_utimensat), F("futimens", m_futimens), F("utimes", m_utimes), F("futimes", m_futimes), F("lseek", m_lseek),
     F("opendir", m_opendir), F("fdopendir", m_fdopendir), F("closedir", m_closedir), F("dirfd", m_dirfd), F("rewinddir", m_rewinddir), F("telldir", m_telldir), F("seekdir", m_seekdir), F("readdir", m_readdir), F("readdir_r", m_readdir_r),
     F("statfs", m_statfs), F("fstatfs", m_fstatfs), F("statfs64", m_statfs), F("fstatfs64", m_fstatfs), F("statvfs", m_statvfs), F("fstatvfs", m_fstatvfs),
-    F("getxattr", m_getxattr), F("fgetxattr", m_getxattr), F("listxattr", zero), F("flistxattr", zero), F("setxattr", non_qui), F("fsetxattr", non_qui), F("removexattr", m_getxattr), F("chflags", zero), F("fchflags", zero), F("lchflags", zero), F("getattrlist", non_qui), F("fgetattrlist", non_qui), F("setattrlist", non_qui), F("fsetattrlist", non_qui), F("getattrlistbulk", non_qui),
+    F("getxattr", m_getxattr), F("fgetxattr", m_fgetxattr), F("listxattr", m_listxattr), F("flistxattr", m_flistxattr), F("setxattr", m_setxattr), F("fsetxattr", m_fsetxattr), F("removexattr", m_removexattr), F("fremovexattr", m_fremovexattr), F("rename", m_rename_a), F("unlink", m_unlink_a), F("chflags", zero), F("fchflags", zero), F("lchflags", zero), F("getattrlist", non_qui), F("fgetattrlist", non_qui), F("setattrlist", non_qui), F("fsetattrlist", non_qui), F("getattrlistbulk", non_qui),
     F("clonefile", non_qui), F("fclonefileat", non_qui), F("clonefileat", non_qui), F("copyfile", m_copyfile), F("fcopyfile", m_fcopyfile), F("copyfile_state_alloc", m_copystate), F("copyfile_state_free", m_copystate_free), F("copyfile_state_get", m_copystate_get),
     F("mmap", m_mmap), F("madvise", m_madvise), F("posix_madvise", zero), F("msync", m_msync), F("__bzero", m_bzero), F("bzero", m_bzero), F("memset_pattern4", m_pattern4), F("memset_pattern8", m_pattern8), F("memset_pattern16", m_pattern16), F("malloc_size", malloc_usable_size), F("malloc_good_size", zero), F("reallocf", m_reallocf),
     F("malloc_default_zone", m_zone), F("malloc_default_purgeable_zone", m_zone), F("malloc_create_zone", m_zone), F("malloc_zone_from_ptr", m_zone), F("malloc_zone_malloc", m_zmalloc), F("malloc_zone_calloc", m_zcalloc), F("malloc_zone_realloc", m_zrealloc), F("malloc_zone_memalign", m_zmemalign), F("malloc_zone_free", m_zfree), F("malloc_set_zone_name", zero), F("malloc_zone_register", zero), F("malloc_zone_unregister", zero),

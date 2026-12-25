@@ -9,7 +9,7 @@ R=$1; QUI=$(cd "$(dirname "$0")" && pwd); O=$QUI/../..
 mkdir -p $R/usr/local/bin $R/usr/lib/osu-windows $R/usr/share/osu $R/usr/share/fonts/truetype/inter $R/etc/fonts/conf.d $R/etc/pulse $R/etc/skel/.config/{vlc,gtk-3.0} $R/home $R/opt
 
 gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixes
-gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete}.c -Wl,--no-as-needed -lgcc_s -lm
+gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete,attributi}.c -Wl,--no-as-needed -lgcc_s -lm
 [ ! -d /opt/mac ] || bash $O/tools/mac/componenti.sh $R      # GNUstep compilato con tools/mac/gnustep
 gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c
 install -m755 $QUI/osu-* $R/usr/local/bin/
