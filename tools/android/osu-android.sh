@@ -8,13 +8,15 @@ E=/data/local/osu
 pronto() { [ "$(getprop sys.boot_completed)" = 1 ]; }
 case $1 in
   avvio)
+    # Quello che resta dell'accensione di prima fa cadere init.
+    rm -rf /dev/__properties__ /dev/socket
     mkdir -p /dev/socket /data/property
     # Il registro si tiene solo per le prove (se c'e' il file /.registro).
     f=/dev/null; [ -e /.registro ] && f=/data/registro.txt
     osu-registro >$f 2>/dev/null </dev/null &
-    /system/bin/init second_stage &
+    /system/bin/init second_stage & i=$!
     # La rete si collega solo quando le prove verso i server di Google sono spente.
-    until settings put global captive_portal_mode 0 2>/dev/null; do sleep 1; done
+    until settings put global captive_portal_mode 0 2>/dev/null; do kill -0 $i || exit 1; sleep 1; done
     settings put global auto_time 0; settings put global auto_time_zone 0; settings put global wifi_on 0
     settings put secure show_ime_with_hard_keyboard 0
     echo "RETE SU" > /dev/kmsg

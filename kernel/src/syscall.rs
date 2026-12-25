@@ -1758,9 +1758,18 @@ fn select(n: usize, rp: u64, wp: u64, ep: u64, dl: u64) -> R {
 fn getdents(fd: i32, a: u64, len: usize, new: bool) -> R {
     let f = file::get(fd)?;
     let n = f.node().filter(|n| n.is_dir()).ok_or(ENOTDIR)?;
-    let mut l: Vec<(String, u64, u32)> = alloc::vec![(".".into(), n.ino, S_IFDIR), ("..".into(), n.ino, S_IFDIR)];
-    l.extend(n.names());
     let mut i = *f.pos.g() as usize;
+    let vecchio = f.elenco.g().clone().filter(|_| i > 0);
+    let l = match vecchio {
+        Some(l) => l,
+        None => {
+            let mut l: Vec<(String, u64, u32)> = alloc::vec![(".".into(), n.ino, S_IFDIR), ("..".into(), n.ino, S_IFDIR)];
+            l.extend(n.names());
+            let l = Arc::new(l);
+            *f.elenco.g() = Some(l.clone());
+            l
+        }
+    };
     let mut o = 0;
     while i < l.len() {
         let (name, ino, mode) = &l[i];

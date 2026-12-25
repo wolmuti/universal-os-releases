@@ -93,6 +93,8 @@ pub struct File {
     pub flags: Bkl<u32>,
     pub path: String,
     pub owner: Bkl<i32>,
+    /// L'elenco di una cartella, fermato alla prima lettura: chi la svuota mentre la legge non salta nessuno.
+    pub elenco: Bkl<Option<Arc<alloc::vec::Vec<(String, u64, u32)>>>>,
 }
 
 pub static SIGNALFD_WQ: WaitQueue = WaitQueue::new();
@@ -194,7 +196,7 @@ impl File {
             FileKind::PipeW(p) => *p.writers.g() += 1,
             _ => {}
         }
-        Arc::new(File { kind, pos: Bkl::new(0), flags: Bkl::new(flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | 0o400)), path, owner: Bkl::new(0) })
+        Arc::new(File { kind, pos: Bkl::new(0), flags: Bkl::new(flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | 0o400)), path, owner: Bkl::new(0), elenco: Bkl::new(None) })
     }
     pub fn nonblock(&self) -> bool {
         *self.flags.g() & O_NONBLOCK != 0
