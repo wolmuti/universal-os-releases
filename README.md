@@ -2,7 +2,7 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.0.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.0.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
 ## Cosa c'è di nuovo nella 1.0
 

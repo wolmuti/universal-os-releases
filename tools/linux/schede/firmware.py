@@ -33,10 +33,21 @@ for v in vol:
         for n in l:add(n)
         if not l:manca.append(v)
         continue
-    m=re.match(r'(iwlwifi-.*-)(\d+)\.ucode$',v)
+    # Intel: il driver compone il nome con la revisione letta dalla scheda (a0, b0, c0), ma nell'elenco ne scrive
+    # una sola: si prendono tutte. cNN e' la numerazione nuova; se manca, il driver scende da 101 con la vecchia.
+    m=re.match(r'(iwlwifi-.*)-(c?)(\d+)\.ucode$',v) or re.match(r'(iwlwifi-.*)(\.)(pnvm)$',v)
     if m:
-        c=sorted((int(k[1]),n) for n in names for k in [re.match(re.escape(m[1])+r'(\d+)\.ucode$',n)] if k and int(k[1])<=int(m[2]))
-        if not(c and add(c[-1][1])):manca.append(v)
+        fam=re.sub(r'(?<=-)[a-z]0(?=-|$)','[a-z]0',m[1]);prese={}
+        for n in names:
+            k=re.match('('+fam+r')(?:-(c?)(\d+)\.ucode|\.pnvm)$',n)
+            if not k or (k[3] is None)!=(m[2]=='.'):continue
+            q=(0,0) if k[3] is None else (k[2]=='c',int(k[3]))
+            if k[3] is not None and (q[0] and not m[2] or q[1]>(101 if m[2] and not q[0] else int(m[3]))):continue
+            if q>=prese.get(k[1],((0,-1),))[0]:prese[k[1]]=(q,n)
+        for q,n in prese.values():
+            add(n);p=re.sub(r'-c?\d+\.ucode$','.pnvm',n)          # i dati radio che la accompagnano, se ci sono
+            if p in names:add(p)
+        if not prese:manca.append(v)
     elif not add(v):manca.append(v)
 if len(sys.argv)<5:                       # solo il resoconto
     g={}

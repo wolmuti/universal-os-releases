@@ -27,7 +27,7 @@ def nucleo():
     T = QUI + "/tools/licenze-testi/"
     gpl2 = QUI + "/kernel/testi/gpl-2.txt"
     parts += [
-        ("Linux 6.17 (driver di rete e Wi-Fi, programma osu-schede)", "GPL-2.0 WITH Linux-syscall-note", [T + "linux-COPYING.txt", gpl2]),
+        ("Linux 6.18.71 (driver di rete e Wi-Fi, programma osu-schede)", "GPL-2.0 WITH Linux-syscall-note", [T + "linux-COPYING.txt", gpl2]),
         ("GNUstep Base 1.31.1, GUI 0.33.0 e Back 0.33.0 (finestre dei programmi Mac)", "LGPL-2.1-or-later, strumenti GPL-3.0-or-later", [T + "gnustep-COPYING.LIB.txt", T + "GPL-3.txt"]),
         ("GNU C Library (dentro osu-schede e nei pezzi per Android)", "LGPL-2.1-or-later", [T + "LGPL-2.1.txt"]),
         ("linux-firmware e wireless-regdb (firmware delle schede di rete)", "di ogni produttore, ridistribuibili senza modifiche", sorted(f for f in glob.glob(T + "firmware/*"))),

@@ -1,4 +1,4 @@
-# metti.sh <albero di linux>: mette i nostri file e le modifiche nell'albero di Linux 6.17
+# metti.sh <albero di linux>: mette i nostri file e le modifiche nell'albero di Linux 6.18.71
 set -e
 q=$(cd $(dirname $0); pwd); cd $1
 cp $q/osu.h arch/um/include/shared/osu.h
