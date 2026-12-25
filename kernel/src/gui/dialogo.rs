@@ -24,6 +24,8 @@ pub enum What {
     ClockServer,
     Printer,
     NetPassword(u32),
+    /// Rete senza fili, con il nome in esadecimale.
+    Wifi(String),
     /// Un disco da cancellare o partizionare.
     Disk(usize, crate::dischi::Op),
     /// Cartella da condividere.
@@ -299,6 +301,13 @@ impl Gui {
                     if !d.value(0).is_empty() {
                         servizi::push(Job::Clock);
                     }
+                }
+                What::Wifi(raw) => {
+                    let p = &d.fields[0].text;
+                    if !(8..=63).contains(&p.len()) {
+                        return Err(t("La password di una rete ha da 8 a 63 caratteri.", "A network password has 8 to 63 characters.").into());
+                    }
+                    crate::schede::join(raw, p);
                 }
                 What::NetPassword(id) => {
                     twice(&d, 0)?;

@@ -4,7 +4,11 @@ use super::*;
 use crate::gfx::Icon;
 use crate::lingua::{en, t};
 
-pub const NET: (i32, i32) = (372, 356);
+/// Misure del menu della rete: piu' alto se c'e' il Wi-Fi.
+fn net_size(air: bool) -> (i32, i32) {
+    (372, if air { 356 + AIR_ROWS * radio::ROW } else { 356 })
+}
+const AIR_ROWS: i32 = 5;
 pub const HELLO: (i32, i32) = (760, 330);
 
 fn line(c: &mut Canvas, y: i32) {
@@ -17,16 +21,25 @@ fn badge(c: &mut Canvas, x: i32, y: i32, i: Icon) {
     c.icon(i, x + 9, y + 9, settings::accent());
 }
 
-pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, radio: (&[String], &[String])) {
+pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, cards: (&[String], &[String]), air: Option<&crate::schede::Wifi>) {
     hits.clear();
     let (w, h) = (c.w as i32, c.h as i32);
     hits.push(Hit { x: 0, y: 0, w, h, a: Action::Nothing });
     c.fill(0, 0, w, h, C_PANEL());
-    badge(c, 18, 18, Icon::Cable);
-    c.write(Font::Bold, 74, 20, t("Rete via cavo", "Wired network"), C_TEXT());
+    let on_air = pannello::on_air();
     let n = net::status();
+    // La scheda in uso e' il Wi-Fi ma non e' collegata.
+    let away = n.as_ref().is_some_and(|n| !n.link && n.nic.starts_with("Wi-Fi"));
+    badge(c, 18, 18, if on_air { Icon::Wifi } else { Icon::Cable });
+    let title = match air {
+        Some(a) if on_air => gfx::fit(Font::Bold, &a.ssid, w - 92),
+        _ if away => t("Nessuna rete", "No network").into(),
+        _ => t("Rete via cavo", "Wired network").into(),
+    };
+    c.write(Font::Bold, 74, 20, &title, C_TEXT());
     let (state, col) = match &n {
         None => (String::from(t("Nessuna scheda riconosciuta", "No supported card")), C_WARN()),
+        Some(_) if away => (t("Scegli una rete qui sotto", "Choose a network below").into(), C_DIM()),
         Some(n) if !n.link => (t("Cavo scollegato", "Cable unplugged").into(), C_WARN()),
         Some(n) if n.ip.is_none() => (t("Chiedo un indirizzo…", "Asking for an address…").into(), C_DIM()),
         Some(n) => {
@@ -35,6 +48,7 @@ pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, radio: (&[String], &[String
         }
     };
     c.text(74, 41, &gfx::fit(Font::Ui, &state, w - 92), col);
+    let n = n.filter(|n| n.link);
     let show = |v: Option<String>| v.unwrap_or_else(|| "-".into());
     let rows = [
         (t("Indirizzo", "Address"), show(n.as_ref().and_then(|n| n.ip).map(|i| format!("{}", i.address())))),
@@ -47,10 +61,25 @@ pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, radio: (&[String], &[String
         c.text(120, y, &gfx::fit(Font::Ui, v, w - 138), C_TEXT());
     }
     let mut y = 160;
-    for (icon, name, cards, none) in [
-        (Icon::Wifi, "Wi-Fi", radio.0, t("Nessuna scheda in questo computer", "No card in this computer")),
-        (Icon::Bluetooth, "Bluetooth", radio.1, t("Nessuna scheda trovata", "No adapter found")),
-    ] {
+    if let Some(a) = air {
+        line(c, y);
+        c.icon(Icon::Wifi, 18, y + 16, settings::accent());
+        c.write(Font::Bold, 54, y + 10, "Wi-Fi", C_TEXT());
+        let b = t("Cerca", "Search");
+        button(c, hits, w - 38 - text_width(b), y + 16, b, Action::AirSearch, false);
+        let (s, col) = radio::state(a);
+        c.text(54, y + 30, gfx::fit(Font::Ui, &s, w - 92 - text_width(b)).as_ref(), col);
+        y += 62;
+        for i in 0..a.found.len().min(AIR_ROWS as usize) {
+            radio::row(c, hits, 20, y + i as i32 * radio::ROW, w - 40, a, i);
+        }
+        y += AIR_ROWS * radio::ROW;
+    }
+    let rows = [
+        (Icon::Wifi, "Wi-Fi", cards.0, t("Nessuna scheda in questo computer", "No card in this computer")),
+        (Icon::Bluetooth, "Bluetooth", cards.1, t("Nessuna scheda trovata", "No adapter found")),
+    ];
+    for (icon, name, cards, none) in rows.into_iter().skip(air.is_some() as usize) {
         line(c, y);
         c.icon(icon, 18, y + 16, if cards.is_empty() { C_DIM() } else { settings::accent() });
         c.write(Font::Bold, 54, y + 10, name, C_TEXT());
@@ -110,7 +139,11 @@ impl Gui {
             return self.close_net();
         }
         self.dismiss();
-        let (w, h) = NET;
+        let air = crate::schede::wifi().is_some();
+        if air {
+            crate::schede::search();
+        }
+        let (w, h) = net_size(air);
         let sw = self.fb.w as i32;
         let win = &mut self.windows[i];
         if (win.cw, win.ch) != (w, h) {

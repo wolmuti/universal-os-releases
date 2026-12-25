@@ -138,7 +138,7 @@ fn pci_item(d: &Device) -> Item {
             let ok = matches!(d.vendor, 0x1AF4 | 0x15AD) || (d.vendor, d.device) == (0x104B, 0x1040);
             (CONTROL, s("Controller SCSI"), ok.then(|| s("SCSI")), "", None)
         }
-        (2, 0x80) => (RADIO, s(t("Scheda Wi-Fi", "Wi-Fi card")), None, "", None),
+        (2, 0x80) => (RADIO, s(t("Scheda Wi-Fi", "Wi-Fi card")), crate::schede::driver(d), "", None),
         (2, _) => (WIRED, s(t("Scheda di rete", "Network card")), crate::nic::supported(d).map(String::from), "", settings(pannello::NETWORK)),
         (0x0D, 0x11) => (RADIO, s("Bluetooth"), None, "", None),
         (0x0D, _) => (RADIO, s(t("Scheda Wi-Fi", "Wi-Fi card")), None, "", None),
@@ -168,7 +168,7 @@ fn pci_item(d: &Device) -> Item {
         Some(x) if x.is_empty() => Plain,
         _ => Good,
     };
-    let radio = t("I driver Wi-Fi e Bluetooth sono in preparazione. Per ora usa il cavo o un adattatore di rete USB.", "Wi-Fi and Bluetooth drivers are being prepared. For now use a cable or a USB network adapter.");
+    let radio = t("Il Bluetooth non è ancora disponibile in questa versione.", "Bluetooth is not available yet in this version.");
     Item {
         group,
         name: if m.is_empty() { what } else { format!("{m}, {}", lower(&what)) },
@@ -179,7 +179,12 @@ fn pci_item(d: &Device) -> Item {
             (t("Codice", "Code"), format!("PCI {:04x}:{:04x}", d.vendor, d.device)),
             (t("Posizione", "Location"), format!("{:02x}:{:02x}.{}", d.bus, d.dev, d.func)),
         ],
-        note: if group == RADIO { radio } else { note },
+        note: match (group == RADIO, d.class) {
+            (true, 2) if health == Good => t("Guidata dal driver originale di Linux.", "Run by the original Linux driver."),
+            (true, 2) => t("Non c'è un driver per questa scheda, oppure la scheda non risponde.", "There is no driver for this card, or the card does not respond."),
+            (true, _) => radio,
+            _ => note,
+        },
         open,
     }
 }

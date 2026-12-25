@@ -9,6 +9,7 @@ mod dialogo;
 mod negozio;
 mod orbita;
 mod pannello;
+mod radio;
 mod dischi;
 mod installa;
 mod periferiche;
@@ -124,6 +125,10 @@ enum Action {
     Theme(bool),
     NetBrowse,
     NetSettings,
+    /// Reti senza fili: cerca, collegati, dimentica.
+    AirSearch,
+    AirJoin(usize),
+    AirForget(usize),
     HelloInstall,
     HelloTry,
     OrbOpen(usize),
@@ -1868,6 +1873,9 @@ impl Gui {
                 self.panel_section(pannello::NETWORK);
                 self.show(Kind::Panel);
             }
+            Action::AirSearch => crate::schede::search(),
+            Action::AirJoin(i) => self.air_join(i),
+            Action::AirForget(i) => self.air_forget(i),
             Action::HelloTry | Action::HelloInstall => {
                 let i = self.index_of(Kind::Hello);
                 self.windows[i].visible = false;
@@ -2503,6 +2511,9 @@ impl Gui {
             }
             self.windows[i].stale = false;
             let mut hits = core::mem::take(&mut self.windows[i].hits);
+            if matches!(self.windows[i].kind, Kind::Panel | Kind::Net) {
+                self.panel.air = crate::schede::wifi();
+            }
             match self.windows[i].kind {
                 Kind::Panel => pannello::draw(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
@@ -2511,7 +2522,7 @@ impl Gui {
                     let open: Vec<_> = self.open_windows().into_iter().map(|i| (i, self.windows[i].title.clone())).collect();
                     orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita, &open)
                 }
-                Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio()),
+                Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio(), self.panel.air.as_ref()),
                 Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
                 Kind::Setup => installa::draw(&mut self.windows[i].content, &mut hits, &self.setup),
                 Kind::Disks => dischi::draw(&mut self.windows[i].content, &mut hits, &self.disks),
@@ -2740,7 +2751,7 @@ impl Gui {
                 self.back.round_rect(e - 34, 2, nw + 42, TOPBAR - 5, 6, C_TITLE_ON());
             }
             self.back.text(e, 6, &label, if ok { C_TEXT() } else { C_WARN() });
-            self.back.icon(gfx::Icon::Cable, e - 28, 2, if ok { C_TEXT() } else { C_WARN() });
+            self.back.icon(if pannello::on_air() { gfx::Icon::Wifi } else { gfx::Icon::Cable }, e - 28, 2, if ok { C_TEXT() } else { C_WARN() });
             e -= 48;
             let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN()) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM()) };
             // Al centro, ma senza coprire quello che c'e' ai lati.

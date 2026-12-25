@@ -94,6 +94,8 @@ pub struct PanelState {
     pub rows: core::cell::Cell<(usize, usize)>,
     pub confirm: bool,
     net_tab: usize,
+    /// Reti senza fili, com'erano all'ultimo disegno.
+    pub air: Option<crate::schede::Wifi>,
     /// Schede senza fili trovate all'avvio.
     radio: Radio,
     pub message: (String, u32),
@@ -112,7 +114,7 @@ impl PanelState {
         (&self.radio.wifi, &self.radio.bluetooth)
     }
     pub fn new() -> PanelState {
-        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, radio: Radio::find(), message: (String::new(), C_DIM()), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
+        PanelState { section: 0, scroll: 0, rows: Default::default(), confirm: false, net_tab: 0, air: None, radio: Radio::find(), message: (String::new(), C_DIM()), programs: None, copies: Vec::new(), places: Vec::new(), card: crate::smp::with_bkl(crate::audio::name) }
     }
 }
 
@@ -454,10 +456,16 @@ impl Radio {
     }
 }
 
+/// La scheda in uso e' senza fili?
+pub fn on_air() -> bool {
+    net::status().is_some_and(|n| n.link && n.nic.starts_with("Wi-Fi"))
+}
+
 /// La scritta nella barra in alto, e se la rete funziona.
 pub fn net_label() -> (String, bool) {
     match net::status() {
         Some(n) if n.link => match n.ip {
+            Some(_) if on_air() => (crate::schede::wifi().map(|w| gfx::fit(Font::Ui, &w.ssid, 150)).unwrap_or_default(), true),
             Some(_) => (t("Rete", "Network").into(), true),
             None => (t("Rete: attendo…", "Network: waiting…").into(), false),
         },
@@ -467,7 +475,7 @@ pub fn net_label() -> (String, bool) {
 
 fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
-    for (i, name) in [t("Via cavo", "Wired"), "Wi-Fi", "Bluetooth"].iter().enumerate() {
+    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth"].iter().enumerate() {
         bx += button(c, hits, bx, y, name, Action::Panel(Pa::NetTab(i)), st.net_tab == i) + 8;
     }
     y += 44;
@@ -480,10 +488,25 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
                 y = sentence(c, hits, x, y, maxw, &[(t("Nessuna scheda Wi-Fi trovata. Una macchina virtuale non ne ha: usa il Wi-Fi del computer che la ospita, e qui si vede come rete via cavo.", "No Wi-Fi card found. A virtual machine has none: it uses the Wi-Fi of the computer that hosts it, shown here as a wired network."), None)], C_TEXT()) + 10;
             }
             for n in l {
-                y = fact(c, x, y, maxw, n, t("riconosciuta, senza driver", "recognised, no driver"));
+                y = fact(c, x, y, maxw, n, &match &st.air {
+                    Some(a) if !a.driver.is_empty() => tf!("driver {}", "{} driver", a.driver),
+                    Some(a) if a.starting => t("si prepara…", "getting ready…").into(),
+                    _ => String::from(t("riconosciuta, senza driver", "recognised, no driver")),
+                });
             }
+            let Some(a) = &st.air else { return };
             y = heading(c, x, y + 6, t("Reti senza fili", "Wireless networks"));
-            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta mancano ancora i driver delle schede Wi-Fi: l'elenco delle reti, la password e il collegamento automatico arriveranno con loro. Per ora usa il cavo.", "This beta version has no Wi-Fi card drivers yet: the list of networks, passwords and automatic connection will come with them. For now use a cable."), None)], C_WARN());
+            let (s, col) = radio::state(a);
+            c.text(x, y + 4, gfx::fit(Font::Ui, &s, maxw - 120).as_ref(), col);
+            let b = t("Cerca", "Search");
+            button(c, hits, x + maxw - text_width(b) - 20, y, b, Action::AirSearch, false);
+            y += 36;
+            let room = ((c.h as i32 - y - 60) / radio::ROW).max(1) as usize;
+            for i in 0..a.found.len().min(room) {
+                radio::row(c, hits, x + 8, y, maxw - 16, a, i);
+                y += radio::ROW;
+            }
+            c.write(Font::Small, x, y + 8, gfx::fit(Font::Small, t("I driver Wi-Fi sono quelli originali di Linux: qui non sono ancora stati provati su schede vere.", "The Wi-Fi drivers are the original ones from Linux: they have not been tested here on real cards yet."), maxw).as_ref(), C_DIM());
         }
         _ => {
             let r = &st.radio;
@@ -506,8 +529,10 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         sentence(c, hits, x, y, maxw, &[(t("Non ho trovato una scheda di rete compatibile: nella macchina virtuale scegli Intel PRO/1000 (e1000).", "No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine."), None)], C_WARN());
         return;
     };
-    let state = if !n.link {
-        (t("Cavo scollegato: controlla la rete nelle impostazioni della macchina virtuale.", "Cable disconnected: check the network settings of the virtual machine."), C_WARN())
+    let state = if !n.link && n.nic.starts_with("Wi-Fi") {
+        (t("Non collegato: scegli una rete nella scheda Wi-Fi.", "Not connected: choose a network in the Wi-Fi tab."), C_WARN())
+    } else if !n.link {
+        (t("Cavo scollegato: controlla che sia inserito, o la rete nelle impostazioni della macchina virtuale.", "Cable unplugged: check that it is plugged in, or the network settings of the virtual machine."), C_WARN())
     } else if n.ip.is_some() {
         (t("Collegato alla rete.", "Connected to the network."), C_OK())
     } else {

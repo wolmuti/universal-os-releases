@@ -120,6 +120,16 @@ pub fn claim(d: &Device) -> bool {
     true
 }
 
+/// Questa scheda e' affidata ai driver di Linux? E quale la guida, se si e' gia' saputo.
+pub fn driver(d: &Device) -> Option<String> {
+    let l = CARDS.lock();
+    let c = l.iter().find(|c| (c.d.bus, c.d.dev, c.d.func) == (d.bus, d.dev, d.func))?;
+    let wifi = c.d.subclass == 0x80;
+    drop(l);
+    let n = without_interrupts(|| NET.lock().kinds.iter().find(|k| k.1 == wifi).map(|k| k.2.clone()));
+    n.map(|n| crate::tf!("{n} (Linux)", "{n} (Linux)"))
+}
+
 pub fn claimed() -> usize {
     CARDS.lock().len()
 }
@@ -741,6 +751,11 @@ pub static SAVE: AtomicBool = AtomicBool::new(false);
 
 pub fn known(raw: &str) -> bool {
     crate::settings::SETTINGS.lock().networks.iter().any(|k| k.split(':').next() == Some(raw))
+}
+
+/// La chiave ricordata per questa rete.
+pub fn key(raw: &str) -> String {
+    crate::settings::SETTINGS.lock().networks.iter().filter_map(|k| k.split_once(':')).find(|k| k.0 == raw).map(|k| k.1.to_string()).unwrap_or_default()
 }
 
 pub fn forget(raw: &str) {
