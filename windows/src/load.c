@@ -7,7 +7,7 @@ static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWOR
 static int g_missing;
 
 // Librerie di sistema che questo file realizza da solo.
-static const char *const builtin = " kernel32 kernelbase ntdll user32 gdi32 gdi32full advapi32 sechost shell32 shlwapi shcore comctl32 comdlg32 msvcrt ucrtbase crtdll msvcrt20 msvcrt40 ole32 oleaut32 combase rpcrt4 ws2_32 wsock32 mswsock winmm version psapi imm32 uxtheme dwmapi msimg32 setupapi userenv bcrypt crypt32 cryptbase iphlpapi wtsapi32 powrprof winspool.drv secur32 dbghelp imagehlp netapi32 mpr normaliz bcryptprimitives usp10 oledlg propsys hid cfgmgr32 ncrypt cryptprimitives vcruntime140 msvcr100 msvcr110 msvcr120 msvcr90 msvcr80 msvcr71 msvcr70 wintrust sensapi wininet msimg32 netapi32 wtsapi32 gdiplus msacm32 msvfw32 avifil32 opengl32 winhttp oleacc urlmon shfolder msi windowscodecs ";
+static const char *const builtin = " d2d1 dwrite d3d9 fontsub wer kernel32 kernelbase ntdll user32 gdi32 gdi32full advapi32 sechost shell32 shlwapi shcore comctl32 comdlg32 msvcrt ucrtbase crtdll msvcrt20 msvcrt40 ole32 oleaut32 combase rpcrt4 ws2_32 wsock32 mswsock winmm version psapi imm32 uxtheme dwmapi msimg32 setupapi userenv bcrypt crypt32 cryptbase iphlpapi wtsapi32 powrprof winspool.drv secur32 dbghelp imagehlp netapi32 mpr normaliz bcryptprimitives usp10 oledlg propsys hid cfgmgr32 ncrypt cryptprimitives vcruntime140 msvcr100 msvcr110 msvcr120 msvcr90 msvcr80 msvcr71 msvcr70 wintrust sensapi wininet msimg32 netapi32 wtsapi32 gdiplus msacm32 msvfw32 avifil32 opengl32 winhttp oleacc urlmon shfolder msi windowscodecs ";
 static int is_builtin(const WCHAR *n) {
     char b[80]; int i = 0; b[i++] = ' ';
     for (; n[i - 1] && i < 70; i++) b[i] = (char)lowW(n[i - 1]);
@@ -28,6 +28,7 @@ static const struct { const char *dll; u16 ord; const char *name; } ords[] = {
     { "oleaut32", 2, "SysAllocString" }, { "oleaut32", 3, "SysReAllocString" }, { "oleaut32", 4, "SysAllocStringLen" }, { "oleaut32", 6, "SysFreeString" }, { "oleaut32", 7, "SysStringLen" }, { "oleaut32", 8, "VariantInit" }, { "oleaut32", 9, "VariantClear" }, { "oleaut32", 10, "VariantCopy" }, { "oleaut32", 15, "SafeArrayCreate" }, { "oleaut32", 16, "SafeArrayDestroy" }, { "oleaut32", 17, "SafeArrayGetDim" }, { "oleaut32", 18, "SafeArrayGetElemsize" }, { "oleaut32", 19, "SafeArrayGetUBound" }, { "oleaut32", 20, "SafeArrayGetLBound" }, { "oleaut32", 21, "SafeArrayLock" }, { "oleaut32", 22, "SafeArrayUnlock" }, { "oleaut32", 23, "SafeArrayAccessData" }, { "oleaut32", 24, "SafeArrayUnaccessData" }, { "oleaut32", 411, "SafeArrayCreateVector" }, { "oleaut32", 149, "SysStringByteLen" }, { "oleaut32", 150, "SysAllocStringByteLen" },
     { "shell32", 680, "IsUserAnAdmin" }, { "shell32", 155, "ILFree" }, { "shell32", 16, "ILFindLastID" }, { "shell32", 17, "ILRemoveLastID" }, { "shell32", 18, "ILClone" }, { "shell32", 19, "ILCloneFirst" }, { "shell32", 21, "ILIsEqual" }, { "shell32", 23, "ILIsParent" }, { "shell32", 24, "ILFindChild" }, { "shell32", 25, "ILCombine" }, { "shell32", 28, "SHILCreateFromPath" }, { "shell32", 152, "ILGetSize" }, { "shell32", 153, "ILGetNext" }, { "shell32", 154, "ILAppendID" }, { "shell32", 157, "ILCreateFromPathW" }, { "shell32", 189, "ILCreateFromPathA" }, { "shell32", 727, "SHGetImageList" }, { "shell32", 165, "SHCreateDirectory" }, { "comctl32", 381, "LoadIconWithScaleDown" },
     { "oleaut32", 5, "SysReAllocStringLen" }, { "oleaut32", 11, "VariantCopyInd" }, { "oleaut32", 12, "VariantChangeType" }, { "oleaut32", 25, "SafeArrayGetElement" }, { "oleaut32", 26, "SafeArrayPutElement" }, { "oleaut32", 35, "GetActiveObject" }, { "oleaut32", 40, "SafeArrayRedim" }, { "oleaut32", 114, "VarBstrFromDate" }, { "oleaut32", 147, "VariantChangeTypeEx" }, { "oleaut32", 148, "SafeArrayPtrOfIndex" }, { "oleaut32", 161, "LoadTypeLib" }, { "oleaut32", 162, "LoadRegTypeLib" }, { "oleaut32", 163, "RegisterTypeLib" }, { "oleaut32", 183, "LoadTypeLibEx" }, { "oleaut32", 184, "SystemTimeToVariantTime" }, { "oleaut32", 185, "VariantTimeToSystemTime" }, { "oleaut32", 186, "UnRegisterTypeLib" }, { "oleaut32", 200, "GetErrorInfo" }, { "oleaut32", 201, "SetErrorInfo" }, { "oleaut32", 202, "CreateErrorInfo" }, { "oleaut32", 277, "VarUI4FromStr" }, { "oleaut32", 417, "OleCreatePropertyFrame" }, { "oleaut32", 418, "OleLoadPicture" }, { "oleaut32", 419, "OleCreatePictureIndirect" }, { "oleaut32", 420, "OleCreateFontIndirect" }, { "oleaut32", 421, "OleTranslateColor" }, { "comctl32", 16, "CreateUpDownControl" }, { "oledlg", 8, "OleUIBusyA" }, { "winspool", 203, "osu_nulla4" }, { "ws2_32", 103, "WSAAsyncGetHostByName" }, { "ws2_32", 108, "WSACancelAsyncRequest" }, { "msi", 70, "MsiGetProductInfoW" }, { "msi", 205, "MsiLocateComponentW" }, { "shell32", 190, "ILCreateFromPathW" }, { "shell32", 2, "SHChangeNotifyRegister" }, { "shell32", 4, "SHChangeNotifyDeregister" }, { "shell32", 644, "SHChangeNotification_Lock" }, { "shell32", 645, "SHChangeNotification_Unlock" }, { "shell32", 701, "osu_nulla4" }, { "shlwapi", 2, "ParseURLW" }, { "shlwapi", 12, "SHCreateMemStream" },
+    { "d2d1", 1, "D2D1CreateFactory" }, { "d2d1", 2, "D2D1MakeRotateMatrix" }, { "oleaut32", 27, "SafeArrayCopy" }, { "oleaut32", 30, "DispInvoke" }, { "oleaut32", 36, "SafeArrayAllocDescriptor" }, { "oleaut32", 37, "SafeArrayAllocData" }, { "oleaut32", 38, "SafeArrayDestroyDescriptor" }, { "oleaut32", 39, "SafeArrayDestroyData" }, { "oleaut32", 46, "VarParseNumFromStr" }, { "oleaut32", 94, "VarDateFromStr" }, { "oleaut32", 104, "VarCyFromStr" }, { "oleaut32", 113, "VarBstrFromCy" }, { "oleaut32", 146, "DispCallFunc" }, { "oleaut32", 177, "VarDecAdd" }, { "oleaut32", 178, "VarDecDiv" }, { "oleaut32", 179, "VarDecMul" }, { "oleaut32", 181, "VarDecSub" }, { "oleaut32", 189, "VarDecNeg" }, { "oleaut32", 190, "VarDecFromUI1" }, { "oleaut32", 191, "VarDecFromI2" }, { "oleaut32", 192, "VarDecFromI4" }, { "oleaut32", 193, "VarDecFromR4" }, { "oleaut32", 194, "VarDecFromR8" }, { "oleaut32", 197, "VarDecFromStr" }, { "oleaut32", 204, "VarDecCmp" }, { "oleaut32", 208, "VarI2FromDec" }, { "oleaut32", 212, "VarI4FromDec" }, { "oleaut32", 216, "VarR4FromDec" }, { "oleaut32", 220, "VarR8FromDec" }, { "oleaut32", 232, "VarBstrFromDec" }, { "oleaut32", 242, "VarDecFromUI2" }, { "oleaut32", 243, "VarDecFromUI4" }, { "oleaut32", 269, "VarUI2FromDec" }, { "oleaut32", 282, "VarUI4FromDec" }, { "oleaut32", 314, "VarBstrCmp" }, { "oleaut32", 412, "SafeArrayCopyData" }, { "shell32", 51, "PathResolve" }, { "ws2_32", 54, "getprotobynumber" }, { "wsock32", 3, "closesocket" }, { "wsock32", 4, "connect" }, { "wsock32", 7, "getsockopt" }, { "wsock32", 8, "htonl" }, { "wsock32", 9, "htons" }, { "wsock32", 10, "inet_addr" }, { "wsock32", 11, "inet_ntoa" }, { "wsock32", 12, "ioctlsocket" }, { "wsock32", 15, "ntohs" }, { "wsock32", 16, "recv" }, { "wsock32", 18, "select" }, { "wsock32", 19, "send" }, { "wsock32", 23, "socket" }, { "wsock32", 51, "gethostbyaddr" }, { "wsock32", 52, "gethostbyname" }, { "wsock32", 55, "getservbyname" }, { "wsock32", 56, "getservbyport" }, { "wsock32", 111, "WSAGetLastError" }, { "wsock32", 112, "WSASetLastError" }, { "wsock32", 115, "WSAStartup" }, { "wsock32", 116, "WSACleanup" }, { "wsock32", 151, "__WSAFDIsSet" },
 };
 static const char *ordname(const char *dll, int ord) {
     int n = 0; while (dll[n] && dll[n] != '.') n++;
@@ -142,7 +143,7 @@ static Mod *map_image(const char *up, const WCHAR *wp, int exe) {
         p += q->SizeOfBlock;
     }
     if (delta) n->OptionalHeader.ImageBase = (ULONG_PTR)b;
-    Mod *m = xalloc(sizeof *m); m->base = b; m->size = size; m->path = wdup(wp); WCHAR *sl = wcsrchr(m->path, '\\'); m->name = sl ? sl + 1 : m->path; m->refs = 1; m->tls = -1;
+    Mod *m = xalloc(sizeof *m); m->base = b; m->size = size; m->path = wdup(wp); WCHAR *sl = wcsrchr(m->path, '\\'); m->name = sl ? sl + 1 : m->path; m->refs = 1; m->tls = -1; if (uenv("OSU_BASI")) LOG("BASE %x %x %S", (u32)(ULONG_PTR)b, size, m->name);
     Mod **q = &g_mods; while (*q) q = &(*q)->next; *q = m;
     return m;
 }
@@ -213,11 +214,18 @@ static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
     } else if (must) { g_missing++; LOG("la libreria %S non si carica", nm); }
     xfree(found); return m;
 }
-static int init_pending(void) { // le dipendenze sono state aggiunte dopo: si parte dal fondo
-    Mod *l[256]; int n = 0; for (Mod *m = g_mods; m && n < 256; m = m->next) if (!m->inited && !m->builtin) l[n++] = m;
-    for (int i = n - 1; i >= 0; i--) { l[i]->inited = 1; if (l[i]->tls >= 0) tls_block(l[i]->tls); if (!call_main(l[i], DLL_PROCESS_ATTACH) && l[i]->base != g_exe) return 0; }
-    return 1;
+// Prima le librerie da cui il modulo dipende, poi lui: ogni DllMain parte una volta sola, anche se una carica altre librerie.
+static int init_mod(Mod *m) {
+    if (m->inited || m->builtin) return 1; m->inited = 3; u8 *b = m->base; IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[1];
+    if (d.VirtualAddress) for (IMAGE_IMPORT_DESCRIPTOR *i = (void *)(b + d.VirtualAddress); i->Name; i++) {
+        WCHAR *w = A2W((char *)b + i->Name); for (Mod *o = g_mods; o; o = o->next) if (!_wcsicmp(o->name, w)) { if (!init_mod(o)) { xfree(w); return 0; } break; } xfree(w);
+    }
+    m->inited = 1; if (m->tls >= 0) tls_block(m->tls); if (call_main(m, DLL_PROCESS_ATTACH) || b == g_exe) return 1; LOG("[osu] %S non parte (DllMain)", m->name); m->inited = 4; return 0;
 }
+// Il blocco del caricatore resta preso durante DllMain, come in Windows, e chi lo tiene puo' riprenderlo.
+static volatile DWORD ml_di; static int ml_n;
+static void mlock(void) { DWORD t = GetCurrentThreadId(); if (ml_di == t) { ml_n++; return; } lock(&ml); ml_di = t; ml_n = 1; }
+static void munlock_(void) { if (!--ml_n) { ml_di = 0; unlock(&ml); } }
 extern IMAGE_DOS_HEADER __ImageBase;
 int osu_load_exe(const char *up, int probe) {
     g_self = (u8 *)&__ImageBase; WCHAR *wp = wpath(up);
@@ -228,7 +236,7 @@ int osu_load_exe(const char *up, int probe) {
     if (nth(g_exe)->OptionalHeader.DataDirectory[14].VirtualAddress) { LOG("[osu] programma .NET: serve un ambiente che non c'e' ancora"); return 126; }
     if (g_missing && !uenv("OSU_FORZA")) return 126;
     if (probe) return 100;
-    protect(m); tls_setup(m); init_pending();
+    protect(m); tls_setup(m); init_mod(m);
     return 0;
 }
 
@@ -239,10 +247,10 @@ HMODULE WINAPI LoadLibraryExW(LPCWSTR n, HANDLE f, DWORD fl) {
         WCHAR *p = fullpath(n); char *u = upath(p); for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->path, p)) return (HMODULE)m->base;
         Mod *m = u && exists(u) ? map_image(u, p, 0) : 0; if (m) { m->inited = 2; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
     }
-    lock(&ml); int miss = g_missing; Mod *m = load(n, 0, 0); int bad = g_missing > miss; unlock(&ml);
+    mlock(); int miss = g_missing; Mod *m = load(n, 0, 0); int bad = g_missing > miss, ok = !m || init_mod(m); munlock_();
     if (bad && !uenv("OSU_FORZA")) LOG("[osu] %S caricata con funzioni mancanti", n);
     if (!m) return 0;
-    if (!init_pending()) { SetLastError(ERROR_DLL_INIT_FAILED); return 0; }
+    if (!ok || m->inited == 4) { SetLastError(ERROR_DLL_INIT_FAILED); return 0; }
     return (HMODULE)m->base;
 }
 HMODULE WINAPI LoadLibraryW(LPCWSTR n) { return LoadLibraryExW(n, 0, 0); }

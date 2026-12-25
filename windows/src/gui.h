@@ -23,7 +23,8 @@ typedef struct { GO g; Rg_ r; } Rgn;
 typedef struct { GO g; int n; PALETTEENTRY e[256]; } Pal;
 typedef struct Glyph { short x, y, w, h, adv; u8 *a; } Glyph;
 typedef struct Face Face;
-typedef struct Real { Face *f; int px, bold, ital, sim; int asc, desc, avg, maxw; float sc; Glyph **g[256]; struct Real *next; } Real;
+typedef struct Real { Face *f; int px, bold, ital, sim; int asc, desc, avg, maxw; float sc; Glyph **g[512]; struct Real *next; } Real; // g: prima le lettere, poi i disegni del carattere per numero (GI)
+#define GI 0x1000000u
 typedef struct { GO g; LOGFONTW lf; Real *re; } Font;
 typedef struct { GO g; int w, h, hx, hy, cur, mono; u32 *px; u8 *mask; int shape; } Icon; // px: ARGB premoltiplicato no
 typedef struct DC_ {
@@ -42,6 +43,11 @@ void dc_reset(DC_ *d);
 void dc_fill(DC_ *d, RECT r, u32 px); // rettangolo in coordinate del contesto (dispositivo)
 int sysmet(int i);
 Real *font_real(Font *f); Glyph *glyph(Real *r, u32 c); int text_w(Real *r, const WCHAR *s, int n);
+// Caratteri per DirectWrite: misure nelle unita' del disegno, tabelle, segni ruotati.
+typedef struct { int upm, asc, desc, gap, cap, xh, upos, uspess, spos, sspess, ng, bold, ital, mono; } Misure;
+Face *font_face(Real *r); Real *face_real(Face *f, float em, int bold, int ital); void face_misure(Face *f, Misure *m); void face_segno(Face *f, u32 g, int *av, int bb[4]); int face_indice(Face *f, u32 c); u8 *face_tabella(Face *f, u32 tag, u32 *n); Glyph *segno_mat(Face *f, u32 g, const float m[6], int grosso); int text_wm(Real *r, const WCHAR *s, int n, u32 m);
+void dc_segni(HDC h, const RECT *lim, int ox, int oy, Glyph **g, const int *xy, int n, u32 col, int alfa); void face_contorno(Face *f, u32 g, const float m[6], void (*fn)(void *, const float *, int), void *x);
+void font_drawm(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip, u32 m);
 void font_draw(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip);
 void blend(Surf *s, const RECT *clip, int x, int y, Glyph *g, u32 col);
 

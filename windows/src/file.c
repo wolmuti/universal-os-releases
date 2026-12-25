@@ -81,7 +81,7 @@ int hfd(HANDLE h) { Obj *o = hget(h, O_FILE); return o ? o->fd : -1; }
 HANDLE fd_handle(int fd) { return con_file(fd); }
 HANDLE WINAPI CreateFileW(LPCWSTR n, DWORD acc, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE t) {
     if (!n) FAIL(ERROR_PATH_NOT_FOUND, INVALID_HANDLE_VALUE);
-    if (!wcsncmp(n, L"\\\\.\\pipe\\", 9)) FAIL(ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE);
+    if (e_tubo(n)) return tubo_apri(n, fl);
     char *u = upath(n); if (!u) FAIL(ERROR_PATH_NOT_FOUND, INVALID_HANDLE_VALUE);
     int wr = !!(acc & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA)), rd = !!(acc & (GENERIC_READ | GENERIC_ALL | FILE_READ_DATA | GENERIC_EXECUTE)); KStat s; int ex = kstat(u, &s) >= 0;
     if (ex && (s.mode & 0xF000) == 0x4000) { if (!(fl & FILE_FLAG_BACKUP_SEMANTICS)) { xfree(u); FAIL(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE); } wr = 0; }
@@ -104,25 +104,21 @@ UINT WINAPI _lwrite(HFILE h, LPCCH b, UINT n) { DWORD r = 0; return WriteFile((H
 LONG WINAPI _llseek(HFILE h, LONG o, int m) { return SetFilePointer((HANDLE)(LONG_PTR)h, o, 0, m); }
 void tty_cooked(void);
 BOOL WINAPI ReadFile(HANDLE h, LPVOID b, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
-    if (got) *got = 0; Obj *o = hget(h, O_FILE); if (!o) return FALSE; gui_flush();
+    if (got) *got = 0; Obj *o = hget(h, O_FILE); if (!o) return FALSE; gui_flush(); if (o->tu) return tubo_leggi(o, b, n, got, ov);
     i64 r; do r = ov ? sys4(S_PREAD, o->fd, P(b), n, (u64)ov->Offset | (u64)ov->OffsetHigh << 32) : sys3(S_READ, o->fd, P(b), n); while (r == -4);
     if (r == -29) r = sys3(S_READ, o->fd, P(b), n); if (r < 0) FAIL(r == -5 ? ERROR_BROKEN_PIPE : kerr(r), FALSE);
-    if (ov) { ov->Internal = 0; ov->InternalHigh = (ULONG_PTR)r; if (ov->hEvent) SetEvent(ov->hEvent); if (!r && n) FAIL(ERROR_HANDLE_EOF, FALSE); }
+    if (ov) { ov_fine(o, ov, (DWORD)r, !r && n ? ERROR_HANDLE_EOF : 0); if (!r && n) FAIL(ERROR_HANDLE_EOF, FALSE); }
     if (got) *got = (DWORD)r;
     if (!r && n) { KStat s; if (sys2(S_FSTAT, o->fd, P(&s)) >= 0 && (s.mode & 0xF000) == 0x1000) FAIL(ERROR_BROKEN_PIPE, FALSE); } return TRUE;
 }
 BOOL WINAPI WriteFile(HANDLE h, LPCVOID b, DWORD n, LPDWORD put, LPOVERLAPPED ov) {
-    if (put) *put = 0; Obj *o = hget(h, O_FILE); if (!o) return FALSE; DWORD k = 0; u64 off = ov ? (u64)ov->Offset | (u64)ov->OffsetHigh << 32 : 0;
+    if (put) *put = 0; Obj *o = hget(h, O_FILE); if (!o) return FALSE; if (o->tu) return tubo_scrivi(o, b, n, put, ov); DWORD k = 0; u64 off = ov ? (u64)ov->Offset | (u64)ov->OffsetHigh << 32 : 0;
     if (o->append) sys3(S_LSEEK, o->fd, 0, 2);
     while (k < n) { i64 r = ov && off != ~0ull ? sys4(S_PWRITE, o->fd, P((u8 *)b + k), n - k, off + k) : sys3(S_WRITE, o->fd, P((u8 *)b + k), n - k); if (r == -4 || r == -11) continue; if (r <= 0) FAIL(kerr(r), FALSE); k += (DWORD)r; }
-    if (ov) { ov->Internal = 0; ov->InternalHigh = k; if (ov->hEvent) SetEvent(ov->hEvent); } if (put) *put = k; return TRUE;
+    if (ov) ov_fine(o, ov, k, 0); if (put) *put = k; return TRUE;
 }
 BOOL WINAPI ReadFileEx(HANDLE h, LPVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = ReadFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
 BOOL WINAPI WriteFileEx(HANDLE h, LPCVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = WriteFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
-BOOL WINAPI GetOverlappedResult(HANDLE h, LPOVERLAPPED o, LPDWORD n, BOOL w) { *n = (DWORD)o->InternalHigh; return TRUE; }
-BOOL WINAPI GetOverlappedResultEx(HANDLE h, LPOVERLAPPED o, LPDWORD n, DWORD ms, BOOL w) { *n = (DWORD)o->InternalHigh; return TRUE; }
-BOOL WINAPI CancelIo(HANDLE h) { return TRUE; }
-BOOL WINAPI CancelIoEx(HANDLE h, LPOVERLAPPED o) { return TRUE; }
 BOOL WINAPI CancelSynchronousIo(HANDLE h) { return TRUE; }
 BOOL WINAPI FlushFileBuffers(HANDLE h) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; sys1(S_FSYNC, o->fd); return TRUE; }
 BOOL WINAPI SetFilePointerEx(HANDLE h, LARGE_INTEGER d, PLARGE_INTEGER n, DWORD m) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; i64 r = sys3(S_LSEEK, o->fd, d.QuadPart, m); if (r < 0) FAIL(r == -22 ? ERROR_NEGATIVE_SEEK : kerr(r), FALSE); if (n) n->QuadPart = r; return TRUE; }
@@ -131,20 +127,12 @@ BOOL WINAPI SetEndOfFile(HANDLE h) { Obj *o = hget(h, O_FILE); if (!o) return FA
 BOOL WINAPI SetFileValidData(HANDLE h, LONGLONG n) { return TRUE; }
 BOOL WINAPI GetFileSizeEx(HANDLE h, PLARGE_INTEGER n) { Obj *o = hget(h, O_FILE); KStat s; if (!o) return FALSE; i64 r = sys2(S_FSTAT, o->fd, P(&s)); if (r < 0) FAIL(kerr(r), FALSE); n->QuadPart = s.size; return TRUE; }
 DWORD WINAPI GetFileSize(HANDLE h, LPDWORD hi) { LARGE_INTEGER n; if (!GetFileSizeEx(h, &n)) return INVALID_FILE_SIZE; if (hi) *hi = n.HighPart; SetLastError(0); return n.LowPart; }
-DWORD WINAPI GetFileType(HANDLE h) { Obj *o = hget(h, O_FILE); KStat s; if (!o || sys2(S_FSTAT, o->fd, P(&s)) < 0) return FILE_TYPE_UNKNOWN; SetLastError(0); switch (s.mode & 0xF000) { case 0x2000: return FILE_TYPE_CHAR; case 0x1000: case 0xC000: return FILE_TYPE_PIPE; } return FILE_TYPE_DISK; }
+DWORD WINAPI GetFileType(HANDLE h) { Obj *o = hget(h, O_FILE); KStat s; if (o && o->tu) return FILE_TYPE_PIPE; if (!o || sys2(S_FSTAT, o->fd, P(&s)) < 0) return FILE_TYPE_UNKNOWN; SetLastError(0); switch (s.mode & 0xF000) { case 0x2000: return FILE_TYPE_CHAR; case 0x1000: case 0xC000: return FILE_TYPE_PIPE; } return FILE_TYPE_DISK; }
 BOOL WINAPI LockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { return TRUE; }
 BOOL WINAPI UnlockFile(HANDLE h, DWORD a, DWORD b, DWORD c, DWORD d) { return TRUE; }
 BOOL WINAPI LockFileEx(HANDLE h, DWORD f, DWORD r, DWORD a, DWORD b, LPOVERLAPPED o) { return TRUE; }
 BOOL WINAPI UnlockFileEx(HANDLE h, DWORD r, DWORD a, DWORD b, LPOVERLAPPED o) { return TRUE; }
 BOOL WINAPI CreatePipe(PHANDLE r, PHANDLE w, LPSECURITY_ATTRIBUTES s, DWORD n) { int p[2]; i64 e = sys2(S_PIPE2, P(p), 0x80000); if (e < 0) FAIL(kerr(e), FALSE); *r = con_file(p[0]); *w = con_file(p[1]); return TRUE; }
-BOOL WINAPI PeekNamedPipe(HANDLE h, LPVOID b, DWORD n, LPDWORD r, LPDWORD av, LPDWORD l) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; int k = 0; sys3(S_IOCTL, o->fd, 0x541B, P(&k)); KPoll p = { o->fd, 1, 0 }; sys3(S_POLL, P(&p), 1, 0); if (r) *r = 0; if (av) *av = k; if (l) *l = 0; if (!k && p.rev & 0x10) FAIL(ERROR_BROKEN_PIPE, FALSE); return TRUE; }
-BOOL WINAPI SetNamedPipeHandleState(HANDLE h, LPDWORD m, LPDWORD c, LPDWORD t) { return TRUE; }
-HANDLE WINAPI CreateNamedPipeW(LPCWSTR n, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, LPSECURITY_ATTRIBUTES s) { FAIL(ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE); }
-HANDLE WINAPI CreateNamedPipeA(LPCSTR n, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, LPSECURITY_ATTRIBUTES s) { FAIL(ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE); }
-BOOL WINAPI ConnectNamedPipe(HANDLE h, LPOVERLAPPED o) { FAIL(ERROR_NOT_SUPPORTED, FALSE); }
-BOOL WINAPI DisconnectNamedPipe(HANDLE h) { return FALSE; }
-BOOL WINAPI WaitNamedPipeA(LPCSTR n, DWORD t) { FAIL(ERROR_FILE_NOT_FOUND, FALSE); }
-BOOL WINAPI WaitNamedPipeW(LPCWSTR n, DWORD t) { FAIL(ERROR_FILE_NOT_FOUND, FALSE); }
 BOOL WINAPI DeviceIoControl(HANDLE h, DWORD c, LPVOID i, DWORD ni, LPVOID o, DWORD no, LPDWORD r, LPOVERLAPPED ov) { FAIL(ERROR_INVALID_FUNCTION, FALSE); }
 static u64 ft(u64 s, u64 n) { return (s + 11644473600ull) * 10000000ull + n / 100; }
 static DWORD attr(KStat *s, const char *name) { DWORD a = (s->mode & 0xF000) == 0x4000 ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_ARCHIVE; if (!(s->mode & 0222)) a |= FILE_ATTRIBUTE_READONLY; if (name && name[0] == '.' && name[1] && name[1] != '.') a |= FILE_ATTRIBUTE_HIDDEN; return a; }

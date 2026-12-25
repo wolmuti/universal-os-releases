@@ -357,6 +357,7 @@ static void sh_chiudi(Obj *o) {
 static void odrop(Obj *o) {
     if (InterlockedDecrement((LONG *)&o->refs) > 0) return;
     if (o->type == O_THREAD) return;
+    if (o->tu) tubo_chiudi(o);
     if (o->fd >= 0) sys1(S_CLOSE, o->fd);
     if (o->sh) sh_chiudi(o);
     if (o->del && o->name) DeleteFileW(o->name);
@@ -616,8 +617,6 @@ typedef struct { LPTHREAD_START_ROUTINE f; void *a; } Work;
 static DWORD WINAPI workf(void *p) { Work w = *(Work *)p; xfree(p); return w.f(w.a); }
 BOOL WINAPI QueueUserWorkItem(LPTHREAD_START_ROUTINE f, PVOID a, ULONG fl) { Work *w = xalloc(sizeof *w); w->f = f; w->a = a; HANDLE h = CreateThread(0, 0, workf, w, 0, 0); if (h) CloseHandle(h); return !!h; }
 // Fibre: non ancora disponibili.
-LPVOID WINAPI ConvertThreadToFiber(LPVOID p) { FAIL(ERROR_NOT_SUPPORTED, 0); }
-BOOL WINAPI IsThreadAFiber(void) { return FALSE; }
 
 // ---------------- processo ----------------
 static char **g_uargv, **g_uenvp; static WCHAR *g_cmdW; static char *g_cmdA; WCHAR *g_env; Lock g_envl;

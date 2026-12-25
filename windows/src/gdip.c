@@ -288,3 +288,12 @@ G(DrawString)(Gr *g, const WCHAR *t, int n, const Fo *f, const F *lay, const Sf 
     SelectObject(d, of); DeleteObject(h); DeleteDC(d); return OK_; }
 G(DrawDriverString)(Gr *g, const u16 *t, int n, const Fo *f, const Br *b, const Pt *p, int fl_, const Mx *m) { F lay[4] = { p->x, p->y - fh(f) * .8f, 0, 0 }; Sf s = { 0x1000 }; s.tr = 1; return GdipDrawString(g, t, n, f, lay, &s, b); }
 G(AddPathString)(Pa *p, const WCHAR *t, int n, const Ff *f, int st, F sz, const F *lay, const Sf *s) { return NOTIMP; }
+// Trame e sfumature con trasformazione, come le chiede LibreOffice.
+G(AddPathBeziers)(Pa *p, const Pt *q, int n) { if (n < 4 || (n - 1) % 3) return BAD; for (int i = 0; i + 3 < n; i += 3) bz(p, q + i); return OK_; }
+static int prima(int o) { return o == 0; } // MatrixOrderPrepend
+G(MultiplyTextureTransform)(Br *b, const Mx *m, int o) { b->m = prima(o) ? mul(m, &b->m) : mul(&b->m, m); return OK_; } G(SetTextureWrapMode)(Br *b, int w) { b->wrap = w; return OK_; } G(SetPathGradientWrapMode)(Br *b, int w) { b->wrap = w; return OK_; }
+G(ScaleTextureTransform)(Br *b, F x, F y, int o) { Mx s = { { x, 0, 0, y, 0, 0 } }; return GdipMultiplyTextureTransform(b, &s, o); } G(SetLineTransform)(Br *b, const Mx *m) { b->m = *m; return OK_; }
+G(SetPathGradientPresetBlend)(Br *b, const u32 *c, const F *p, int n) { if (n < 2 || n > 16) return BAD; b->np = n; for (int i = 0; i < n; i++) b->pos[i] = 1 - p[n - 1 - i], b->pc[i] = c[n - 1 - i]; return OK_; }
+G(VectorTransformMatrixPoints)(const Mx *m, Pt *p, int n) { for (int i = 0; i < n; i++) { Pt q = p[i]; p[i].x = q.x * m->m[0] + q.y * m->m[2]; p[i].y = q.x * m->m[1] + q.y * m->m[3]; } return OK_; }
+G(CreateTextureIA)(Img *i, const At *a, F x, F y, F w, F h, Br **o) { if (!i || !i->px || w < 1 || h < 1 || x < 0 || y < 0 || x + w > i->w || y + h > i->h) return BAD; Img *n = xalloc(sizeof *n); *n = *i; n->refs = 1; n->lock = 0; n->w = (int)w; n->h = (int)h; n->px = xmalloc((SIZE_T)n->w * n->h * 4); for (int r = 0; r < n->h; r++) memcpy(n->px + (SIZE_T)r * n->w, i->px + ((SIZE_T)r + (int)y) * i->w + (int)x, (SIZE_T)n->w * 4); return GdipCreateTexture(n, 0, o); }
+G(CreateTextureIAI)(Img *i, const At *a, int x, int y, int w, int h, Br **o) { return GdipCreateTextureIA(i, a, x, y, w, h, o); }

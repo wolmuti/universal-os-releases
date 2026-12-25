@@ -108,6 +108,7 @@ typedef struct Obj {
     u32 id; int code; int done; // thread e processi
     u64 size; void *data; u32 prot; int append, del, flags;
     Sh *sh; char *shn; // stato condiviso e suo file
+    struct Tubo *tu; HANDLE iocp; ULONG_PTR chiave; // canale con nome; porta di completamento collegata al file
 } Obj;
 HANDLE hnew(Obj *o);
 Obj *hget(HANDLE h, int type); // type 0 = qualsiasi
@@ -115,6 +116,8 @@ Obj *onew(int type);
 void signal_all(void);
 int cartella_cambiata(Obj *o);
 int sh_apri(Obj *o, const WCHAR *n, int crea); // 0 non c'è, 1 c'era, 2 nuovo, -1 non si può condividere
+void porta_manda(HANDLE p, DWORD n, ULONG_PTR k, LPOVERLAPPED ov, DWORD err); void ov_fine(Obj *o, LPOVERLAPPED ov, DWORD n, DWORD err);
+int e_tubo(LPCWSTR n); HANDLE tubo_apri(LPCWSTR n, DWORD fl); BOOL tubo_leggi(Obj *o, void *b, DWORD n, LPDWORD got, LPOVERLAPPED ov); BOOL tubo_scrivi(Obj *o, const void *b, DWORD n, LPDWORD put, LPOVERLAPPED ov); void tubo_chiudi(Obj *o);
 extern volatile LONG g_seq;
 int obj_try(Obj *o, u32 tid); // prova ad acquisire
 int obj_ready(Obj *o, u32 tid);
@@ -163,3 +166,4 @@ int abs(int); size_t strcspn(const char *, const char *); size_t strspn(const ch
 size_t wcsspn(const WCHAR *, const WCHAR *); size_t wcscspn(const WCHAR *, const WCHAR *); WCHAR *wcspbrk(const WCHAR *, const WCHAR *);
 void WINAPI RtlRaiseException(EXCEPTION_RECORD *);
 void WINAPI RtlRestoreContext(CONTEXT *, EXCEPTION_RECORD *);
+void osu_pila(void *sp); // per le prove, con OSU_PILA: gli indirizzi di ritorno che si trovano nella pila

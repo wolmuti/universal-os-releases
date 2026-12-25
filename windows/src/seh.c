@@ -39,6 +39,9 @@ ULONG WINAPI RemoveVectoredExceptionHandler(PVOID h) { for (int i = 0; i < nveh;
 PVOID WINAPI AddVectoredContinueHandler(ULONG f, PVECTORED_EXCEPTION_HANDLER h) { return h; }
 ULONG WINAPI RemoveVectoredContinueHandler(PVOID h) { return 1; }
 LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER f) { LPTOP_LEVEL_EXCEPTION_FILTER o = topf; topf = f; return o; }
+#ifdef _WIN64
+void osu_pila(void *sp) {}
+#endif
 LONG WINAPI UnhandledExceptionFilter(PEXCEPTION_POINTERS p) { return topf ? topf(p) : EXCEPTION_EXECUTE_HANDLER; }
 static void __attribute__((noreturn)) die(EXCEPTION_RECORD *r, CONTEXT *c) {
     EXCEPTION_POINTERS p = { r, c }; if (topf) { LPTOP_LEVEL_EXCEPTION_FILTER f = topf; topf = 0; if (f(&p) == EXCEPTION_CONTINUE_EXECUTION) RtlRestoreContext(c, 0); }
@@ -160,10 +163,18 @@ BOOLEAN WINAPI RtlDeleteFunctionTable(PRUNTIME_FUNCTION f) { return TRUE; }
 BOOLEAN WINAPI RtlInstallFunctionTableCallback(DWORD64 a, DWORD64 b, DWORD l, PGET_RUNTIME_FUNCTION_CALLBACK c, PVOID x, PCWSTR d) { return TRUE; }
 LONG run_guarded(LPTHREAD_START_ROUTINE f, void *arg) { return f(arg); }
 #else
+// Il salto lungo smonta prima i blocchi attraversati, come la libreria di Microsoft.
+typedef struct { u32 ebp, ebx, edi, esi, esp, eip; EXCEPTION_REGISTRATION_RECORD *reg; int tl; u32 ck; void (WINAPI *uw)(void *); u32 d[6]; } Jb;
+__attribute__((used)) int osu_setjmp3(Jb *j, int n, ...) {
+    va_list a; j->ck = 0; j->uw = 0; j->tl = -1;
+    va_start(a, n); if (n > 0 && n < 9) { j->uw = va_arg(a, void *); j->ck = 0x56433230; if (n > 1) j->tl = va_arg(a, int); for (int i = 0; i < n - 2 && i < 6; i++) j->d[i] = va_arg(a, u32); } va_end(a); return 0;
+}
+__attribute__((used)) void osu_prima_longjmp(Jb *j) { if (j->ck != 0x56433230) return; if (*(void **)teb() != j->reg) RtlUnwind(j->reg, 0, 0, 0); if (j->uw) j->uw(j); }
 asm(".globl _RtlCaptureContext\n_RtlCaptureContext:\n push %ebx\n mov 8(%esp),%ebx\n mov %eax,0xb0(%ebx)\n mov %ecx,0xac(%ebx)\n mov %edx,0xa8(%ebx)\n mov (%esp),%eax\n mov %eax,0xa4(%ebx)\n mov %esi,0xa0(%ebx)\n mov %edi,0x9c(%ebx)\n mov %ebp,0xb4(%ebx)\n mov 4(%esp),%eax\n mov %eax,0xb8(%ebx)\n lea 12(%esp),%eax\n mov %eax,0xc4(%ebx)\n movl $0x23,0xbc(%ebx)\n movl $0x2b,0xc8(%ebx)\n pushf\n popl 0xc0(%ebx)\n movl $0x10007,(%ebx)\n mov 0xb0(%ebx),%eax\n pop %ebx\n ret $4\n"
     ".globl _osu_restore\n_osu_restore:\n mov 4(%esp),%ecx\n mov 0xc4(%ecx),%eax\n sub $12,%eax\n mov 0xb8(%ecx),%edx\n mov %edx,8(%eax)\n mov 0xc0(%ecx),%edx\n mov %edx,4(%eax)\n mov 0xac(%ecx),%edx\n mov %edx,(%eax)\n mov 0xa8(%ecx),%edx\n mov 0xa4(%ecx),%ebx\n mov 0xa0(%ecx),%esi\n mov 0x9c(%ecx),%edi\n mov 0xb4(%ecx),%ebp\n mov %eax,%esp\n mov 0xb0(%ecx),%eax\n pop %ecx\n popf\n ret\n"
-    ".globl __setjmp\n__setjmp:\n.globl __setjmp3\n__setjmp3:\n mov 4(%esp),%edx\n mov %ebp,(%edx)\n mov %ebx,4(%edx)\n mov %edi,8(%edx)\n mov %esi,12(%edx)\n lea 4(%esp),%eax\n mov %eax,16(%edx)\n mov (%esp),%eax\n mov %eax,20(%edx)\n mov %fs:0,%eax\n mov %eax,24(%edx)\n xor %eax,%eax\n ret\n"
-    ".globl _longjmp\n_longjmp:\n mov 4(%esp),%edx\n mov 8(%esp),%eax\n test %eax,%eax\n jnz 1f\n inc %eax\n1: mov 24(%edx),%ecx\n mov %ecx,%fs:0\n mov (%edx),%ebp\n mov 4(%edx),%ebx\n mov 8(%edx),%edi\n mov 12(%edx),%esi\n mov 16(%edx),%esp\n jmp *20(%edx)\n"
+    ".globl __setjmp\n__setjmp:\n mov 4(%esp),%edx\n mov %ebp,(%edx)\n mov %ebx,4(%edx)\n mov %edi,8(%edx)\n mov %esi,12(%edx)\n lea 4(%esp),%eax\n mov %eax,16(%edx)\n mov (%esp),%eax\n mov %eax,20(%edx)\n mov %fs:0,%eax\n mov %eax,24(%edx)\n movl $0,32(%edx)\n xor %eax,%eax\n ret\n"
+    ".globl __setjmp3\n__setjmp3:\n mov 4(%esp),%edx\n mov %ebp,(%edx)\n mov %ebx,4(%edx)\n mov %edi,8(%edx)\n mov %esi,12(%edx)\n lea 4(%esp),%eax\n mov %eax,16(%edx)\n mov (%esp),%eax\n mov %eax,20(%edx)\n mov %fs:0,%eax\n mov %eax,24(%edx)\n jmp _osu_setjmp3\n"
+    ".globl _longjmp\n_longjmp:\n mov 4(%esp),%edx\n push %edx\n call _osu_prima_longjmp\n add $4,%esp\n mov 4(%esp),%edx\n mov 8(%esp),%eax\n test %eax,%eax\n jnz 1f\n inc %eax\n1: mov 24(%edx),%ecx\n mov %ecx,%fs:0\n mov (%edx),%ebp\n mov 4(%edx),%ebx\n mov 8(%edx),%edi\n mov 12(%edx),%esi\n mov 16(%edx),%esp\n jmp *20(%edx)\n"
     // RtlUnwind(frame, ip, record, valore): salva i registri e torna a chi l'ha chiamata.
     ".globl _osu_ebp_call\n_osu_ebp_call:\n push %ebp\n push %ebx\n push %esi\n push %edi\n mov 20(%esp),%eax\n mov 24(%esp),%ebp\n call *%eax\n pop %edi\n pop %esi\n pop %ebx\n pop %ebp\n ret\n"
     ".globl _osu_ebp_jmp\n_osu_ebp_jmp:\n mov 4(%esp),%eax\n mov 8(%esp),%ebp\n mov 12(%esp),%esp\n jmp *%eax\n");
@@ -174,8 +185,10 @@ void __attribute__((used)) osu_exc(Saved *s0) { // il puntatore sta in 4(%esp) g
     Saved *s = s0; EXCEPTION_RECORD r; CONTEXT c; memset(&c, 0, sizeof c); fill(s, &r); c.ContextFlags = CONTEXT_FULL; c.Edi = s->di; c.Esi = s->si; c.Ebp = s->bp; c.Ebx = s->bx; c.Edx = s->dx; c.Eax = s->ax; c.Ecx = s->cx; c.Esp = s->sp; c.Eip = s->ip; c.EFlags = s->fl; c.SegCs = 0x23; c.SegSs = 0x2B; osu_dispatch(&r, &c);
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
+void osu_pila(void *sp) { if (uenv("OSU_PILA")) for (u32 *q = sp, n = 0, k = 0; n < 3000 && k < 60; n++) { Mod *m = mod_of((void *)q[n]); if (!m || q[n] < (u32)m->base + 4096) continue; IMAGE_SECTION_HEADER *z = IMAGE_FIRST_SECTION(nth(m->base)); if (q[n] - (u32)m->base >= z->VirtualAddress + z->Misc.VirtualSize) continue; u8 *i = (u8 *)q[n]; if (i[-5] == 0xE8 || i[-6] == 0xFF || i[-3] == 0xFF || i[-2] == 0xFF) { LOG("   +%x %S+%x", n * 4, m->name, (u32)(i - m->base)); k++; } } }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c) {
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
+    if (r->ExceptionCode == 0xE06D7363) osu_pila((void *)c->Esp);
     if (vectored(r, c)) osu_restore(c); u32 lo = (u32)*(void **)(teb() + 8), hi = (u32)*(void **)(teb() + 4);
     for (Reg *f = head(); f != (Reg *)-1 && (u32)f >= lo && (u32)f < hi; f = f->next) { void *disp = 0; int q = f->h(r, f, c, &disp); if (q == 0) { if (r->ExceptionFlags & 1) break; osu_restore(c); } }
     die(r, c);
