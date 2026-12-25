@@ -1,0 +1,15 @@
+UniversalOS aggiornamento 1
+numero=1
+data=2026-12-25
+tag=v1.0.1
+critico=0
+sistema=1.0.1
+sistema.file=kernel
+sistema.byte=7621152
+sistema.sha256=2ceafcdbcebeceda290a692d24905d98060a00c5655d652cb5fd96869ee48271
+app=1.0.1
+app.file=applicazioni.img
+app.byte=68384768
+app.sha256=7ee2fa6bd3caaeccddd4666d089a85f0d9d619abd6567e06de398ca0105ee44e
+note.it=Driver di rete e Wi-Fi aggiornati a Linux 6.18.71, con il firmware di altre schede Intel recenti.
+note.en=Network and Wi-Fi drivers updated to Linux 6.18.71, with firmware for more recent Intel cards.
