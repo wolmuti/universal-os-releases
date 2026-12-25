@@ -323,12 +323,43 @@ Obj *hget(HANDLE h, int type) {
     return o;
 }
 void signal_all(void) { InterlockedIncrement(&g_seq); fwake(&g_seq, 0x7fffffff); }
+// ---- oggetti con nome visti da più programmi
+static int vivo(u32 p) { return p && sys2(S_KILL, p, 0) != -3; }
+static void sh_lock(Sh *s) { for (int i = 0; InterlockedCompareExchange(&s->lk, 1, 0); i++) { if (i > 2000) break; if (i < 50) sys0(S_YIELD); else Sleep(1); } } // chi muore a metà non blocca gli altri
+static void sh_unlock(Sh *s) { InterlockedExchange(&s->lk, 0); }
+static int sh_usato(Sh *s) { int k = 0; for (int i = 0; i < 48; i++) if (s->pid[i]) { if (vivo(s->pid[i])) k++; else s->pid[i] = 0; } return k; }
+int sh_apri(Obj *o, const WCHAR *n, int crea) {
+    static const char lett[] = "-fems--d"; char p[300]; char *u; const WCHAR *b = n; u32 me = (u32)sys0(S_GETPID);
+    if (!wcsncmp(b, L"Local\\", 6)) b += 6; else if (!wcsncmp(b, L"Global\\", 7)) b += 7;
+    int k = sfA(p, 64, "/dev/shm/osu-%u", (u32)sys0(102)); sys2(S_MKDIR, P(p), 0700); k += sfA(p + k, 16, "/%c", lett[o->type]);
+    u = W2U(b); u32 h = 5381; for (char *c = u; *c; c++) { h = h * 33 + (u8)*c; if (k < 200) p[k++] = *c == '/' || (u8)*c < 32 ? '_' : *c; } sfA(p + k, 16, "-%x", h); xfree(u);
+    for (int giro = 0; giro < 8; giro++) {
+        i64 fd = sys3(S_OPEN, P(p), 2 | 0x80000 | 0x20000 | (crea ? 0x40 : 0), 0600); if (fd == -2) return 0; if (fd < 0) return -1;
+        KStat st; sys2(S_FSTAT, fd, P(&st)); if (st.size < 4096) sys2(S_FTRUNCATE, fd, 4096);
+        i64 m = sc(S_MMAP, 0, 4096, 3, 1 | (RVA64 ? 0 : 0x40), fd, 0); if (m < 0 && m > -4096) { sys1(S_CLOSE, fd); return -1; }
+        Sh *s = (Sh *)(uintptr_t)m; sh_lock(s); sys2(S_FSTAT, fd, P(&st)); sys1(S_CLOSE, fd);
+        if (!st.nlink) { sh_unlock(s); sys2(S_MUNMAP, m, 4096); continue; } // tolto da chi lo chiudeva adesso
+        int c = sh_usato(s), i; if (!c && !crea) { sys1(S_UNLINK, P(p)); sh_unlock(s); sys2(S_MUNMAP, m, 4096); return 0; }
+        if (!c) { s->owner = s->opid = 0; s->manual = o->manual; s->on = o->on; s->count = o->count; s->max = o->max; s->size = o->size; }
+        for (i = 0; i < 48 && s->pid[i]; i++); if (i < 48) s->pid[i] = me;
+        o->sh = s; o->shn = xmalloc(strlen(p) + 1); strcpy(o->shn, p); if (c) o->size = s->size;
+        if (o->type == O_MAP) { char d[320]; sfA(d, 320, "%s.d", p); if (!c) sys1(S_UNLINK, P(d)); o->fd = (int)sys3(S_OPEN, P(d), 2 | 0x80000 | 0x20000 | (c ? 0 : 0x40), 0600); if (o->fd >= 0 && !c) sys2(S_FTRUNCATE, o->fd, o->size); }
+        sh_unlock(s); return c ? 1 : 2;
+    }
+    return -1;
+}
+static void sh_chiudi(Obj *o) {
+    Sh *s = o->sh; u32 me = (u32)sys0(S_GETPID); sh_lock(s); for (int i = 0; i < 48; i++) if (s->pid[i] == me) s->pid[i] = 0;
+    if (!sh_usato(s)) { sys1(S_UNLINK, P(o->shn)); if (o->type == O_MAP) { char d[320]; sfA(d, 320, "%s.d", o->shn); sys1(S_UNLINK, P(d)); } }
+    sh_unlock(s); sys2(S_MUNMAP, P(s), 4096); xfree(o->shn); o->sh = 0;
+}
 static void odrop(Obj *o) {
     if (InterlockedDecrement((LONG *)&o->refs) > 0) return;
     if (o->type == O_THREAD) return;
     if (o->fd >= 0) sys1(S_CLOSE, o->fd);
+    if (o->sh) sh_chiudi(o);
     if (o->del && o->name) DeleteFileW(o->name);
-    if (o->type == O_FIND || o->type == O_MAP) xfree(o->data);
+    if (o->type == O_FIND || o->type == O_MAP || o->type == O_CARTELLA) xfree(o->data);
     if (o->name) xfree(o->name);
     o->type = O_FREE; xfree(o);
 }
@@ -355,31 +386,32 @@ static Obj *named(int type, const WCHAR *n) {
 }
 static HANDLE mk(int type, const WCHAR *n, int manual, int on, int count, int max) {
     Obj *o = named(type, n); SetLastError(o ? ERROR_ALREADY_EXISTS : 0);
-    if (!o) { o = onew(type); o->name = n ? wdup(n) : 0; o->manual = manual; o->on = on; o->count = count; o->max = max; }
+    if (!o) { o = onew(type); o->name = n ? wdup(n) : 0; o->manual = manual; o->on = on; o->count = count; o->max = max;
+        if (n && type != O_TIMER && sh_apri(o, n, 1) == 1) { HANDLE h = hnew(o); SetLastError(ERROR_ALREADY_EXISTS); return h; } }
     return hnew(o);
 }
 HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES s, BOOL m, BOOL i, LPCWSTR n) { return mk(O_EVENT, n, m, i, 0, 0); }
 HANDLE WINAPI CreateEventA(LPSECURITY_ATTRIBUTES s, BOOL m, BOOL i, LPCSTR n) { WCHAR *w = n ? A2W(n) : 0; HANDLE h = CreateEventW(s, m, i, w); xfree(w); return h; }
 HANDLE WINAPI CreateEventExW(LPSECURITY_ATTRIBUTES s, LPCWSTR n, DWORD f, DWORD a) { return mk(O_EVENT, n, f & 1, !!(f & 2), 0, 0); }
 HANDLE WINAPI CreateMutexW(LPSECURITY_ATTRIBUTES s, BOOL own, LPCWSTR n) {
-    HANDLE h = mk(O_MUTEX, n, 0, 0, 0, 0); if (own && GetLastError() != ERROR_ALREADY_EXISTS) { Obj *o = hget(h, 0); o->owner = GetCurrentThreadId(); o->count = 1; SetLastError(0); } return h;
+    HANDLE h = mk(O_MUTEX, n, 0, 0, 0, 0); if (own && GetLastError() != ERROR_ALREADY_EXISTS) { obj_try(hget(h, 0), GetCurrentThreadId()); SetLastError(0); } return h;
 }
 HANDLE WINAPI CreateMutexA(LPSECURITY_ATTRIBUTES s, BOOL own, LPCSTR n) { WCHAR *w = n ? A2W(n) : 0; HANDLE h = CreateMutexW(s, own, w); DWORD e = GetLastError(); xfree(w); SetLastError(e); return h; }
 HANDLE WINAPI CreateMutexExW(LPSECURITY_ATTRIBUTES s, LPCWSTR n, DWORD f, DWORD a) { return CreateMutexW(s, f & 1, n); }
 HANDLE WINAPI CreateSemaphoreW(LPSECURITY_ATTRIBUTES s, LONG i, LONG m, LPCWSTR n) { return mk(O_SEM, n, 0, 0, i, m); }
 HANDLE WINAPI CreateSemaphoreA(LPSECURITY_ATTRIBUTES s, LONG i, LONG m, LPCSTR n) { WCHAR *w = n ? A2W(n) : 0; HANDLE h = CreateSemaphoreW(s, i, m, w); xfree(w); return h; }
 HANDLE WINAPI CreateSemaphoreExW(LPSECURITY_ATTRIBUTES s, LONG i, LONG m, LPCWSTR n, DWORD f, DWORD a) { return CreateSemaphoreW(s, i, m, n); }
-static HANDLE opn(int t, const WCHAR *n) { Obj *o = named(t, n); if (!o) FAIL(ERROR_FILE_NOT_FOUND, 0); return hnew(o); }
+static HANDLE opn(int t, const WCHAR *n) { Obj *o = named(t, n); if (!o && n) { o = onew(t); o->name = wdup(n); if (sh_apri(o, n, 0) <= 0) { xfree(o->name); xfree(o); o = 0; } } if (!o) FAIL(ERROR_FILE_NOT_FOUND, 0); return hnew(o); }
 HANDLE WINAPI OpenEventW(DWORD a, BOOL i, LPCWSTR n) { return opn(O_EVENT, n); }
 HANDLE WINAPI OpenMutexW(DWORD a, BOOL i, LPCWSTR n) { return opn(O_MUTEX, n); }
 HANDLE WINAPI OpenSemaphoreW(DWORD a, BOOL i, LPCWSTR n) { return opn(O_SEM, n); }
 HANDLE WINAPI OpenEventA(DWORD a, BOOL i, LPCSTR n) { WCHAR *w = A2W(n); HANDLE h = opn(O_EVENT, w); xfree(w); return h; }
 HANDLE WINAPI OpenMutexA(DWORD a, BOOL i, LPCSTR n) { WCHAR *w = A2W(n); HANDLE h = opn(O_MUTEX, w); xfree(w); return h; }
-BOOL WINAPI SetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; o->on = 1; signal_all(); return TRUE; }
-BOOL WINAPI ResetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; o->on = 0; return TRUE; }
-BOOL WINAPI PulseEvent(HANDLE h) { SetEvent(h); Sleep(1); return ResetEvent(h); }
-BOOL WINAPI ReleaseMutex(HANDLE h) { Obj *o = hget(h, O_MUTEX); if (!o) return FALSE; if (o->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--o->count == 0) { o->owner = 0; signal_all(); } return TRUE; }
-BOOL WINAPI ReleaseSemaphore(HANDLE h, LONG n, LPLONG p) { Obj *o = hget(h, O_SEM); if (!o) return FALSE; if (p) *p = o->count; if (o->count + n > o->max) FAIL(ERROR_TOO_MANY_POSTS, FALSE); InterlockedExchangeAdd((LONG *)&o->count, n); signal_all(); return TRUE; }
+BOOL WINAPI SetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; if (o->sh) o->sh->on = 1; else o->on = 1; signal_all(); return TRUE; }
+BOOL WINAPI ResetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; if (o->sh) o->sh->on = 0; else o->on = 0; return TRUE; }
+BOOL WINAPI PulseEvent(HANDLE h) { SetEvent(h); Sleep(6); return ResetEvent(h); }
+BOOL WINAPI ReleaseMutex(HANDLE h) { Obj *o = hget(h, O_MUTEX); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; if (s->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--s->count == 0) { s->owner = 0; signal_all(); } return TRUE; } if (o->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--o->count == 0) { o->owner = 0; signal_all(); } return TRUE; }
+BOOL WINAPI ReleaseSemaphore(HANDLE h, LONG n, LPLONG p) { Obj *o = hget(h, O_SEM); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; sh_lock(s); int c = s->count, ok = n > 0 && n <= s->max - c; if (ok) s->count = c + n; sh_unlock(s); if (!ok) FAIL(ERROR_TOO_MANY_POSTS, FALSE); if (p) *p = c; signal_all(); return TRUE; } if (p) *p = o->count; if (o->count + n > o->max) FAIL(ERROR_TOO_MANY_POSTS, FALSE); InterlockedExchangeAdd((LONG *)&o->count, n); signal_all(); return TRUE; }
 HANDLE WINAPI CreateWaitableTimerW(LPSECURITY_ATTRIBUTES s, BOOL m, LPCWSTR n) { return mk(O_TIMER, n, m, 0, 0, 0); }
 HANDLE WINAPI CreateWaitableTimerA(LPSECURITY_ATTRIBUTES s, BOOL m, LPCSTR n) { return mk(O_TIMER, 0, m, 0, 0, 0); }
 HANDLE WINAPI CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES s, LPCWSTR n, DWORD f, DWORD a) { return mk(O_TIMER, n, f & 1, 0, 0, 0); }
@@ -395,10 +427,12 @@ static void proc_poll(Obj *o) {
     if (r == (i64)o->id || r == -10) { o->code = r > 0 ? (st & 0x7F ? 0xC0000005 : st >> 8 & 0xFF) : 0; o->done = 1; }
 }
 int obj_ready(Obj *o, u32 tid) {
+    if (o->sh) { Sh *s = o->sh; return o->type == O_EVENT ? s->on : o->type == O_SEM ? s->count > 0 : o->type == O_MUTEX ? !s->owner || s->owner == tid || !vivo(s->opid) : 1; }
     switch (o->type) {
     case O_EVENT: return o->on;
     case O_MUTEX: return !o->owner || o->owner == tid;
     case O_SEM: return o->count > 0;
+    case O_CARTELLA: return cartella_cambiata(o);
     case O_THREAD: return o->done;
     case O_PROC: proc_poll(o); return o->done;
     case O_TIMER: if (o->size && now_ns() >= o->size) { o->on = 1; o->size = o->count ? now_ns() + o->count * 1000000ull : 0; } return o->on;
@@ -408,6 +442,13 @@ int obj_ready(Obj *o, u32 tid) {
 }
 int obj_try(Obj *o, u32 tid) {
     if (!obj_ready(o, tid)) return 0;
+    if (o->sh) {
+        Sh *s = o->sh; sh_lock(s); int ok = obj_ready(o, tid);
+        if (ok && o->type == O_EVENT && !s->manual) s->on = 0;
+        if (ok && o->type == O_SEM) s->count--;
+        if (ok && o->type == O_MUTEX) { if (s->owner != tid) s->count = 0; s->owner = tid; s->opid = (u32)sys0(S_GETPID); s->count++; }
+        sh_unlock(s); return ok;
+    }
     if (o->type == O_EVENT || o->type == O_TIMER) { if (!o->manual) o->on = 0; }
     else if (o->type == O_MUTEX) { o->owner = tid; o->count++; }
     else if (o->type == O_SEM) InterlockedDecrement((LONG *)&o->count);
@@ -418,7 +459,7 @@ void gui_flush(void);
 DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD ms, BOOL al) {
     Obj *o[MAXIMUM_WAIT_OBJECTS]; int slow = 0; u32 tid = GetCurrentThreadId();
     if (!n || n > MAXIMUM_WAIT_OBJECTS) FAIL(ERROR_INVALID_PARAMETER, WAIT_FAILED);
-    for (DWORD i = 0; i < n; i++) { if (h[i] == GetCurrentProcess()) { Sleep(ms); return WAIT_TIMEOUT; } if (!(o[i] = hget(h[i], 0))) return WAIT_FAILED; if (o[i]->type == O_PROC || o[i]->type == O_FILE || o[i]->type == O_TIMER) slow = 1; }
+    for (DWORD i = 0; i < n; i++) { if (h[i] == GetCurrentProcess()) { Sleep(ms); return WAIT_TIMEOUT; } if (!(o[i] = hget(h[i], 0))) return WAIT_FAILED; if (o[i]->type == O_PROC || o[i]->type == O_FILE || o[i]->type == O_TIMER || o[i]->type == O_CARTELLA || o[i]->sh) slow = 1; }
     u64 end = ms == INFINITE ? ~0ull : now_ns() + ms * 1000000ull;
     if (ms) gui_flush();
     for (;;) {

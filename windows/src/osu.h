@@ -95,7 +95,9 @@ void logf_(const char *f, ...);
 #define LOG(...) logf_(__VA_ARGS__)
 
 // ---- oggetti
-enum { O_FREE, O_FILE, O_EVENT, O_MUTEX, O_SEM, O_THREAD, O_PROC, O_MAP, O_FIND, O_TIMER, O_CONSOLE, O_IOCP, O_TOKEN };
+enum { O_FREE, O_FILE, O_EVENT, O_MUTEX, O_SEM, O_THREAD, O_PROC, O_MAP, O_FIND, O_TIMER, O_CONSOLE, O_IOCP, O_TOKEN, O_CARTELLA };
+// Oggetti con nome: lo stato sta in una pagina condivisa fra i programmi (/dev/shm/osu-<utente>/).
+typedef struct { volatile LONG lk; int manual, on, count, max; u32 owner, opid; u32 pid[48]; u64 size; } Sh;
 typedef struct Obj {
     int type, refs;
     int fd;            // file
@@ -105,11 +107,14 @@ typedef struct Obj {
     u32 owner;         // mutex
     u32 id; int code; int done; // thread e processi
     u64 size; void *data; u32 prot; int append, del, flags;
+    Sh *sh; char *shn; // stato condiviso e suo file
 } Obj;
 HANDLE hnew(Obj *o);
 Obj *hget(HANDLE h, int type); // type 0 = qualsiasi
 Obj *onew(int type);
 void signal_all(void);
+int cartella_cambiata(Obj *o);
+int sh_apri(Obj *o, const WCHAR *n, int crea); // 0 non c'è, 1 c'era, 2 nuovo, -1 non si può condividere
 extern volatile LONG g_seq;
 int obj_try(Obj *o, u32 tid); // prova ad acquisire
 int obj_ready(Obj *o, u32 tid);

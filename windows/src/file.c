@@ -217,9 +217,19 @@ HANDLE WINAPI FindFirstFileExA(LPCSTR n, FINDEX_INFO_LEVELS l, LPVOID d, FINDEX_
 BOOL WINAPI FindNextFileA(HANDLE h, LPWIN32_FIND_DATAA d) { WIN32_FIND_DATAW x; if (!FindNextFileW(h, &x)) return FALSE; fdA(&x, d); return TRUE; }
 HANDLE WINAPI FindFirstStreamW(LPCWSTR n, STREAM_INFO_LEVELS l, LPVOID d, DWORD f) { FAIL(ERROR_HANDLE_EOF, INVALID_HANDLE_VALUE); }
 BOOL WINAPI FindNextStreamW(HANDLE h, LPVOID d) { FAIL(ERROR_HANDLE_EOF, FALSE); }
-HANDLE WINAPI FindFirstChangeNotificationW(LPCWSTR n, BOOL s, DWORD f) { return CreateEventW(0, TRUE, FALSE, 0); }
-HANDLE WINAPI FindFirstChangeNotificationA(LPCSTR n, BOOL s, DWORD f) { return CreateEventW(0, TRUE, FALSE, 0); }
-BOOL WINAPI FindNextChangeNotification(HANDLE h) { return TRUE; }
+// Avviso di cartella cambiata: si confronta un'impronta di nomi, date e misure, al massimo due volte al secondo.
+static u64 impronta(const char *dir) {
+    i64 fd = sys3(S_OPEN, P(dir), 0x90000, 0), g; if (fd < 0) return 1; char *b = xmalloc(32768), *q = xmalloc(strlen(dir) + 300); u64 h = 0; int visti = 0;
+    while ((g = sys3(S_GETDENTS64, fd, P(b), 32768)) > 0) for (i64 o = 0; o < g;) {
+        Dent *d = (Dent *)(b + o); o += d->len; if (!strcmp(d->name, ".") || !strcmp(d->name, "..")) continue; u64 x = 5381; for (char *c = d->name; *c; c++) x = x * 33 + (u8)*c;
+        KStat s; if (visti++ < 500) { strcpy(q, dir); strcat(q, "/"); strcat(q, d->name); if (kstat(q, &s) >= 0) x = (x ^ s.size) * 1099511628211ull ^ s.mt * 31 ^ s.mtn; } h += x * 1099511628211ull;
+    }
+    xfree(b); xfree(q); sys1(S_CLOSE, fd); return h;
+}
+int cartella_cambiata(Obj *o) { u64 t = now_ns(); if (!o->on && t - (u64)o->max * 1000000ull > 500000000ull) { u64 h = impronta(o->data); if (h != o->size) { o->size = h; o->on = 1; } o->max = (int)(now_ns() / 1000000); } return o->on; }
+HANDLE WINAPI FindFirstChangeNotificationW(LPCWSTR n, BOOL s, DWORD f) { char *u = upath(n); KStat k; if (!u || kstat(u, &k) < 0) { xfree(u); FAIL(ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); } Obj *o = onew(O_CARTELLA); o->data = u; o->size = impronta(u); o->max = (int)(now_ns() / 1000000); return hnew(o); }
+HANDLE WINAPI FindFirstChangeNotificationA(LPCSTR n, BOOL s, DWORD f) { WCHAR *w = A2W(n); HANDLE h = FindFirstChangeNotificationW(w, s, f); xfree(w); return h; }
+BOOL WINAPI FindNextChangeNotification(HANDLE h) { Obj *o = hget(h, O_CARTELLA); if (!o) return FALSE; o->on = 0; return TRUE; }
 BOOL WINAPI FindCloseChangeNotification(HANDLE h) { return CloseHandle(h); }
 BOOL WINAPI ReadDirectoryChangesW(HANDLE h, LPVOID b, DWORD n, BOOL s, DWORD f, LPDWORD r, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { FAIL(ERROR_NOT_SUPPORTED, FALSE); }
 
@@ -275,13 +285,14 @@ BOOL WINAPI SetFileCompletionNotificationModes(HANDLE h, UCHAR f) { return TRUE;
 // Mappature di file: si leggono in memoria condivisa del kernel.
 HANDLE WINAPI CreateFileMappingW(HANDLE f, LPSECURITY_ATTRIBUTES a, DWORD p, DWORD hi, DWORD lo, LPCWSTR n) {
     u64 sz = (u64)hi << 32 | lo; Obj *o = onew(O_MAP); o->prot = p & 0xFF; o->name = n ? wdup(n) : 0;
+    if (f == INVALID_HANDLE_VALUE && n) { o->size = sz; int r = sh_apri(o, n, 1); if (r > 0 && o->fd >= 0) { HANDLE h = hnew(o); SetLastError(r == 1 ? ERROR_ALREADY_EXISTS : 0); return h; } }
     if (f == INVALID_HANDLE_VALUE) { o->fd = (int)sys2(S_MEMFD, P("osu"), 1); sys2(S_FTRUNCATE, o->fd, sz); }
     else { Obj *x = hget(f, O_FILE); if (!x) return 0; KStat s; sys2(S_FSTAT, x->fd, P(&s)); if (!sz) sz = s.size; if (!sz) { xfree(o); FAIL(ERROR_FILE_INVALID, 0); } if (sz > s.size) sys2(S_FTRUNCATE, x->fd, sz); o->fd = (int)sys1(S_DUP, x->fd); }
     o->size = sz; SetLastError(0); return hnew(o);
 }
 HANDLE WINAPI CreateFileMappingA(HANDLE f, LPSECURITY_ATTRIBUTES a, DWORD p, DWORD hi, DWORD lo, LPCSTR n) { WCHAR *w = n ? A2W(n) : 0; HANDLE h = CreateFileMappingW(f, a, p, hi, lo, w); xfree(w); return h; }
-HANDLE WINAPI OpenFileMappingW(DWORD a, BOOL i, LPCWSTR n) { FAIL(ERROR_FILE_NOT_FOUND, 0); }
-HANDLE WINAPI OpenFileMappingA(DWORD a, BOOL i, LPCSTR n) { FAIL(ERROR_FILE_NOT_FOUND, 0); }
+HANDLE WINAPI OpenFileMappingW(DWORD a, BOOL i, LPCWSTR n) { if (n) { Obj *o = onew(O_MAP); o->prot = PAGE_READWRITE; o->name = wdup(n); if (sh_apri(o, n, 0) > 0 && o->fd >= 0) return hnew(o); xfree(o->name); xfree(o); } FAIL(ERROR_FILE_NOT_FOUND, 0); }
+HANDLE WINAPI OpenFileMappingA(DWORD a, BOOL i, LPCSTR n) { WCHAR *w = n ? A2W(n) : 0; HANDLE h = OpenFileMappingW(a, i, w); xfree(w); return h; }
 typedef struct View { struct View *next; void *p; u64 n; } View; static View *views;
 LPVOID WINAPI MapViewOfFileEx(HANDLE h, DWORD acc, DWORD hi, DWORD lo, SIZE_T n, LPVOID at) {
     Obj *o = hget(h, O_MAP); if (!o) return 0; u64 off = (u64)hi << 32 | lo; if (!n) n = (SIZE_T)(o->size - off); int cow = acc & FILE_MAP_COPY && !(acc & FILE_MAP_WRITE), wr = acc & (FILE_MAP_WRITE | FILE_MAP_COPY) && (o->prot != PAGE_READONLY || cow); if ((o->prot & 0xEE) == PAGE_WRITECOPY) cow = 1;
