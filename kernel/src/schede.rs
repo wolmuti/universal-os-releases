@@ -159,6 +159,7 @@ pub fn ended(pid: u32) {
     }
     crate::serial_log(format_args!("[schede] il programma dei driver si e' chiuso"));
     POLLED.store(0, Ordering::Relaxed);
+    IRQS.iter().for_each(|i| i.store(0, Ordering::Relaxed));
     for c in CARDS.lock().iter_mut() {
         pci::write(&c.d, 4, 2, 0x400);
         if let Some(m) = c.msi {
@@ -170,6 +171,7 @@ pub fn ended(pid: u32) {
         let mut n = NET.lock();
         n.cards.iter().for_each(|c| c.gone.store(true, Ordering::Relaxed));
         n.cards.clear();
+        n.kinds.clear();
         n.out.clear();
         n.up = false;
     });
@@ -506,7 +508,7 @@ impl Card for Port {
         self.1.mac
     }
     fn link(&self) -> bool {
-        self.1.link.load(Ordering::Relaxed)
+        self.1.link.load(Ordering::Relaxed) && !self.gone()
     }
     fn speed(&self) -> u32 {
         self.1.mbps.load(Ordering::Relaxed)
