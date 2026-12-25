@@ -125,4 +125,15 @@ static id apri(id o, SEL s, NSData *d) {
     if ([d length] > 50 && !memcmp([d bytes], "NIBArchive", 10)) { NSData *k = converti(d); if (k) d = k; else fprintf(stderr, "osu-mac: finestra NIBArchive illeggibile\n"); }
     return apri_vero(o, s, d);
 }
-void cocoa_nib(void) { apri_vero = (void *)class_replaceMethod([NSKeyedUnarchiver class], @selector(initForReadingWithData:), (IMP)apri, "@24@0:8@16"); }
+// I programmi recenti tengono in una cartella .nib solo keyedobjects-<versione>.nib: si prende il piu' vecchio.
+static NSData *(*dati_vero)(id, SEL, NSString *);
+static NSData *dati_nib(id s, SEL c, NSString *f) {
+    NSFileManager *m = [NSFileManager defaultManager]; BOOL cart = NO;
+    if ([m fileExistsAtPath:f isDirectory:&cart] && cart && ![m fileExistsAtPath:[f stringByAppendingPathComponent:@"keyedobjects.nib"]])
+        for (NSString *n in [[m contentsOfDirectoryAtPath:f error:NULL] sortedArrayUsingSelector:@selector(compare:)])
+            if ([n hasPrefix:@"keyedobjects-"] && [n hasSuffix:@".nib"]) return [NSData dataWithContentsOfFile:[f stringByAppendingPathComponent:n]];
+    return dati_vero(s, c, f);
+}
+void cocoa_nib(void) {
+    Class l = objc_getClass("GSNibLoader"); if (l) dati_vero = (void *)class_replaceMethod(l, @selector(dataForFile:), (IMP)dati_nib, "@24@0:8@16");
+    apri_vero = (void *)class_replaceMethod([NSKeyedUnarchiver class], @selector(initForReadingWithData:), (IMP)apri, "@24@0:8@16"); }

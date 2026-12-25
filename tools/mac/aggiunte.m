@@ -326,16 +326,42 @@ PUB uint8_t *CC_SHA256(const void *p, uint32_t n, uint8_t *o) { struct somma t; 
 static const char *const TIPI[][3] = { { "public.plain-text", "txt", "text/plain" }, { "public.html", "html", "text/html" }, { "public.png", "png", "image/png" }, { "public.jpeg", "jpg", "image/jpeg" }, { "public.jpeg", "jpeg", "image/jpeg" },
     { "com.compuserve.gif", "gif", "image/gif" }, { "public.tiff", "tiff", "image/tiff" }, { "public.tiff", "tif", "image/tiff" }, { "com.microsoft.bmp", "bmp", "image/bmp" }, { "com.adobe.pdf", "pdf", "application/pdf" }, { "public.rtf", "rtf", "text/rtf" },
     { "public.xml", "xml", "application/xml" }, { "public.mp3", "mp3", "audio/mpeg" }, { "public.mpeg-4", "mp4", "video/mp4" }, { "com.apple.application-bundle", "app", 0 }, { "com.pkware.zip-archive", "zip", "application/zip" }, { 0 } };
-PUB id UTTypeCreatePreferredIdentifierForTag(NSString *cl, NSString *v, id c) { int m = [cl rangeOfString:@"MIME"].length ? 2 : 1; for (int i = 0; v && TIPI[i][0]; i++) if (TIPI[i][m] && !strcasecmp(TIPI[i][m], [v UTF8String])) return [[NSString alloc] initWithUTF8String:TIPI[i][0]]; return [[NSString alloc] initWithFormat:@"dyn.%@", v]; }
-PUB id UTTypeCopyPreferredTagWithClass(NSString *u, NSString *cl) { int m = [cl rangeOfString:@"MIME"].length ? 2 : 1; for (int i = 0; u && TIPI[i][0]; i++) if (TIPI[i][m] && !strcmp(TIPI[i][0], [u UTF8String])) return [[NSString alloc] initWithUTF8String:TIPI[i][m]]; return [u hasPrefix:@"dyn."] && m == 1 ? [[u substringFromIndex:4] copy] : nil; }
-PUB id UTTypeCreateAllIdentifiersForTag(NSString *cl, NSString *v, id c) { id t = UTTypeCreatePreferredIdentifierForTag(cl, v, c); id r = [[NSArray alloc] initWithObjects:t, nil]; [t release]; return r; }
-PUB BOOL UTTypeEqual(NSString *a, NSString *b) { return a == b || [a caseInsensitiveCompare:b] == NSOrderedSame; }
+// I tipi che il programma dichiara nel suo Info.plist: nome -> { estensioni, mime, a chi si conforma }.
+static NSArray *lista(id x) { return !x ? [NSArray array] : [x isKindOfClass:[NSArray class]] ? x : [NSArray arrayWithObject:x]; }
+static NSDictionary *dichiarati(void) {
+    static NSMutableDictionary *d; if (d) return d; d = [NSMutableDictionary new]; NSDictionary *i = [NSDictionary dictionaryWithContentsOfFile:[[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"Info.plist"]];
+    for (NSString *k in [NSArray arrayWithObjects:@"UTImportedTypeDeclarations", @"UTExportedTypeDeclarations", nil]) for (NSDictionary *t in lista([i objectForKey:k])) { NSString *n = [t objectForKey:@"UTTypeIdentifier"]; if (n) [d setObject:t forKey:[n lowercaseString]]; }
+    return d;
+}
+static NSArray *etichette(NSString *u, int mime) {
+    NSMutableArray *r = [NSMutableArray array]; for (int i = 0; u && TIPI[i][0]; i++) if (TIPI[i][mime ? 2 : 1] && !strcasecmp(TIPI[i][0], [u UTF8String])) [r addObject:[NSString stringWithUTF8String:TIPI[i][mime ? 2 : 1]]];
+    for (NSString *e in lista([[[dichiarati() objectForKey:[u lowercaseString]] objectForKey:@"UTTypeTagSpecification"] objectForKey:mime ? @"public.mime-type" : @"public.filename-extension"])) if (![r containsObject:e]) [r addObject:e]; return r;
+}
+PUB id UTTypeCreateAllIdentifiersForTag(NSString *cl, NSString *v, id c) {
+    int m = [cl rangeOfString:@"MIME" options:NSCaseInsensitiveSearch].length != 0; NSMutableArray *r = [NSMutableArray new]; if (!v) return r;
+    for (NSString *u in dichiarati()) for (NSString *e in etichette(u, m)) if (![e caseInsensitiveCompare:v]) { [r addObject:[[dichiarati() objectForKey:u] objectForKey:@"UTTypeIdentifier"]]; break; }
+    for (int i = 0; TIPI[i][0]; i++) if (TIPI[i][m + 1] && !strcasecmp(TIPI[i][m + 1], [v UTF8String])) { NSString *u = [NSString stringWithUTF8String:TIPI[i][0]]; if (![r containsObject:u]) [r insertObject:u atIndex:0]; }
+    if (![r count]) [r addObject:[@"dyn." stringByAppendingString:v]]; return r;
+}
+PUB id UTTypeCreatePreferredIdentifierForTag(NSString *cl, NSString *v, id c) { NSArray *a = UTTypeCreateAllIdentifiersForTag(cl, v, c); id r = [a count] ? [[a objectAtIndex:0] retain] : nil; [a release]; return r; }
+PUB id UTTypeCopyPreferredTagWithClass(NSString *u, NSString *cl) { int m = [cl rangeOfString:@"MIME" options:NSCaseInsensitiveSearch].length != 0; NSArray *a = etichette(u, m); return [a count] ? [[a objectAtIndex:0] copy] : [u hasPrefix:@"dyn."] && !m ? [[u substringFromIndex:4] copy] : nil; }
+PUB BOOL UTTypeEqual(NSString *a, NSString *b) { return a == b || a && b && [a caseInsensitiveCompare:b] == NSOrderedSame; }
 PUB BOOL UTTypeConformsTo(NSString *a, NSString *b) {
-    if (UTTypeEqual(a, b)) return YES;
-    if ([b isEqual:@"public.data"] || [b isEqual:@"public.item"] || [b isEqual:@"public.content"]) return ![a hasSuffix:@"bundle"];
+    if (UTTypeEqual(a, b)) return YES; if (!a || !b) return NO;
+    for (NSString *k in lista([[dichiarati() objectForKey:[a lowercaseString]] objectForKey:@"UTTypeConformsTo"])) if (![k isEqual:a] && UTTypeConformsTo(k, b)) return YES;
+    if ([b isEqual:@"public.data"] || [b isEqual:@"public.item"] || [b isEqual:@"public.content"]) return ![a hasSuffix:@"bundle"] && ![a isEqual:@"public.folder"] && ![a isEqual:@"com.apple.package"];
     if ([b isEqual:@"public.image"]) return [[NSArray arrayWithObjects:@"public.png", @"public.jpeg", @"com.compuserve.gif", @"public.tiff", @"com.microsoft.bmp", nil] containsObject:a];
     if ([b isEqual:@"public.text"]) return [[NSArray arrayWithObjects:@"public.plain-text", @"public.html", @"public.rtf", @"public.xml", nil] containsObject:a];
     return NO;
+}
+PUB id UTTypeCopyDescription(NSString *u) { NSString *s = [[dichiarati() objectForKey:[u lowercaseString]] objectForKey:@"UTTypeDescription"]; return [s ? s : u copy]; }
+// GNUstep conosce i documenti per estensione: ogni tipo dichiarato con LSItemContentTypes diventa una voce con il nome dell'UTI, come fa AppKit.
+static NSDictionary *info_nuovo; static NSDictionary *(*info_vero)(id, SEL);
+static NSDictionary *info_bundle(NSBundle *b, SEL s) { return info_nuovo && b == [NSBundle mainBundle] ? info_nuovo : info_vero(b, s); }
+void cocoa_tipi(void) {
+    NSMutableDictionary *i = [[[[NSBundle mainBundle] infoDictionary] mutableCopy] autorelease]; NSMutableArray *r = [NSMutableArray array]; BOOL c = NO;
+    for (NSDictionary *t in lista([i objectForKey:@"CFBundleDocumentTypes"])) { NSArray *l = [t objectForKey:@"LSItemContentTypes"]; if (![l count]) { [r addObject:t]; continue; } c = YES; for (NSString *u in l) { NSMutableDictionary *n = [[t mutableCopy] autorelease]; NSMutableArray *e = [NSMutableArray array]; for (NSString *x in etichette(u, 0)) { [e addObject:[x lowercaseString]]; [e addObject:[x uppercaseString]]; } if ([t objectForKey:@"CFBundleTypeName"]) [n setObject:[t objectForKey:@"CFBundleTypeName"] forKey:@"NSHumanReadableName"]; [n setObject:u forKey:@"CFBundleTypeName"]; [n setObject:e forKey:@"CFBundleTypeExtensions"]; [r addObject:n]; } }
+    if (c) { [i setObject:r forKey:@"CFBundleDocumentTypes"]; info_nuovo = [i copy]; } info_vero = (void *)class_replaceMethod([NSBundle class], @selector(infoDictionary), (IMP)info_bundle, "@16@0:8");
 }
 PUB uint8_t LMGetKbdType(void) { return 40; }
 PUB void NSDisableScreenUpdates(void) { }
@@ -376,6 +402,9 @@ PUB void cocoa_tasti(NSView *v, SEL s, NSArray *ev) {
 
 #define PIU(X) @interface PIU_##X : NSObject @end @implementation PIU_##X
 PIU(NSView)
+- (NSArray *)trackingAreas { return [NSArray array]; }
+- (void)setContentFilters:(NSArray *)a { }
+- (NSArray *)contentFilters { return [NSArray array]; }
 - (NSSize)convertSizeToBacking:(NSSize)s { return s; } - (NSSize)convertSizeFromBacking:(NSSize)s { return s; }
 - (NSPoint)convertPointToBacking:(NSPoint)p { return p; } - (NSPoint)convertPointFromBacking:(NSPoint)p { return p; }
 - (NSRect)convertRectToBacking:(NSRect)r { return r; } - (NSRect)convertRectFromBacking:(NSRect)r { return r; }
@@ -394,6 +423,7 @@ PIU(NSView)
 - (void)noteFocusRingMaskChanged { } - (NSRect)focusRingMaskBounds { return NSZeroRect; } - (void)drawFocusRingMask { }
 @end
 PIU(NSWindow)
+- (NSRect)contentLayoutRect { return [[self contentView] frame]; }
 - (void)setRestorable:(BOOL)b { } - (BOOL)isRestorable { return NO; } - (void)setRestorationClass:(Class)c { } - (void)invalidateRestorableState { } - (void)disableSnapshotRestoration { }
 - (double)backingScaleFactor { return 1; } - (NSRect)convertRectToBacking:(NSRect)r { return r; } - (NSRect)convertRectFromBacking:(NSRect)r { return r; }
 - (void)setTitleVisibility:(long)v { } - (long)titleVisibility { return 0; } - (void)setTitlebarAppearsTransparent:(BOOL)b { } - (void)setMovableByWindowBackground:(BOOL)b { }
@@ -431,6 +461,7 @@ PIU(NSFont)
 + (NSFont *)monospacedSystemFontOfSize:(double)s weight:(double)w { return [NSFont userFixedPitchFontOfSize:s]; } + (NSFont *)systemFontOfSize:(double)s weight:(double)w { return w > .2 ? [NSFont boldSystemFontOfSize:s] : [NSFont systemFontOfSize:s]; }
 @end
 PIU(NSColor)
++ (NSArray *)readableTypesForPasteboard:(NSPasteboard *)p { return [NSArray arrayWithObject:NSColorPboardType]; } + (unsigned long)readingOptionsForType:(NSString *)t pasteboard:(NSPasteboard *)p { return 0; }
 #define C(n, r, g, b) + (NSColor *)n { return [NSColor colorWithCalibratedRed:r / 255. green:g / 255. blue:b / 255. alpha:1]; }
 C(linkColor, 0, 104, 218) C(systemBlueColor, 0, 122, 255) C(systemRedColor, 255, 59, 48) C(systemGreenColor, 40, 205, 65) C(systemOrangeColor, 255, 149, 0) C(systemYellowColor, 255, 204, 0) C(systemGrayColor, 142, 142, 147) C(systemPurpleColor, 175, 82, 222) C(systemPinkColor, 255, 45, 85) C(controlAccentColor, 43, 149, 229)
 + (NSColor *)separatorColor { return [NSColor colorWithCalibratedWhite:0 alpha:.12]; } + (NSColor *)labelColor { return [NSColor controlTextColor]; } + (NSColor *)secondaryLabelColor { return [NSColor colorWithCalibratedWhite:0 alpha:.5]; }
@@ -458,15 +489,22 @@ PIU(NSSegmentedCell)
 - (void)setImageScaling:(long)s forSegment:(long)i { } - (void)setShowsMenuIndicator:(BOOL)b forSegment:(long)i { }
 @end
 PIU(NSSegmentedControl)
+- (void)setSegmentDistribution:(long)n { }
+- (long)segmentDistribution { return 0; }
+- (void)setToolTip:(NSString *)t forSegment:(long)n { }
 - (void)setImageScaling:(long)s forSegment:(long)i { } - (void)setShowsMenuIndicator:(BOOL)b forSegment:(long)i { }
 @end
 PIU(NSCell)
 - (void)setAllowsExpansionToolTips:(BOOL)b { } - (void)setUserInterfaceLayoutDirection:(long)d { }
 @end
 PIU(NSTableView)
+- (void)enumerateAvailableRowViewsUsingBlock:(void *)b { }
 - (void)setStronglyReferencesItems:(BOOL)b { } - (void)setAllowsTypeSelect:(BOOL)b { } - (void)setDraggingDestinationFeedbackStyle:(long)s { } - (void)setFloatsGroupRows:(BOOL)b { }
 @end
 PIU(NSData)
++ (id)osu_leggi:(NSString *)p errore:(NSError **)e { NSData *d = p ? [NSData dataWithContentsOfFile:p] : nil; if (e) *e = d ? nil : [NSError errorWithDomain:NSCocoaErrorDomain code:260 userInfo:nil]; return d; }
++ (id)dataWithContentsOfFile:(NSString *)p options:(unsigned long)o error:(NSError **)e { return [self osu_leggi:p errore:e]; } + (id)dataWithContentsOfURL:(NSURL *)u options:(unsigned long)o error:(NSError **)e { return [self osu_leggi:[u path] errore:e]; }
+- (id)initWithContentsOfFile:(NSString *)p options:(unsigned long)o error:(NSError **)e { NSData *d = [[NSData class] osu_leggi:p errore:e]; [self release]; return [d retain]; } - (id)initWithContentsOfURL:(NSURL *)u options:(unsigned long)o error:(NSError **)e { NSData *d = [[NSData class] osu_leggi:[u path] errore:e]; [self release]; return [d retain]; }
 - (id)initWithBase64Encoding:(NSString *)s { return [(NSData *)self initWithBase64EncodedString:s options:0]; } - (NSString *)base64Encoding { return [(NSData *)self base64EncodedStringWithOptions:0]; }
 @end
 PIU(NSArray)
@@ -485,6 +523,8 @@ PIU(NSFileManager)
 }
 @end
 PIU(NSWorkspace)
+- (NSString *)typeOfFile:(NSString *)p error:(NSError **)e { BOOL d = NO; if (e) *e = nil; if (![[NSFileManager defaultManager] fileExistsAtPath:p isDirectory:&d]) { if (e) *e = [NSError errorWithDomain:NSCocoaErrorDomain code:260 userInfo:nil]; return nil; } NSString *x = [p pathExtension]; if (![x length]) return d ? @"public.folder" : @"public.data"; return [UTTypeCreatePreferredIdentifierForTag(@"public.filename-extension", x, nil) autorelease]; }
+- (BOOL)type:(NSString *)a conformsToType:(NSString *)b { return UTTypeConformsTo(a, b); } - (NSString *)preferredFilenameExtensionForType:(NSString *)t { return [UTTypeCopyPreferredTagWithClass(t, @"public.filename-extension") autorelease]; } - (BOOL)filenameExtension:(NSString *)x isValidForType:(NSString *)t { for (NSString *k in etichette(t, 0)) if (![k caseInsensitiveCompare:x]) return YES; return NO; } - (NSString *)localizedDescriptionForType:(NSString *)t { return [UTTypeCopyDescription(t) autorelease]; }
 - (NSURL *)URLForApplicationToOpenURL:(NSURL *)u { return nil; } - (NSURL *)URLForApplicationWithBundleIdentifier:(NSString *)s { return nil; } - (id)notificationCenter { return [NSNotificationCenter defaultCenter]; }
 - (BOOL)accessibilityDisplayShouldReduceMotion { return NO; } - (BOOL)accessibilityDisplayShouldReduceTransparency { return NO; } - (BOOL)accessibilityDisplayShouldIncreaseContrast { return NO; }
 - (void)activateFileViewerSelectingURLs:(NSArray *)l { if ([l count]) [(NSWorkspace *)self openFile:[[[l objectAtIndex:0] path] stringByDeletingLastPathComponent]]; }
@@ -499,6 +539,25 @@ PIU(NSEvent)
 @end
 PIU(NSImage)
 - (void)lockFocusFlipped:(BOOL)b { [(NSImage *)self lockFocus]; } - (void)setAccessibilityDescription:(id)s { } - (id)accessibilityDescription { return nil; } - (void)setCapInsets:(NSEdgeInsets)i { }
++ (id)imageWithSize:(NSSize)z flipped:(BOOL)f drawingHandler:(id)b { NSImage *i = [[[NSImage alloc] initWithSize:z] autorelease]; if (z.width < 1 || z.height < 1) return i; [i setFlipped:f]; [i lockFocus]; (*(BOOL (**)(id, NSRect))((char *)b + 16))(b, NSMakeRect(0, 0, z.width, z.height)); [i unlockFocus]; [i setFlipped:NO]; return i; }
+@end
+PIU(NSMenuItem)
+- (void)setHidden:(BOOL)b { } - (BOOL)isHidden { return NO; } - (BOOL)isHiddenOrHasHiddenAncestor { return NO; } - (void)setAllowsKeyEquivalentWhenHidden:(BOOL)b { }
+@end
+PIU(NSPasteboard)
+- (NSArray *)readObjectsForClasses:(NSArray *)l options:(id)o {
+    NSMutableArray *r = [NSMutableArray array]; NSPasteboard *b = (id)self; id x;
+    for (Class c in l) { if ([r count]) break;
+        if (c == [NSURL class]) { for (NSString *f in [[b types] containsObject:NSFilenamesPboardType] ? [b propertyListForType:NSFilenamesPboardType] : nil) [r addObject:[NSURL fileURLWithPath:f]]; if (![r count] && [[b types] containsObject:NSURLPboardType] && (x = [NSURL URLFromPasteboard:b])) [r addObject:x]; }
+        else if (c == [NSString class] && (x = [b stringForType:NSStringPboardType])) [r addObject:x]; else if (c == [NSImage class] && [NSImage canInitWithPasteboard:b] && (x = [[[NSImage alloc] initWithPasteboard:b] autorelease])) [r addObject:x]; }
+    return r;
+}
+- (BOOL)writeObjects:(NSArray *)l {
+    NSPasteboard *b = (id)self; NSMutableArray *f = [NSMutableArray array]; NSString *t = nil; NSImage *i = nil; for (id x in l) { if ([x isKindOfClass:[NSURL class]] && [x isFileURL]) [f addObject:[x path]]; else if ([x isKindOfClass:[NSURL class]]) t = [x absoluteString]; else if ([x isKindOfClass:[NSString class]]) t = x; else if ([x isKindOfClass:[NSAttributedString class]]) t = [x string]; else if ([x isKindOfClass:[NSImage class]]) i = x; }
+    NSMutableArray *k = [NSMutableArray array]; if ([f count]) [k addObject:NSFilenamesPboardType]; if (t) [k addObject:NSStringPboardType]; if (i) [k addObject:NSTIFFPboardType]; if (![k count]) return NO; [b declareTypes:k owner:nil]; if ([f count]) [b setPropertyList:f forType:NSFilenamesPboardType]; if (t) [b setString:t forType:NSStringPboardType]; if (i) [b setData:[i TIFFRepresentation] forType:NSTIFFPboardType]; return YES;
+}
+- (BOOL)canReadObjectForClasses:(NSArray *)c options:(id)o { return [[(NSPasteboard *)self readObjectsForClasses:c options:o] count] > 0; }
+- (BOOL)canReadItemWithDataConformingToTypes:(NSArray *)t { return [(NSPasteboard *)self availableTypeFromArray:t] != nil; }
 @end
 PIU(NSOpenGLView)
 - (void)setWantsExtendedDynamicRangeOpenGLSurface:(BOOL)b { }
@@ -518,3 +577,33 @@ PUB void cocoa_aggiunte(void) {
     }
     free(l);
 }
+
+// Cose che i programmi impostano e che qui non cambiano l'aspetto, piu' i segnalibri dei file (qui: il percorso).
+PIU(NSControl)
+- (void)setControlSize:(unsigned long)n { if ([[self cell] respondsToSelector:_cmd]) [[self cell] setControlSize:n]; }
+@end
+PIU(NSSplitViewItem)
+- (void)setCanCollapse:(BOOL)b { }
+@end
+PIU(NSURL)
++ (NSURL *)URLByResolvingBookmarkData:(NSData *)d options:(unsigned long)o relativeToURL:(NSURL *)r bookmarkDataIsStale:(BOOL *)v error:(NSError **)e {
+    NSString *t = [[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] autorelease]; NSURL *u = [t hasPrefix:@"file:"] ? [NSURL URLWithString:t] : nil;
+    if (v) *v = NO;
+    if (u && ![[NSFileManager defaultManager] fileExistsAtPath:[u path]]) u = nil;
+    if (e) *e = u ? nil : [NSError errorWithDomain:NSCocoaErrorDomain code:4 userInfo:nil];
+    return u;
+}
++ (NSDictionary *)resourceValuesForKeys:(NSArray *)k fromBookmarkData:(NSData *)d {
+    NSString *t = [[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] autorelease]; return [[NSURL URLWithString:t] resourceValuesForKeys:k error:NULL];
+}
+- (NSDictionary *)resourceValuesForKeys:(NSArray *)k error:(NSError **)e {
+    NSMutableDictionary *r = [NSMutableDictionary dictionary]; if (e) *e = nil;
+    for (NSString *n in k) { id v = nil; if ([self getResourceValue:&v forKey:n error:NULL] && v) [r setObject:v forKey:n]; }
+    return r;
+}
+- (NSData *)bookmarkDataWithOptions:(unsigned long)o includingResourceValuesForKeys:(NSArray *)k relativeToURL:(NSURL *)r error:(NSError **)e { if (e) *e = nil; return [[self absoluteString] dataUsingEncoding:NSUTF8StringEncoding]; }
+@end
+PIU(NSBitmapImageRep)
+- (id)bitmapImageRepByRetaggingWithColorSpace:(id)c { return self; }
+- (id)bitmapImageRepByConvertingToColorSpace:(id)c renderingIntent:(long)n { return self; }
+@end

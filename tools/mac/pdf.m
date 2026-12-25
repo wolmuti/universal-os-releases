@@ -173,7 +173,7 @@ PUB cairo_status_t cocoa_scrivi_dati(void *d, const unsigned char *b, unsigned n
 - (id)init { figli = [NSMutableArray new]; aperto = YES; return self; } - (void)dealloc { for (PDFOutline *f in figli) f->padre = nil; [figli release]; [nome release]; [azione release]; [meta release]; [super dealloc]; }
 - (PDFDocument *)document { return doc; } - (PDFOutline *)parent { return padre; } - (unsigned long)numberOfChildren { return [figli count]; } - (unsigned long)index { return padre ? [padre->figli indexOfObjectIdenticalTo:self] : 0; }
 - (PDFOutline *)childAtIndex:(unsigned long)i { return i < [figli count] ? [figli objectAtIndex:i] : nil; } - (void)insertChild:(PDFOutline *)c atIndex:(unsigned long)i { [c retain]; [c removeFromParent]; [figli insertObject:c atIndex:MIN(i, [figli count])]; c->padre = self; c->doc = doc; [c release]; }
-- (void)removeFromParent { PDFOutline *p = padre; padre = nil; [p->figli removeObjectIdenticalTo:self]; }
+- (void)removeFromParent { PDFOutline *p = padre; padre = nil; if (p) [p->figli removeObjectIdenticalTo:self]; }
 - (NSString *)label { return nome; } - (void)setLabel:(NSString *)s { if (s != nome) { [nome release]; nome = [s copy]; } } - (BOOL)isOpen { return aperto; } - (void)setIsOpen:(BOOL)b { aperto = b; }
 - (PDFAction *)action { return azione; } - (void)setAction:(PDFAction *)a { [a retain]; [azione release]; azione = a; }
 - (PDFDestination *)destination { return meta ? meta : [azione respondsToSelector:@selector(destination)] ? [(id)azione destination] : nil; } - (void)setDestination:(PDFDestination *)d { [d retain]; [meta release]; meta = d; }
@@ -383,3 +383,39 @@ static NSRect fra(NSPoint a, NSPoint b) { return NSMakeRect(fmin(a.x, b.x), fmin
 @implementation PDFThumbnailView
 - (PDFView *)PDFView { return v; } - (void)setPDFView:(PDFView *)x { v = x; } - (void)setThumbnailSize:(NSSize)z { } - (NSSize)thumbnailSize { return NSMakeSize(64, 80); }
 @end
+
+// ---------------- CoreGraphics: scrivere e leggere PDF ----------------
+// Di un documento si danno pagine e misure; i dizionari interni non si leggono.
+extern id cocoa_contesto_cairo(cairo_surface_t *s, F w, F h); extern cairo_t *cocoa_cairo_di(id c);
+static char chiave_pdf;
+extern id cocoa_associato(id, const void *); extern void cocoa_associa(id, const void *, id);
+PUB id CGDataConsumerCreateWithCFData(NSMutableData *d) { extern id cocoa_destino(id); return cocoa_destino(d); }
+PUB id CGPDFContextCreate(id dove, const NSRect *m, NSDictionary *i) {
+    extern id cocoa_dove(id); id d = cocoa_dove(dove); cairo_surface_t *(*nuova)(cairo_write_func_t, void *, double, double) = dlsym(RTLD_DEFAULT, "cairo_pdf_surface_create_for_stream"); if (!nuova || !d) return nil; NSMutableData *b = [d isKindOfClass:[NSMutableData class]] ? d : [NSMutableData data];
+    NSSize z = m ? m->size : NSMakeSize(612, 792); id c = cocoa_contesto_cairo(nuova(cocoa_scrivi_dati, b, z.width, z.height), z.width, z.height); cocoa_associa(c, &chiave_pdf, [NSArray arrayWithObjects:b, d, nil]); return c;
+}
+PUB id CGPDFContextCreateWithURL(NSURL *u, const NSRect *m, NSDictionary *i) { extern id cocoa_destino(id); id d = cocoa_destino(u), c = CGPDFContextCreate(d, m, i); [d release]; return c; }
+PUB void CGPDFContextBeginPage(id c, NSDictionary *i) { } PUB void CGPDFContextEndPage(id c) { cairo_t *q = c ? cocoa_cairo_di(c) : NULL; if (q) cairo_show_page(q); }
+PUB void CGPDFContextClose(id c) { cairo_t *q = c ? cocoa_cairo_di(c) : NULL; if (!q) return; cairo_surface_t *s = cairo_get_target(q); cairo_surface_finish(s); NSArray *a = cocoa_associato(c, &chiave_pdf); if ([a count] == 2 && [[a objectAtIndex:1] isKindOfClass:[NSURL class]]) [[a objectAtIndex:0] writeToURL:[a objectAtIndex:1] atomically:YES]; }
+PUB id CGPDFDocumentCreateWithProvider(id p) { extern NSData *CGDataProviderCopyData(id); NSData *d = p ? CGDataProviderCopyData(p) : nil; PDFDocument *r = [[PDFDocument alloc] initWithData:d]; [d release]; return r; }
+PUB id CGPDFDocumentCreateWithURL(NSURL *u) { return [[PDFDocument alloc] initWithURL:u]; } PUB id CGPDFDocumentRetain(id d) { return [d retain]; } PUB void CGPDFDocumentRelease(id d) { [d release]; } PUB unsigned long CGPDFDocumentGetNumberOfPages(PDFDocument *d) { return [d pageCount]; } PUB id CGPDFDocumentGetPage(PDFDocument *d, unsigned long i) { return i ? [d pageAtIndex:i - 1] : nil; }
+PUB bool CGPDFDocumentIsEncrypted(PDFDocument *d) { return [d isEncrypted]; } PUB bool CGPDFDocumentIsUnlocked(PDFDocument *d) { return ![d isLocked]; } PUB bool CGPDFDocumentUnlockWithPassword(PDFDocument *d, const char *p) { return [d unlockWithPassword:T(p)]; } PUB void CGPDFDocumentGetVersion(PDFDocument *d, int *a, int *b) { *a = [d majorVersion]; *b = [d minorVersion]; } PUB void *CGPDFDocumentGetCatalog(id d) { return NULL; } PUB void *CGPDFDocumentGetInfo(id d) { return NULL; } PUB void *CGPDFDocumentGetID(id d) { return NULL; }
+PUB id CGPDFPageRetain(id p) { return [p retain]; } PUB void CGPDFPageRelease(id p) { [p release]; } PUB NSRect CGPDFPageGetBoxRect(PDFPage *p, int b) { return p ? [p boundsForBox:b] : NSZeroRect; } PUB int CGPDFPageGetRotationAngle(PDFPage *p) { return [p rotation]; } PUB unsigned long CGPDFPageGetPageNumber(PDFPage *p) { return [[p document] indexForPage:p] + 1; } PUB void *CGPDFPageGetDictionary(id p) { return NULL; }
+PUB Affine CGPDFPageGetDrawingTransform(PDFPage *p, int b, NSRect r, int g, bool t) { NSRect k = [p boundsForBox:b]; F s = fmin(1, fmin(r.size.width / k.size.width, r.size.height / k.size.height)); return (Affine){ s, 0, 0, s, r.origin.x + (r.size.width - k.size.width * s) / 2 - k.origin.x * s, r.origin.y + (r.size.height - k.size.height * s) / 2 - k.origin.y * s }; }
+PUB void CGContextDrawPDFPage(id c, PDFPage *p) { NSRect k = [p boundsForBox:0]; if (!p) return; CGContextSaveGState(c); CGContextTranslateCTM(c, k.origin.x, k.origin.y); [p drawWithBox:0 toContext:c]; CGContextRestoreGState(c); }
+#define NIENTE(n) PUB bool n(void *a, ...) { return false; }
+#define ZERO(n) PUB void *n(void *a, ...) { return NULL; }
+NIENTE(CGPDFArrayGetArray) NIENTE(CGPDFArrayGetDictionary) NIENTE(CGPDFArrayGetInteger) NIENTE(CGPDFArrayGetName) NIENTE(CGPDFArrayGetNumber) NIENTE(CGPDFArrayGetString) NIENTE(CGPDFDictionaryGetArray) NIENTE(CGPDFDictionaryGetBoolean) NIENTE(CGPDFDictionaryGetDictionary) NIENTE(CGPDFDictionaryGetInteger) NIENTE(CGPDFDictionaryGetName) NIENTE(CGPDFDictionaryGetNumber) NIENTE(CGPDFDictionaryGetString) NIENTE(CGPDFDictionaryGetStream) NIENTE(CGPDFDictionaryGetObject)
+ZERO(CGPDFArrayGetCount) ZERO(CGPDFDictionaryGetCount) ZERO(CGPDFStringCopyDate) ZERO(CGPDFStringCopyTextString) ZERO(CGPDFStringGetBytePtr) ZERO(CGPDFStringGetLength) ZERO(CGPSConverterCreate) NIENTE(CGPSConverterConvert) NIENTE(CGPSConverterAbort)
+
+// Le immagini in formato PDF, che i programmi del Mac usano per icone e pulsanti.
+@interface OSUImmaginePDF : NSImageRep { PDFDocument *d; } @end
+@implementation OSUImmaginePDF
++ (BOOL)canInitWithData:(NSData *)x { return [x length] > 5 && !memcmp([x bytes], "%PDF", 4); } + (NSArray *)imageUnfilteredFileTypes { return [NSArray arrayWithObject:@"pdf"]; } + (NSArray *)imageUnfilteredPasteboardTypes { return [NSArray arrayWithObject:NSPDFPboardType]; }
++ (id)imageRepWithData:(NSData *)x { return [[[self alloc] initWithData:x] autorelease]; } + (NSArray *)imageRepsWithData:(NSData *)x { id r = [self imageRepWithData:x]; return r ? [NSArray arrayWithObject:r] : [NSArray array]; }
+- (id)initWithData:(NSData *)x { self = [super init]; d = [[PDFDocument alloc] initWithData:x]; PDFPage *p = [d pageAtIndex:0]; if (!p) { [self release]; return nil; } NSSize z = p->scatola.size; [self setSize:z]; [self setPixelsWide:z.width]; [self setPixelsHigh:z.height]; [self setAlpha:YES]; [self setBitsPerSample:8]; [self setColorSpaceName:NSDeviceRGBColorSpace]; return self; }
+- (id)copyWithZone:(NSZone *)z { OSUImmaginePDF *r = [super copyWithZone:z]; r->d = [d retain]; return r; } - (void)dealloc { [d release]; [super dealloc]; }
+- (BOOL)draw { // senza il foglio bianco sotto
+    id c = (id)[[NSGraphicsContext currentContext] graphicsPort]; PDFPage *p = [d pageAtIndex:0]; if (!c || !p->pp) return NO; F k = fmin(8, fmax(1, cocoa_scala(c))); NSSize z = p->scatola.size; cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, fmax(1, ceil(z.width * k)), fmax(1, ceil(z.height * k))); cairo_t *cr = cairo_create(s); cairo_scale(cr, cairo_image_surface_get_width(s) / z.width, cairo_image_surface_get_height(s) / z.height); P(poppler_page_render)(p->pp, cr); cairo_destroy(cr); cairo_surface_flush(s); cocoa_superficie(c, NSMakeRect(0, 0, z.width, z.height), s); cairo_surface_destroy(s); return YES; }
+@end
+void cocoa_pdf(void) { [NSImageRep registerImageRepClass:[OSUImmaginePDF class]]; }

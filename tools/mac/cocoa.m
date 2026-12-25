@@ -920,6 +920,7 @@ static NSString *finestra_tab;
 @end
 static BOOL (*nib_vero)(Class, SEL, NSString *, NSDictionary *, NSZone *);
 static BOOL nib_carica(Class c, SEL s, NSString *f, NSDictionary *t, NSZone *z) {
+    if (!f) return NO;   // un controllore che si fa la finestra da solo
     NSString *prima = finestra_tab; finestra_tab = [[[f lastPathComponent] stringByDeletingPathExtension] copy];
     BOOL r = nib_vero(c, s, f, t, z);
     [finestra_tab release]; finestra_tab = prima; return r;
@@ -1069,6 +1070,8 @@ void *cocoa_trova(const char *n) {
     if (!strcmp(n, "kCFBooleanTrue")) return &cf_costanti[0];
     if (!strcmp(n, "kCFBooleanFalse")) return &cf_costanti[1];
     if (!strcmp(n, "kCFPreferencesCurrentApplication")) return &cf_costanti[2];
+    if (!strcmp(n, "__NSArray0__")) return &cf_costanti[3];
+    if (!strcmp(n, "__NSDictionary0__")) return &cf_costanti[4];
     if (!strcmp(n, "CGRectZero")) { static NSRect z; return &z; }
     for (int i = 0; nomi[i].n; i++) if (!strcmp(nomi[i].n, n)) return nomi[i].p;
     return dlsym(RTLD_DEFAULT, n);
@@ -1109,7 +1112,9 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
     if (parla) signal(SIGUSR2, dove);
     if (getenv("OSU_MAC_CENSO")) censo = calloc(65536, sizeof *censo);
-    [NSProcessInfo initializeWithArguments:argv count:argc environment:environ];
+    // "osu-mac Programma.app documento": GNUstep vuole sapere che e' un documento da aprire.
+    char *av[argc + 2]; int ac = 0; for (int i = 0; i < argc; i++) { if (i == 1 && argv[1][0] != '-' && !access(argv[1], R_OK)) av[ac++] = "-GSFilePath"; av[ac++] = argv[i]; } av[ac] = 0;
+    [NSProcessInfo initializeWithArguments:av count:ac environment:environ];
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     if (getenv("OSU_GNUSTEP_DEBUG")) for (id n in [[NSString stringWithUTF8String:getenv("OSU_GNUSTEP_DEBUG")] componentsSeparatedByString:@","]) [[[NSProcessInfo processInfo] debugSet] addObject:n];
     sel_costruisci = sel_registerTypedName(".cxx_construct", "@16@0:8"); sel_distruggi = sel_registerTypedName(".cxx_destruct", "v16@0:8");
@@ -1117,9 +1122,10 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
-    { extern void cocoa_aggiunte(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); }
+    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); cocoa_menu(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
+    cf_costanti[3] = [[NSArray alloc] init]; cf_costanti[4] = [[NSDictionary alloc] init];
     cf_costanti[0] = [[NSNumber numberWithBool:YES] retain]; cf_costanti[1] = [[NSNumber numberWithBool:NO] retain];
     NSString *e = [NSString stringWithUTF8String:exe]; NSRange r = [e rangeOfString:@"/Contents/MacOS/" options:NSBackwardsSearch];
     GSUnknownSelector = sconosciuto; class_replaceMethod([NSObject class], @selector(doesNotRecognizeSelector:), (IMP)non_riconosce, "v24@0:8:16");
@@ -1137,10 +1143,12 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
-        @"YES", @"GSSuppressAppIcon", @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
+        @"YES", @"GSSuppressAppIcon", @"NO", @"SUEnableAutomaticChecks", @"YES", @"SUHasLaunchedBefore",   // Sparkle non puo' aggiornare niente qui
+         @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
-    if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void); cocoa_tema(); }
+    if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void), cocoa_pdf(void); cocoa_tema(); cocoa_pdf(); }
+    { extern void cocoa_tipi(void); cocoa_tipi(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;

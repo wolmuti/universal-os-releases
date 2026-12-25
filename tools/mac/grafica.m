@@ -292,7 +292,7 @@ static id di_rep(NSBitmapImageRep *r) {
 // ---------------- contesti ----------------
 
 @interface NSObject (GStato)
-- (id)currentGState; - (void)DPSgsave; - (void)DPSgrestore; - (void)DPSconcat:(const CGFloat *)m; - (void)DPSrectclip:(CGFloat)x :(CGFloat)y :(CGFloat)w :(CGFloat)h; - (void)DPSnewpath; - (void)DPSclip; - (void)DPSeoclip; - (void)GSSendBezierPath:(id)p;
+- (id)currentGState; - (void)GSSetSurface:(id)s :(int)x :(int)y; - (void)DPSgsave; - (void)DPSgrestore; - (void)DPSconcat:(const CGFloat *)m; - (void)DPSrectclip:(CGFloat)x :(CGFloat)y :(CGFloat)w :(CGFloat)h; - (void)DPSnewpath; - (void)DPSclip; - (void)DPSeoclip; - (void)GSSendBezierPath:(id)p;
 @end
 static void *campo(id o, const char *n) { Ivar v = o ? class_getInstanceVariable(object_getClass(o), n) : 0; return v ? *(void **)((char *)o + ivar_getOffset(v)) : 0; }
 static const struct stato fresco = { { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, 1, 1, 10, 0, 0, 0, 0, 1, { 0 }, 0, 0, { 1, 0, 0, 1, 0, 0 } };
@@ -306,7 +306,15 @@ id m_getAssociated(id o, const void *k); void m_setAssociated(id o, const void *
     if (!c) { c = NUOVO(OSUContesto, CONTESTO); c->finestra = self; c->st[0] = fresco; c->testo = CGAffineTransformIdentity; m_setAssociated(self, &chiave_ctx, c, 0x301); [c release]; }
     return c;
 }
-+ (NSGraphicsContext *)graphicsContextWithCGContext:(OSUContesto *)c flipped:(BOOL)f { return c ? c->finestra : nil; }
++ (NSGraphicsContext *)graphicsContextWithCGContext:(OSUContesto *)c flipped:(BOOL)f {
+    if (!c || c->finestra) return c ? c->finestra : nil;
+    // Un contesto di AppKit sulla stessa superficie di cairo (un'immagine o un PDF), con la matrice che c'e' adesso.
+    extern id cocoa_superficie_gs(cairo_surface_t *s, NSSize z); id s = cocoa_superficie_gs(c->cr ? cairo_get_target(c->cr) : NULL, NSMakeSize(c->w, c->h)); if (!s) return nil;
+    NSGraphicsContext *n = [NSGraphicsContext graphicsContextWithAttributes:[NSDictionary dictionaryWithObject:@"osu" forKey:@"OSUContesto"]]; id g = [n currentGState]; if (!g) return nil;
+    [g GSSetSurface:s :0 :c->h]; Affine m = c->st[c->ns].m; CGFloat k[6] = { m.a, m.b, m.c, m.d, m.tx, m.ty }; [g DPSconcat:k];
+    Ivar v = class_getInstanceVariable(object_getClass(g), "viewIsFlipped"); if (v) *((BOOL *)g + ivar_getOffset(v)) = f; m_setAssociated(n, "osu-sotto", c, 0x301); return n;
+}
++ (NSGraphicsContext *)graphicsContextWithGraphicsPort:(void *)c flipped:(BOOL)f { return [self graphicsContextWithCGContext:c flipped:f]; }
 @end
 // I programmi del Mac chiedono qui il contesto di cairo; GNUstep lo usa solo dentro la sua parte grafica.
 @implementation NSGraphicsContext (OSUPorta)
@@ -678,3 +686,17 @@ VIS short Gestalt(u32 s, int *r) { int v; switch (s) { case 'sysv': v = 0x1090; 
 // Per pdf.m: quanti punti dello schermo vale un'unita', e una superficie di cairo dipinta nel rettangolo.
 F cocoa_scala(OSUContesto *c) { F k = 1; if (c) DISEGNA(double x = 1, y = 0; cairo_user_to_device_distance(cr, &x, &y); k = hypot(x, y)); return k > 0 ? k : 1; }
 void cocoa_superficie(OSUContesto *c, NSRect r, cairo_surface_t *s) { OSUImmagine *i = da_superficie(s, 0); CGContextDrawImage(c, r, i); [i release]; }
+
+// Un contesto sopra una superficie qualsiasi di cairo (per i PDF); la superficie passa a lui.
+id cocoa_contesto_cairo(cairo_surface_t *s, F w, F h) { OSUContesto *c = NUOVO(OSUContesto, CONTESTO); c->cr = cairo_create(s); cairo_surface_destroy(s); c->w = w; c->h = h; c->st[0] = fresco; c->testo = CGAffineTransformIdentity; cairo_matrix_init(&c->base, 1, 0, 0, -1, 0, h); return c; }
+cairo_t *cocoa_cairo_di(OSUContesto *c) { return c->cr; }
+id cocoa_destino(id d) { return destino(d, nil); } id cocoa_dove(OSUDestino *d) { return d ? d->dove : nil; }
+VIS void CGContextBeginTransparencyLayerWithRect(OSUContesto *c, NSRect r, id i) { CGContextBeginTransparencyLayer(c, i); }
+
+// La superficie come la vuole GNUstep: una sottoclasse della sua CairoSurface, che nasce con la parte grafica.
+static NSSize sup_size(id o, SEL s) { NSValue *v = m_getAssociated(o, "osu-misura"); return [v sizeValue]; }
+static BOOL sup_schermo(id o, SEL s) { return NO; }
+id cocoa_superficie_gs(cairo_surface_t *s, NSSize z) {
+    static Class k; if (!s) return nil; if (!k) { Class b = NSClassFromString(@"CairoSurface"); if (!b) return nil; k = objc_allocateClassPair(b, "OSUSuperficie", 0); class_addMethod(k, @selector(size), (IMP)sup_size, "{_NSSize=dd}16@0:8"); class_addMethod(k, @selector(isDrawingToScreen), (IMP)sup_schermo, "c16@0:8"); objc_registerClassPair(k); }
+    id o = [[k new] autorelease]; Ivar v = class_getInstanceVariable(k, "_surface"); *(cairo_surface_t **)((char *)o + ivar_getOffset(v)) = cairo_surface_reference(s); m_setAssociated(o, "osu-misura", [NSValue valueWithSize:z], 0x301); return o;
+}

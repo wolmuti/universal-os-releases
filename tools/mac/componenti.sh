@@ -11,6 +11,6 @@ for b in gdnc gpbs make_services gopen; do [ ! -f /opt/mac/bin/$b ] || cp /opt/m
 gcc -std=gnu11 -D_GNU_SOURCE -O2 -fPIC -shared -w -fexceptions -fobjc-exceptions -fno-strict-aliasing -DGNUSTEP -D_REENTRANT \
   -D_NATIVE_OBJC_EXCEPTIONS -DGNUSTEP_BASE_LIBRARY=1 -DGNU_RUNTIME=1 -DGNU_GUI_LIBRARY=1 -DBASE_NATIVE_OBJC_EXCEPTIONS=1 \
   -fconstant-string-class=NSConstantString -I/opt/mac/include $(pkg-config --cflags cairo 2>/dev/null) -o $R/opt/mac/lib/osu-cocoa.so \
-  $QUI/{cocoa,grafica,aggiunte,tema,nib,pdf}.m -L/opt/mac/lib -Wl,-rpath,/opt/mac/lib -lgnustep-gui -lgnustep-base -l:libobjc.so.4 -l:libcairo.so.2 -lpthread -lm
+  $QUI/{cocoa,grafica,aggiunte,tema,nib,pdf,mancanti}.m -L/opt/mac/lib -Wl,-rpath,/opt/mac/lib -lgnustep-gui -lgnustep-base -l:libobjc.so.4 -l:libcairo.so.2 -lpthread -lm
 find $R/opt/mac -type f \( -name '*.so*' -o -perm -u+x \) -exec strip --strip-unneeded {} + 2>/dev/null || true
 for d in $R/opt/mac/lib/GNUstep/CoreServices $R/System/Library/CoreServices; do install -Dm644 $QUI/SystemVersion.plist $d/SystemVersion.plist; done

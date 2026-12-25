@@ -253,6 +253,7 @@ static struct img *carica(const char *path, struct img *from) {
     int pie = *(u32 *)(h + 24) & 0x200000 || type != 2;
     u8 *at = mmap(pie ? 0 : (void *)lo, hi - lo, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (pie ? 0 : MAP_FIXED_NOREPLACE), -1, 0);
     if (at == MAP_FAILED || (!pie && at != (u8 *)lo)) return errore("non c'è posto in memoria", "there is no room in memory");
+    if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: %s a %p\n", path, (void *)at);
     m->slide = at - (u8 *)lo; m->base = at;
     for (int i = 0; i < m->nseg; i++) {
         struct seg *s = &m->seg[i];
