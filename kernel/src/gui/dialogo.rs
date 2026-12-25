@@ -518,7 +518,8 @@ pub(super) fn wrap(text: &str, w: i32) -> Vec<String> {
                 out.push(core::mem::take(&mut line));
             }
             line.push_str(word);
-            while text_width(&line) > w && line.chars().count() > 1 {
+            // Lo spazio in fondo non conta: se no finirebbe da solo all'inizio della riga dopo.
+            while text_width(line.trim_end()) > w && line.chars().count() > 1 {
                 let mut rest = String::new();
                 while text_width(&line) > w {
                     rest.insert(0, line.pop().unwrap());
