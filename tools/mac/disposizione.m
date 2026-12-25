@@ -42,7 +42,12 @@ static BOOL c_attivo(id s, SEL c) { return [attive indexOfObjectIdenticalTo:s] !
 static void (*costante_vera)(id, SEL, CGFloat); static void c_costante(NSLayoutConstraint *s, SEL c, CGFloat v) { if ([s constant] != v) { costante_vera(s, c, v); segna(); } }
 static void (*priorita_vera)(id, SEL, NSLayoutPriority); static void c_priorita(NSLayoutConstraint *s, SEL c, NSLayoutPriority v) { if ([s priority] != v) { priorita_vera(s, c, v); segna(); } }
 static id (*leggi_vera)(id, SEL, NSCoder *);
-static id c_leggi(id s, SEL c, NSCoder *k) { s = leggi_vera(s, c, k); if (s && [k allowsKeyedCoding]) { [attesa addObject:s]; segna(); } return s; }
+static id c_leggi(id s, SEL c, NSCoder *k) { s = leggi_vera(s, c, k);
+    if (s && [k allowsKeyedCoding]) {
+        if ([k containsValueForKey:@"NSSymbolicConstant"] && ![k containsValueForKey:@"NSConstant"]) {   // lo spazio di norma: 8 fra vicini, 20 dal bordo di chi contiene
+            id a = [s firstItem], b = [s secondItem]; BOOL dentro_ = [a isKindOfClass:[NSView class]] && [b isKindOfClass:[NSView class]] && ([a superview] == b || [b superview] == a); costante_vera(s, @selector(setConstant:), dentro_ ? 20 : 8);
+        }
+        [attesa addObject:s]; segna(); } return s; }
 
 static NSView *contiene(NSLayoutConstraint *c) { NSView *a = vista([c firstItem]), *b = vista([c secondItem]); return !b || a == b ? a : [a ancestorSharedWithView:b]; }
 static void v_aggiungi(id s, SEL c, NSLayoutConstraint *v) { attiva(v); }
@@ -251,6 +256,7 @@ static id (*vista_vera)(id, SEL, NSCoder *);
 static id v_leggi(NSView *s, SEL c, NSCoder *k) {
     s = vista_vera(s, c, k); if (!s || ![k allowsKeyedCoding]) return s;
     if ([k containsValueForKey:@"NSDoNotTranslateAutoresizingMask"] && [k decodeBoolForKey:@"NSDoNotTranslateAutoresizingMask"]) traduci_vera(s, 0, NO);
+    for (int i = 0; i < 2; i++) { if ([s contentHuggingPriorityForOrientation:i] <= 0) [s setContentHuggingPriority:250 forOrientation:i]; if ([s contentCompressionResistancePriorityForOrientation:i] <= 0) [s setContentCompressionResistancePriority:750 forOrientation:i]; }
     for (int i = 0; i < 2; i++) { NSString *n = i ? @"NSAntiCompressionPriority" : @"NSHuggingPriority"; if (![k containsValueForKey:n]) continue;
         id t = [k decodeObjectForKey:n]; if (![t isKindOfClass:[NSString class]]) continue; NSSize p = NSSizeFromString(t);
         if (i) { [s setContentCompressionResistancePriority:p.width forOrientation:0]; [s setContentCompressionResistancePriority:p.height forOrientation:1]; }
@@ -259,6 +265,14 @@ static id v_leggi(NSView *s, SEL c, NSCoder *k) {
 }
 
 static NSSize gruppo_largo(id s, SEL c_) { NSSegmentedControl *c = s; double w = 0; NSInteger n = [c segmentCount]; for (NSInteger i = 0; i < n; i++) { double k = [c widthForSegment:i]; if (k <= 0) { NSString *t = [c labelForSegment:i]; NSImage *m = [c imageForSegment:i]; k = 14 + (m ? [m size].width : 0) + ([t length] ? [t sizeWithAttributes:[NSDictionary dictionaryWithObject:[c font] ? [c font] : [NSFont systemFontOfSize:0] forKey:NSFontAttributeName]].width : 0); } w += k; } return NSMakeSize(w + 2, 24); }
+
+// Chi cambia testo, immagine o carattere cambia la misura che vorrebbe avere.
+#define CAMBIA1(N) static void (*N##_vero)(id, SEL, id); static void N(NSView *s, SEL c, id x) { NSSize p = {0}; BOOL l = !dentro && [legate containsObject:s]; if (l) p = [s intrinsicContentSize]; N##_vero(s, c, x); if (l && !NSEqualSizes(p, [s intrinsicContentSize])) segna(); }
+CAMBIA1(k_testo) CAMBIA1(k_valore) CAMBIA1(k_ornato) CAMBIA1(k_carattere) CAMBIA1(k_titolo) CAMBIA1(k_figura) CAMBIA1(k_quadro)
+static void (*g_figura_vera)(id, SEL, id, NSInteger), (*g_nome_vero)(id, SEL, id, NSInteger), (*g_largo_vero)(id, SEL, CGFloat, NSInteger);
+static void g_figura(id s, SEL c, id m, NSInteger i) { g_figura_vera(s, c, m, i); v_cambia(s, c); }
+static void g_nome(id s, SEL c, id m, NSInteger i) { g_nome_vero(s, c, m, i); v_cambia(s, c); }
+static void g_largo(id s, SEL c, CGFloat w, NSInteger i) { g_largo_vero(s, c, w, i); v_cambia(s, c); }
 
 void cocoa_disposizione(void) {
     [NSWindow class]; [objc_getClass("GSTheme") class]; [NSLayoutGuide class];     // le classi partono prima di cambiarle: il loro avvio usa oggetti di altri programmi
@@ -273,6 +287,10 @@ void cocoa_disposizione(void) {
     class_replaceMethod(v, @selector(invalidateIntrinsicContentSize), (IMP)v_cambia, "v@:");
     SOST(v, @selector(setTranslatesAutoresizingMaskIntoConstraints:), v_traduci, traduci_vera); SOST(v, @selector(setNeedsLayout:), v_serve, serve_vera);
     SOST([NSSegmentedControl class], @selector(intrinsicContentSize), gruppo_largo, x);
+    Class q = [NSControl class], g = [NSSegmentedControl class];
+    SOST(q, @selector(setStringValue:), k_testo, k_testo_vero); SOST(q, @selector(setObjectValue:), k_valore, k_valore_vero); SOST(q, @selector(setAttributedStringValue:), k_ornato, k_ornato_vero); SOST(q, @selector(setFont:), k_carattere, k_carattere_vero);
+    SOST([NSButton class], @selector(setTitle:), k_titolo, k_titolo_vero); SOST([NSButton class], @selector(setImage:), k_figura, k_figura_vero); SOST([NSImageView class], @selector(setImage:), k_quadro, k_quadro_vero);
+    SOST(g, @selector(setImage:forSegment:), g_figura, g_figura_vera); SOST(g, @selector(setLabel:forSegment:), g_nome, g_nome_vero); SOST(g, @selector(setWidth:forSegment:), g_largo, g_largo_vero);
     disposta_base = class_getMethodImplementation(v, @selector(layout));
     SOST(v, @selector(setFrameSize:), v_misura, misura_vera); SOST(v, @selector(setFrame:), v_riquadro, riquadro_vero); SOST(v, @selector(initWithCoder:), v_leggi, vista_vera);
     SOST(v, @selector(resizeWithOldSuperviewSize:), v_molle, molle_vere);
