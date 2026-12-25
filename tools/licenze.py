@@ -24,6 +24,14 @@ def nucleo():
         ("zstd (compressione, parte che legge)", "BSD-3-Clause", [QUI + "/kernel/zstd/LICENSE"]),
     ]
     parts.append(("mingw-w64 (pezzi di avvio nello strato Windows)", "ZPL-2.1", [QUI + "/windows/LICENZA-mingw-w64.txt"]))
+    T = QUI + "/tools/licenze-testi/"
+    gpl2 = QUI + "/kernel/testi/gpl-2.txt"
+    parts += [
+        ("Linux 6.17 (driver di rete e Wi-Fi, programma osu-schede)", "GPL-2.0 WITH Linux-syscall-note", [T + "linux-COPYING.txt", gpl2]),
+        ("GNUstep Base 1.31.1, GUI 0.33.0 e Back 0.33.0 (finestre dei programmi Mac)", "LGPL-2.1-or-later, strumenti GPL-3.0-or-later", [T + "gnustep-COPYING.LIB.txt", T + "GPL-3.txt"]),
+        ("GNU C Library (dentro osu-schede e nei pezzi per Android)", "LGPL-2.1-or-later", [T + "LGPL-2.1.txt"]),
+        ("linux-firmware e wireless-regdb (firmware delle schede di rete)", "di ogni produttore, ridistribuibili senza modifiche", sorted(f for f in glob.glob(T + "firmware/*"))),
+    ]
     for p in sorted(meta["packages"], key=lambda p: p["name"]):
         if p["id"] in used and p["source"]:
             d = os.path.dirname(p["manifest_path"])

@@ -16,7 +16,7 @@ install -m755 $QUI/osu-* $R/usr/local/bin/
 # Android completo: i nostri pezzi, da mettere nelle immagini che scarica lo Store. ANDROID = uscita di tools/android/compila.sh
 if [ -n "$ANDROID" ]; then
   mkdir -p $R/usr/share/osu/android; install -m755 $ANDROID/osu-cornice $R/usr/local/bin/
-  install -m755 $ANDROID/{audio64,libnetd_updatable.so,gralloc.osu.so,libasound.so,lmkd,osu-registro} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
+  install -m755 $ANDROID/{audio64,libnetd_updatable.so,gralloc.osu.so,libasound.so,lmkd,osu-registro,osu-media} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
   install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
 fi
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
@@ -27,6 +27,7 @@ install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
 install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox
 install -m644 $QUI/android.css $R/usr/share/osu/
+mkdir -p $R/usr/share/osu/sfondi; install -m644 $O/sfondi/*-[abc].jpg $R/usr/share/osu/sfondi/; rm $R/usr/share/osu/sfondi/wolmuti-[abc].jpg   # quelli "wolmuti" sono nel nucleo
 
 echo universal-os > $R/etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 universal-os\n' > $R/etc/hosts
