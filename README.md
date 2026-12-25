@@ -2,68 +2,50 @@
 
 *[English version](README.en.md)*
 
-**Versione 0.9 beta, solo per studio e test.** Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel. Apre programmi Windows con uno strato scritto da noi, programmi Linux a 64 bit così come sono programmi Mac da terminale e una parte delle app Android. L'interfaccia è in italiano e in inglese. È gratuito, non si vende e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.0.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 0.9
+## Cosa c'è di nuovo nella 1.0
 
-- **App Android**: lo Store ha un gruppo di app libere prese da F-Droid e provate una per una; si possono aprire anche file `.apk`. I componenti (Android Translation Layer, dai pacchetti di Alpine Linux) si scaricano con la prima app, non sono nella ISO.
-- **Computer veri**: tastiere, mouse, hub, chiavette e dischi USB, schede di rete Intel e Realtek, adattatori USB e telefono in tethering, dischi con blocchi da 4 KiB, avvio da chiavetta.
-- **Mac con processore Intel** senza chip T2: primo supporto, scritto dalle specifiche e non ancora provato su un Mac vero. Serve un adattatore di rete USB.
-- **Hyper-V di seconda generazione**.
-- **Programmi inclusi**: Blocco note, Calcolatrice, Calendario con promemoria, ricerca nei file, cattura dello schermo.
-- **Copia di sicurezza** su chiavetta, disco o cartella di rete, anche ogni giorno da sola.
-- **Stampa** sulle stampanti di rete senza installare driver.
-- **Dischi di altri sistemi**: NTFS ed ext4 si leggono.
-- **Carattere** dell'interfaccia rifinito e più leggibile.
+- **Aspetto**: un solo pulsante in basso a sinistra, nove sfondi con scritte in rilievo, tema chiaro e scuro, menu della rete in alto.
+- **Avvio e installazione**: una sola finestra; scelta del disco, RAID software 0, 1 e 10, scelta delle partizioni, creazione dell'utente.
+- **Android completo**, senza niente di Google, dallo Store. I file .apk si aprono con un doppio clic.
+- **Programmi Windows**: molti si aprono con il nostro strato, senza Wine, che resta come riserva.
+- **Programmi Mac con finestre**: i primi, da file .dmg, .pkg e .zip. Solo per processori Intel.
+- **Rete**: driver di Linux per le schede via cavo e Wi-Fi più comuni.
+- **Condivisione** di cartelle con permessi e rete da sfogliare.
+- **Utilità disco, gestione periferiche, scrittura su NTFS.**
+- **Codice libero**, licenza GNU GPL versione 2.
 
 ## Macchina virtuale
 
 | Voce | Consigliato | Minimo |
 | --- | --- | --- |
-| Memoria | 4 GB | 2 GB |
+| Memoria | 4 GB, 6 GB per Android completo | 2 GB |
 | Processori | 2-4 | 1 |
-| Disco | 32 GB, di qualunque tipo | 8 GB, senza programmi grandi |
+| Disco | 32 GB | 8 GB, senza programmi grandi |
 | Firmware | BIOS, oppure UEFI senza Secure Boot | |
 
-- **VirtualBox** (dalla 6.1): tipo **Other/Unknown (64-bit)**, con **I/O APIC** attivo. Rete, disco e puntatore proposti vanno bene; audio **Intel HD Audio**. Per copiare e incollare con il tuo computer: Dispositivi > Appunti condivisi > Bidirezionale. Le cartelle condivise compaiono in `/condivise`. Le Guest Additions non servono.
-- **VMware**: **Other 64-bit**; disco NVMe, SATA, IDE o SCSI *Paravirtualized* / *LSI Logic SAS* (non *LSI Logic* semplice né *BusLogic*). Se manca l'audio, a macchina spenta aggiungi al file `.vmx` la riga `sound.virtualDev = "hdaudio"`.
-- **Proxmox e KVM**: le impostazioni proposte vanno bene; disco e rete anche virtio.
-- **Hyper-V**: di **seconda generazione** con l'avvio protetto (Secure Boot) spento, oppure di **prima** con la scheda di rete legacy.
+In VirtualBox scegli **Other/Unknown (64-bit)**, in VMware **Other 64-bit**. Gli altri consigli, uno per ogni programma, sono nel primo capitolo del manuale.
 
-## Installare
+## Installare o aggiornare
 
-Avvia dalla ISO, scegli la lingua, apri **Pannello di controllo > Dischi** e premi **Installa Universal OS**. **Il disco viene cancellato del tutto.** Alla fine togli la ISO e riavvia. Dalla ISO si può anche solo provare: ciò che salvi si perde allo spegnimento.
-
-**Hai già la 0.7 o la 0.8**: avvia dalla ISO della 0.9 (non dal disco), apri **Pannello di controllo > Dischi** e premi **Aggiorna il sistema sul disco**. Documenti, impostazioni e file degli utenti restano; Firefox, LibreOffice e gli altri programmi Linux si riprendono dallo Store. La versione vecchia resta nel menu di avvio. Fai comunque prima una copia di ciò che conta. **Aggiorna ora** non vede la 0.9 nel CD, perché accetta solo aggiornamenti firmati.
-
-| Partizione | Formato | A cosa serve |
-| --- | --- | --- |
-| Avvio | FAT16 | bootloader e due copie del sistema |
-| Sistema | UFS | impostazioni, file personali, programmi installati |
-| Dati | exFAT | documenti, leggibili anche da Windows, macOS e Linux |
-| Strato | compressa | due copie dello strato per i programmi |
-
-L'uso quotidiano è spiegato nel **manuale** sul desktop, che si apre anche dal Terminale con `manuale`.
+Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il contenuto viene cancellato; prima di scrivere vedi un riepilogo. Se hai già una versione precedente premi **Aggiorna un'installazione**: documenti, impostazioni e utenti restano. Fai comunque prima una copia di ciò che conta.
 
 ## Aggiornamenti firmati
 
-**Aggiorna ora** cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet, e accetta solo file firmati e più nuovi. La chiave pubblica che li riconosce è nella ISO. Per pubblicarne uno:
-
-1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 0.9.1 kernel --app 0.9.1 applicazioni.img` prepara i file. Il numero cresce a ogni pubblicazione.
-2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`: crea `aggiornamento.firma`. La chiave privata resta solo sul tuo computer, con una copia su una chiavetta: mai su GitHub, in chat o nelle cartelle condivise.
+1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 1.0.1 kernel --app 1.0.1 applicazioni.img` prepara i file.
+2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`. La chiave privata resta solo sul tuo computer: mai su GitHub, in chat o nelle cartelle condivise.
 3. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt`, allega `kernel` e `applicazioni.img`, poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
-
-Ogni giorno GitHub confronta i componenti con le vulnerabilità note e apre una segnalazione in questo deposito. Parte quando `.github/workflows/vulnerabilita.yml` è nel ramo `main`.
 
 ## Limiti da conoscere
 
-- Provato in VirtualBox 7.0 e QEMU. I dispositivi di VMware, Proxmox e Hyper-V sono stati provati in simulazione, non nel programma vero. Mai provato da noi su computer veri o su Mac.
-- Molti programmi Windows usano funzioni che ancora mancano; per quelli c'è Wine nello Store, che non riesce con tutti.
-- Le app Mac con finestre e quelle per i soli processori Apple non funzionano.
-- App Android: circa metà di quelle provate non si apre. Niente Play Store, servizi di Google o giochi 3D.
-- Mancano Wi-Fi, Bluetooth, stampanti e audio USB, grafica 3D, webcam, Secure Boot. Mancano i driver della rete interna dei Mac.
-- Non c'è un antivirus. Le difese riducono il rischio, non lo tolgono.
-- I dischi con blocchi da 4096 byte si avviano solo con UEFI.
+- La 1.0 è stata provata solo in QEMU. Mai su computer veri, su Mac, con schede Wi-Fi vere o con un Windows vero.
+- Wi-Fi: senza WPA3 puro, reti aziendali e chiavette USB.
+- Android: la prima accensione richiede alcuni minuti; mancano le app legate a Google; tutte le app possono leggere la memoria condivisa di Android.
+- Programmi Mac: i pochi provati sono Seashore e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
+- Molti programmi Windows usano funzioni che ancora mancano. Niente giochi 3D.
+- Mancano Bluetooth, stampanti e audio USB, grafica 3D, webcam e Secure Boot.
+- Non c'è un antivirus.
 
 ## Compilare
 
@@ -136,6 +118,15 @@ tools/linux/              lo strato per i programmi e gli script dello Store (LE
 tools/mac/                caricatore dei programmi Mac da terminale
 tools/mkapp.py            comprime lo strato in applicazioni.img
 tools/mkaggiornamento.py  prepara un aggiornamento da firmare
+kernel/src/binder.rs      collegamento fra i processi di Android
+kernel/src/android.rs     avvio di Android completo
+kernel/src/schede.rs      schede di rete e Wi-Fi con i driver di Linux
+kernel/src/raid.rs        RAID software 0, 1 e 10
+kernel/src/ntfs.rs        NTFS in lettura; ntfs_scrivi.rs in scrittura
+kernel/src/condividi.rs   cartelle condivise in rete
+tools/android/            preparazione di Android completo
+tools/manuale/            manuali in PDF
+tools/prove/              prove dei file system sulla macchina di sviluppo
 tools/firma/              programma Windows che crea le chiavi e firma
 tools/vulnerabilita.py    controllo quotidiano dei componenti (Actions)
 chiavi/aggiornamenti.pub  chiave pubblica di chi pubblica gli aggiornamenti
@@ -146,10 +137,6 @@ user/src/bin/*.rs         programmi utente (ciao, contatore, calcolo, intruso, t
 kernel/linker.ld          il kernel vive a 0xffffffff80000000 (higher half)
 limine.conf               menu di avvio
 ```
-
-## Prossimi passi
-
-Driver Wi-Fi e Bluetooth, a cominciare dalle schede più diffuse; più app Android e più programmi Windows nel nostro strato.
 
 ## Licenze
 
