@@ -251,7 +251,7 @@ fn draw_disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i3
             c.icon(Icon::Disk, dx + 11, dy + 11, if on { settings::accent() } else { C_DIM() });
         }
         c.write(Font::Bold, dx + 46, dy + 6, &gfx::fit(Font::Bold, &if all.len() > 1 { tf!("{}. {}", "{}. {}", i + 1, name(d)) } else { name(d) }, cw - 60), C_TEXT());
-        c.write(Font::Small, dx + 46, dy + 26, &format!("{}, {}{}", human(d.sectors * 512), d.bus_name(), if d.usb.is_some() { " USB" } else { "" }), C_DIM());
+        c.write(Font::Small, dx + 46, dy + 26, &format!("{}, {}", human(d.sectors * 512), d.bus_name()), C_DIM());
     }
     y += (all.len().min(8) as i32 + cols - 1) / cols * 54 + 8;
     if !st.group {
