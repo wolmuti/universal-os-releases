@@ -79,7 +79,9 @@ static void metodi(struct ap_metodi *l, per_metodo f, void *ctx) {
     }
 }
 static void aggiungi(void *c, const char *n, const char *t, IMP i) { class_addMethod((Class)c, sel_registerTypedName(n, t), i, t); }
-static void sostituisci(void *c, const char *n, const char *t, IMP i) { class_replaceMethod((Class)c, sel_registerTypedName(n, t), i, t); }
+// Attenzione: class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia nella classe che lo presta, per tutti.
+static IMP rimpiazza(Class c, SEL s, IMP i, const char *t) { return class_addMethod(c, s, i, t) ? 0 : class_replaceMethod(c, s, i, t); }
+static void sostituisci(void *c, const char *n, const char *t, IMP i) { rimpiazza((Class)c, sel_registerTypedName(n, t), i, t); }
 
 // ---------------- protocolli ----------------
 
@@ -426,7 +428,7 @@ static void m_ignora(void) {}
 static long m_ignora_zero(void) { return 0; }
 static BOOL m_sel_isEqual(SEL a, SEL b) { return sel_isEqual(a, b); }
 static BOOL m_addMethod(Class c, SEL s, IMP i, const char *t) { BOOL r = class_addMethod(c, t ? sel_registerTypedName(sel_getName(s), t) : s, i, t); dimentica(); return r; }
-static IMP m_replaceMethod(Class c, SEL s, IMP i, const char *t) { IMP r = class_replaceMethod(c, t ? sel_registerTypedName(sel_getName(s), t) : s, i, t); dimentica(); return r; }
+static IMP m_replaceMethod(Class c, SEL s, IMP i, const char *t) { IMP r = rimpiazza(c, t ? sel_registerTypedName(sel_getName(s), t) : s, i, t); dimentica(); return r; }
 static void m_exchange(Method a, Method b) { if (a && b) method_exchangeImplementations(a, b); dimentica(); }
 static IMP m_setImp(Method m, IMP i) { IMP r = m ? method_setImplementation(m, i) : 0; dimentica(); return r; }
 static id *m_ehvt[3];

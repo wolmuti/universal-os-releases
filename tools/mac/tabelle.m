@@ -76,6 +76,11 @@ static void s_fondo(NSScrollView *s, SEL c, NSRect q) {     // il fondo non copr
     b.origin.x += r.origin.x; b.size.width -= r.origin.x + r.size.width; b.origin.y += f ? r.origin.y : r.size.height; b.size.height -= r.origin.y + r.size.height; if (b.size.width <= 0 || b.size.height <= 0) return;
     [NSGraphicsContext saveGraphicsState]; NSRectClip(b); fondo_vero(s, c, q); [NSGraphicsContext restoreGraphicsState];
 }
+static NSView *(*colpo_vero)(id, SEL, NSPoint);
+static NSView *s_colpo(NSScrollView *s, SEL c, NSPoint p) {     // e i clic nei margini sono per la barra
+    NSValue *k = m_getAssociated(s, &chiave_margini); if (k) { NSRect r = [k rectValue], b = [s bounds]; NSPoint q = [s convertPoint:p fromView:[s superview]]; double alto = [s isFlipped] ? q.y - b.origin.y : NSMaxY(b) - q.y; if (alto < r.origin.y || alto > b.size.height - r.size.height) return nil; }
+    return colpo_vero(s, c, p);
+}
 // ---- pannelli affiancati ----
 // NSSplitViewController: i pannelli laterali tengono la loro larghezza e si chiudono; quello principale prende il resto.
 static char chiave_chiuso, chiave_misura;
@@ -116,7 +121,7 @@ void cocoa_tabelle(void) {
     Class v = [NSSplitView class], i = [NSSplitViewItem class];
     SOST(v, @selector(adjustSubviews), s_regola, regola_vera); SOST(v, @selector(resizeSubviewsWithOldSize:), s_misura, misura_vera); SOST(v, @selector(isSubviewCollapsed:), s_raccolto, raccolto_vero);
     SOST(t, @selector(_drawCellViewRow:clipRect:), t_riga, riga_vera); Class r = [NSScrollView class];
-    SOST(r, @selector(setContentInsets:), s_margini, x); SOST(r, @selector(contentInsets), s_leggi_margini, x); SOST(r, @selector(tile), s_piastra, piastra_vera); SOST(r, @selector(drawRect:), s_fondo, fondo_vero);
+    SOST(r, @selector(setContentInsets:), s_margini, x); SOST(r, @selector(contentInsets), s_leggi_margini, x); SOST(r, @selector(tile), s_piastra, piastra_vera); SOST(r, @selector(drawRect:), s_fondo, fondo_vero); SOST(r, @selector(hitTest:), s_colpo, colpo_vero);
     SOST(i, @selector(setCollapsed:), i_chiudi, x); SOST(i, @selector(isCollapsed), i_chiuso, x);
     SOST([NSSplitViewController class], @selector(loadView), divisa, divisa_vera);
 }

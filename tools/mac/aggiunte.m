@@ -548,6 +548,7 @@ PIU(NSMenuItem)
 - (void)setHidden:(BOOL)b { } - (BOOL)isHidden { return NO; } - (BOOL)isHiddenOrHasHiddenAncestor { return NO; } - (void)setAllowsKeyEquivalentWhenHidden:(BOOL)b { }
 @end
 PIU(NSPasteboard)
+- (long)clearContents { [(NSPasteboard *)self declareTypes:[NSArray array] owner:nil]; return [(NSPasteboard *)self changeCount]; }
 - (NSArray *)readObjectsForClasses:(NSArray *)l options:(id)o {
     NSMutableArray *r = [NSMutableArray array]; NSPasteboard *b = (id)self; id x;
     for (Class c in l) { if ([r count]) break;
