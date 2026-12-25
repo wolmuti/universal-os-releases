@@ -707,7 +707,7 @@ static struct lavoro *prendi(struct coda *q) { pthread_mutex_lock(&q->mu); struc
 static void albero(NSView *v, int d) {
     fprintf(stderr, "osu-mac: %*s%s %s maschera=%d%s\n", d * 2, "", class_getName([v class]), [NSStringFromRect([v frame]) UTF8String], (int)[v autoresizingMask], [v isHidden] ? " nascosta" : "");
     if ([v isKindOfClass:[NSButton class]]) { NSButtonCell *c = [(NSButton *)v cell]; fprintf(stderr, "osu-mac: %*s  \"%s\" posto=%d figura=%s allineato=%d\n", d * 2, "", [[c title] UTF8String], (int)[c imagePosition], [[[c image] description] UTF8String], (int)[c alignment]); }
-    if (d < 9) for (NSView *q in [v subviews]) albero(q, d + 1);
+    if (d < 16) for (NSView *q in [v subviews]) albero(q, d + 1);
 }
 @interface OSUCoda : NSObject @end
 @implementation OSUCoda
@@ -1122,7 +1122,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
-    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); cocoa_menu(); cocoa_disposizione(); }
+    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_tabelle(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); cocoa_menu(); cocoa_disposizione(); cocoa_tabelle(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[3] = [[NSArray alloc] init]; cf_costanti[4] = [[NSDictionary alloc] init];

@@ -38,6 +38,7 @@ static void riquadro(NSRect r, double g, NSColor *dentro, NSColor *bordo) {
         { @"scrollBarColor", 0xEDF0F4 }, { @"secondaryLabelColor", 0x5C6878 }, { @"secondarySelectedControlColor", 0xDDE3EA }, { @"selectedControlColor", 0xB9DBF7 }, { @"selectedControlTextColor", TESTO }, { @"selectedKnobColor", TENUE },
         { @"selectedMenuItemColor", AZZURRO }, { @"selectedMenuItemTextColor", BIANCO }, { @"selectedTextBackgroundColor", 0xB9DBF7 }, { @"selectedTextColor", TESTO }, { @"shadowColor", 0x9AA5B4 }, { @"tertiaryLabelColor", TENUE },
         { @"textBackgroundColor", BIANCO }, { @"textColor", TESTO }, { @"toolTipColor", TESTO }, { @"toolTipTextColor", BIANCO }, { @"windowBackgroundColor", FONDO }, { @"windowFrameColor", BORDO }, { @"windowFrameTextColor", TESTO },
+        { @"_sourceListBackgroundColor", 0xF0F3F7 }, { @"underPageBackgroundColor", 0xC9D0D9 }, { @"separatorColor", BORDO }, { @"placeholderTextColor", TENUE }, { @"linkColor", AZZURRO }, { @"controlAccentColor", AZZURRO }, { @"selectedContentBackgroundColor", AZZURRO }, { @"unemphasizedSelectedContentBackgroundColor", 0xDDE3EA },
         { @"rowBackgroundColor", BIANCO }, { @"alternateRowBackgroundColor", 0xF6F8FB }, { nil, 0 } };
     lista = [[NSColorList alloc] initWithName:@"System"];
     for (int i = 0; C[i].n; i++) [lista setColor:rgb(C[i].c) forKey:C[i].n];

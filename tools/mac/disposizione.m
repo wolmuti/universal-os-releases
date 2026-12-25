@@ -227,7 +227,21 @@ static void misura(NSView *s, NSSize prima) {
     if (!dentro && [legate containsObject:s]) segna(); else if (dentro) sporco = YES;
 }
 static void (*misura_vera)(id, SEL, NSSize); static void v_misura(NSView *s, SEL c, NSSize z) { NSSize p = [s frame].size; misura_vera(s, c, z); misura(s, p); }
-static void (*riquadro_vero)(id, SEL, NSRect); static void v_riquadro(NSView *s, SEL c, NSRect z) { NSSize p = [s frame].size; riquadro_vero(s, c, z); misura(s, p); }
+static void (*riquadro_vero)(id, SEL, NSRect); static void v_riquadro(NSView *s, SEL c, NSRect z) { if (isnan(z.origin.x + z.origin.y + z.size.width + z.size.height)) return; NSSize p = [s frame].size; riquadro_vero(s, c, z); misura(s, p); }
+// Le molle dell'archivio: chi puo' cambiare si divide la differenza in proporzione, o in parti uguali se partiva da zero
+// (GNUstep li' divide per zero e la vista sparisce).
+static void molla(double o, double n, CGFloat *x, CGFloat *w, BOOL a, BOOL b, BOOL c) {
+    double p[3] = { a ? MAX(0, *x) : 0, b ? MAX(0, *w) : 0, c ? MAX(0, o - *x - *w) : 0 }, t = p[0] + p[1] + p[2], d = n - o; int k = !!a + !!b + !!c; if (!k) return;
+    double q[3]; BOOL f[3] = { a, b, c }; for (int i = 0; i < 3; i++) q[i] = !f[i] ? 0 : t > 0 ? d * p[i] / t : d / k;
+    *x += q[0]; *w = MAX(0, *w + q[1]);
+}
+static void (*molle_vere)(id, SEL, NSSize);
+static void v_molle(NSView *s, SEL c, NSSize o) {
+    NSUInteger m = [s autoresizingMask]; NSRect f = [s frame]; NSSize n = [[s superview] frame].size; if (!m) return;
+    if (o.width > 0 && o.height > 0 && f.size.width > 0 && f.size.height > 0) { molle_vere(s, c, o); return; }
+    molla(o.width, n.width, &f.origin.x, &f.size.width, m & NSViewMinXMargin, m & NSViewWidthSizable, m & NSViewMaxXMargin); molla(o.height, n.height, &f.origin.y, &f.size.height, m & NSViewMinYMargin, m & NSViewHeightSizable, m & NSViewMaxYMargin);
+    [s setFrame:NSMakeRect(round(f.origin.x), round(f.origin.y), round(f.size.width), round(f.size.height))];
+}
 static void (*mostra_vera)(id, SEL); static void f_mostra(NSWindow *s, SEL c) { if (!dentro && (sporco || [attesa count])) passa(); mostra_vera(s, c); }
 
 // L'archivio dice quali viste seguono le regole e quanto resistono a essere strette o allargate.
@@ -256,5 +270,6 @@ void cocoa_disposizione(void) {
     SOST(v, @selector(setTranslatesAutoresizingMaskIntoConstraints:), v_traduci, traduci_vera); SOST(v, @selector(setNeedsLayout:), v_serve, serve_vera);
     disposta_base = class_getMethodImplementation(v, @selector(layout));
     SOST(v, @selector(setFrameSize:), v_misura, misura_vera); SOST(v, @selector(setFrame:), v_riquadro, riquadro_vero); SOST(v, @selector(initWithCoder:), v_leggi, vista_vera);
+    SOST(v, @selector(resizeWithOldSuperviewSize:), v_molle, molle_vere);
     SOST([NSWindow class], @selector(displayIfNeeded), f_mostra, mostra_vera);
 }
