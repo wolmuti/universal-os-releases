@@ -23,7 +23,7 @@ typedef struct { GO g; Rg_ r; } Rgn;
 typedef struct { GO g; int n; PALETTEENTRY e[256]; } Pal;
 typedef struct Glyph { short x, y, w, h, adv; u8 *a; } Glyph;
 typedef struct Face Face;
-typedef struct Real { Face *f; int px, bold, ital; int asc, desc, avg, maxw; float sc; Glyph **g[256]; struct Real *next; } Real;
+typedef struct Real { Face *f; int px, bold, ital, sim; int asc, desc, avg, maxw; float sc; Glyph **g[256]; struct Real *next; } Real;
 typedef struct { GO g; LOGFONTW lf; Real *re; } Font;
 typedef struct { GO g; int w, h, hx, hy, cur, mono; u32 *px; u8 *mask; int shape; } Icon; // px: ARGB premoltiplicato no
 typedef struct DC_ {
