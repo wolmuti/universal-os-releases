@@ -1,0 +1,36 @@
+Universal OS by wolmuti
+Avviso legale - versione beta
+Copyright (c) 2026 wolmuti
+
+1. Licenza. Il codice scritto per Universal OS (il nucleo, il desktop, lo strato per i programmi Windows, gli strumenti e i testi) è software libero: puoi usarlo, copiarlo, studiarlo, modificarlo e ridistribuirlo secondo la licenza GNU GPL versione 2. Il testo completo, in inglese, accompagna il sistema ed è l'unico che fa fede. Il codice sorgente si scarica dalla stessa pagina di wolmuti.com da cui si scarica il sistema.
+
+2. Che cosa ti consigliamo. È una versione beta, pensata per studio e prove: può contenere errori, perdere dati o smettere di funzionare. Installala solo su computer o macchine virtuali di prova, tieni una copia di ciò che ti serve e non usarla dove un guasto può causare danni a persone, cose o dati. È un consiglio, non un limite della licenza.
+
+3. Nessuna garanzia. Il sistema è fornito "così com'è", senza garanzie di alcun tipo, espresse o implicite, comprese quelle di commerciabilità e di idoneità a uno scopo, nei limiti consentiti dalla legge.
+
+4. Responsabilità. Nei limiti consentiti dalla legge, wolmuti e gli altri autori non rispondono dei danni causati dall'uso o dall'impossibilità di usare il sistema, compresa la perdita di dati.
+
+5. Componenti di altri autori. Le librerie, i programmi, i caratteri e i firmware di altri inclusi nel sistema restano sotto le loro licenze, che trovi nella pagina delle licenze. I firmware delle schede di rete appartengono ai produttori, che ne permettono la ridistribuzione senza modifiche. I sorgenti di Linux e di GNUstep usati, con le nostre modifiche, si scaricano dalla stessa pagina del sistema. Alcuni driver di rete sono scritti seguendo i driver di Linux, anch'essi sotto GPL versione 2.
+
+6. Programmi scelti da te. Puoi installare ciò che vuoi: i programmi Windows, Mac, Linux e Android che installi li scegli tu, e rispettarne le licenze spetta a te. Universal OS non contiene file di Microsoft, di Apple o di Google e non è collegato a loro, né agli autori dei programmi citati.
+
+7. Nomi e marchi. "Universal OS by wolmuti", il nome "wolmuti" e il suo logo indicano la versione pubblicata da wolmuti: la licenza del codice non li comprende. Gli altri marchi appartengono ai rispettivi proprietari.
+
+
+Universal OS by wolmuti
+Legal notice - beta version
+Copyright (c) 2026 wolmuti
+
+1. Licence. The code written for Universal OS (the kernel, the desktop, the layer for Windows programs, the tools and the texts) is free software: you may use, copy, study, modify and redistribute it under the GNU GPL version 2. The full text comes with the system and is the only binding one. The source code can be downloaded from the same wolmuti.com page as the system.
+
+2. What we recommend. This is a beta version, meant for study and testing: it may contain errors, lose data or stop working. Install it only on test computers or virtual machines, keep a copy of what you need and do not use it where a failure may harm people, property or data. This is advice, not a limit of the licence.
+
+3. No warranty. The system is provided "as is", without warranty of any kind, express or implied, including the warranties of merchantability and fitness for a particular purpose, to the extent permitted by law.
+
+4. Liability. To the extent permitted by law, wolmuti and the other authors are not liable for damage caused by the use of the system or by the inability to use it, including loss of data.
+
+5. Components by other authors. The libraries, programs, typefaces and firmware by others included in the system stay under their own licences, which you find in the licences page. The firmware of the network cards belongs to the manufacturers, who allow it to be redistributed unmodified. The Linux and GNUstep sources we used, with our changes, can be downloaded from the same page as the system. Some network drivers were written by following the Linux drivers, also under GPL version 2.
+
+6. Programs you choose. You may install whatever you want: you choose the Windows, Mac, Linux and Android programs you install, and complying with their licences is up to you. Universal OS contains no files by Microsoft, Apple or Google and is not connected with them, nor with the authors of the programs mentioned.
+
+7. Names and marks. "Universal OS by wolmuti", the name "wolmuti" and its logo identify the version published by wolmuti: the licence of the code does not cover them. The other marks belong to their owners.
