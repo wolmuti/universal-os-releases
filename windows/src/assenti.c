@@ -81,3 +81,6 @@ N(WinHttpCloseHandle, 1, 50) N(WinHttpGetProxyForUrl, 4, 50) N(WinHttpOpen, 5, 5
 H(WriteClassStg, 2, 0x80004001) H(WriteFmtUserTypeStg, 3, 0x80004001) 
 H(DavGetHTTPFromUNCPath, 3, 53)
 H(CryptDeriveKey, 5, 0) H(CryptDestroyKey, 1, 0) H(CryptEncrypt, 7, 0) H(CryptDecrypt, 6, 0)
+// rete, chieste dal modulo socket di Python
+H(ConvertInterfaceLuidToNameW, 3, 50) H(GetIfTable2Ex, 2, 50) H(FreeMibTable, 1, 0) N(if_nametoindex, 1, 50) N(if_indextoname, 2, 50)
+__INTPTR_TYPE__ __stdcall WSADuplicateSocketW X3 { SetLastError(10045); return -1; }

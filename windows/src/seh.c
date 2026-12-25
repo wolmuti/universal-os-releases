@@ -188,6 +188,7 @@ void __attribute__((used)) osu_exc(Saved *s0) { // il puntatore sta in 4(%esp) g
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
 void osu_pila(void *sp) { if (uenv("OSU_PILA")) for (u32 *q = sp, n = 0, k = 0; n < 3000 && k < 60; n++) { Mod *m = mod_of((void *)q[n]); if (!m || q[n] < (u32)m->base + 4096) continue; IMAGE_SECTION_HEADER *z = IMAGE_FIRST_SECTION(nth(m->base)); if (q[n] - (u32)m->base >= z->VirtualAddress + z->Misc.VirtualSize) continue; u8 *i = (u8 *)q[n]; if (i[-5] == 0xE8 || i[-6] == 0xFF || i[-3] == 0xFF || i[-2] == 0xFF) { LOG("   +%x %S+%x", n * 4, m->name, (u32)(i - m->base)); k++; } } }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c) {
+    if ((r->ExceptionCode & 0xFFFFFF00) == 0xC06D0000 && r->NumberParameters) { struct { DWORD cb; void *d; void **t; const char *dll; BOOL byn; const char *nome; } *q = (void *)r->ExceptionInformation[0]; LOG("[osu] manca %s in %s", q->byn ? q->nome : "un numero", q->dll); }
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
     if (r->ExceptionCode == 0xE06D7363 || r->ExceptionCode == 0xC0000005) osu_pila((void *)c->Esp);
     if (vectored(r, c)) osu_restore(c); u32 lo = (u32)*(void **)(teb() + 8), hi = (u32)*(void **)(teb() + 4);
