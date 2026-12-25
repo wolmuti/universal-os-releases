@@ -254,7 +254,7 @@ static void nuova(Window w) {
     if (f->ww > aw && !(f->flag & F_FISSA)) f->ww = aw;
     if (f->hh > ah && !(f->flag & F_FISSA)) f->hh = ah;
     struct fin *p = f->padre ? trova(f->padre) : NULL;
-    if (!(s.flags & (USPosition | PPosition)) || (f->x <= 0 && f->y <= 0)) {
+    if (!(s.flags & (USPosition | PPosition)) || (f->x <= 1 && f->y <= BARRA + TITOLO)) {   /* anche l'angolo e' una posizione non scelta */
         if (p) { f->x = p->x + (p->ww - f->ww) / 2; f->y = p->y + (p->hh - f->hh) / 2; }
         else if (f->flag & F_SENZA_CORNICE && f->ww < aw) { f->x = (sw - f->ww) / 2; f->y = (sh - f->hh) / 2; }
         else {
