@@ -98,6 +98,8 @@ pub struct NodeIn {
     pages: BTreeMap<u64, u64>,
     back: Back,
     back_len: u64,
+    /// Il punto piu' basso scritto da quando e' cominciato l'ultimo salvataggio.
+    pub low: u64,
     /// Contenuto cambiato rispetto a `back`: le pagine non si possono scartare.
     pub modified: bool,
     pub mmap_w: bool,
@@ -148,7 +150,7 @@ impl Node {
             ino: NEXT_INO.fetch_add(1, Ordering::Relaxed),
             i: Bkl::new(NodeIn {
                 kind, mode, uid: 0, gid: 0, nlink: 1, size: 0, atime: t, mtime: t, ctime: t,
-                parent: Weak::new(), name: String::new(), pages: BTreeMap::new(), back: Back::None, back_len: 0,
+                parent: Weak::new(), name: String::new(), pages: BTreeMap::new(), back: Back::None, back_len: 0, low: u64::MAX,
                 modified: false, mmap_w: false, upper: false, dirty: false, store_id: 0, host: false, listed: 0,
                 volatile: false, removed: Vec::new(), in_cache_list: false, seals: 0,
             }),
@@ -230,8 +232,9 @@ impl Node {
         self.i.g().pages.get(&idx).copied()
     }
 
-    pub fn mark_dirty(&self, _idx: u64) {
+    pub fn mark_dirty(&self, idx: u64) {
         let i = self.i.g();
+        i.low = i.low.min(idx << 12);
         i.modified = true;
         i.mmap_w = true;
         self.first_change();
@@ -319,7 +322,7 @@ impl Node {
         Some(f)
     }
 
-    fn enlist(self: &Arc<Node>) {
+    pub fn enlist(self: &Arc<Node>) {
         let i = self.i.g();
         if !i.in_cache_list && !matches!(i.back, Back::None) {
             i.in_cache_list = true;
@@ -386,7 +389,7 @@ impl Node {
             return Err(EINVAL);
         }
         let mut done = 0;
-        self.i.g().modified = true;
+        self.i.g().change(off);
         while done < data.len() {
             let p = off + done as u64;
             let o = (p & 4095) as usize;
@@ -401,7 +404,7 @@ impl Node {
 
     pub fn write_user(&self, off: u64, a: u64, len: usize) -> Result<usize, i32> {
         let mut done = 0;
-        self.i.g().modified = true;
+        self.i.g().change(off);
         while done < len {
             let p = off + done as u64;
             let o = (p & 4095) as usize;
@@ -440,15 +443,59 @@ impl Node {
             }
             i.back_len = i.back_len.min(n);
         }
-        i.modified = true;
+        i.change(n);
         i.size = n;
         self.wrote(n.min(i.size));
     }
 
     pub fn bytes(&self) -> Result<Vec<u8>, i32> {
-        let mut v = vec![0u8; self.size() as usize];
+        let n = self.size() as usize;
+        let mut v = Vec::new();
+        v.try_reserve_exact(n).map_err(|_| ENOMEM)?;
+        v.resize(n, 0);
         self.read_at(0, &mut v)?;
         Ok(v)
+    }
+
+    /// Legge un tratto senza tenere in memoria quello che sta gia' su disco (`off` e la
+    /// lunghezza multipli di una pagina): serve a salvare i file lunghi.
+    pub fn peek(&self, off: u64, out: &mut [u8]) -> Result<(), i32> {
+        let i = self.i.g();
+        out.fill(0);
+        if matches!(i.back, Back::None) && i.store_id != 0 && !i.host && i.back_len > 0 {
+            i.back = Back::Ext(self.saved()?.1);
+        }
+        let mut at = 0;
+        while at < out.len() && off + (at as u64) < i.size {
+            let p = off + at as u64;
+            let k = (out.len() - at).min(4096);
+            let have = i.pages.get(&(p >> 12)).copied();
+            let f = match (&i.back, have) {
+                (_, Some(f)) => Some(f),
+                (Back::Ext(dev), None) if p < i.back_len => {
+                    // Tutte le pagine di seguito che mancano, in una lettura sola.
+                    let mut e = at + k;
+                    while e < out.len() && off + (e as u64) < i.back_len && !i.pages.contains_key(&((off + e as u64) >> 12)) {
+                        e = (e + 4096).min(out.len());
+                    }
+                    let whole = (e - at) & !511;
+                    let avail = (dev.sectors() * 512).saturating_sub(p).min(whole as u64) as usize;
+                    dev.read(p / 512, &mut out[at..at + avail]).map_err(|_| EIO)?;
+                    let valid = (i.back_len - p).min((e - at) as u64) as usize;
+                    out[at + valid..e].fill(0);
+                    at = e;
+                    continue;
+                }
+                (Back::None, None) => None,
+                (_, None) if p < i.back_len => Some(self.page(p >> 12, false).ok_or(EIO)?),
+                _ => None,
+            };
+            if let Some(f) = f {
+                unsafe { core::ptr::copy_nonoverlapping(phys_to_virt(f), out[at..].as_mut_ptr(), k) };
+            }
+            at += k;
+        }
+        Ok(())
     }
 
     // ---- cartelle ----
@@ -536,13 +583,30 @@ impl Node {
         if !i.host || !i.dirty || !matches!(i.kind, Kind::File) || i.nlink == 0 {
             return Ok(());
         }
-        let data = self.bytes()?;
         let p = self.host_path();
-        i.dirty = i.mmap_w;
-        on_disk(|v| v.write(&p, &data)).map_err(|e| {
+        let fail = |e: &str| {
             crate::serial_log(format_args!("[file] {p}: {e}"));
             if e.contains("permesso") { EACCES } else if e.contains("nome") { EINVAL } else { ENOSPC }
-        })?;
+        };
+        // Un file lungo tutto in memoria va sul disco a pezzi, senza farne un'altra copia.
+        let long = i.size > 16 << 20 && (i.pages.len() as u64) << 12 >= i.size;
+        let place = if long { on_disk(|v| v.reserve(&p, i.size)).map_err(fail)? } else { None };
+        if let Some((dev, runs)) = place {
+            let mut buf = vec![0u8; 4 << 20];
+            let mut at = 0;
+            while at < i.size {
+                let k = (i.size - at).min(buf.len() as u64) as usize;
+                self.peek(at, &mut buf[..k])?;
+                buf[k..].fill(0);
+                crate::copia::put(&*dev, &runs, at / 512, &buf[..k.next_multiple_of(512)]).map_err(fail)?;
+                at += k as u64;
+            }
+            i.dirty = i.mmap_w;
+        } else {
+            let data = self.bytes()?;
+            i.dirty = i.mmap_w;
+            on_disk(|v| v.write(&p, &data)).map_err(fail)?;
+        }
         if let Ok(mut t) = vfs::with(|v| v.stat_time(&p)).map(|t| crate::time::from_fat(t)) {
             core::mem::swap(&mut i.mtime, &mut t);
         }
@@ -772,6 +836,7 @@ pub fn rename(od: &Arc<Node>, on: &str, nd: &Arc<Node>, nn: &str, flags: u32) ->
         i.dirty = true;
         i.back = Back::None;
         i.back_len = 0;
+        i.low = 0;
         n.flush_host()?;
     }
     mark_tree(&n);
@@ -1118,6 +1183,24 @@ impl NodeIn {
         self.back = Back::Ext(dev);
         self.back_len = len;
         self.size = len;
+    }
+    fn change(&mut self, off: u64) {
+        self.modified = true;
+        self.low = self.low.min(off);
+    }
+    /// Come `set_back`, ma il file e' cambiato mentre si salvava: su disco vale quello che c'era
+    /// gia' e quello che sta prima di `low`. Il resto e' in memoria e ci rimane.
+    pub fn rebase(&mut self, dev: Arc<dyn BlockDev>, len: u64) {
+        let same = self.low.min(len) & !4095;
+        self.back = Back::Ext(dev);
+        self.back_len = self.back_len.min(len).max(same);
+        if self.mmap_w {
+            return;
+        }
+        let old: Vec<u64> = self.pages.range(..same >> 12).filter(|p| memory::refcount(*p.1) == 1).map(|p| *p.0).collect();
+        for k in old {
+            memory::decref(self.pages.remove(&k).unwrap());
+        }
     }
     /// File ripreso dal salvataggio: il contenuto si apre alla prima lettura.
     pub fn set_saved(&mut self, id: u32, len: u64) {

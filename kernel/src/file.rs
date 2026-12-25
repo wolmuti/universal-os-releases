@@ -365,6 +365,9 @@ impl File {
                     _ => {}
                 }
                 let off = if *self.flags.g() & O_APPEND != 0 { node.size() } else { at.unwrap_or(*self.pos.g()) };
+                if !node.i.g().host {
+                    crate::store::relieve();
+                }
                 let k = node.write_user(off, a, n)?;
                 if at.is_none() {
                     *self.pos.g() = off + k as u64;

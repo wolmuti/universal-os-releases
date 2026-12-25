@@ -42,6 +42,8 @@ pub struct Inode {
     direct: [u64; DIRECT],
     indirect: u64,
     dindirect: u64,
+    /// Terzo livello, per i file oltre 1 GB (dalla 1.0).
+    tindirect: u64,
 }
 
 impl Inode {
@@ -64,6 +66,7 @@ impl Inode {
             direct,
             indirect: u64a(32 + DIRECT * 8),
             dindirect: u64a(40 + DIRECT * 8),
+            tindirect: u64a(48 + DIRECT * 8),
         }
     }
 
@@ -81,6 +84,7 @@ impl Inode {
         }
         b[32 + DIRECT * 8..40 + DIRECT * 8].copy_from_slice(&self.indirect.to_le_bytes());
         b[40 + DIRECT * 8..48 + DIRECT * 8].copy_from_slice(&self.dindirect.to_le_bytes());
+        b[48 + DIRECT * 8..56 + DIRECT * 8].copy_from_slice(&self.tindirect.to_le_bytes());
     }
 
     pub fn is_dir(&self) -> bool {
@@ -136,6 +140,10 @@ pub struct Ufs {
     hint: u64,
     /// Da dove cercare un inode libero.
     ihint: u32,
+    /// Blocchi tenuti per un file lungo che si sta scrivendo (solo in memoria: se manca la
+    /// corrente tornano liberi da soli), con le relative maschere della bitmap.
+    held: Vec<u64>,
+    mask: BTreeMap<u64, Vec<u8>>,
 }
 
 const R: u16 = 4;
@@ -206,7 +214,7 @@ impl Ufs {
             data_start: v(7),
             seq: v(8),
         };
-        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0, ihint: 2 };
+        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0, ihint: 2, held: Vec::new(), mask: BTreeMap::new() };
         fs.replay()?;
         Ok(fs)
     }
@@ -328,7 +336,8 @@ impl Ufs {
                         &tmp
                     }
                 };
-                d[from..].iter().position(|&x| x != 0xFF).map(|j| (from + j, d[from + j].trailing_ones() as u64))
+                let free = |j: usize, x: u8| x | self.mask.get(&blk).map_or(0, |m| m[j]);
+                d[from..].iter().enumerate().find(|(j, x)| free(from + j, **x) != 0xFF).map(|(j, x)| (from + j, free(from + j, *x).trailing_ones() as u64))
             };
             if let Some((byte, bit)) = found {
                 let b = k * per + byte as u64 * 8 + bit;
@@ -396,65 +405,100 @@ impl Ufs {
 
     // ---- blocchi di un file ----
 
+    /// Puntatori di un blocco indiretto; con `level` > 0 scende di altrettanti livelli.
+    fn tree(&self, b: u64, level: u32, count: usize, data: &mut Vec<u64>, meta: &mut Vec<u64>) -> Result<(), &'static str> {
+        if b == 0 {
+            return Ok(());
+        }
+        meta.push(b);
+        let d = self.rb(b)?;
+        let span = PTRS.pow(level);
+        for i in 0..count.div_ceil(span).min(PTRS) {
+            let p = u64::from_le_bytes(d[i * 8..i * 8 + 8].try_into().unwrap());
+            if level == 0 {
+                data.push(p);
+            } else {
+                self.tree(p, level - 1, (count - i * span).min(span), data, meta)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Blocchi dei dati, in ordine, e blocchi che ne tengono l'elenco.
+    fn all_blocks(&self, n: &Inode) -> Result<(Vec<u64>, Vec<u64>), &'static str> {
+        let mut left = (n.size as usize).div_ceil(BS);
+        let mut v = Vec::with_capacity(left);
+        let mut meta = Vec::new();
+        v.extend_from_slice(&n.direct[..left.min(DIRECT)]);
+        left -= left.min(DIRECT);
+        for (level, b) in [n.indirect, n.dindirect, n.tindirect].into_iter().enumerate() {
+            if left == 0 {
+                break;
+            }
+            let k = left.min(PTRS.pow(level as u32 + 1));
+            self.tree(b, level as u32, k, &mut v, &mut meta)?;
+            left -= k;
+        }
+        Ok((v, meta))
+    }
+
     fn file_blocks(&self, n: &Inode) -> Result<Vec<u64>, &'static str> {
-        let count = (n.size as usize).div_ceil(BS);
-        let mut v = Vec::with_capacity(count);
-        for i in 0..count.min(DIRECT) {
-            v.push(n.direct[i]);
-        }
-        let ptrs = |d: &[u8], i: usize| u64::from_le_bytes(d[i * 8..i * 8 + 8].try_into().unwrap());
-        if count > DIRECT && n.indirect != 0 {
-            let d = self.rb(n.indirect)?;
-            for i in 0..(count - DIRECT).min(PTRS) {
-                v.push(ptrs(&d, i));
-            }
-        }
-        if count > DIRECT + PTRS && n.dindirect != 0 {
-            let dd = self.rb(n.dindirect)?;
-            let rest = count - DIRECT - PTRS;
-            for j in 0..rest.div_ceil(PTRS) {
-                let d = self.rb(ptrs(&dd, j))?;
-                for i in 0..(rest - j * PTRS).min(PTRS) {
-                    v.push(ptrs(&d, i));
-                }
-            }
-        }
-        Ok(v)
+        Ok(self.all_blocks(n)?.0)
     }
 
     fn free_blocks(&mut self, n: &mut Inode) -> Result<(), &'static str> {
-        for b in self.file_blocks(n)? {
+        let (data, meta) = self.all_blocks(n)?;
+        for b in data.into_iter().chain(meta) {
             self.set_bit(b, false)?;
         }
-        if n.indirect != 0 {
-            self.set_bit(n.indirect, false)?;
-        }
-        if n.dindirect != 0 {
-            let dd = self.rb(n.dindirect)?;
-            let count = (n.size as usize).div_ceil(BS);
-            if count > DIRECT + PTRS {
-                for j in 0..(count - DIRECT - PTRS).div_ceil(PTRS) {
-                    self.set_bit(u64::from_le_bytes(dd[j * 8..j * 8 + 8].try_into().unwrap()), false)?;
-                }
-            }
-            self.set_bit(n.dindirect, false)?;
-        }
         n.direct = [0; DIRECT];
-        n.indirect = 0;
-        n.dindirect = 0;
+        (n.indirect, n.dindirect, n.tindirect) = (0, 0, 0);
         n.size = 0;
         Ok(())
     }
 
+    /// Scrive un blocco con l'elenco `list` (o l'albero sotto di lui) e ne dice il numero. Sono
+    /// blocchi nuovi, che nessuno usa finche' l'inode non cambia: nei file lunghi si scrivono
+    /// subito, cosi' la transazione resta corta e sta tutta nel giornale.
+    fn put_tree(&mut self, list: &[u64], level: u32, direct: bool) -> Result<u64, &'static str> {
+        let mut d = vec![0u8; BS];
+        for (i, part) in list.chunks(PTRS.pow(level)).enumerate() {
+            let p = if level == 0 { part[0] } else { self.put_tree(part, level - 1, direct)? };
+            d[i * 8..i * 8 + 8].copy_from_slice(&p.to_le_bytes());
+        }
+        let b = self.alloc_block()?;
+        if direct {
+            self.txn.remove(&b);
+            Self::raw_write(&*self.dev, b, &d)?;
+        } else {
+            self.wb(b, d);
+        }
+        Ok(b)
+    }
+
+    /// Fa puntare l'inode ai blocchi dati.
+    fn link_blocks(&mut self, n: &mut Inode, blocks: &[u64]) -> Result<(), &'static str> {
+        n.direct = [0; DIRECT];
+        (n.indirect, n.dindirect, n.tindirect) = (0, 0, 0);
+        let k = blocks.len().min(DIRECT);
+        n.direct[..k].copy_from_slice(&blocks[..k]);
+        let mut rest = &blocks[k..];
+        for level in 0..3 {
+            if rest.is_empty() {
+                break;
+            }
+            let (now, later) = rest.split_at(rest.len().min(PTRS.pow(level + 1)));
+            let b = self.put_tree(now, level, blocks.len() > DIRECT + PTRS)?;
+            *[&mut n.indirect, &mut n.dindirect, &mut n.tindirect][level as usize] = b;
+            rest = later;
+        }
+        if rest.is_empty() { Ok(()) } else { Err("file troppo grande") }
+    }
+
     fn set_content(&mut self, n: &mut Inode, data: &[u8]) -> Result<(), &'static str> {
         let count = data.len().div_ceil(BS);
-        if count > DIRECT + PTRS + PTRS * PTRS {
-            return Err("file troppo grande");
-        }
         // I blocchi vecchi si liberano solo dopo avere occupato i nuovi.
         let mut old = *n;
-        n.direct = [0; DIRECT];
-        (n.indirect, n.dindirect) = (0, 0);
         let mut blocks = Vec::with_capacity(count);
         // Contenuti lunghi: prima i dati in blocchi nuovi (scritti direttamente, a tratti), poi i
         // metadati con il giornale. Se la corrente salta il file resta quello di prima.
@@ -491,33 +535,7 @@ impl Ufs {
             self.wb(b, buf);
             blocks.push(b);
         }
-        for i in 0..count.min(DIRECT) {
-            n.direct[i] = blocks[i];
-        }
-        let put = |d: &mut [u8], i: usize, v: u64| d[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
-        if count > DIRECT {
-            n.indirect = self.alloc_block()?;
-            let mut d = vec![0u8; BS];
-            for i in 0..(count - DIRECT).min(PTRS) {
-                put(&mut d, i, blocks[DIRECT + i]);
-            }
-            self.wb(n.indirect, d);
-        }
-        if count > DIRECT + PTRS {
-            n.dindirect = self.alloc_block()?;
-            let mut dd = vec![0u8; BS];
-            let rest = &blocks[DIRECT + PTRS..];
-            for (j, group) in rest.chunks(PTRS).enumerate() {
-                let ib = self.alloc_block()?;
-                let mut d = vec![0u8; BS];
-                for (i, &b) in group.iter().enumerate() {
-                    put(&mut d, i, b);
-                }
-                self.wb(ib, d);
-                put(&mut dd, j, ib);
-            }
-            self.wb(n.dindirect, dd);
-        }
+        self.link_blocks(n, &blocks)?;
         self.free_blocks(&mut old)?;
         n.size = data.len() as u64;
         n.mtime = crate::time::now_local().to_fat();
@@ -713,6 +731,98 @@ impl Ufs {
             Err("file non trovato") => fs.create(path, who, S_FILE | 0o644, Some(data)),
             Err(e) => Err(e),
         })
+    }
+
+    // ---- file lunghi, scritti un pezzo per volta ----
+
+    /// Tiene da parte lo spazio per `size` byte. Una sola prenotazione per volta.
+    pub fn hold(&mut self, size: u64) -> Result<(), &'static str> {
+        self.release();
+        let r = self.hold_blocks((size as usize).div_ceil(BS));
+        if r.is_err() {
+            self.release();
+        }
+        r
+    }
+
+    fn hold_blocks(&mut self, count: usize) -> Result<(), &'static str> {
+        let per = BS as u64 * 8;
+        let start = self.hint / per;
+        self.held.reserve_exact(count);
+        for i in 0..self.sb.bitmap_len {
+            let k = (start + i) % self.sb.bitmap_len;
+            let blk = self.sb.bitmap_start + k;
+            let d = self.rb(blk)?;
+            let mut m = vec![0u8; BS];
+            for b in 0..per {
+                let (j, bit) = (b as usize / 8, 1u8 << (b % 8));
+                if self.held.len() == count || k * per + b >= self.sb.blocks {
+                    break;
+                }
+                if d[j] & bit == 0 {
+                    m[j] |= bit;
+                    self.held.push(k * per + b);
+                }
+            }
+            self.mask.insert(blk, m);
+            if self.held.len() == count {
+                return Ok(());
+            }
+        }
+        Err("spazio esaurito")
+    }
+
+    pub fn release(&mut self) {
+        self.held = Vec::new();
+        self.mask.clear();
+    }
+
+    /// Scrive nello spazio tenuto da parte; `off` e' multiplo di un blocco.
+    pub fn write_held(&mut self, off: u64, data: &[u8]) -> Result<(), &'static str> {
+        let first = off as usize / BS;
+        let blocks = self.held.get(first..first + data.len().div_ceil(BS)).ok_or("scrittura fuori dal file")?;
+        let mut i = 0;
+        while i < blocks.len() {
+            let mut k = 1;
+            while i + k < blocks.len() && k < 256 && blocks[i + k] == blocks[i] + k as u64 {
+                k += 1;
+            }
+            let part = &data[i * BS..((i + k) * BS).min(data.len())];
+            if part.len() == k * BS {
+                Self::raw_write(&*self.dev, blocks[i], part)?;
+            } else {
+                let mut t = part.to_vec();
+                t.resize(k * BS, 0);
+                Self::raw_write(&*self.dev, blocks[i], &t)?;
+            }
+            i += k;
+        }
+        Ok(())
+    }
+
+    /// Il file `path` prende i blocchi tenuti da parte: fino a qui resta quello di prima.
+    pub fn adopt(&mut self, path: &str, who: Cred, size: u64) -> Result<(), &'static str> {
+        let blocks = core::mem::take(&mut self.held);
+        let r = self.txn(|fs| {
+            for &b in &blocks {
+                fs.set_bit(b, true)?;
+            }
+            if fs.lookup(path, who).is_err() {
+                fs.create(path, who, S_FILE | 0o644, Some(&[]))?;
+            }
+            let (ino, mut n) = fs.lookup(path, who)?;
+            if n.is_dir() || blocks.len() != (size as usize).div_ceil(BS) {
+                return Err("nome non valido");
+            }
+            let mut old = n;
+            fs.link_blocks(&mut n, &blocks)?;
+            fs.free_blocks(&mut old)?;
+            n.size = size;
+            n.mtime = crate::time::now_local().to_fat();
+            fs.put_inode(ino, &n)
+        });
+        self.release();
+        r
     }
 
     pub fn remove(&mut self, path: &str, who: Cred) -> Result<(), &'static str> {

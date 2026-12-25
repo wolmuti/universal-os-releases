@@ -248,7 +248,7 @@ impl Job {
 }
 
 /// Scrive nei tratti riservati, a partire dal settore `at` del file.
-fn put(dev: &dyn BlockDev, runs: &[(u64, u64)], mut at: u64, mut b: &[u8]) -> R<()> {
+pub fn put(dev: &dyn BlockDev, runs: &[(u64, u64)], mut at: u64, mut b: &[u8]) -> R<()> {
     for &(s, n) in runs {
         if b.is_empty() {
             break;

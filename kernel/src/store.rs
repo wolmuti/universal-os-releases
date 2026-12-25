@@ -22,7 +22,23 @@ const MAGIC: &[u8; 8] = b"OSUALB01";
 const BASE: &str = "/linux/base";
 const EVERY: u64 = 15_000;
 
+/// Oltre questa misura un file si salva un pezzo per volta, senza copiarlo tutto in memoria.
+const LONG: u64 = 16 << 20;
+const PIECE: u64 = 4 << 20;
+
+/// File lungo a meta' del salvataggio.
+struct Long {
+    node: Arc<Node>,
+    id: u32,
+    size: u64,
+    at: u64,
+    hash: u64,
+    /// Primo giro: si controlla solo se il contenuto e' cambiato davvero.
+    check: bool,
+}
+
 struct State {
+    long: Option<Long>,
     seq: u64,
     todo: Vec<Arc<Node>>,
     /// Si sta salvando: finiti i file va scritto l'elenco.
@@ -35,7 +51,7 @@ struct State {
     error: bool,
 }
 
-static ST: Bkl<State> = Bkl::new(State { seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), sums: BTreeMap::new(), error: false });
+static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), sums: BTreeMap::new(), error: false });
 
 fn sum(d: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ d.len() as u64;
@@ -283,6 +299,15 @@ fn save(n: &Arc<Node>) -> Result<(), &'static str> {
         st.tree = true;
     }
     let id = i.store_id;
+    if i.size > LONG {
+        let check = !fresh && !i.dirty && st.sums.contains_key(&id);
+        if !check {
+            vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.hold(i.size))?;
+        }
+        (i.dirty, i.low) = (false, u64::MAX);
+        st.long = Some(Long { node: n.clone(), id, size: i.size, at: 0, hash: 0, check });
+        return Ok(());
+    }
     let data = n.bytes().map_err(|_| "memoria esaurita")?;
     i.dirty = false;
     let h = sum(&data);
@@ -292,29 +317,92 @@ fn save(n: &Arc<Node>) -> Result<(), &'static str> {
     let p = file_path(id);
     if let Err(e) = sys_write(&p, &data) {
         // La prima volta mancano le cartelle.
-        vfs::with(|v| {
-            if let Some(s) = v.system.as_mut() {
-                for d in ["/linux", "/linux/f", &p[..p.rfind('/').unwrap()]] {
-                    let _ = s.mkdir(d, ROOT_CRED, 0o700);
-                }
-            }
-        });
+        folders(&p);
         if e == "spazio esaurito" || sys_write(&p, &data).is_err() {
             i.dirty = true;
             return Err(e);
         }
     }
+    settled(n, id, h);
+    Ok(())
+}
+
+fn folders(p: &str) {
+    vfs::with(|v| {
+        if let Some(s) = v.system.as_mut() {
+            for d in ["/linux", "/linux/f", &p[..p.rfind('/').unwrap()]] {
+                let _ = s.mkdir(d, ROOT_CRED, 0o700);
+            }
+        }
+    });
+}
+
+/// Un pezzo del file lungo che si sta salvando.
+fn piece(l: &mut Long) -> Result<bool, &'static str> {
+    if l.at < l.size {
+        let mut buf = Vec::new();
+        let k = (l.size - l.at).min(PIECE) as usize;
+        buf.try_reserve_exact(k.next_multiple_of(4096)).map_err(|_| "memoria esaurita")?;
+        buf.resize(k.next_multiple_of(4096), 0);
+        l.node.peek(l.at, &mut buf).map_err(|_| "errore di lettura")?;
+        buf.truncate(k);
+        l.hash = l.hash.rotate_left(7) ^ sum(&buf);
+        if !l.check {
+            vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write_held(l.at, &buf))?;
+        }
+        l.at += k as u64;
+        return Ok(false);
+    }
+    let i = l.node.i.g();
+    if l.check {
+        if ST.g().sums.get(&l.id) == Some(&l.hash) {
+            return Ok(true);
+        }
+        vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.hold(i.size))?;
+        (l.check, l.at, l.hash, l.size) = (false, 0, 0, i.size);
+        (i.dirty, i.low) = (false, u64::MAX);
+        return Ok(false);
+    }
+    if i.nlink == 0 {
+        vfs::with(|v| v.system.as_mut().map(|s| s.release()));
+        return Ok(true);
+    }
+    let p = file_path(l.id);
+    folders(&p);
+    vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.adopt(&p, ROOT_CRED, l.size))?;
+    if i.dirty || i.size != l.size {
+        // Cambiato nel frattempo: si risalva al prossimo giro.
+        ST.g().ids.insert(l.id);
+        ST.g().sums.remove(&l.id);
+        i.dirty = true;
+        if let Some((len, dev)) = place(&p) {
+            i.rebase(dev, len);
+        }
+        return Ok(true);
+    }
+    settled(&l.node, l.id, l.hash);
+    Ok(true)
+}
+
+/// Dove sta il file salvato.
+fn place(p: &str) -> Option<(u64, Arc<dyn crate::block::BlockDev>)> {
+    vfs::with(|v| {
+        let s = v.system.as_ref()?;
+        let (len, x) = s.extents(p, ROOT_CRED).ok()?;
+        Some((len, crate::block::Extents::new(s.device(), &x) as Arc<dyn crate::block::BlockDev>))
+    })
+}
+
+fn settled(n: &Arc<Node>, id: u32, h: u64) {
+    let (st, i) = (ST.g(), n.i.g());
     st.sums.insert(id, h);
     st.ids.insert(id);
     // Ora il contenuto sta su disco: le pagine in memoria si possono liberare.
-    if let Ok((len, x)) = vfs::with(|v| v.system.as_ref().ok_or("")?.extents(&p, ROOT_CRED)) {
-        let dev = vfs::with(|v| v.system.as_ref().map(|s| s.device()));
-        if let Some(dev) = dev {
-            i.set_back(crate::block::Extents::new(dev, &x), len);
-            i.modified = i.mmap_w;
-        }
+    if let Some((len, dev)) = place(&file_path(id)) {
+        i.set_back(dev, len);
+        i.modified = i.mmap_w;
+        n.enlist();
     }
-    Ok(())
 }
 
 fn finish() -> Result<(), &'static str> {
@@ -340,11 +428,25 @@ fn finish() -> Result<(), &'static str> {
 
 fn work() -> bool {
     let st = ST.g();
-    let r = match st.todo.pop() {
-        Some(n) => save(&n),
-        None => finish(),
+    let r = match st.long.take() {
+        Some(mut l) => match piece(&mut l) {
+            Ok(false) => {
+                st.long = Some(l);
+                Ok(())
+            }
+            Ok(true) => Ok(()),
+            Err(e) => {
+                l.node.i.g().dirty = true;
+                Err(e)
+            }
+        },
+        None => match st.todo.pop() {
+            Some(n) => save(&n),
+            None => finish(),
+        },
     };
     if let Err(e) = r {
+        vfs::with(|v| v.system.as_mut().map(|s| s.release()));
         st.todo.clear();
         st.busy = false;
         fs::TREE_DIRTY.store(true, Ordering::Release);
@@ -379,6 +481,26 @@ pub fn tick() {
     });
 }
 
+/// Un programma scrive e la memoria sta finendo: quello che ha scritto va sul disco adesso, cosi'
+/// le sue pagine si possono liberare. La chiama chi scrive, che intanto aspetta.
+pub fn relieve() {
+    static LAST: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    let low = (crate::memory::total_pages() / 8).min(65_536);
+    if crate::memory::free_pages() > low || !fs::ready() || !installed() {
+        return;
+    }
+    let st = ST.g();
+    if st.busy {
+        work();
+        return;
+    }
+    let now = crate::interrupts::uptime_ms();
+    if now > LAST.load(Ordering::Relaxed) + 1000 {
+        LAST.store(now, Ordering::Relaxed);
+        collect();
+    }
+}
+
 /// Salva tutto subito (spegnimento, riavvio).
 pub fn flush() {
     if !installed() {
@@ -386,6 +508,8 @@ pub fn flush() {
     }
     crate::smp::with_bkl(|| {
         if fs::ready() {
+            // Prima si finisce quello che era cominciato.
+            while ST.g().busy && work() {}
             collect();
             while work() {}
         }
