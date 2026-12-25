@@ -84,3 +84,5 @@ H(CryptDeriveKey, 5, 0) H(CryptDestroyKey, 1, 0) H(CryptEncrypt, 7, 0) H(CryptDe
 // rete, chieste dal modulo socket di Python
 H(ConvertInterfaceLuidToNameW, 3, 50) H(GetIfTable2Ex, 2, 50) H(FreeMibTable, 1, 0) N(if_nametoindex, 1, 50) N(if_indextoname, 2, 50)
 __INTPTR_TYPE__ __stdcall WSADuplicateSocketW X3 { SetLastError(10045); return -1; }
+// presentazioni a distanza: il servizio Bluetooth non c'e'
+N(EnumServicesStatusA, 8, 50) __INTPTR_TYPE__ __stdcall WSASetServiceW X3 { SetLastError(10050); return -1; }
