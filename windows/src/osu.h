@@ -132,7 +132,7 @@ DWORD kerr(i64 r);                    // errore del kernel -> codice Windows
 char *uenv(const char *n);
 
 // ---- moduli
-typedef struct Mod { struct Mod *next; u8 *base; u32 size; WCHAR *path, *name; int refs, builtin, inited; int tls; } Mod;
+typedef struct Mod { struct Mod *next; u8 *base; u32 size; WCHAR *path, *name; int refs, builtin, inited; int tls, ordine; } Mod;
 extern Mod *g_mods; extern u8 *g_exe; extern u8 *g_self;
 Mod *mod_of(void *addr);
 IMAGE_NT_HEADERS *nth(void *base);

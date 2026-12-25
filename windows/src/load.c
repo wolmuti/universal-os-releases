@@ -3,7 +3,7 @@
 int osu_en(void);
 
 Mod *g_mods; u8 *g_exe, *g_self;
-static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[64];
+static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[512];
 static int g_missing;
 
 // Librerie di sistema che questo file realizza da solo.
@@ -162,10 +162,14 @@ static void tls_setup(Mod *m) {
     int i = n_tls++; tlsd[i].start = (u8 *)(ULONG_PTR)t->StartAddressOfRawData; tlsd[i].len = (u32)(t->EndAddressOfRawData - t->StartAddressOfRawData); tlsd[i].zero = t->SizeOfZeroFill; tlsd[i].idx = (DWORD *)(ULONG_PTR)t->AddressOfIndex; tlsd[i].m = m;
     *tlsd[i].idx = i; m->tls = i;
 }
-static void tls_block(int i) {
-    void ***pp = (void ***)(teb() + (RVA64 ? 0x58 : 0x2C)); if (!*pp) *pp = xalloc(64 * sizeof(void *));
+// Una libreria caricata a programma avviato deve avere i suoi dati per thread anche nei thread gia' partiti.
+static u8 *tebs[2048]; static int ntebs; static Lock tebl;
+void teb_vivo(u8 *t, int vivo) { lock(&tebl); if (vivo) { if (ntebs < LEN(tebs)) tebs[ntebs++] = t; } else for (int i = 0; i < ntebs; i++) if (tebs[i] == t) { tebs[i] = tebs[--ntebs]; break; } unlock(&tebl); }
+static void tls_in(u8 *t, int i) {
+    void ***pp = (void ***)(t + (RVA64 ? 0x58 : 0x2C)); if (!*pp) *pp = xalloc(LEN(tlsd) * sizeof(void *));
     if (!(*pp)[i]) { u8 *b = xalloc(tlsd[i].len + tlsd[i].zero + 64); memcpy(b, tlsd[i].start, tlsd[i].len); (*pp)[i] = b; }
 }
+static void tls_block(int i) { lock(&tebl); tls_in(teb(), i); for (int k = 0; k < ntebs; k++) tls_in(tebs[k], i); unlock(&tebl); }
 static void call_tls(Mod *m, int reason) {
     IMAGE_DATA_DIRECTORY d = nth(m->base)->OptionalHeader.DataDirectory[9]; if (!d.VirtualAddress) return;
     IMAGE_TLS_DIRECTORY *t = (void *)(m->base + d.VirtualAddress);
@@ -180,8 +184,9 @@ static BOOL call_main(Mod *m, int reason) {
     return ((DllMainF)(m->base + ep))((HINSTANCE)m->base, reason, 0);
 }
 void tls_thread(int reason) {
-    if (reason == DLL_THREAD_ATTACH) for (int i = 0; i < n_tls; i++) tls_block(i);
-    for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1) call_main(m, reason);
+    if (reason == DLL_THREAD_ATTACH) { lock(&tebl); for (int i = 0; i < n_tls; i++) tls_in(teb(), i); unlock(&tebl); }
+    if (reason != DLL_PROCESS_DETACH) { for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1) call_main(m, reason); return; }
+    for (;;) { Mod *u = 0; for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1 && (!u || m->ordine > u->ordine)) u = m; if (!u) return; u->inited = 5; call_main(u, reason); } // chi e' partito per ultimo si ferma per primo
 }
 static int exists(const char *u) { KStat s; return sys2(S_STAT, P(u), P(&s)) >= 0 && (s.mode & 0xF000) == 0x8000; }
 static WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
@@ -220,7 +225,7 @@ static int init_mod(Mod *m) {
     if (d.VirtualAddress) for (IMAGE_IMPORT_DESCRIPTOR *i = (void *)(b + d.VirtualAddress); i->Name; i++) {
         WCHAR *w = A2W((char *)b + i->Name); for (Mod *o = g_mods; o; o = o->next) if (!_wcsicmp(o->name, w)) { if (!init_mod(o)) { xfree(w); return 0; } break; } xfree(w);
     }
-    m->inited = 1; if (m->tls >= 0) tls_block(m->tls); if (call_main(m, DLL_PROCESS_ATTACH) || b == g_exe) return 1; LOG("[osu] %S non parte (DllMain)", m->name); m->inited = 4; return 0;
+    static int ordine; m->ordine = ++ordine; m->inited = 1; if (m->tls >= 0) tls_block(m->tls); if (call_main(m, DLL_PROCESS_ATTACH) || b == g_exe) return 1; LOG("[osu] %S non parte (DllMain)", m->name); m->inited = 4; return 0;
 }
 // Il blocco del caricatore resta preso durante DllMain, come in Windows, e chi lo tiene puo' riprenderlo.
 static volatile DWORD ml_di; static int ml_n;

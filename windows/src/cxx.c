@@ -26,6 +26,7 @@ typedef struct { u32 magic; int nst; Rp uw; u32 ntry; Rp tr; u32 nip; Rp ip;
 #endif
     Rp es; int flags; } Fi_;
 typedef struct { void *obj; Thr *t; u8 *base; int busy; } Cur;
+static EXCEPTION_RECORD *incorso(EXCEPTION_RECORD *x, void *o, Thr *t, void *b);
 static Cur *cur(void) { Tdata *t = td(); if (!t->excinfo[0]) t->excinfo[0] = xalloc(sizeof(Cur)); return t->excinfo[0]; }
 #ifndef _WIN64
 void osu_this1(void *f, void *self, void *a, int n);
@@ -61,8 +62,8 @@ asm(".text\n.globl osu_consol\n.def osu_consol; .scl 2; .type 32; .endef\n.seh_p
 static int ipst(Fi_ *f, u8 *b, u64 pc) { struct { u32 ip; int st; } *m = R(b, f->ip); int s = -1; u32 r = (u32)(pc - P(b)); for (u32 i = 0; i < f->nip && m[i].ip <= r; i++) s = m[i].st; return s; }
 static void lunw(Fi_ *f, u8 *b, u64 frame, u64 pc, int to) { int *h = (int *)(frame + f->help), s = *h == -2 ? ipst(f, b, pc) : *h; Uw *u = R(b, f->uw); while (s > to && s >= 0 && s < f->nst) { int k = s; s = u[k].to; *h = s; if (u[k].act) ((void (*)(u64, u64))R(b, u[k].act))(0, frame); } *h = s; }
 static void *catchcb(EXCEPTION_RECORD *r) {
-    u64 fr = r->ExceptionInformation[1]; Cur *c = cur(), old = *c; c->obj = (void *)r->ExceptionInformation[3]; c->t = (Thr *)r->ExceptionInformation[4]; c->base = (u8 *)r->ExceptionInformation[5]; c->busy = 1; Fi_ *f = (Fi_ *)r->ExceptionInformation[6]; *(int *)(fr + f->help) = -2;
-    void *ret = ((void *(*)(u64, u64))r->ExceptionInformation[2])(0, fr); destroy(c->obj, c->t, c->base); *c = old; return ret;
+    u64 fr = r->ExceptionInformation[1]; Cur *c = cur(), old = *c; c->obj = (void *)r->ExceptionInformation[3]; c->t = (Thr *)r->ExceptionInformation[4]; c->base = (u8 *)r->ExceptionInformation[5]; c->busy = 1; Fi_ *f = (Fi_ *)r->ExceptionInformation[6]; *(int *)(fr + f->help) = -2; EXCEPTION_RECORD x, *vx = incorso(&x, c->obj, c->t, c->base);
+    void *ret = ((void *(*)(u64, u64))r->ExceptionInformation[2])(0, fr); destroy(c->obj, c->t, c->base); *c = old; td()->excinfo[1] = vx; return ret;
 }
 EXCEPTION_DISPOSITION __CxxFrameHandler3(PEXCEPTION_RECORD r, u64 frame, PCONTEXT ctx, PDISPATCHER_CONTEXT d) {
     u8 *b = (u8 *)d->ImageBase; Fi_ *f = R(b, *(u32 *)d->HandlerData); u64 of = frame; int ul = -1; if ((f->magic & 0x1FFFFFFF) - MG > 2) return 1;
@@ -80,6 +81,12 @@ EXCEPTION_DISPOSITION __CxxFrameHandler(PEXCEPTION_RECORD r, u64 f, PCONTEXT c, 
 #else
 typedef struct Rg { struct Rg *next; void *h; int st; } Rg; int osu_ebp_call(void *f, void *ebp); void osu_ebp_jmp(void *f, void *ebp, void *esp) __attribute__((noreturn));
 static void lunw(Fi_ *f, Rg *g, int to) { Uw *u = f->uw; while (g->st != to && g->st >= 0 && g->st < f->nst) { int k = g->st; g->st = u[k].to; if (u[k].act) osu_ebp_call(u[k].act, (u8 *)g + 12); } }
+// Un catch che esce con un'altra eccezione (o con "throw;") deve lasciare tutto come prima: puntatore dello stack, eccezione in corso, oggetto preso.
+typedef struct { Rg *next; int (*h)(EXCEPTION_RECORD *, void *, CONTEXT *, void *); Rg *g; void *esp, *o; Thr *t; Cur old; EXCEPTION_RECORD *vx; } Presa;
+static int presa_via(EXCEPTION_RECORD *r, void *f, CONTEXT *c, void *d) {
+    if (!(r->ExceptionFlags & 6)) return 1; Presa *p = f; Cur *k = cur(); int ancora = r->ExceptionCode == CXX && !r->ExceptionInformation[1] && !r->ExceptionInformation[2];
+    ((void **)p->g)[-1] = p->esp; if (!ancora) destroy(p->o, p->t, 0); *k = p->old; td()->excinfo[1] = p->vx; return 1;
+}
 int __attribute__((used)) osu_cxx(Fi_ *f, EXCEPTION_RECORD *r, Rg *g, CONTEXT *ctx, void *disp) {
     if ((f->magic & 0x1FFFFFFF) - MG > 2) return 1; if (r->ExceptionFlags & 6) { if (f->nst) lunw(f, g, -1); return 1; }
     if (!f->ntry || r->ExceptionCode != CXX) return 1; void *o = (void *)r->ExceptionInformation[1]; Thr *t = (Thr *)r->ExceptionInformation[2]; if (!o && !t) { Cur *c = cur(); o = c->obj; t = c->t; if (!t) return 1; }
@@ -87,7 +94,8 @@ int __attribute__((used)) osu_cxx(Fi_ *f, EXCEPTION_RECORD *r, Rg *g, CONTEXT *c
     for (u32 i = 0; i < f->ntry; i++) { Try *y = (Try *)f->tr + i; if (st < y->lo || st > y->hi) continue;
         for (u32 j = 0; j < y->n; j++) { Cat *c = (Cat *)y->c + j; Cty *q = match(t, 0, c, 0); if (!q) continue; if (c->ti) putobj(o, ebp, c, q, 0);
             RtlUnwind(g, 0, r, 0); lunw(f, g, ((Uw *)f->uw)[y->lo].to); g->st = y->hi + 1; void *esp = ((void **)g)[-1]; Cur *k = cur(), old = *k; k->obj = o; k->t = t; k->busy = 1;
-            void *ret = (void *)osu_ebp_call(c->h, ebp); destroy(o, t, 0); *k = old; ((void **)g)[-1] = esp; *(Rg **)teb() = g; osu_ebp_jmp(ret, ebp, esp); } }
+            EXCEPTION_RECORD x; Presa p = { g, presa_via, g, esp, o, t, old, incorso(&x, o, t, 0) }; *(void **)teb() = &p;
+            void *ret = (void *)osu_ebp_call(c->h, ebp); destroy(o, t, 0); *k = old; td()->excinfo[1] = p.vx; ((void **)g)[-1] = esp; *(Rg **)teb() = g; osu_ebp_jmp(ret, ebp, esp); } }
     return 1;
 }
 asm(".globl ___CxxFrameHandler\n___CxxFrameHandler:\n.globl ___CxxFrameHandler3\n___CxxFrameHandler3:\n.globl ___CxxFrameHandler2\n___CxxFrameHandler2:\n push 16(%esp)\n push 16(%esp)\n push 16(%esp)\n push 16(%esp)\n push %eax\n call _osu_cxx\n add $20,%esp\n ret\n"
@@ -96,7 +104,8 @@ void osu_restype_(void) {}
 void WINAPI __CxxLongjmpUnwind(void *b) { struct { u32 r[6]; Rg *g; int st; u32 ck; void *uw; Fi_ *f; } *j = b; if (j->f) lunw(j->f, j->g, j->st); }
 #endif
 void *__AdjustPointer(void *t, const int *d) { u8 *r = (u8 *)t + d[0]; if (d[1] >= 0) r += d[1] + *(int *)(*(u8 **)((u8 *)t + d[1]) + d[2]); return r; }
-int __uncaught_exception(void) { return 0; } int __uncaught_exceptions(void) { return 0; } void **__current_exception(void) { return (void **)&td()->excinfo[1]; } void **__current_exception_context(void) { return (void **)&td()->excinfo[2]; } int *__processing_throw(void) { static int z; return &z; } int _is_exception_typeof(void *t, void *p) { return 0; } void __std_terminate(void) { extern void terminate(void); terminate(); } void __CxxUnregisterExceptionObject(void *a, int b) {} int __CxxRegisterExceptionObject(void *a, void *b) { return 1; } int __CxxQueryExceptionSize(void) { return 64; } int __CxxDetectRethrow(void *p) { return 0; } int __CxxExceptionFilter(void *a, void *b, int c, void *d) { return 0; } int __CppXcptFilter(unsigned long c, PEXCEPTION_POINTERS p) { return c == CXX ? UnhandledExceptionFilter(p) : 0; }
+static EXCEPTION_RECORD *incorso(EXCEPTION_RECORD *x, void *o, Thr *t, void *b) { EXCEPTION_RECORD *v = td()->excinfo[1]; memset(x, 0, sizeof *x); x->ExceptionCode = CXX; x->ExceptionFlags = 1; x->NumberParameters = b ? 4 : 3; x->ExceptionInformation[0] = MG; x->ExceptionInformation[1] = P(o); x->ExceptionInformation[2] = P(t); x->ExceptionInformation[3] = P(b); td()->excinfo[1] = x; return v; }
+int __uncaught_exception(void) { return 0; } int __uncaught_exceptions(void) { return 0; } void **__current_exception(void) { return (void **)&td()->excinfo[1]; } void **__current_exception_context(void) { return (void **)&td()->excinfo[2]; } int *__processing_throw(void) { static int z; return &z; } int _is_exception_typeof(void *t, void *p) { return 0; } void __std_terminate(void) { extern void terminate(void); terminate(); } void __CxxUnregisterExceptionObject(void *a, int b) {} int __CxxRegisterExceptionObject(void *a, void *b) { return 1; } int __CxxQueryExceptionSize(void) { return 64; } int __CxxDetectRethrow(void *p) { EXCEPTION_RECORD *r = *(EXCEPTION_RECORD **)p; return r && r->ExceptionCode == CXX && r->NumberParameters >= 3 && !r->ExceptionInformation[2]; } int __CxxExceptionFilter(void *a, void *b, int c, void *d) { return 0; } int __CppXcptFilter(unsigned long c, PEXCEPTION_POINTERS p) { return c == CXX ? UnhandledExceptionFilter(p) : 0; }
 typedef struct { const char *w; char fr; } Sx; void __std_exception_copy(const Sx *a, Sx *b) { if (a->fr && a->w) { int n = strlen(a->w) + 1; char *p = malloc(n); memcpy(p, a->w, n); b->w = p; b->fr = 1; } else { b->w = a->w; b->fr = 0; } } void __std_exception_destroy(Sx *a) { if (a->fr) free((void *)a->w); a->w = 0; a->fr = 0; }
 int __std_type_info_compare(const char *const *a, const char *const *b) { const char *x = (const char *)(a + 1), *y = (const char *)(b + 1); return x == y ? 0 : strcmp(x + 1, y + 1); } size_t __std_type_info_hash(const char *const *a) { const u8 *x = (const u8 *)(a + 1); size_t h = 2166136261u; while (*x) h = (h ^ *x++) * 16777619u; return h; } void __std_type_info_destroy_list(void *l) {}
 static char *undec(const char *n) { char *o = xmalloc(strlen(n) + 8), *d = o; const char *p = n; if (!strncmp(p, ".?AV", 4)) { strcpy(o, "class "); p += 4; } else if (!strncmp(p, ".?AU", 4)) { strcpy(o, "struct "); p += 4; } else { strcpy(o, p + (*p == '.')); return o; } d = o + strlen(o); while (*p && *p != '@') *d++ = *p++; *d = 0; return o; } const char *__std_type_info_name(Ti *t, void *l) { const char **c = (const char **)&t->vt; if (!c[0]) c[0] = undec((char *)(c + 1)); return c[0]; }

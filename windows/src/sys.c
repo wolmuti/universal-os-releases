@@ -278,13 +278,14 @@ HANDLE WINAPI GetCurrentProcess(void) { return (HANDLE)(LONG_PTR)-1; }
 HANDLE WINAPI GetCurrentThread(void) { return (HANDLE)(LONG_PTR)-2; }
 
 static u8 *g_peb;
+void teb_vivo(u8 *t, int vivo);
 static u8 *new_teb(u8 *lo, u8 *hi) {
     u8 *t = pages(0x4000, 3);
     *(void **)(t + (RVA64 ? 0x30 : 0x18)) = t;
     *(void **)(t + (RVA64 ? 8 : 4)) = hi; *(void **)(t + (RVA64 ? 0x10 : 8)) = lo;
     if (!RVA64) *(void **)t = (void *)-1;
     *(void **)(t + (RVA64 ? 0x60 : 0x30)) = g_peb;
-    *(u64 *)(t + 0x3F00) = 1;
+    *(u64 *)(t + 0x3F00) = 1; teb_vivo(t, 1);
     return t;
 }
 static void set_teb(u8 *t) {
@@ -563,7 +564,7 @@ static volatile LONG nthreads = 1;
 void queue_gone(void);
 static void thread_end(DWORD code) {
     Obj *o = *(Obj **)(teb() + 0x3F08);
-    queue_gone(); fls_run(); tls_thread(DLL_THREAD_DETACH);
+    queue_gone(); fls_run(); tls_thread(DLL_THREAD_DETACH); teb_vivo(teb(), 0);
     if (o) { o->code = code; o->done = 1; }
     signal_all();
     if (InterlockedDecrement(&nthreads) == 0) osu_exit(code);
