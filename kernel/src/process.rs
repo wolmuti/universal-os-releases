@@ -1174,7 +1174,7 @@ extern "C" fn trap_rust(regs: &mut Regs) {
                 exit_group(9);
             }
             let (s, code) = match r {
-                Fault::Bus => { crate::serial_log(format_args!("DBG bus {addr:x} rip {:x} {:?}", regs.rip, m2(addr))); (7, 2) }
+                Fault::Bus => (7, 2),
                 Fault::Access => (11, 2),
                 _ => (11, 1),
             };
@@ -1345,4 +1345,3 @@ pub extern "C" fn syscall_entry() {
 }
 
 pub type WeakProc = Weak<Process>;
-fn m2(a: u64) -> alloc::string::String { proc().mm.as_ref().and_then(|m| m.g().find(a).map(|(s, v)| alloc::format!("{s:x}-{:x} prot {} sh {} off {:?} kind {}", v.end, v.prot, v.shared, v.node.as_ref().map(|n| n.1), v.node.as_ref().is_some_and(|n| matches!(n.0.i.g().kind, crate::fs::Kind::Dev(_)))))).unwrap_or_default() }

@@ -144,7 +144,7 @@ pub fn start() {
 
 fn launch() {
     let r = smp::with_bkl(|| {
-        crate::launch::start(&[PROGRAM, "osu_scheda=/dev/osu-scheda", "osu_rete=/dev/osu-rete", "con=null", "stderr=1", "console=stderr"], "/", None, None, &["HOME=/", "PATH=/usr/bin"], 0)
+        crate::launch::start(&[PROGRAM, "osu_scheda=/dev/osu-scheda", "osu_rete=/dev/osu-rete", "con=null", "stderr=1", "console=stderr", "quiet"], "/", None, None, &["HOME=/", "PATH=/usr/bin"], 0)
     });
     match r {
         Ok(pid) => DRIVER.store(pid, Ordering::Relaxed),

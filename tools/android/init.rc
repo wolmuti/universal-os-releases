@@ -1,0 +1,211 @@
+# Universal OS: avvio di Android senza il suo nucleo. Un file solo, al posto di quelli del sistema.
+on early-init
+    export ANDROID_BOOTLOGO 1
+    export ANDROID_ROOT /system
+    export ANDROID_ASSETS /system/app
+    export ANDROID_DATA /data
+    export ANDROID_STORAGE /storage
+    export ANDROID_ART_ROOT /apex/com.android.art
+    export ANDROID_I18N_ROOT /apex/com.android.i18n
+    export ANDROID_TZDATA_ROOT /apex/com.android.tzdata
+    export EXTERNAL_STORAGE /sdcard
+    export ASEC_MOUNTPOINT /mnt/asec
+    export TERMINFO /system/etc/terminfo
+@CLASSPATH@
+    setprop ro.cold_boot_done true
+    exec -- /system/bin/linkerconfig --target /linkerconfig
+
+on init
+    symlink /proc/self/fd /dev/fd
+    symlink /proc/self/fd/0 /dev/stdin
+    symlink /proc/self/fd/1 /dev/stdout
+    symlink /proc/self/fd/2 /dev/stderr
+    setprop apexd.status ready
+    setprop ro.crypto.state unencrypted
+    setprop ro.apex.updatable false
+    setprop persist.sys.fuse true
+    setprop sys.use_memfd true
+    setprop odsign.key.done 1
+    setprop odsign.verification.done 1
+    setprop vold.has_adoptable 0
+    setprop vold.has_quota 0
+    start servicemanager
+    start hwservicemanager
+    start vndservicemanager
+
+on late-init
+    trigger post-fs-data
+    trigger zygote-start
+
+on post-fs-data
+    mark_post_data
+    mkdir /data/property 0700 root root encryption=None
+    load_persist_props
+@CARTELLE@
+    mkdir /data/user_de/0 0771 system system
+    mkdir /data/misc_de/0 01771 system misc
+    mkdir /data/misc_ce/0 01771 system misc
+    mkdir /data/system_de/0 0770 system system
+    mkdir /data/system_ce/0 0770 system system
+    mkdir /data/vendor_de/0 0771 root root
+    mkdir /data/vendor_ce/0 0771 root root
+    mkdir /data/media/0 0770 media_rw media_rw
+    mkdir /data/misc/profiles 0771 system system
+    mkdir /data/misc/profiles/cur 0771 system system
+    mkdir /data/misc/profiles/cur/0 0771 system system
+    mkdir /data/misc/profiles/ref 0771 system system
+    symlink /data/data /data/user/0
+    # Su un telefono usato l'elenco dei permessi usati non e' mai vuoto, e l'interfaccia ci conta.
+    exec - root root -- /system/bin/sh -c "[ -e /data/system/appops.xml ] || { cp /system/etc/appops-iniziale.xml /data/system/appops.xml; chown system:system /data/system/appops.xml; chmod 600 /data/system/appops.xml; }"
+    mkdir /data/misc/apexdata 0711 root root
+    mkdir /data/misc_de/0/apexdata 0711 root root
+    mkdir /data/misc_ce/0/apexdata 0711 root root
+@APEX@
+    start tombstoned
+    setprop keystore.boot_level 1000000000
+    class_start hal
+    class_start core
+
+on zygote-start
+    class_start main
+    class_start late_start
+
+on property:vold.decrypt=trigger_restart_framework
+    class_start main
+on property:sys.sysctl.extra_free_kbytes=*
+    setprop sys.osu 1
+
+service servicemanager /system/bin/servicemanager
+    class animation
+    user system
+    group system readproc
+service hwservicemanager /system/bin/hwservicemanager
+    user system
+    group system readproc
+    disabled
+service vndservicemanager /vendor/bin/vndservicemanager /dev/vndbinder
+    user system
+    group system readproc
+    disabled
+service tombstoned /system/bin/tombstoned
+    user tombstoned
+    group system
+    socket tombstoned_crash seqpacket 0666 system system
+    socket tombstoned_intercept seqpacket 0666 system system
+    socket tombstoned_java_trace seqpacket 0666 system system
+    disabled
+service hidl_memory /system/bin/hw/android.hidl.allocator@1.0-service
+    class hal
+    user system
+    group system
+service system_suspend /system/bin/hw/android.system.suspend@1.0-service
+    class hal
+    user system
+    group system wakelock
+service gralloc /vendor/bin/hw/android.hardware.graphics.allocator@2.0-service
+    class hal
+    user system
+    group graphics drmrpc
+service hwcomposer /vendor/bin/hw/android.hardware.graphics.composer@2.1-service
+    class hal
+    user system
+    group graphics drmrpc
+    onrestart restart surfaceflinger
+service configstore /vendor/bin/hw/android.hardware.configstore@1.1-service
+    class hal
+    user system
+    group system
+service keymaster /vendor/bin/hw/android.hardware.keymaster@4.0-service
+    class hal
+    user system
+    group system drmrpc
+service health /vendor/bin/hw/android.hardware.health@2.0-service.waydroid
+    class hal
+    user system
+    group system
+service power /vendor/bin/hw/android.hardware.power@1.0-service.waydroid
+    class hal
+    user system
+    group system
+service memtrack /vendor/bin/hw/android.hardware.memtrack@1.0-service
+    class hal
+    user system
+    group system
+service audiohal /vendor/bin/hw/audio64
+    class hal
+    user audioserver
+    group audio media
+service keystore2 /system/bin/keystore2 /data/misc/keystore
+    class core
+    user keystore
+    group keystore readproc log
+service surfaceflinger /system/bin/surfaceflinger
+    class core
+    user system
+    group graphics drmrpc readproc
+    onrestart restart zygote
+service vold /system/bin/vold --blkid_context=u:r:blkid:s0 --blkid_untrusted_context=u:r:blkid_untrusted:s0 --fsck_context=u:r:fsck:s0 --fsck_untrusted_context=u:r:fsck_untrusted:s0
+    class core
+    group root reserved_disk
+service gatekeeperd /system/bin/gatekeeperd /data/misc/gatekeeper
+    class core
+    user system
+service installd /system/bin/installd
+    class main
+service audioserver /system/bin/audioserver
+    class main
+    user audioserver
+    group audio camera drmrpc media mediadrm
+service media.extractor /system/bin/mediaextractor
+    class main
+    user mediaex
+    group drmrpc mediadrm
+service media.metrics /system/bin/mediametrics
+    class main
+    user media
+    group media
+service media.swcodec /apex/com.android.media.swcodec/bin/mediaswcodec
+    class main
+    user mediacodec
+    group camera drmrpc mediadrm
+service idmap2d /system/bin/idmap2d
+    class main
+    user system
+    group system
+    disabled
+    oneshot
+    interface aidl idmap
+service netd /system/bin/netd
+    class main
+    group root net_admin
+    socket dnsproxyd stream 0660 root inet
+    socket mdns stream 0660 root system
+    socket fwmarkd stream 0660 root inet
+service zygote /system/bin/app_process64 -Xzygote /system/bin --zygote --start-system-server --socket-name=zygote
+    class main
+    user root
+    group root readproc reserved_disk
+    socket zygote stream 660 root system
+    socket usap_pool_primary stream 660 root system
+
+service gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-service
+    class hal
+    user system
+    group system
+service light /vendor/bin/hw/android.hardware.light@2.0-service.waydroid
+    class hal
+    user system
+    group system
+service vibrator /vendor/bin/hw/android.hardware.vibrator@1.0-service.waydroid
+    class hal
+    user system
+    group system
+service lmkd /system/bin/lmkd
+    class core
+    user system
+    group system
+    socket lmkd seqpacket 0660 system system
+service storaged /system/bin/storaged
+    class main
+    user root
+    group package_info
