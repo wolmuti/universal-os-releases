@@ -801,6 +801,7 @@ pub fn tick() {
         if let Some(r) = end {
             crate::gui::message(r.as_ref().unwrap_or_else(|e| e));
             crate::gui::panel_result(r);
+            crate::gui::points_changed();
         } else if now > SHOWN.load(Ordering::Relaxed) {
             SHOWN.store(now + 500, Ordering::Relaxed);
             crate::gui::panel_changed();

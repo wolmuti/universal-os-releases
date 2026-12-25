@@ -3177,6 +3177,10 @@ pub fn panel_result(r: Result<String, String>) {
         g.stale(Kind::Panel);
     });
 }
+/// C'e' una copia in piu' (o in meno) dell'intero computer.
+pub fn points_changed() {
+    change(|g| g.panel_reload());
+}
 pub fn panel_changed() {
     change(|g| g.stale(Kind::Panel));
 }
