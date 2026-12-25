@@ -291,8 +291,9 @@ static void set_teb(u8 *t) {
 #ifdef _WIN64
     sys2(S_ARCH_PRCTL, 0x1001, P(t));
 #else
-    u32 d[4] = { ~0u, (u32)(uintptr_t)t, 0xFFFFF, 0x51 }; u32 sel;
-    if (sys1(S_SET_THREAD_AREA, P(d)) >= 0) sel = d[0] * 8 + 3;
+    static u32 posto = ~0u; // un filo nuovo eredita i posti di chi lo crea: si riusa sempre lo stesso
+    u32 d[4] = { posto, (u32)(uintptr_t)t, 0xFFFFF, 0x51 }; u32 sel;
+    if (sys1(S_SET_THREAD_AREA, P(d)) >= 0) posto = d[0], sel = d[0] * 8 + 3;
     else { // sul sistema di sviluppo: tabella LDT
         static volatile LONG n; d[0] = InterlockedIncrement(&n) - 1; sys3(S_MODIFY_LDT, 1, P(d), 16); sel = d[0] * 8 + 7;
     }
@@ -385,6 +386,7 @@ static Obj *named(int type, const WCHAR *n) {
     unlock(&hl); return r;
 }
 static HANDLE mk(int type, const WCHAR *n, int manual, int on, int count, int max) {
+    if (n && !*n) n = 0;
     Obj *o = named(type, n); SetLastError(o ? ERROR_ALREADY_EXISTS : 0);
     if (!o) { o = onew(type); o->name = n ? wdup(n) : 0; o->manual = manual; o->on = on; o->count = count; o->max = max;
         if (n && type != O_TIMER && sh_apri(o, n, 1) == 1) { HANDLE h = hnew(o); SetLastError(ERROR_ALREADY_EXISTS); return h; } }

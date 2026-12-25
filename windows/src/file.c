@@ -283,7 +283,7 @@ BOOL WINAPI SetThreadErrorMode(DWORD m, LPDWORD o) { if (o) *o = 0; return TRUE;
 BOOL WINAPI SetFileCompletionNotificationModes(HANDLE h, UCHAR f) { return TRUE; }
 
 // Mappature di file: si leggono in memoria condivisa del kernel.
-HANDLE WINAPI CreateFileMappingW(HANDLE f, LPSECURITY_ATTRIBUTES a, DWORD p, DWORD hi, DWORD lo, LPCWSTR n) {
+HANDLE WINAPI CreateFileMappingW(HANDLE f, LPSECURITY_ATTRIBUTES a, DWORD p, DWORD hi, DWORD lo, LPCWSTR n) { if (n && !*n) n = 0;
     u64 sz = (u64)hi << 32 | lo; Obj *o = onew(O_MAP); o->prot = p & 0xFF; o->name = n ? wdup(n) : 0;
     if (f == INVALID_HANDLE_VALUE && n) { o->size = sz; int r = sh_apri(o, n, 1); if (r > 0 && o->fd >= 0) { HANDLE h = hnew(o); SetLastError(r == 1 ? ERROR_ALREADY_EXISTS : 0); return h; } }
     if (f == INVALID_HANDLE_VALUE) { o->fd = (int)sys2(S_MEMFD, P("osu"), 1); sys2(S_FTRUNCATE, o->fd, sz); }
