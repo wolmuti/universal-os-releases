@@ -703,10 +703,15 @@ static void svolgi(struct lavoro *l) {
 }
 static struct lavoro *prendi(struct coda *q) { pthread_mutex_lock(&q->mu); struct lavoro *l = q->primo; if (l) { q->primo = l->next; if (!q->primo) q->ultimo = 0; } else q->attiva = 0; pthread_mutex_unlock(&q->mu); return l; }
 
+static void albero(NSView *v, int d) {
+    fprintf(stderr, "osu-mac: %*s%s %s maschera=%d%s\n", d * 2, "", class_getName([v class]), [NSStringFromRect([v frame]) UTF8String], (int)[v autoresizingMask], [v isHidden] ? " nascosta" : "");
+    if (d < 9) for (NSView *q in [v subviews]) albero(q, d + 1);
+}
 @interface OSUCoda : NSObject @end
 @implementation OSUCoda
 + (void)elenca {   // diagnosi: le finestre esistenti dopo l'avvio
     for (id w in [NSApp windows]) fprintf(stderr, "osu-mac: finestra %s \"%s\" %s visibile=%d\n", class_getName([w class]), [[w title] UTF8String], [NSStringFromRect([w frame]) UTF8String], [w isVisible]);
+    if (getenv("OSU_MAC_ALBERO")) for (NSWindow *w in [NSApp windows]) if ([w isVisible]) { albero([[w contentView] superview], 1); NSToolbar *t = [w toolbar]; if (t) fprintf(stderr, "osu-mac: barra %s visibile=%d comandi=%s\n", [[t identifier] UTF8String], [t isVisible], [[[t items] description] UTF8String]); }
 }
   // code, gruppi e semafori non si liberano: sono pochi e vivono a lungo
 - (id)retain { return self; }
@@ -1106,6 +1111,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
+    { extern void cocoa_tema(void); cocoa_tema(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;

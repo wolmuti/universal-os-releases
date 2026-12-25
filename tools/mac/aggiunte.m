@@ -438,6 +438,7 @@ C(linkColor, 0, 104, 218) C(systemBlueColor, 0, 122, 255) C(systemRedColor, 255,
 + (NSColor *)selectedContentBackgroundColor { return [NSColor alternateSelectedControlColor]; } + (NSColor *)windowFrameTextColor { return [NSColor controlTextColor]; }
 @end
 PIU(NSColorSpace)
+- (id)CGColorSpace { static id rgb, gray; extern id CGColorSpaceCreateDeviceRGB(void), CGColorSpaceCreateDeviceGray(void); if ([(NSColorSpace *)self numberOfColorComponents] == 1) { if (!gray) gray = CGColorSpaceCreateDeviceGray(); return gray; } if (!rgb) rgb = CGColorSpaceCreateDeviceRGB(); return rgb; }
 + (id)sRGBColorSpace { return [NSColorSpace deviceRGBColorSpace]; } + (id)extendedSRGBColorSpace { return [NSColorSpace deviceRGBColorSpace]; } + (id)displayP3ColorSpace { return [NSColorSpace deviceRGBColorSpace]; } + (id)genericGamma22GrayColorSpace { return [NSColorSpace deviceGrayColorSpace]; }
 @end
 PIU(NSUserDefaults)

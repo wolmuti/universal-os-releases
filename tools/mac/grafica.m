@@ -369,7 +369,7 @@ VIS id CGBitmapContextCreateWithData(u8 *d, size_t w, size_t h, size_t bpc, size
     c->cr = cairo_create(c->s); cairo_matrix_init(&c->base, 1, 0, 0, -1, 0, h); c->st[0] = fresco; c->testo = CGAffineTransformIdentity;
     return c;
 }
-VIS id CGBitmapContextCreate(u8 *d, size_t w, size_t h, size_t bpc, size_t bpr, OSUSpazio *sp, u32 info) { return CGBitmapContextCreateWithData(d, w, h, bpc, bpr, sp, info, 0, 0); }
+VIS id CGBitmapContextCreate(u8 *d, size_t w, size_t h, size_t bpc, size_t bpr, OSUSpazio *sp, u32 info) { if (!sp && bpr >= w * 4 && (info & 31)) sp = [spazio(1, 3) autorelease]; return CGBitmapContextCreateWithData(d, w, h, bpc, bpr, sp, info, 0, 0); }
 VIS void *CGBitmapContextGetData(OSUContesto *c) { return c ? c->dati : 0; }
 VIS size_t CGBitmapContextGetWidth(OSUContesto *c) { return c ? c->w : 0; }
 VIS size_t CGBitmapContextGetHeight(OSUContesto *c) { return c ? c->h : 0; }

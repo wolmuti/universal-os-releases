@@ -31,7 +31,7 @@ static FAILED: Bkl<alloc::collections::VecDeque<(u32, u32, u32, [u64; 4], i32)>>
 
 fn failures(tid: u32) {
     let pid = cur_proc().pid;
-    for f in FAILED.g().iter().filter(|f| f.0 == pid).rev().take(12) {
+    for f in FAILED.g().iter().filter(|f| f.0 == pid).rev().take(20) {
         crate::serial_log(format_args!("[errori] {} {tid} chiamata {} {:x?} errore {}", f.1, f.2, f.3, f.4));
     }
 }
@@ -89,7 +89,7 @@ pub fn dispatch(regs: &mut Regs) {
     crate::guardia::hold();
     if crate::android::TRACE && proc().droid {
         if let Err(e) = r {
-            if ![EAGAIN, EINTR, ENOENT, ETIMEDOUT].contains(&e) {
+            if ![EAGAIN, EINTR, ENOENT, ETIMEDOUT].contains(&e) && ![3, 157].contains(&nr) {
                 let mut l = FAILED.g();
                 if l.len() >= 400 {
                     l.pop_front();
