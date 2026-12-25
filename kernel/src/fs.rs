@@ -54,6 +54,8 @@ pub enum Dev {
     Kmsg,
     /// Schermo di Android.
     Fb,
+    /// Memoria condivisa dei decodificatori di Android (DMA-BUF): qui e' memoria normale.
+    Memoria,
     /// Dito (0) e tastiera (1) di Android.
     Input(u8),
     Fuse,
@@ -976,7 +978,7 @@ pub fn init(img: Option<&'static Image>) {
     for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio), ("binder", Dev::Binder(0)), ("hwbinder", Dev::Binder(1)), ("vndbinder", Dev::Binder(2)), ("kmsg", Dev::Kmsg), ("osu-scheda", Dev::Scheda), ("osu-rete", Dev::Rete)] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
-    for (d, n, k) in [("/dev/graphics", "fb0", Dev::Fb), ("/dev/input", "event0", Dev::Input(0)), ("/dev/input", "event1", Dev::Input(1))] {
+    for (d, n, k) in [("/dev/graphics", "fb0", Dev::Fb), ("/dev/dma_heap", "system", Dev::Memoria), ("/dev/dma_heap", "system-uncached", Dev::Memoria), ("/dev/input", "event0", Dev::Input(0)), ("/dev/input", "event1", Dev::Input(1))] {
         volatile(d, 0o755, 0).attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
     volatile("/dev/shm", 0o1777, 0);

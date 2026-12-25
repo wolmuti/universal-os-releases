@@ -1,5 +1,5 @@
 #!/bin/bash
-# osu-android-servizio <utente>: accende Android completo, lo serve finche' la sua finestra e' aperta, poi lo spegne.
+# osu-android-servizio <utente> <lingua> <fuso>: accende Android completo, lo serve finche' la sua finestra e' aperta, poi lo spegne.
 # Lo avvia il sistema come amministratore quando si apre osu-cornice.
 . osu-lingua
 R=/opt/android-completo; U=$1; S=/tmp/android-$U; F=/run/osu-android.pid
@@ -11,9 +11,7 @@ echo $$ > $F
 finestra() { pgrep -x osu-cornice >/dev/null; }
 residui() { local p; for p in /proc/[0-9]*; do [ "$(readlink "$p/root" 2>/dev/null)" = $R ] && echo "${p#/proc/}"; done; }
 rm -f $R/dev/osu-android-pronto /dev/osu-android-pronto
-L=it-IT; scelta lingua 1 && L=en-US
-Z=$(sed -n 's/^fuso=//p' "$imposta" 2>/dev/null)
-dentro avvio $L "$Z" >/tmp/registro-android.txt 2>&1 &
+dentro avvio "$2" "$3" >/tmp/registro-android.txt 2>&1 &
 ( while finestra; do
     for f in "$S"/*.apri; do
       [ -e "$f" ] || continue
@@ -28,6 +26,6 @@ dentro avvio $L "$Z" >/tmp/registro-android.txt 2>&1 &
     done
     sleep 0.5
   done )
-timeout 20 env -i /usr/sbin/chroot $R /system/bin/sh /system/bin/osu-android.sh ferma
+timeout 35 env -i /usr/sbin/chroot $R /system/bin/sh /system/bin/osu-android.sh ferma
 for i in 1 2 3; do l=$(residui); [ -z "$l" ] && break; kill -9 $l 2>/dev/null; sleep 0.3; done
 rm -f $F; sync

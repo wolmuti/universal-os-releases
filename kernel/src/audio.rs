@@ -23,6 +23,8 @@ struct Dev {
     /// Byte suonati e scritti dall'inizio.
     played: u64,
     written: u64,
+    /// Chi sta suonando: processo e punto a cui e' arrivato. Piu' programmi insieme si sommano.
+    voices: [(u32, u64); 16],
     pos: usize,
     running: bool,
     name: String,
@@ -127,7 +129,7 @@ pub fn init() {
         match r {
             Some((card, name)) => {
                 crate::serial_log(format_args!("[suono] scheda {name}"));
-                *DEV.g() = Some(Dev { card, buf: phys_to_virt(buf), played: 0, written: 0, pos: 0, running: false, name: String::from(name) });
+                *DEV.g() = Some(Dev { card, buf: phys_to_virt(buf), played: 0, written: 0, voices: [(0, 0); 16], pos: 0, running: false, name: String::from(name) });
                 return;
             }
             None => memory::free_order(buf, 4),
@@ -503,8 +505,25 @@ impl Dev {
             self.written = self.played;
         }
     }
-    fn room(&self) -> usize {
-        AHEAD.saturating_sub(self.written - self.played) as usize & !3
+    fn room(&mut self) -> usize {
+        AHEAD.saturating_sub(self.cursor() - self.played) as usize & !3
+    }
+    /// La voce del processo attuale: la sua, oppure la piu' vecchia.
+    fn voice(&mut self) -> &mut (u32, u64) {
+        let me = process::current().proc.as_ref().map_or(0, |p| p.pid);
+        let i = self.voices.iter().position(|v| v.0 == me).unwrap_or_else(|| {
+            let i = (0..self.voices.len()).min_by_key(|&i| self.voices[i].1).unwrap_or(0);
+            self.voices[i] = (me, 0);
+            i
+        });
+        &mut self.voices[i]
+    }
+    /// Dove scrive adesso: subito dopo i suoi campioni ancora da suonare, oppure da adesso.
+    fn cursor(&mut self) -> u64 {
+        let p = self.played;
+        let v = self.voice();
+        v.1 = v.1.max(p);
+        v.1
     }
 }
 
@@ -557,8 +576,12 @@ pub fn write(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
             continue;
         }
         // La posizione di scrittura nel cerchio: quanto manca da suonare, dopo il punto attuale.
-        let at = (d.pos + (d.written - d.played) as usize) % RING;
+        let cur = d.cursor();
+        let at = (d.pos + (cur - d.played) as usize) % RING;
         let k = k.min(RING - at);
+        // Dove un altro programma ha gia' scritto si somma, il resto si copia.
+        let mixed = (d.written.saturating_sub(cur) as usize).min(k) & !1;
+        let old = unsafe { core::slice::from_raw_parts(d.buf.add(at) as *const i16, mixed / 2) }.to_vec();
         mm::copy_in(unsafe { core::slice::from_raw_parts_mut(d.buf.add(at), k) }, a + done as u64)?;
         let v = VOLUME.load(Ordering::Relaxed);
         if v < 100 {
@@ -568,7 +591,12 @@ pub fn write(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
                 *s = ((*s as i32 * gain) >> 16) as i16;
             }
         }
-        d.written += k as u64;
+        for (i, o) in old.iter().enumerate() {
+            let s = unsafe { &mut *(d.buf.add(at) as *mut i16).add(i) };
+            *s = s.saturating_add(*o);
+        }
+        d.voice().1 = cur + k as u64;
+        d.written = d.written.max(cur + k as u64);
         done += k;
         if !d.running && d.written - d.played >= AHEAD / 2 {
             d.run(true);

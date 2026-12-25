@@ -9,7 +9,9 @@ pronto() { [ "$(getprop sys.boot_completed)" = 1 ]; }
 case $1 in
   avvio)
     mkdir -p /dev/socket /data/property
-    osu-registro >/data/local/registro.txt 2>/dev/null </dev/null &
+    # Il registro si tiene solo per le prove (se c'e' il file /.registro).
+    f=/dev/null; [ -e /.registro ] && f=/data/registro.txt
+    osu-registro >$f 2>/dev/null </dev/null &
     /system/bin/init second_stage &
     # La rete si collega solo quando le prove verso i server di Google sono spente.
     until settings put global captive_portal_mode 0 2>/dev/null; do sleep 1; done
@@ -24,6 +26,8 @@ case $1 in
     # in piedi si vede in piedi al centro, invece di girare tutto lo schermo.
     settings put system screen_off_timeout 2147483647; settings put secure lockscreen.disabled 1
     cmd window set-ignore-orientation-request true >/dev/null
+    # Il volume si regola da Universal OS: quello di Android sta al massimo.
+    cmd media_session volume --stream 3 --set 15 >/dev/null 2>&1
     input keyevent 82
     mkdir -p $E; : > /dev/osu-android-pronto ;;
   app)
@@ -41,7 +45,7 @@ case $1 in
     a=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER -a android.intent.action.MAIN "$p" | tail -n 1)
     case $a in */*) am start -n "$a" >/dev/null 2>&1 ;; *) exit 2 ;; esac ;;
   ferma)
-    pronto && { svc power shutdown >/dev/null 2>&1 & n=0; while pidof system_server >/dev/null && [ $n -lt 12 ]; do sleep 1; n=$((n+1)); done; }
+    pronto && { svc power shutdown >/dev/null 2>&1 & n=0; while pidof system_server >/dev/null && [ $n -lt 25 ]; do sleep 1; n=$((n+1)); done; }
     sync ;;
 esac
 exit 0

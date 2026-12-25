@@ -146,7 +146,10 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
                 return Some(magic(pp.cwd.clone(), pp.cwd.path()));
             }
             if name == "root" {
-                return Some(magic(pp.root.clone().unwrap_or_else(crate::fs::root), "/".into()));
+                // Chi sta fuori vede dove si trova davvero la radice del processo.
+                let r = pp.root.clone().unwrap_or_else(crate::fs::root);
+                let at = if process::own_root().is_some() || pp.root.is_none() { "/".into() } else { r.path() };
+                return Some(magic(r, at));
             }
             PID_FILES.contains(&name).then(|| own(file(full), pid))
         }

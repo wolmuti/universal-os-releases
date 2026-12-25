@@ -63,7 +63,8 @@ pub fn fb_ioctl(cmd: u32, a: u64) -> Result<u64, i32> {
         *FB.g() = Some(Screen { node, w, h, uid: proc().uid, win: 0 });
         // Con la finestra parte il servizio che accende Android (se c'e') e lo spegne quando si chiude.
         if fs::lookup("/opt/android-completo/.pronto").is_some() {
-            let _ = crate::launch::start(&["osu-android-servizio", &proc().uid.to_string()], "/", None, None, &[], 0);
+            let zone = crate::time::ZONES[crate::settings::SETTINGS.lock().zone].0;
+            let _ = crate::launch::start(&["osu-android-servizio", &proc().uid.to_string(), crate::lingua::t("it-IT", "en-US"), zone], "/", None, None, &[], 0);
         }
         return Ok(0);
     }

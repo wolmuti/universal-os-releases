@@ -2092,6 +2092,20 @@ fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
         FileKind::Binder(p) => p.ioctl(cmd, a, f.nonblock()),
         FileKind::Input(i) => i.ioctl(cmd, a),
         FileKind::Scheda => crate::schede::card_ioctl(cmd, a),
+        // DMA_HEAP_IOCTL_ALLOC: un file anonimo della misura chiesta; DMA_BUF_IOCTL_SYNC non serve.
+        FileKind::Node(n) if cmd == 0xC018_4800 && matches!(n.i.g().kind, Kind::Dev(Dev::Memoria)) => {
+            let len: u64 = get(a)?;
+            if len == 0 || len > 1 << 30 {
+                return Err(EINVAL);
+            }
+            let b = Node::anon("/dmabuf:");
+            b.i.g().nlink = 0;
+            b.truncate(len.next_multiple_of(4096));
+            let fd = file::install(File::named(FileKind::Node(b), 2, String::from("/dmabuf:")), true, 0)?;
+            put(a + 8, fd as u32)?;
+            Ok(0)
+        }
+        FileKind::Node(n) if cmd == 0x4008_6200 && matches!(n.i.g().kind, Kind::File) => Ok(0),
         FileKind::Node(n) if matches!(n.i.g().kind, Kind::Dev(Dev::Fb)) => crate::android::fb_ioctl(cmd, a),
         _ if cmd == 0x541B => {
             let n = match &f.kind {
