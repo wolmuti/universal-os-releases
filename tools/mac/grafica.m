@@ -674,3 +674,7 @@ VIS int CMGetDefaultDevice(u32 c, u32 *d) { if (d) *d = 0; return -1; } VIS int 
 VIS int NCWNewColorWorld(void **w, void *a, void *b) { if (w) *w = 0; return -1; } VIS int CWMatchBitmap(void) { return -1; } VIS int CWMatchColors(void) { return -1; } VIS void CWDisposeColorWorld(void *w) {}
 // La versione di macOS che dichiariamo.
 VIS short Gestalt(u32 s, int *r) { int v; switch (s) { case 'sysv': v = 0x1090; break; case 'sys1': v = 10; break; case 'sys2': v = 13; break; case 'sys3': v = 6; break; case 'sysa': v = 10; break; case 'ram ': v = 2147483647; break; default: if (r) *r = 0; return -5551; } if (r) *r = v; return 0; }
+
+// Per pdf.m: quanti punti dello schermo vale un'unita', e una superficie di cairo dipinta nel rettangolo.
+F cocoa_scala(OSUContesto *c) { F k = 1; if (c) DISEGNA(double x = 1, y = 0; cairo_user_to_device_distance(cr, &x, &y); k = hypot(x, y)); return k > 0 ? k : 1; }
+void cocoa_superficie(OSUContesto *c, NSRect r, cairo_surface_t *s) { OSUImmagine *i = da_superficie(s, 0); CGContextDrawImage(c, r, i); [i release]; }

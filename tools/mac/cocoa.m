@@ -1117,7 +1117,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
-    { extern void cocoa_aggiunte(void); cocoa_aggiunte(); }
+    { extern void cocoa_aggiunte(void), cocoa_nib(void); cocoa_aggiunte(); cocoa_nib(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[0] = [[NSNumber numberWithBool:YES] retain]; cf_costanti[1] = [[NSNumber numberWithBool:NO] retain];
