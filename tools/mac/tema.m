@@ -107,6 +107,13 @@ static void riquadro(NSRect r, double g, NSColor *dentro, NSColor *bordo) {
 // ---------------- menu ----------------
 
 - (BOOL)menuShouldShowIcon { return NO; }
+// "Ctrl+s" diventa "Ctrl+S"; sul Mac una lettera gia' maiuscola vuol dire anche il tasto delle maiuscole.
+- (NSString *)keyForKeyEquivalent:(NSString *)k {
+    NSUInteger n = [k length]; if (n < 2) return k;
+    NSString *su = [k substringToIndex:n - 1], *c = [k substringFromIndex:n - 1], *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"GSShiftKeyString"];
+    if (m && ![c isEqualToString:[c lowercaseString]] && [su hasSuffix:@"+"] && [su rangeOfString:m].length == 0) su = [su stringByAppendingString:m];
+    return [su stringByAppendingString:[c uppercaseString]];
+}
 - (CGFloat)menuBarHeight { return 28; }
 - (CGFloat)menuItemHeight { return 24; }
 - (CGFloat)menuSeparatorHeight { return 9; }

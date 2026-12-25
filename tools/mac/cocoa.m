@@ -1118,7 +1118,8 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
-        @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
+        @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
+        @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     { extern void cocoa_tema(void); cocoa_tema(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
