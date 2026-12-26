@@ -224,7 +224,9 @@ fn copy_tick() {
 }
 
 /// Un giro di tutto cio' che deve andare avanti anche durante un lavoro lungo.
+/// Anche la tastiera passa di qui: mentre un comando gira o lo Store installa, si scrive nelle altre finestre.
 pub fn pulse() {
+    pump_keys();
     crate::net::poll();
     crate::audio::tick();
     crate::store::tick();
