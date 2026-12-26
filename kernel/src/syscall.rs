@@ -37,7 +37,7 @@ fn failures(tid: u32) {
 }
 
 /// Opzioni che nessun nucleo conosce: Chromium e altri le provano apposta e si fermano se vengono accettate.
-fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
+pub fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
     let nb = O_NONBLOCK | O_CLOEXEC;
     let (f, known) = match nr {
         290 => (a[1], nb | 1),
@@ -105,6 +105,9 @@ pub fn dispatch(regs: &mut Regs) {
 
 /// int 0x80 dai programmi a 64 bit: Wine lo usa solo per set_thread_area.
 pub fn int80(regs: &mut Regs) {
+    if crate::compat::active() {
+        return crate::compat::dispatch(regs);
+    }
     // Le chiamate a 32 bit hanno altri numeri: chi ha dei filtri non le puo' usare per aggirarli.
     if current().seccomp.is_some() {
         process::exit_group(31);
@@ -118,7 +121,7 @@ pub fn int80(regs: &mut Regs) {
     };
 }
 
-fn set_thread_area(p: u64) -> R {
+pub fn set_thread_area(p: u64) -> R {
     let mut d: [u32; 4] = get(p)?;
     let t = current();
     if d[0] == u32::MAX {
@@ -130,15 +133,7 @@ fn set_thread_area(p: u64) -> R {
     if i >= 3 {
         return Err(EINVAL);
     }
-    let (base, limit, f) = (d[1] as u64, d[2] as u64, d[3] as u64);
-    // f: bit0 32 bit, 1-2 tipo, 3 sola lettura, 4 limite in pagine, 5 assente, 6 utilizzabile
-    let empty = f & 0x28 == 0x28 && base == 0 && limit == 0;
-    t.tls[i] = if empty {
-        0
-    } else {
-        let ty = 0x10 | (f >> 1 & 3) << 2 | (!f >> 3 & 1) << 1 | 1;
-        limit & 0xFFFF | (base & 0xFF_FFFF) << 16 | ty << 40 | 3 << 45 | (!f >> 5 & 1) << 47 | (limit >> 16 & 0xF) << 48 | (f >> 6 & 1) << 52 | (f & 1) << 54 | (f >> 4 & 1) << 55 | (base >> 24 & 0xFF) << 56
-    };
+    t.tls[i] = gdt::user_desc(&d);
     gdt::load_tls(&t.tls);
     Ok(0)
 }
@@ -197,7 +192,7 @@ fn ts(v: u64) -> [u64; 2] {
     [v / NS, v % NS]
 }
 
-fn call(nr: u64, a: [u64; 6]) -> R {
+pub fn call(nr: u64, a: [u64; 6]) -> R {
     let (fd, fd2) = (a[0] as i32, a[1] as i32);
     let ok = Ok(0);
     match nr {
@@ -2430,13 +2425,13 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         hint
     } else {
         let h = hint & !4095;
-        let free = h >= 0x1_0000 && h.checked_add(len).map(|e| e <= mm::MMAP_TOP).unwrap_or(false) && m.vmas.range(..h + len).next_back().map(|(_, v)| v.end <= h).unwrap_or(true);
+        let free = h >= 0x1_0000 && h.checked_add(len).map(|e| e <= m.top()).unwrap_or(false) && m.vmas.range(..h + len).next_back().map(|(_, v)| v.end <= h).unwrap_or(true);
         if free {
             h
         } else {
-            // In un programma a 32 bit lo stack sta in cima a questa zona: sotto gli si lasciano gli 8 MiB in cui puo' crescere.
+            // In un programma Windows a 32 bit lo stack sta in cima a questa zona: sotto gli si lasciano gli 8 MiB in cui puo' crescere.
             let low = if m.stack_top <= 0x8000_0000 { m.stack_top.saturating_sub(9 << 20) } else { 0x8000_0000 };
-            let top = if flags & 0x40 != 0 { low } else { mm::MMAP_TOP };
+            let top = if flags & 0x40 != 0 { low } else { m.top() };
             // Le mappe grandi si allineano a 2 MiB, cosi' le tabelle restano compatte.
             let al = if len >= 0x20_0000 && node.is_none() { 0x20_0000 } else { 4096 };
             m.find_hole(len, top, al).or_else(|| m.find_hole(len, top, 4096)).ok_or(ENOMEM)?
@@ -2471,7 +2466,7 @@ fn mremap(a: u64, old: u64, new: u64, flags: u32, to: u64) -> R {
     if flags & 2 == 0 {
         // Prova ad allargare sul posto.
         let e = a + old;
-        let free = m.vmas.range(e..).next().map(|(k, _)| *k >= a + new).unwrap_or(true) && a + new <= mm::MMAP_TOP;
+        let free = m.vmas.range(e..).next().map(|(k, _)| *k >= a + new).unwrap_or(true) && a + new <= m.top();
         if e == v.end && free {
             m.insert(e, Vma { end: a + new, node: node.map(|(n, o)| (n, o + old)), ..v });
             return Ok(a);
@@ -2487,7 +2482,7 @@ fn mremap(a: u64, old: u64, new: u64, flags: u32, to: u64) -> R {
         m.unmap(to, to + new);
         to
     } else {
-        m.find_hole(new, mm::MMAP_TOP, if new >= 0x20_0000 { 0x20_0000 } else { 4096 }).ok_or(ENOMEM)?
+        m.find_hole(new, m.top(), if new >= 0x20_0000 { 0x20_0000 } else { 4096 }).ok_or(ENOMEM)?
     };
     m.insert(dst, Vma { end: dst + new, node, ..v });
     m.move_pages(a, dst, old.min(new));
@@ -2504,7 +2499,7 @@ fn brk(a: u64) -> R {
     }
     let (o, n) = ((m.brk + 4095) & !4095, (a + 4095) & !4095);
     if n > o {
-        if m.vmas.range(..n).next_back().map(|(_, v)| v.end > o).unwrap_or(false) || n > mm::MMAP_TOP {
+        if m.vmas.range(..n).next_back().map(|(_, v)| v.end > o).unwrap_or(false) || n > m.top() {
             return Ok(m.brk);
         }
         m.insert(o, Vma { end: n, prot: 3, shared: false, node: None, grows: false });
@@ -2551,7 +2546,7 @@ fn shmat(id: u32, a: u64, flags: u32) -> R {
     let s = SHMS.g().get(&id).ok_or(EINVAL)?;
     let len = (s.size + 4095) & !4095;
     let m = proc().mm.as_ref().unwrap().g();
-    let at = if a != 0 { a & !4095 } else { m.find_hole(len, mm::MMAP_TOP, 4096).ok_or(ENOMEM)? };
+    let at = if a != 0 { a & !4095 } else { m.find_hole(len, m.top(), 4096).ok_or(ENOMEM)? };
     if a != 0 {
         if m.vmas.range(..at + len).next_back().map(|(_, v)| v.end > at).unwrap_or(false) {
             return Err(EINVAL);
@@ -2638,7 +2633,7 @@ fn vm_rw(pid: u32, l: u64, ln: usize, r: u64, rn: usize, w: bool) -> R {
 
 // ---------------- processi ----------------
 
-fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R {
+pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R {
     if flags & 0x7E02_0000 != 0 {
         return Err(EPERM); // spazi dei nomi separati
     }
@@ -2732,24 +2727,25 @@ fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R 
 }
 
 fn strings(mut a: u64) -> Result<Vec<Vec<u8>>, i32> {
+    let small = crate::compat::active();
     let mut v = Vec::new();
     if a == 0 {
         return Ok(v);
     }
     loop {
-        let p: u64 = get(a)?;
+        let p = if small { get::<u32>(a)? as u64 } else { get(a)? };
         if p == 0 {
             return Ok(v);
         }
         v.push(read_cstr(p, 1 << 20)?);
-        a += 8;
+        a += if small { 4 } else { 8 };
         if v.len() > 100_000 {
             return Err(E2BIG);
         }
     }
 }
 
-fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
+pub fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
     let r: Result<(), i32> = (|| {
         let p = path(pa)?;
         let (argv, envp) = (strings(av)?, strings(ev)?);

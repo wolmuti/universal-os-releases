@@ -93,6 +93,8 @@ pub struct File {
     pub flags: Bkl<u32>,
     pub path: String,
     pub owner: Bkl<i32>,
+    /// SO_RCVTIMEO e SO_SNDTIMEO, in nanosecondi; 0 = si aspetta quanto serve.
+    pub timeo: Bkl<[u64; 2]>,
     /// L'elenco di una cartella, fermato alla prima lettura: chi la svuota mentre la legge non salta nessuno.
     pub elenco: Bkl<Option<Arc<alloc::vec::Vec<(String, u64, u32)>>>>,
 }
@@ -187,6 +189,13 @@ impl TimerFd {
 }
 
 impl File {
+    /// Fino a quando aspettare nel ricevere (0) o nello spedire (1) su questo socket.
+    pub fn until(&self, way: usize) -> u64 {
+        match self.timeo.g()[way] {
+            0 => NO_DEADLINE,
+            t => crate::time::mono_ns().saturating_add(t),
+        }
+    }
     pub fn new(kind: FileKind, flags: u32) -> Arc<File> {
         Self::named(kind, flags, String::new())
     }
@@ -196,7 +205,7 @@ impl File {
             FileKind::PipeW(p) => *p.writers.g() += 1,
             _ => {}
         }
-        Arc::new(File { kind, pos: Bkl::new(0), flags: Bkl::new(flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | 0o400)), path, owner: Bkl::new(0), elenco: Bkl::new(None) })
+        Arc::new(File { kind, pos: Bkl::new(0), flags: Bkl::new(flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | 0o400)), path, owner: Bkl::new(0), timeo: Bkl::new([0; 2]), elenco: Bkl::new(None) })
     }
     pub fn nonblock(&self) -> bool {
         *self.flags.g() & O_NONBLOCK != 0
@@ -237,8 +246,8 @@ impl File {
             _ if at.is_some() => Err(ESPIPE),
             FileKind::Rete => crate::schede::net_read(a, n, nb),
             FileKind::PipeR(p) => p.read(a, n, nb),
-            FileKind::Unix(u) => crate::socket::recv_simple(u, a, n, nb),
-            FileKind::Inet(s) => s.recv(a, n, nb, NO_DEADLINE, false).map(|r| r.0),
+            FileKind::Unix(u) => crate::socket::recv_flags(u, a, n, nb, self.until(0), false),
+            FileKind::Inet(s) => s.recv(a, n, nb, self.until(0), false).map(|r| r.0),
             FileKind::Event(e) => {
                 if n < 8 {
                     return Err(EINVAL);
@@ -382,8 +391,8 @@ impl File {
             _ if at.is_some() => Err(ESPIPE),
             FileKind::Rete => crate::schede::net_write(a, n),
             FileKind::PipeW(p) => p.write(a, n, nb),
-            FileKind::Unix(u) => crate::socket::send_simple(u, a, n, nb),
-            FileKind::Inet(s) => s.send(a, n, None, nb, NO_DEADLINE),
+            FileKind::Unix(u) => crate::socket::send_simple(u, a, n, nb, self.until(1)),
+            FileKind::Inet(s) => s.send(a, n, None, nb, self.until(1)),
             FileKind::Netlink(q) => {
                 crate::socket::netlink(q, &mm::read_vec(a, n.min(65536))?);
                 Ok(n)

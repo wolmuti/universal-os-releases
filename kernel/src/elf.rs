@@ -37,16 +37,28 @@ struct Head {
     phoff: u64,
     phnum: u64,
     dynamic: bool,
+    /// Programma Linux a 32 bit (vedi compat.rs).
+    i386: bool,
     ph: Vec<Ph>,
 }
 
 fn parse(h: &[u8], ph: impl Fn(u64, usize) -> Result<Vec<u8>, i32>) -> Result<Head, i32> {
-    if h.len() < 64 || &h[..4] != b"\x7fELF" || h[4] != 2 || u16_at(h, 18) != 0x3E {
+    if h.len() < 64 || &h[..4] != b"\x7fELF" || !matches!((h[4], u16_at(h, 18)), (2, 0x3E) | (1, 3)) {
         return Err(ENOEXEC);
     }
     let ty = u16_at(h, 16);
     if ty != 2 && ty != 3 {
         return Err(ENOEXEC);
+    }
+    if h[4] == 1 {
+        let (phoff, sz, n) = (u32_at(h, 28) as u64, u16_at(h, 42) as usize, u16_at(h, 44) as usize);
+        if sz != 32 || n == 0 || n > 128 {
+            return Err(ENOEXEC);
+        }
+        let raw = ph(phoff, sz * n)?;
+        let w = |p: &[u8], i: usize| u32_at(p, i * 4) as u64;
+        let ph = raw.chunks_exact(32).map(|p| Ph { ty: u32_at(p, 0), flags: u32_at(p, 24), off: w(p, 1), va: w(p, 2), filesz: w(p, 4), memsz: w(p, 5), align: w(p, 7) }).collect();
+        return Ok(Head { entry: u32_at(h, 24) as u64, phoff, phnum: n as u64, dynamic: ty == 3, i386: true, ph });
     }
     let (phoff, sz, n) = (u64_at(h, 32), u16_at(h, 54) as usize, u16_at(h, 56) as usize);
     if sz != 56 || n == 0 || n > 128 {
@@ -57,7 +69,7 @@ fn parse(h: &[u8], ph: impl Fn(u64, usize) -> Result<Vec<u8>, i32>) -> Result<He
         .chunks_exact(56)
         .map(|p| Ph { ty: u32_at(p, 0), flags: u32_at(p, 4), off: u64_at(p, 8), va: u64_at(p, 16), filesz: u64_at(p, 32), memsz: u64_at(p, 40), align: u64_at(p, 48) })
         .collect();
-    Ok(Head { entry: u64_at(h, 24), phoff, phnum: n as u64, dynamic: ty == 3, ph })
+    Ok(Head { entry: u64_at(h, 24), phoff, phnum: n as u64, dynamic: ty == 3, i386: false, ph })
 }
 
 fn prot(f: u32) -> u32 {
@@ -218,17 +230,18 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         l.program = n;
         return Ok(l);
     }
-    let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, ph: Vec::new() } } else { header(&n)? };
+    let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, i386: false, ph: Vec::new() } } else { header(&n)? };
     let mm = Mm::new().ok_or(ENOMEM)?;
     let m = mm.g();
-    let base = if h.dynamic { 0x5555_5555_0000 + (crate::random::u64() & 0xFFFF) * 4096 } else { 0 };
+    m.i386 = h.i386;
+    let base = if h.dynamic && h.i386 { 0x5655_5000 + (crate::random::u64() & 0xFF) * 4096 } else if h.dynamic { 0x5555_5555_0000 + (crate::random::u64() & 0xFFFF) * 4096 } else { 0 };
     let base = if h.dynamic {
         let al = h.ph.iter().filter(|p| p.ty == PT_LOAD).map(|p| p.align).max().unwrap_or(4096).max(4096);
         base & !(al - 1)
     } else {
         base
     };
-    let (base, mut entry, end, bits32) = if windows { map_windows(m, &n)? } else { (base, base + h.entry, map_image(m, &n, &h, base)?, false) };
+    let (base, mut entry, end, bits32) = if windows { map_windows(m, &n)? } else { (base, base + h.entry, map_image(m, &n, &h, base)?, h.i386) };
     let mut ibase = 0;
     if let Some(p) = h.ph.iter().find(|p| p.ty == PT_INTERP) {
         let mut v = alloc::vec![0u8; p.filesz as usize];
@@ -239,8 +252,11 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         let inode = fs::walk(&fs::root(), &ip, true)?.node.ok_or(ENOENT)?;
         inode.prepare()?;
         let ih = header(&inode)?;
+        if ih.i386 != h.i386 {
+            return Err(ENOEXEC);
+        }
         let span = ih.ph.iter().filter(|p| p.ty == PT_LOAD).map(|p| p.va + p.memsz).max().unwrap_or(0);
-        ibase = m.find_hole((span + 0xFFF) & !0xFFF, mm::MMAP_TOP, 4096).ok_or(ENOMEM)?;
+        ibase = m.find_hole((span + 0xFFF) & !0xFFF, m.top(), 4096).ok_or(ENOMEM)?;
         map_image(m, &inode, &ih, ibase)?;
         entry = ibase + ih.entry;
     }
@@ -248,7 +264,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     m.brk = m.brk_start;
 
     // Stack: cresce fino a 8 MiB.
-    let top = if bits32 { 0x7FFF_0000 } else { USER_TOP - (crate::random::u64() & 0xFFF) * 4096 };
+    let top = if h.i386 { mm::STACK32 } else if bits32 { 0x7FFF_0000 } else { USER_TOP - (crate::random::u64() & 0xFFF) * 4096 };
     m.stack_top = top;
     m.insert(top - 0x21000, Vma { end: top, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: true });
     let mut st: Vec<u8> = Vec::new(); // contenuto dal fondo verso l'alto
@@ -281,7 +297,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     strings.extend_from_slice(exe.as_bytes());
     strings.push(0);
     let plat_off = strings.len();
-    strings.extend_from_slice(b"x86_64\0");
+    strings.extend_from_slice(if h.i386 { b"i686\0" } else { b"x86_64\0" });
     let rnd_off = strings.len();
     let mut rnd = [0u8; 16];
     crate::random::fill(&mut rnd);
@@ -293,7 +309,7 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     let cpuid = core::arch::x86_64::__cpuid(1).edx as u64;
     let mut aux: Vec<(u64, u64)> = alloc::vec![
         (3, base + h.ph.iter().find(|p| p.ty == PT_LOAD && p.off <= h.phoff && h.phoff < p.off + p.filesz).map(|p| p.va + h.phoff - p.off).unwrap_or(h.phoff)),
-        (4, 56), (5, h.phnum), (6, 4096), (7, ibase), (8, 0), (9, base + h.entry),
+        (4, if h.i386 { 32 } else { 56 }), (5, h.phnum), (6, 4096), (7, ibase), (8, 0), (9, base + h.entry),
         (11, uid as u64), (12, uid as u64), (13, uid as u64), (14, uid as u64), (16, cpuid), (17, 100), (23, 0),
         (15, sbase + plat_off as u64), (25, sbase + rnd_off as u64), (31, sbase + exe_off as u64),
         (26, if gdt::FSGSBASE.load(Ordering::Relaxed) { 2 } else { 0 }),
@@ -301,7 +317,8 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     ];
     aux.push((0, 0));
     let words = 1 + argv.len() + 1 + envp.len() + 1 + aux.len() * 2;
-    let sp = (sbase - words as u64 * 8) & !15;
+    let word = if h.i386 { 4 } else { 8 };
+    let sp = (sbase - (words * word) as u64) & !15;
     let mut w: Vec<u64> = Vec::with_capacity(words);
     w.push(argv.len() as u64);
     w.extend(arg_off.iter().map(|o| sbase + *o as u64));
@@ -312,12 +329,12 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         w.push(*a);
         w.push(*b);
     }
-    let wb: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let wb: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes().into_iter().take(word)).collect();
     poke(m, sbase, &strings)?;
     poke(m, sp, &wb)?;
     m.arg = (sbase, sbase + env_start as u64);
     m.env = (sbase + env_start as u64, sbase + env_end as u64);
-    m.auxv = aux.iter().flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect();
+    m.auxv = aux.iter().flat_map(|(a, b)| [*a, *b]).flat_map(|x| x.to_le_bytes().into_iter().take(word)).collect();
     let cmdline = strings[..env_start].to_vec();
     Ok(Loaded { program: n, bits32, mm, entry, sp, name: exe.rsplit('/').next().unwrap_or("").to_string(), exe, cmdline })
 }

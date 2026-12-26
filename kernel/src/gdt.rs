@@ -88,6 +88,17 @@ pub fn set_kernel_stack(top: u64) {
 }
 
 /// Carica i descrittori TLS del thread nella GDT di questo core.
+/// Descrittore di segmento da un `struct user_desc` di Linux; 0 se e' vuoto.
+pub fn user_desc(d: &[u32; 4]) -> u64 {
+    let (base, limit, f) = (d[1] as u64, d[2] as u64, d[3] as u64);
+    // f: bit0 32 bit, 1-2 tipo, 3 sola lettura, 4 limite in pagine, 5 assente, 6 utilizzabile
+    if f & 0x28 == 0x28 && base == 0 && limit == 0 {
+        return 0;
+    }
+    let ty = 0x10 | (f >> 1 & 3) << 2 | (!f >> 3 & 1) << 1 | 1;
+    limit & 0xFFFF | (base & 0xFF_FFFF) << 16 | ty << 40 | 3 << 45 | (!f >> 5 & 1) << 47 | (limit >> 16 & 0xF) << 48 | (f >> 6 & 1) << 52 | (f & 1) << 54 | (f >> 4 & 1) << 55 | (base >> 24 & 0xFF) << 56
+}
+
 pub fn load_tls(d: &[u64; 3]) {
     this().gdt[TLS_FIRST..TLS_FIRST + 3].copy_from_slice(d);
 }

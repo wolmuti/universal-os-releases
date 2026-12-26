@@ -529,7 +529,7 @@ fn execute(cmd: &str, info: &BootInfo) {
                 Err(e) => err(&e),
             }
         }
-        "backup" if matches!(arg.split(' ').next(), Some("computer" | "copie" | "copies" | "apri" | "open" | "controlla" | "check" | "torna" | "bring")) => whole_copy(arg),
+        "backup" if matches!(arg.split(' ').next(), Some("computer" | "copie" | "copies" | "apri" | "open" | "controlla" | "check" | "torna" | "bring" | "tieni" | "keep" | "ogni" | "every")) => whole_copy(arg),
         "backup" => {
             match if matches!(arg, "riprendi" | "restore") { crate::backup::restore() } else { crate::backup::start() } {
                 Ok(()) => wait_copy(),
@@ -736,6 +736,13 @@ fn whole_copy(arg: &str) {
             Ok(()) => wait(),
             Err(e) => err(&e),
         };
+    }
+    if matches!(what, "tieni" | "keep" | "ogni" | "every") {
+        let keep = matches!(what, "tieni" | "keep");
+        let Some(n) = a.parse::<u32>().ok().filter(|n| *n <= 365 && (*n > 0 || !keep)) else {
+            return err(t("scrivi un numero: 'backup tieni 14' oppure 'backup ogni 1' (giorni, 0 solo a mano)", "type a number: 'backup keep 14' or 'backup every 1' (days, 0 only by hand)"));
+        };
+        return report(intera::change(|c| if keep { c.keep = n } else { c.every = n }));
     }
     let l = intera::points(&intera::places(&CWD.lock().clone()));
     if matches!(what, "copie" | "copies") {

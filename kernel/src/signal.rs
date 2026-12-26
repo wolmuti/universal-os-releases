@@ -262,7 +262,7 @@ pub fn deliver(regs: &mut Regs) {
     let sig = si.signo;
     let act = proc().actions.g()[sig as usize];
     // Una chiamata di sistema interrotta: si ripete o restituisce EINTR.
-    let restart = regs.vector == process::V_SYSCALL && regs.rax as i64 == -(ERESTART as i64);
+    let restart = matches!(regs.vector, process::V_SYSCALL | process::V_INT80) && regs.rax as i64 == -(ERESTART as i64);
     if act.handler <= 1 {
         if restart {
             regs.rax = regs.orig;
@@ -301,13 +301,63 @@ pub fn deliver(regs: &mut Regs) {
     }
 }
 
-fn on_altstack(t: &Thread, sp: u64) -> bool {
+pub fn on_altstack(t: &Thread, sp: u64) -> bool {
     t.altstack.2 & 2 == 0 && sp > t.altstack.0 && sp <= t.altstack.0 + t.altstack.1
 }
 
-fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) -> Result<(), i32> {
+/// Quanto occupa lo stato di FPU e registri vettoriali nella cornice.
+pub fn fpu_size() -> usize {
+    crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed).max(512)
+}
+
+pub fn fpu_out(fp: u64, size: usize) -> Result<(), i32> {
+    let f = process::fpu_sync_out();
+    let mut sw = [0u8; 48];
+    let xs = crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed) != 0;
+    if xs {
+        sw[0..4].copy_from_slice(&FP_MAGIC1.to_le_bytes());
+        sw[4..8].copy_from_slice(&(size as u32 + 4).to_le_bytes());
+        sw[8..16].copy_from_slice(&crate::gdt::XCR0.load(core::sync::atomic::Ordering::Relaxed).to_le_bytes());
+        sw[16..20].copy_from_slice(&(size as u32).to_le_bytes());
+    }
+    mm::copy_out(fp, &f[..464])?;
+    mm::copy_out(fp + 464, &sw)?;
+    if xs {
+        mm::copy_out(fp + 512, &f[512..size])?;
+        put(fp + size as u64, FP_MAGIC2)?;
+    }
+    Ok(())
+}
+
+pub fn fpu_in(fp: u64) -> Result<(), i32> {
     let xs = crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed);
-    let fsize = if xs != 0 { xs } else { 512 };
+    let f = process::fpu_sync_out();
+    mm::copy_in(&mut f[..512], fp)?;
+    let magic = u32::from_le_bytes(f[464..468].try_into().unwrap());
+    if xs != 0 {
+        if magic == FP_MAGIC1 {
+            mm::copy_in(&mut f[512..xs], fp + 512)?;
+            // Solo gli stati attivi e un'intestazione valida: altrimenti xrstor fallirebbe.
+            let bv = u64::from_le_bytes(f[512..520].try_into().unwrap()) & crate::gdt::XCR0.load(core::sync::atomic::Ordering::Relaxed);
+            f[512..520].copy_from_slice(&bv.to_le_bytes());
+            f[520..576].fill(0);
+        } else {
+            f[512..576].fill(0);
+            f[512] = 3;
+        }
+    }
+    // MXCSR: bit riservati a zero.
+    let mx = u32::from_le_bytes(f[24..28].try_into().unwrap()) & 0xFFFF;
+    f[24..28].copy_from_slice(&mx.to_le_bytes());
+    process::fpu_sync_in();
+    Ok(())
+}
+
+fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) -> Result<(), i32> {
+    if crate::compat::active() {
+        return crate::compat::setup_frame(regs, t, si, act);
+    }
+    let fsize = fpu_size();
     let mut sp = regs.rsp;
     let on = on_altstack(t, sp);
     if act.flags & SA_ONSTACK != 0 && t.altstack.2 & 2 == 0 && !on {
@@ -316,28 +366,13 @@ fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) -> R
         sp -= 128; // zona rossa
     }
     let fp = (sp - (fsize as u64 + 4)) & !63;
-    {
-        let f = process::fpu_sync_out();
-        let mut sw = [0u8; 48];
-        if xs != 0 {
-            sw[0..4].copy_from_slice(&FP_MAGIC1.to_le_bytes());
-            sw[4..8].copy_from_slice(&(fsize as u32 + 4).to_le_bytes());
-            sw[8..16].copy_from_slice(&crate::gdt::XCR0.load(core::sync::atomic::Ordering::Relaxed).to_le_bytes());
-            sw[16..20].copy_from_slice(&(fsize as u32).to_le_bytes());
-        }
-        mm::copy_out(fp, &f[..464])?;
-        mm::copy_out(fp + 464, &sw)?;
-        if fsize > 512 {
-            mm::copy_out(fp + 512, &f[512..fsize])?;
-            put(fp + fsize as u64, FP_MAGIC2)?;
-        }
-    }
+    fpu_out(fp, fsize)?;
     // Cornice: indirizzo di ritorno, ucontext, siginfo.
     let info = (fp - 128) & !15;
     let uc = (info - UC_SIZE as u64) & !15;
     let frame = uc - 8;
     let stack_flags = if t.altstack.2 & 2 != 0 { 2u64 } else if on { 1 } else { 0 };
-    put(uc, [if xs != 0 { 7u64 } else { 6 }, 0, t.altstack.0, stack_flags, t.altstack.1])?;
+    put(uc, [if fsize > 512 { 7u64 } else { 6 }, 0, t.altstack.0, stack_flags, t.altstack.1])?;
     put(uc + 40, sigcontext(regs, t, fp))?;
     put(uc + 296, t.saved_mask.unwrap_or(t.sigmask))?;
     mm::copy_out(info, &si.encode())?;
@@ -372,26 +407,7 @@ pub fn sigreturn(regs: &mut Regs) -> Result<(), i32> {
     }
     let fp = m[23];
     if fp != 0 {
-        let xs = crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed);
-        let f = process::fpu_sync_out();
-        mm::copy_in(&mut f[..512], fp)?;
-        let magic = u32::from_le_bytes(f[464..468].try_into().unwrap());
-        if xs != 0 {
-            if magic == FP_MAGIC1 {
-                mm::copy_in(&mut f[512..xs], fp + 512)?;
-                // Solo gli stati attivi e un'intestazione valida: altrimenti xrstor fallirebbe.
-                let bv = u64::from_le_bytes(f[512..520].try_into().unwrap()) & crate::gdt::XCR0.load(core::sync::atomic::Ordering::Relaxed);
-                f[512..520].copy_from_slice(&bv.to_le_bytes());
-                f[520..576].fill(0);
-            } else {
-                f[512..576].fill(0);
-                f[512] = 3;
-            }
-        }
-        // MXCSR: bit riservati a zero.
-        let mx = u32::from_le_bytes(f[24..28].try_into().unwrap()) & 0xFFFF;
-        f[24..28].copy_from_slice(&mx.to_le_bytes());
-        process::fpu_sync_in();
+        fpu_in(fp)?;
     }
     t.sigmask = mask & !(1 << (SIGKILL - 1) | 1 << (SIGSTOP - 1));
     t.saved_mask = None;

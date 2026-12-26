@@ -14,6 +14,8 @@ pub const PROT_WRITE: u32 = 2;
 pub const PROT_EXEC: u32 = 4;
 pub const USER_TOP: u64 = 0x0000_7fff_ffff_f000;
 pub const MMAP_TOP: u64 = 0x0000_7fff_f000_0000;
+/// Cima dello stack dei programmi Linux a 32 bit.
+pub const STACK32: u64 = 0xFFFF_0000;
 pub const MIN_ADDR: u64 = 0x1000;
 
 #[derive(Clone)]
@@ -35,6 +37,8 @@ pub struct Mm {
     pub arg: (u64, u64),
     pub env: (u64, u64),
     pub auxv: Vec<u8>,
+    /// Programma Linux a 32 bit: tutto sta sotto i 4 GiB.
+    pub i386: bool,
 }
 
 pub type MmRef = Arc<Bkl<Mm>>;
@@ -81,6 +85,7 @@ impl Mm {
             arg: (0, 0),
             env: (0, 0),
             auxv: Vec::new(),
+            i386: false,
         })))
     }
 
@@ -237,6 +242,12 @@ impl Mm {
     }
 
     /// Cerca un buco libero di `len` byte, dall'alto verso il basso.
+    /// Fin dove si mettono le mappe scelte dal sistema.
+    pub fn top(&self) -> u64 {
+        // Sotto lo stack restano gli 8 MiB in cui puo' crescere.
+        if self.i386 { STACK32 - (9 << 20) } else { MMAP_TOP }
+    }
+
     pub fn find_hole(&self, len: u64, top: u64, align: u64) -> Option<u64> {
         let mut hi = top;
         for (s, v) in self.vmas.range(..top).rev() {
@@ -375,6 +386,7 @@ impl Mm {
         n.vmas = self.vmas.clone();
         (n.brk_start, n.brk, n.stack_top, n.arg, n.env) = (self.brk_start, self.brk, self.stack_top, self.arg, self.env);
         n.auxv = self.auxv.clone();
+        n.i386 = self.i386;
         for (s, v) in &self.vmas {
             let mut a = *s;
             while a < v.end {

@@ -249,14 +249,14 @@ fn sigpipe(e: i32, flags: u32) -> i32 {
     e
 }
 
-pub fn send_simple(u: &Arc<Unix>, a: u64, n: usize, nb: bool) -> Result<usize, i32> {
+pub fn send_simple(u: &Arc<Unix>, a: u64, n: usize, nb: bool, dl: u64) -> Result<usize, i32> {
     if u.ty != unix::STREAM {
-        return u.send(mm::read_vec(a, n)?, Vec::new(), None, nb, NO_DEADLINE).map_err(|e| sigpipe(e, 0));
+        return u.send(mm::read_vec(a, n)?, Vec::new(), None, nb, dl).map_err(|e| sigpipe(e, 0));
     }
     let mut done = 0;
     loop {
         let k = (n - done).min(65536);
-        match u.send(mm::read_vec(a + done as u64, k)?, Vec::new(), None, nb, NO_DEADLINE) {
+        match u.send(mm::read_vec(a + done as u64, k)?, Vec::new(), None, nb, dl) {
             Ok(_) => done += k,
             Err(_) if done > 0 => return Ok(done),
             Err(e) => return Err(sigpipe(e, 0)),
@@ -265,9 +265,6 @@ pub fn send_simple(u: &Arc<Unix>, a: u64, n: usize, nb: bool) -> Result<usize, i
             return Ok(done);
         }
     }
-}
-pub fn recv_simple(u: &Arc<Unix>, a: u64, n: usize, nb: bool) -> Result<usize, i32> {
-    recv_flags(u, a, n, nb, NO_DEADLINE, false)
 }
 pub fn recv_flags(u: &Arc<Unix>, a: u64, n: usize, nb: bool, dl: u64, peek: bool) -> Result<usize, i32> {
     let iov = [(a, n)];
@@ -349,6 +346,10 @@ pub fn iovec(a: u64, n: usize) -> Result<Vec<(u64, usize)>, i32> {
     if n > 1024 {
         return Err(EINVAL);
     }
+    if crate::compat::active() {
+        let raw = mm::read_vec(a, n * 8)?;
+        return Ok(raw.chunks_exact(8).map(|c| (u32::from_le_bytes(c[..4].try_into().unwrap()) as u64, u32::from_le_bytes(c[4..].try_into().unwrap()) as usize)).collect());
+    }
     let raw = mm::read_vec(a, n * 16)?;
     Ok(raw.chunks_exact(16).map(|c| (u64::from_le_bytes(c[..8].try_into().unwrap()), u64::from_le_bytes(c[8..].try_into().unwrap()) as usize)).collect())
 }
@@ -382,21 +383,22 @@ pub struct MsgHdr {
 
 pub fn sendto(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alen: u32) -> R {
     let f = sock(fd)?;
+    let dl = f.until(1);
     let nb = f.nonblock() || flags & MSG_DONTWAIT != 0;
     match &f.kind {
         FileKind::Unix(u) => {
             let to = if addr != 0 && alen > 0 && u.ty == unix::DGRAM { Some(Unix::find(&unix_addr(addr, alen)?)?) } else { None };
             if to.is_none() && u.ty == unix::STREAM {
-                return u.send(mm::read_vec(a, n)?, Vec::new(), None, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags));
+                return u.send(mm::read_vec(a, n)?, Vec::new(), None, nb, dl).map(|n| n as u64).map_err(|e| sigpipe(e, flags));
             }
-            u.send(mm::read_vec(a, n)?, Vec::new(), to, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
+            u.send(mm::read_vec(a, n)?, Vec::new(), to, nb, dl).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
         }
         FileKind::Inet(i) => {
             let to = if addr != 0 && !i.stream { Some(inet_addr(addr, alen)?) } else { None };
             if let Some(to) = &to {
                 allowed(to)?;
             }
-            i.send(a, n, to, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
+            i.send(a, n, to, nb, dl).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
         }
         FileKind::Netlink(q) => {
             netlink(q, &mm::read_vec(a, n.min(4096))?);
@@ -408,11 +410,12 @@ pub fn sendto(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alen: u32) -> R 
 
 pub fn recvfrom(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alenp: u64) -> R {
     let f = sock(fd)?;
+    let dl = f.until(0);
     let nb = f.nonblock() || flags & MSG_DONTWAIT != 0;
     let peek = flags & MSG_PEEK != 0;
     match &f.kind {
         FileKind::Unix(u) => {
-            let g = recv_unix(u, &[(a, n)], nb, NO_DEADLINE, peek, flags & MSG_WAITALL != 0)?;
+            let g = recv_unix(u, &[(a, n)], nb, dl, peek, flags & MSG_WAITALL != 0)?;
             if addr != 0 {
                 put_addr(addr, alenp, &enc_unix(&g.from))?;
             }
@@ -421,7 +424,7 @@ pub fn recvfrom(fd: i32, a: u64, n: usize, flags: u32, addr: u64, alenp: u64) ->
         FileKind::Inet(i) => {
             let mut done = 0;
             loop {
-                let (k, from) = match i.recv(a + done as u64, n - done, nb, NO_DEADLINE, peek) {
+                let (k, from) = match i.recv(a + done as u64, n - done, nb, dl, peek) {
                     Err(e) if done == 0 => return Err(e),
                     Err(_) => break,
                     Ok(x) => x,
@@ -450,6 +453,7 @@ pub fn sendmsg(fd: i32, mp: u64, flags: u32) -> R {
     let f = sock(fd)?;
     let m: MsgHdr = get(mp)?;
     let iov = iovec(m.iov, m.iovlen as usize)?;
+    let dl = f.until(1);
     let nb = f.nonblock() || flags & MSG_DONTWAIT != 0;
     match &f.kind {
         FileKind::Unix(u) => {
@@ -472,7 +476,7 @@ pub fn sendmsg(fd: i32, mp: u64, flags: u32) -> R {
                 }
             }
             let to = if m.name != 0 && m.namelen > 0 && u.ty == unix::DGRAM { Some(Unix::find(&unix_addr(m.name, m.namelen)?)?) } else { None };
-            u.send(gather(&iov)?, fds, to, nb, NO_DEADLINE).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
+            u.send(gather(&iov)?, fds, to, nb, dl).map(|n| n as u64).map_err(|e| sigpipe(e, flags))
         }
         FileKind::Inet(i) => {
             let to = if m.name != 0 && !i.stream { Some(inet_addr(m.name, m.namelen)?) } else { None };
@@ -484,11 +488,11 @@ pub fn sendmsg(fd: i32, mp: u64, flags: u32) -> R {
                 let v = gather(&iov)?;
                 let tmp = crate::syscall::scratch(v.len())?;
                 mm::copy_out(tmp, &v)?;
-                return i.send(tmp, v.len(), to, nb, NO_DEADLINE).map(|n| n as u64);
+                return i.send(tmp, v.len(), to, nb, dl).map(|n| n as u64);
             }
             let mut done = 0;
             for (a, l) in iov {
-                match i.send(a, l, to, nb, NO_DEADLINE) {
+                match i.send(a, l, to, nb, dl) {
                     Ok(k) => {
                         done += k;
                         if k < l {
@@ -514,13 +518,14 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
     let f = sock(fd)?;
     let mut m: MsgHdr = get(mp)?;
     let iov = iovec(m.iov, m.iovlen as usize)?;
+    let dl = f.until(0);
     let nb = f.nonblock() || flags & MSG_DONTWAIT != 0;
     let peek = flags & MSG_PEEK != 0;
     let mut out = 0;
     m.flags = 0;
     let n = match &f.kind {
         FileKind::Unix(u) => {
-            let g = recv_unix(u, &iov, nb, NO_DEADLINE, peek, flags & MSG_WAITALL != 0)?;
+            let g = recv_unix(u, &iov, nb, dl, peek, flags & MSG_WAITALL != 0)?;
             let mut ctl: Vec<u8> = Vec::new();
             let mut add = |ty: u32, d: &[u8]| {
                 ctl.extend_from_slice(&(16 + d.len() as u64).to_le_bytes());
@@ -572,7 +577,7 @@ pub fn recvmsg(fd: i32, mp: u64, flags: u32) -> R {
                 if l == 0 {
                     continue;
                 }
-                match i.recv(a, l, nb || k > 0 && done > 0, NO_DEADLINE, peek) {
+                match i.recv(a, l, nb || k > 0 && done > 0, dl, peek) {
                     Ok((c, from)) => {
                         if let (Some(x), true) = (from, m.name != 0) {
                             let e = enc_inet(i, x);
@@ -798,6 +803,13 @@ fn netlink_one(q: &Netlink, req: &[u8]) {
 
 pub fn setsockopt(fd: i32, level: u32, opt: u32, a: u64, len: u32) -> R {
     let f = sock(fd)?;
+    if level == 1 && matches!(opt, 20 | 21) && len >= 16 {
+        let v: [u64; 2] = get(a)?;
+        if v[1] >= 1_000_000 {
+            return Err(EDOM);
+        }
+        f.timeo.g()[opt as usize - 20] = v[0].saturating_mul(1_000_000_000).saturating_add(v[1] * 1000);
+    }
     if let FileKind::Unix(u) = &f.kind {
         if level == 1 && opt == 16 && len >= 4 {
             u.i.g().passcred = get::<u32>(a)? != 0;
@@ -832,6 +844,10 @@ pub fn getsockopt(fd: i32, level: u32, opt: u32, a: u64, lenp: u64) -> R {
         })
         .to_le_bytes()
         .to_vec(),
+        (1, 20 | 21) => {
+            let t = f.timeo.g()[opt as usize - 20];
+            [(t / 1_000_000_000).to_le_bytes(), (t % 1_000_000_000 / 1000).to_le_bytes()].concat()
+        }
         (1, 7 | 8) => 262_144u32.to_le_bytes().to_vec(),
         (1, 17) => match &f.kind {
             FileKind::Unix(u) => {

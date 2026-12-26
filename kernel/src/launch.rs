@@ -104,6 +104,9 @@ pub fn start(argv: &[&str], cwd: &str, out: Option<Arc<File>>, tty: Option<Arc<c
             pp.tty = Some(t);
         }
         WATCHED.g().push(p.pid);
+        if l.mm.g().i386 {
+            t.sel = process::SEL32;
+        }
         process::launch(t, &regs);
         Ok(p.pid)
     })

@@ -34,6 +34,8 @@ pub struct Regs {
 }
 
 pub const V_SYSCALL: u64 = 0x100;
+/// Chiamata di sistema da un programma a 32 bit.
+pub const V_INT80: u64 = 0x101;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
@@ -58,7 +60,7 @@ pub struct Thread {
     krsp: u64,
     pub fs_base: u64,
     pub gs_base: u64,
-    sel: [u16; 4],
+    pub sel: [u16; 4],
     pub tls: [u64; 3],
     fpu: Box<Fpu>,
     pub sigmask: u64,
@@ -764,6 +766,16 @@ pub fn launch(t: &mut Thread, regs: &Regs) {
     enqueue(t.slot, true);
 }
 
+/// I selettori ds, es, fs e gs del programma in corso.
+pub fn selectors() -> [u16; 4] {
+    let mut s = [0u16; 4];
+    unsafe {
+        core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
+            out(reg) s[0], out(reg) s[1], out(reg) s[2], out(reg) s[3], options(nomem, nostack, preserves_flags));
+    }
+    s
+}
+
 /// Il figlio eredita FPU e segmenti del thread corrente.
 pub fn inherit(t: &mut Thread) {
     let c = current();
@@ -773,10 +785,7 @@ pub fn inherit(t: &mut Thread) {
     t.gs_base = gdt::rdmsr(gdt::KERNEL_GS_BASE);
     t.tls = c.tls;
     t.sigmask = c.sigmask;
-    unsafe {
-        core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
-            out(reg) t.sel[0], out(reg) t.sel[1], out(reg) t.sel[2], out(reg) t.sel[3], options(nostack, preserves_flags));
-    }
+    t.sel = selectors();
 }
 
 pub fn reset_cpu_state() {
@@ -788,8 +797,13 @@ pub fn reset_cpu_state() {
     t.fs_base = 0;
     t.gs_base = 0;
     gdt::load_tls(&t.tls);
+    if proc().mm.as_ref().is_some_and(|m| m.g().i386) {
+        t.sel = SEL32;
+    }
     load_segments(t);
 }
+/// Un programma a 32 bit parte con ds ed es validi.
+pub const SEL32: [u16; 4] = [gdt::USER_DS, gdt::USER_DS, 0, 0];
 
 /// Sostituisce lo spazio di indirizzamento del processo corrente (exec).
 pub fn switch_mm(new: MmRef) {

@@ -40,6 +40,40 @@ struct State {
     open: Option<(String, String, u32, [u8; 16])>,
 }
 
+impl State {
+    /// Il computer con questo nome, oppure con questo indirizzo.
+    fn host(&mut self, name: &str) -> Option<&mut Host> {
+        let n = name.to_uppercase();
+        if self.hosts.contains_key(&n) {
+            return self.hosts.get_mut(&n);
+        }
+        let ip = n.parse::<Ipv4Addr>().ok()?;
+        self.hosts.values_mut().find(|h| h.ip == ip)
+    }
+}
+
+/// Quello che serve per ritrovare un computer dopo un riavvio: indirizzo, nome utente e password.
+pub fn known(host: &str) -> Option<(Ipv4Addr, Option<(String, String)>)> {
+    without_interrupts(|| ST.lock().host(host).map(|h| (h.ip, h.login.clone())))
+}
+
+/// Rimette un computer salvato con `known`, se intanto non e' gia' stato trovato con un accesso suo.
+pub fn recall(host: &str, ip: Ipv4Addr, login: Option<(String, String)>) {
+    without_interrupts(|| {
+        let mut st = ST.lock();
+        match st.host(host) {
+            Some(h) if h.login.is_none() => {
+                h.conn = None;
+                h.login = login;
+            }
+            Some(_) => {}
+            None => {
+                st.hosts.insert(host.to_uppercase(), Host { ip, login, conn: None });
+            }
+        }
+    })
+}
+
 static ST: Mutex<State> = Mutex::new(State { hosts: BTreeMap::new(), open: None });
 static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static SEARCHING: AtomicBool = AtomicBool::new(false);
@@ -489,7 +523,7 @@ fn connect(h: &mut Host) -> R<()> {
 /// Esegue `f` con il computer collegato; se la connessione era caduta riprova una volta.
 fn with<T>(host: &str, mut f: impl FnMut(&mut Conn) -> R<T>) -> R<T> {
     let mut st = ST.lock();
-    let h = st.hosts.get_mut(&host.to_uppercase()).ok_or("computer non trovato")?;
+    let h = st.host(host).ok_or("computer non trovato")?;
     for again in [true, false] {
         let old = h.conn.is_some();
         connect(h)?;
@@ -718,13 +752,13 @@ pub fn login(host: &str, user: &str, pass: &str) -> R<()> {
 fn login_now(host: &str, user: &str, pass: &str) -> R<()> {
     {
         let mut st = ST.lock();
-        let h = st.hosts.get_mut(&host.to_uppercase()).ok_or("computer non trovato")?;
+        let h = st.host(host).ok_or("computer non trovato")?;
         h.conn = None;
         h.login = Some((user.to_string(), pass.to_string()));
     }
     let r = with(host, |c| c.tree("IPC$").map(|_| ()));
     if r.is_err() {
-        if let Some(h) = ST.lock().hosts.get_mut(&host.to_uppercase()) {
+        if let Some(h) = ST.lock().host(host) {
             h.login = None;
         }
     }

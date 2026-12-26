@@ -53,6 +53,8 @@ pub struct Config {
     id: String,
     /// Sale e chiave, se la copia e' cifrata.
     key: Option<(String, [u8; 32])>,
+    /// Se si salva in rete: indirizzo del computer, nome utente e password, per le copie da sole dopo un riavvio.
+    net: Option<(core::net::Ipv4Addr, Option<(String, String)>)>,
 }
 
 impl Config {
@@ -89,6 +91,10 @@ pub fn config() -> Config {
             "tieni" => c.keep = v.parse().unwrap_or(KEEP[1]).max(1),
             "ultima" => c.last = v.parse().unwrap_or(0),
             "codice" => c.id = v.into(),
+            "rete" => {
+                let mut p = v.splitn(3, '\t');
+                c.net = p.next().and_then(|ip| ip.parse().ok()).map(|ip| (ip, p.next().zip(p.next()).map(|(u, w)| (u.into(), w.into()))));
+            }
             "sale" => salt = v.into(),
             "chiave" => key = (v.len() == 64 && v.is_ascii()).then(|| core::array::from_fn(|i| u8::from_str_radix(&v[i * 2..i * 2 + 2], 16).unwrap_or(0))),
             _ => {}
@@ -116,6 +122,11 @@ fn save_config(c: Config) -> R<()> {
     let mut s = format!("dove={}\nogni={}\ntieni={}\nultima={}\ncodice={}\n", c.place, c.every, c.keep, c.last, c.id);
     if let Some((salt, key)) = &c.key {
         s += &format!("sale={salt}\nchiave={}\n", hex(key));
+    }
+    match &c.net {
+        Some((ip, Some((user, pass)))) => s += &format!("rete={ip}\t{user}\t{pass}\n"),
+        Some((ip, None)) => s += &format!("rete={ip}\n"),
+        None => {}
     }
     *CFG.lock() = Some(c);
     vfs::with(|v| {
@@ -486,7 +497,12 @@ pub fn start() -> Result<(), String> {
 }
 
 fn begin() -> Result<(), String> {
-    let cfg = config();
+    let mut cfg = config();
+    let pc = cfg.place.strip_prefix("/rete/").and_then(|p| p.split('/').next()).map(String::from);
+    // L'accesso salvato e' di chi amministra: gli altri utenti non lo ricevono.
+    if let (Some(pc), Some((ip, login)), true) = (&pc, &cfg.net, utenti::current().admin) {
+        crate::smb::recall(pc, *ip, login.clone());
+    }
     if !vfs::with(|v| v.installed) {
         return Err(t("Si copia solo un computer con Universal OS installato.", "Only a computer with Universal OS installed can be copied.").into());
     }
@@ -499,6 +515,7 @@ fn begin() -> Result<(), String> {
     if !vfs::with(|v| v.list(&cfg.place).is_ok()) {
         return Err(tf!("{} non è raggiungibile: collega il disco, oppure apri la cartella in Esplora.", "{} cannot be reached: plug in the disk, or open the folder in the file manager.", cfg.place));
     }
+    cfg.net = pc.and_then(|pc| crate::smb::known(&pc)).or(cfg.net.filter(|_| cfg.place.starts_with("/rete/")));
     // Il codice del computer va ricordato, se no la prossima copia ricomincia da capo.
     save_config(cfg.clone()).map_err(err)?;
     match prepare(cfg) {

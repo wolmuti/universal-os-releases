@@ -331,7 +331,7 @@ impl Inet {
             return Ok(len);
         }
         if let St::Local(u) = self.st.g() {
-            return crate::socket::send_simple(u, a, len, nonblock);
+            return crate::socket::send_simple(u, a, len, nonblock, deadline);
         }
         if *self.connecting.g() {
             match self.progress() {
