@@ -32,6 +32,8 @@ pub enum Job {
     Print(crate::stampa::What),
     AddPrinter(String),
     FindPrinters,
+    /// E' stata attaccata una stampante (o uno scanner) USB.
+    UsbPrinter(alloc::sync::Arc<crate::usb::carta::Paper>),
     /// Un lavoro dell'Utilita' disco.
     Disk(usize, crate::dischi::Op),
 }
@@ -127,6 +129,28 @@ fn run(j: Job) {
         Job::Print(w) => gui::printed(crate::stampa::print(w)),
         Job::AddPrinter(h) => done(crate::stampa::add(&h).map(|n| tf!("Aggiunta: {n}", "Added: {n}")).map_err(|e| err(&e))),
         Job::FindPrinters => done(crate::stampa::search().map_err(|e| err(&e))),
+        Job::UsbPrinter(p) => {
+            // Dopo l'accensione le stampanti ci mettono un po' a rispondere.
+            let mut r = crate::stampa::plugged(&p);
+            for _ in 0..4 {
+                if r.is_ok() || p.http.is_empty() {
+                    break;
+                }
+                let end = interrupts::uptime_ms() + 3000;
+                while interrupts::uptime_ms() < end {
+                    net::poll();
+                    gui::poll();
+                    process::relax();
+                }
+                r = crate::stampa::plugged(&p);
+            }
+            match r {
+                Ok(Some(n)) => gui::message(&tf!("{n} è pronta per stampare.", "{n} is ready to print.")),
+                Ok(None) => {}
+                Err(e) => gui::message(&err(&e)),
+            }
+            gui::panel_changed();
+        }
         Job::Disk(id, op) => {
             // Prima il desktop mostra che il lavoro e' cominciato.
             for _ in 0..3 {

@@ -2,6 +2,7 @@
 //! Tastiere, mouse e tavolette stanno in `hid`, chiavette e dischi in `massa`.
 //! Tutto a controllo diretto dal ciclo principale, senza interrupt.
 
+pub mod carta;
 mod ehci;
 pub mod hid;
 mod massa;
@@ -174,6 +175,7 @@ pub struct Handle {
 enum Found {
     Disk(Handle, massa::Spec),
     Net(Handle, rete::Spec),
+    Paper(carta::Paper),
     Gone(Handle),
 }
 
@@ -262,7 +264,11 @@ fn look() -> bool {
                 Some(card) => crate::net::offer(crate::nic::Nic::new(card, &h.name())),
                 None => crate::serial_log(format_args!("[usb] rete non avviata: {}", h.name())),
             },
-            Found::Gone(h) => massa::gone(h),
+            Found::Paper(p) => carta::add(p),
+            Found::Gone(h) => {
+                massa::gone(h);
+                carta::gone(h);
+            }
         }
     }
     changed
@@ -444,7 +450,7 @@ impl Bus {
         for i in 0..d[17].clamp(1, 4) {
             let Some(c) = self.config(id, i) else { continue };
             let f = faces(&c);
-            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 8, _) | (2, 6 | 0x0D)));
+            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 7 | 8, _) | (2, 6 | 0x0D)));
             let fair = f.iter().any(Face::rndis);
             if good || conf.is_empty() || fair && !faces(&conf).iter().any(Face::rndis) {
                 conf = c;
@@ -481,7 +487,39 @@ impl Bus {
                 _ => {}
             }
         }
+        found.extend(self.open_paper(id, me, &all, &dev));
         Some(dev)
+    }
+
+    /// Stampanti: se parlano HTTP si prendono fino a tre di quei canali, altrimenti quello all'antica.
+    fn open_paper(&mut self, id: usize, me: Handle, all: &[Face], dev: &Dev) -> Option<Found> {
+        let mut take = |f: &Face| {
+            let one = |dir: u8| f.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == dir);
+            let (i, o) = (one(0x80)?, one(0)?);
+            if f.alt != 0 {
+                self.host.control(id, [1, 11, f.alt, 0, f.number, 0, 0, 0], &mut [])?;
+            }
+            Some(carta::chan(f.number, self.host.open(id, i)?, self.host.open(id, o)?, i, o))
+        };
+        let mut http: Vec<carta::Chan> = Vec::new();
+        for f in all.iter().filter(|f| (f.class, f.sub, f.proto) == (7, 1, 4)) {
+            if http.len() < 3 && http.iter().all(|c| c.face != f.number) {
+                http.extend(take(f));
+            }
+        }
+        let mut says = String::new();
+        let mut raw = None;
+        if http.is_empty() {
+            let f = all.iter().find(|f| f.class == 7 && f.sub == 1 && matches!(f.proto, 2 | 3)).or_else(|| all.iter().find(|f| f.class == 7 && f.sub == 1))?;
+            // Quelle a senso unico hanno solo il canale di andata.
+            let o = f.eps.iter().find(|e| e.kind == 2 && e.addr & 0x80 == 0)?;
+            raw = take(f).or_else(|| Some(carta::chan(f.number, 0, self.host.open(id, o)?, o, o)));
+            let mut b = [0u8; 1024];
+            let n = self.host.control(id, [0xA1, 0, 0, 0, f.alt, f.number, 0, 4], &mut b).unwrap_or(0);
+            says = String::from_utf8_lossy(&b[2.min(n)..n.min(u16::from_be_bytes([b[0], b[1]]) as usize)]).into_owned();
+            raw.as_ref()?;
+        }
+        Some(Found::Paper(carta::Paper { dev: me, name: dev.name.clone(), ids: dev.ids, http, raw, says }))
     }
 
     fn config(&mut self, id: usize, i: u8) -> Option<Vec<u8>> {

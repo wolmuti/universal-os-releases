@@ -812,7 +812,7 @@ fn whole(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
 }
 
 fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
-    y = sentence(c, hits, x, y, maxw, &[(t("Le stampanti in rete degli ultimi anni (AirPrint, IPP Everywhere o Mopria) funzionano senza driver. Quelle collegate solo con il cavo USB ancora no.", "Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. Those connected only by USB cable do not yet."), None)], C_TEXT()) + 8;
+    y = sentence(c, hits, x, y, maxw, &[(t("Le stampanti in rete degli ultimi anni (AirPrint, IPP Everywhere o Mopria) funzionano senza driver. Anche con il cavo USB: basta attaccarle.", "Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. By USB cable too: just plug them in."), None)], C_TEXT()) + 8;
     let l = crate::stampa::printers();
     for (i, p) in l.iter().take(6).enumerate() {
         c.icon(Icon::Printer, x, y - 2, if i == 0 { settings::accent() } else { C_DIM() });

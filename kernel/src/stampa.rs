@@ -4,6 +4,7 @@
 
 use crate::gui::human;
 use crate::lingua::{err, t};
+use crate::usb::carta;
 use crate::{gfx, http, net, pic, tf, ufs, vfs};
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -100,6 +101,25 @@ fn uri(at: &str) -> String {
     format!("{host}/{path}")
 }
 
+/// Collegata al cavo USB e senza rete propria: riceve il documento e basta.
+fn plain(at: &str) -> Option<&str> {
+    at.strip_suffix("/raw").filter(|h| h.starts_with("usb-"))
+}
+
+/// I linguaggi che una stampante all'antica dichiara: "MFG:HP;CMD:PCL,PDF;…".
+fn spoken(says: &str) -> Vec<String> {
+    let l = says.split(';').filter_map(|p| p.trim().split_once(':')).find(|p| matches!(p.0.to_ascii_uppercase().as_str(), "CMD" | "COMMAND SET")).map_or("", |p| p.1).to_ascii_uppercase();
+    let l: Vec<&str> = l.split(',').map(|s| s.trim()).collect();
+    let mut o = Vec::new();
+    for (word, kind) in [("PDF", "application/pdf"), ("PWG", "image/pwg-raster"), ("URF", "image/urf"), ("PCL", PCL)] {
+        // "PCLXL" e "PCLM" sono altri linguaggi: vale solo chi dice PCL, PCL3, PCL5…
+        if l.iter().any(|s| s.starts_with(word) && !s.starts_with("PCLX") && !s.starts_with("PCLM")) {
+            o.push(kind.into());
+        }
+    }
+    o
+}
+
 fn request(at: &str, op: u16) -> Vec<u8> {
     let mut o = vec![1, 1];
     o.extend_from_slice(&op.to_be_bytes());
@@ -107,7 +127,7 @@ fn request(at: &str, op: u16) -> Vec<u8> {
     o.push(1);
     attribute(&mut o, 0x47, "attributes-charset", b"utf-8");
     attribute(&mut o, 0x48, "attributes-natural-language", t("it", "en").as_bytes());
-    attribute(&mut o, 0x45, "printer-uri", format!("ipp://{}", uri(at)).as_bytes());
+    attribute(&mut o, 0x45, "printer-uri", (if at.starts_with("usb-") { String::from("ipp://localhost/ipp/print") } else { format!("ipp://{}", uri(at)) }).as_bytes());
     attribute(&mut o, 0x42, "requesting-user-name", b"universal-os");
     o
 }
@@ -159,6 +179,10 @@ fn ask(at: &str, body: &[u8]) -> Result<Vec<Attr>, String> {
 }
 
 fn abilities(at: &str) -> Result<Able, String> {
+    if let Some(h) = plain(at) {
+        let p = carta::find(h)?;
+        return Ok(Able { name: p.name.clone(), formats: spoken(&p.says), dpi: vec![300], ..Default::default() });
+    }
     let mut o = request(at, 0x000B);
     let want = ["printer-make-and-model", "printer-info", "printer-name", "document-format-supported", "pwg-raster-document-type-supported", "pwg-raster-document-resolution-supported", "urf-supported", "printer-state-reasons"];
     for (i, w) in want.iter().enumerate() {
@@ -198,10 +222,31 @@ pub fn add(host: &str) -> Result<String, String> {
     Err(why)
 }
 
-/// Cerca le stampanti nella rete di casa.
+/// Una stampante appena attaccata al cavo USB: si aggiunge da sola. Restituisce il nome se e' nuova.
+pub fn plugged(p: &carta::Paper) -> Result<Option<String>, String> {
+    let at = carta::address(p);
+    if printers().iter().any(|x| x.at.split('/').next() == Some(&at)) {
+        return Ok(None);
+    }
+    if p.http.is_empty() {
+        if spoken(&p.says).is_empty() {
+            return Err(tf!("{}: questa stampante USB parla solo con il suo driver e non la so usare.", "{}: this USB printer only talks to its own driver and I cannot use it.", p.name));
+        }
+        return add(&format!("{at}/raw")).map(Some);
+    }
+    add(&at).map(Some)
+}
+
+/// Cerca le stampanti attaccate al computer e nella rete di casa.
 pub fn search() -> Result<String, String> {
-    let ips = net::neighbours(900).map_err(String::from)?;
     let mut names = Vec::new();
+    for p in carta::list() {
+        names.extend(plugged(&p).ok().flatten());
+    }
+    let ips = match net::neighbours(900) {
+        Err(e) if names.is_empty() => return Err(e.into()),
+        l => l.unwrap_or_default(),
+    };
     for ip in ips {
         crate::gui::poll();
         if net::port_open(ip, PORT) {
@@ -221,6 +266,15 @@ pub fn print(w: What) -> Result<String, String> {
     let p = printers().into_iter().next().ok_or_else(|| String::from(t("Prima aggiungi una stampante: Pannello di controllo, Stampanti.", "Add a printer first: Control panel, Printers.")))?;
     let a = abilities(&p.at).map_err(|e| tf!("{}: {}", "{}: {}", p.name, err(&e)))?;
     let (name, kind, data) = prepare(w, &a)?;
+    if let Some(h) = plain(&p.at) {
+        let mut l = carta::Line::raw(h)?;
+        if let Some(e) = l.trouble() {
+            return Err(tf!("{}: {}", "{}: {}", p.name, err(e)));
+        }
+        l.send(&data).map_err(|e| tf!("{}: {}", "{}: {}", p.name, err(&e)))?;
+        crate::serial_log(format_args!("[stampa] {} ({kind}, {}) a {}", name, human(data.len() as u64), p.at));
+        return Ok(tf!("'{}' inviato a {}.", "'{}' sent to {}.", name, p.name));
+    }
     let mut o = request(&p.at, 0x0002);
     let short: String = name.chars().take(60).collect();
     attribute(&mut o, 0x42, "job-name", short.as_bytes());
@@ -257,18 +311,17 @@ fn prepare(w: What, a: &Able) -> Result<(String, &'static str, Vec<u8>), String>
     if data.starts_with(b"%PDF") {
         return if can(PDF) { Ok((name, PDF, data)) } else { Err(t("Questa stampante non legge i PDF: apri il documento e salvalo come immagine.", "This printer cannot read PDF: open the document and save it as an image.").into()) };
     }
-    let raster = if can("image/pwg-raster") { Some(false) } else if can("image/urf") { Some(true) } else { None };
-    let kind = |urf: bool| if urf { "image/urf" } else { "image/pwg-raster" };
+    let raster = [Form::Pwg, Form::Urf, Form::Pcl].into_iter().find(|f| can(f.kind()));
     let refuse = || String::from(t("Questa stampante non accetta nessuno dei formati che so preparare.", "This printer accepts none of the formats I can prepare."));
     if pic::is_image(&name) {
         if can(PDF) {
             return Ok((name, PDF, pdf_image(&data)?));
         }
-        let Some(urf) = raster else {
+        let Some(form) = raster else {
             // Le stampanti fotografiche piu' vecchie: solo JPEG.
             return if can("image/jpeg") && data.starts_with(&[0xFF, 0xD8]) { Ok((name, "image/jpeg", data)) } else { Err(refuse()) };
         };
-        return Ok((name, kind(urf), raster_image(&data, a, urf)?));
+        return Ok((name, form.kind(), raster_image(&data, a, form)?));
     }
     if data.iter().take(4096).any(|&b| b == 0) {
         return Err(t("Questo tipo di file non si stampa da qui: aprilo con il suo programma e salvalo in PDF.", "This kind of file cannot be printed from here: open it with its program and save it as PDF.").into());
@@ -277,8 +330,8 @@ fn prepare(w: What, a: &Able) -> Result<(String, &'static str, Vec<u8>), String>
     if can(PDF) {
         return Ok((name.clone(), PDF, pdf_text(&name, &text)));
     }
-    let urf = raster.ok_or_else(refuse)?;
-    Ok((name, kind(urf), raster_text(&text, a, urf)))
+    let form = raster.ok_or_else(refuse)?;
+    Ok((name, form.kind(), raster_text(&text, a, form)))
 }
 
 /// Righe di al massimo `cols` lettere, divise in pagine.
@@ -436,10 +489,31 @@ fn fit(w: usize, h: usize, pw: usize, ph: usize) -> (usize, usize) {
 
 // ---------------- puntini ----------------
 
-/// Un documento PWG Raster o URF, scritto una riga di punti alla volta.
+const PCL: &str = "application/vnd.hp-PCL";
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Pwg,
+    Urf,
+    /// Le laser degli anni passati: solo nero, 300 punti per pollice.
+    Pcl,
+}
+
+impl Form {
+    fn kind(self) -> &'static str {
+        match self {
+            Form::Pwg => "image/pwg-raster",
+            Form::Urf => "image/urf",
+            Form::Pcl => PCL,
+        }
+    }
+}
+
+/// Un documento PWG Raster, URF o PCL, scritto una riga di punti alla volta.
 struct Raster {
     out: Vec<u8>,
-    urf: bool,
+    form: Form,
+    /// PCL: quanto grigio resta da distribuire sui punti della riga dopo.
+    rest: Vec<i32>,
     dpi: u32,
     w: usize,
     h: usize,
@@ -451,21 +525,32 @@ struct Raster {
 }
 
 impl Raster {
-    fn new(a: &Able, urf: bool, color: bool, pages: u32) -> Raster {
-        let color = color && if urf { a.urf.iter().any(|u| u.eq_ignore_ascii_case("SRGB24")) } else { a.raster.iter().any(|u| u == "srgb_8") };
+    fn new(a: &Able, form: Form, color: bool, pages: u32) -> Raster {
+        let urf = form == Form::Urf;
+        let color = color && form != Form::Pcl && if urf { a.urf.iter().any(|u| u.eq_ignore_ascii_case("SRGB24")) } else { a.raster.iter().any(|u| u == "srgb_8") };
         // URF scrive le risoluzioni cosi': "RS300-600".
         let list: Vec<u32> = if urf { a.urf.iter().filter_map(|u| u.strip_prefix("RS")).flat_map(|s| s.split('-')).filter_map(|n| n.parse().ok()).collect() } else { a.dpi.clone() };
         let dpi = if list.is_empty() || list.contains(&300) { 300 } else { *list.iter().min().unwrap() };
-        let mut out = if urf { b"UNIRAST\0".to_vec() } else { b"RaS2".to_vec() };
+        let mut out = match form {
+            Form::Urf => b"UNIRAST\0".to_vec(),
+            Form::Pwg => b"RaS2".to_vec(),
+            // Da capo; foglio A4 in piedi, senza margine in alto, 300 punti.
+            Form::Pcl => b"\x1bE\x1b&l26a0o0E\x1b*t300R".to_vec(),
+        };
         if urf {
             out.extend_from_slice(&pages.to_be_bytes());
         }
-        Raster { out, urf, dpi, w: (dpi as usize * 8268 + 500) / 1000, h: (dpi as usize * 11693 + 500) / 1000, n: if color { 3 } else { 1 }, line: Vec::new(), same: 0 }
+        Raster { out, form, rest: Vec::new(), dpi, w: (dpi as usize * 8268 + 500) / 1000, h: (dpi as usize * 11693 + 500) / 1000, n: if color { 3 } else { 1 }, line: Vec::new(), same: 0 }
     }
 
     fn page(&mut self, pages: u32) {
         let (w, h, bpp) = (self.w as u32, self.h as u32, self.n as u32 * 8);
-        if self.urf {
+        if self.form == Form::Pcl {
+            self.rest = vec![0; self.w + 2];
+            self.out.extend_from_slice(b"\x1b*p0x0Y\x1b*r1A\x1b*b2M");
+            return;
+        }
+        if self.form == Form::Urf {
             self.out.extend_from_slice(&[bpp as u8, (self.n == 3) as u8, 1, 4]);
             for v in [0, 0, w, h, self.dpi, 0, 0] {
                 self.out.extend_from_slice(&v.to_be_bytes());
@@ -483,7 +568,58 @@ impl Raster {
         self.out.extend_from_slice(&b);
     }
 
+    /// Fine del foglio.
+    fn close(&mut self) {
+        self.flush();
+        if self.form == Form::Pcl {
+            self.out.extend_from_slice(b"\x1b*rB\x0c");
+        }
+    }
+
+    /// Una riga in bianco e nero: il grigio diventa punti fitti o radi, e le righe si comprimono.
+    fn black(&mut self, line: &[u8]) {
+        // Il foglio di PCL comincia 71 punti piu' a destra del bordo.
+        const LEFT: usize = 71;
+        let mut next = vec![0i32; self.w + 2];
+        let mut bits = vec![0u8; (self.w - LEFT).div_ceil(8)];
+        let mut carry = 0;
+        for x in 0..self.w {
+            let v = line[x] as i32 + (self.rest[x + 1] + carry) / 16;
+            let on = v < 128;
+            let e = v - if on { 0 } else { 255 };
+            carry = e * 7;
+            next[x] += e * 3;
+            next[x + 1] += e * 5;
+            next[x + 2] += e;
+            if on && x >= LEFT {
+                bits[(x - LEFT) / 8] |= 0x80 >> ((x - LEFT) % 8);
+            }
+        }
+        // Dove il foglio e' bianco non deve restare polvere.
+        self.rest = if line.iter().all(|&v| v == 255) { vec![0; self.w + 2] } else { next };
+        let n = bits.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+        let mut o = Vec::new();
+        let mut i = 0;
+        while i < n {
+            let run = bits[i..n].iter().take(128).take_while(|b| **b == bits[i]).count();
+            if run > 1 {
+                o.extend_from_slice(&[(257 - run) as u8, bits[i]]);
+                i += run;
+                continue;
+            }
+            let k = (1..128.min(n - i)).take_while(|k| i + k + 1 >= n || bits[i + k] != bits[i + k + 1]).count() + 1;
+            o.push((k - 1) as u8);
+            o.extend_from_slice(&bits[i..i + k]);
+            i += k;
+        }
+        self.out.extend_from_slice(format!("\x1b*b{}W", o.len()).as_bytes());
+        self.out.extend_from_slice(&o);
+    }
+
     fn put(&mut self, line: &[u8]) {
+        if self.form == Form::Pcl {
+            return self.black(line);
+        }
         if self.same > 0 && self.same < 256 && self.line == line {
             self.same += 1;
             return;
@@ -533,7 +669,7 @@ impl Raster {
     }
 }
 
-fn raster_image(d: &[u8], a: &Able, urf: bool) -> Result<Vec<u8>, String> {
+fn raster_image(d: &[u8], a: &Able, form: Form) -> Result<Vec<u8>, String> {
     let mut p = pic::decode(d).map_err(|e| err(e))?;
     if p.w > p.h {
         // Il foglio resta in piedi: si gira l'immagine.
@@ -543,7 +679,7 @@ fn raster_image(d: &[u8], a: &Able, urf: bool) -> Result<Vec<u8>, String> {
         }
         p = pic::Pic { w: p.h, h: p.w, px };
     }
-    let mut r = Raster::new(a, urf, true, 1);
+    let mut r = Raster::new(a, form, true, 1);
     r.page(1);
     let m = r.dpi as usize * 4 / 10;
     let (w, h) = fit(p.w, p.h, r.w - 2 * m, r.h - 2 * m);
@@ -566,18 +702,18 @@ fn raster_image(d: &[u8], a: &Able, urf: bool) -> Result<Vec<u8>, String> {
         r.put(&line);
     }
     r.blank(r.h - h - y0);
-    r.flush();
+    r.close();
     Ok(r.out)
 }
 
-fn raster_text(text: &str, a: &Able, urf: bool) -> Vec<u8> {
-    let mut r = Raster::new(a, urf, false, 1);
+fn raster_text(text: &str, a: &Able, form: Form) -> Vec<u8> {
+    let mut r = Raster::new(a, form, false, 1);
     // La lettera del Terminale (8x18) ingrandita: a 300 punti per pollice viene di 11 punti.
     let k = (r.dpi as usize / 100).max(1);
     let margin = r.dpi as usize * 7 / 10;
     let (cols, rows) = ((r.w - 2 * margin) / (8 * k), (r.h - 2 * margin) / (18 * k));
     let l = pages(text, cols, rows);
-    if urf {
+    if form == Form::Urf {
         r.out[8..12].copy_from_slice(&(l.len() as u32).to_be_bytes());
     }
     for page in &l {
@@ -610,7 +746,7 @@ fn raster_text(text: &str, a: &Able, urf: bool) -> Vec<u8> {
             }
         }
         r.blank(r.h - margin - page.len() * 18 * k);
-        r.flush();
+        r.close();
     }
     r.out
 }

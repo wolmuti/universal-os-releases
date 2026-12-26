@@ -143,7 +143,7 @@ scrivi(R + 'apex/apex-info-list.xml', '<?xml version="1.0" encoding="utf-8"?>\n<
     for n in sorted(os.listdir(R + 'apex')) if n.startswith('com.')) + '</apex-info-list>\n')
 
 # I nostri pezzi al posto di quelli per un telefono vero.
-for n, d in (('audio64', 'vendor/bin/hw/'), ('libnetd_updatable.so', 'apex/com.android.tethering/lib64/'), ('gralloc.osu.so', 'vendor/lib64/hw/'),
+for n, d in (('audio64', 'vendor/bin/hw/'), ('appunti64', 'vendor/bin/hw/'), ('libnetd_updatable.so', 'apex/com.android.tethering/lib64/'), ('gralloc.osu.so', 'vendor/lib64/hw/'),
              ('libasound.so', 'vendor/lib64/'), ('lmkd', 'system/bin/'), ('osu-registro', 'system/bin/'), ('osu-android.sh', 'system/bin/')):
     if os.path.lexists(R + d + n): os.remove(R + d + n)
     shutil.copy(QUI + n, R + d + n); os.chmod(R + d + n, 0o755)
@@ -156,7 +156,7 @@ togli('vendor/lib64/hw/hwcomposer.waydroid.so')
 
 # I servizi che non ci sono si tolgono dall'elenco, altrimenti Android li aspetta per sempre.
 p = R + 'vendor/etc/vintf/manifest.xml'
-scrivi(p, re.sub(r'\s*<hal.*?</hal>', lambda m: '' if re.search('camera.provider|media.omx|sensors|vendor.waydroid', m[0]) else m[0], leggi(p), flags=re.S))
+scrivi(p, re.sub(r'\s*<hal.*?</hal>', lambda m: '' if re.search('camera.provider|media.omx|sensors|vendor.waydroid(?!.clipboard)', m[0]) else m[0], leggi(p), flags=re.S))
 togli('vendor/etc/vintf/manifest/android.hardware.cas@1.2-service.xml')
 for f in glob.glob(R + 'vendor/etc/permissions/*'):
     if re.search(r'camera|sensor|location\.gps|wifi|sip|usb\.accessory|verified_boot', os.path.basename(f)): os.remove(f)

@@ -110,6 +110,14 @@ fn read_file() -> Option<String> {
     Some(String::from_utf8_lossy(&b).into_owned()).filter(|s| !s.is_empty())
 }
 
+/// Il file degli appunti; chi scrive lo trova vuoto.
+pub fn clip_file(write: bool) -> Result<alloc::sync::Arc<crate::fs::Node>, i32> {
+    if write || crate::fs::lookup(CLIP).is_none() {
+        crate::fs::put_file(CLIP, b"", 0o666);
+    }
+    crate::fs::lookup(CLIP).ok_or(crate::errno::ENOENT)
+}
+
 /// Il testo copiato, vuoto se non ce n'e'.
 pub fn clipboard() -> String {
     HUB.lock().text.clone()

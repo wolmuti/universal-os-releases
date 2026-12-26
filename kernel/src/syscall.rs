@@ -1347,6 +1347,9 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
             Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
+            // Le app passano dal servizio di Android, che controlla chi puo' leggere.
+            Kind::Dev(Dev::Appunti) if !crate::android::allowed() || proc().uid >= 10000 => return Err(EACCES),
+            Kind::Dev(Dev::Appunti) => Some(FileKind::Node(crate::ospite::clip_file(flags & 3 != 0)?)),
             Kind::Dev(Dev::Domanda) => Some(FileKind::Domanda(Bkl::new(None))),
             Kind::Fifo(q) => Some(if flags & 3 == 0 { FileKind::PipeR(q.clone()) } else { FileKind::PipeW(q.clone()) }),
             Kind::Sock(_) => return Err(ENXIO),

@@ -54,6 +54,11 @@ impl Url {
         Ok(Url { https, host: host.to_ascii_lowercase(), port, path: if path.is_empty() { String::from("/") } else { path } })
     }
 
+    /// Il nome da dire al server: per chi sta in fondo a un cavo USB e' sempre lo stesso.
+    fn name(&self) -> &str {
+        if self.host.starts_with("usb-") { "localhost" } else { &self.host }
+    }
+
     pub fn to_string(&self) -> String {
         let def = if self.https { 443 } else { 80 };
         let port = if self.port == def { String::new() } else { format!(":{}", self.port) };
@@ -132,6 +137,15 @@ impl Conn for TcpStream {
     }
     fn recv(&mut self, b: &mut [u8]) -> Result<usize, String> {
         self.read(b).map_err(String::from)
+    }
+}
+
+impl Conn for crate::usb::carta::Line {
+    fn send(&mut self, d: &[u8]) -> Result<(), String> {
+        crate::usb::carta::Line::send(self, d)
+    }
+    fn recv(&mut self, b: &mut [u8]) -> Result<usize, String> {
+        crate::usb::carta::Line::recv(self, b)
     }
 }
 
@@ -318,7 +332,7 @@ pub fn post(url: &str, kind: &str, body: &[u8]) -> Result<Response, String> {
     let u = Url::parse(url)?;
     let req = format!(
         "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: UniversalOS/{}\r\nContent-Type: {kind}\r\nAccept: {kind}\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        u.path, u.host, env!("CARGO_PKG_VERSION"), body.len()
+        u.path, u.name(), env!("CARGO_PKG_VERSION"), body.len()
     );
     send(&u, &[req.as_bytes(), body].concat(), &mut |_| {})
 }
@@ -326,12 +340,25 @@ pub fn post(url: &str, kind: &str, body: &[u8]) -> Result<Response, String> {
 fn fetch(u: &Url, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,text/plain,*/*\r\nAccept-Encoding: identity\r\nAccept-Language: it,en\r\nConnection: close\r\n\r\n",
-        u.path, u.host, USER_AGENT
+        u.path, u.name(), USER_AGENT
     );
     send(u, req.as_bytes(), progress)
 }
 
 fn send(u: &Url, req: &[u8], progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
+    // Stampanti e scanner attaccati al cavo USB: stesso linguaggio, altra strada.
+    if u.host.starts_with("usb-") {
+        let mut l = crate::usb::carta::Line::http(&u.host)?;
+        let mut r = parse_response(&loop {
+            let raw = exchange(&mut l, req, progress)?;
+            // "100 Continue" non e' ancora la risposta.
+            if !raw.starts_with(b"HTTP/1.1 100") {
+                break raw;
+            }
+        })?;
+        r.url = u.to_string();
+        return Ok(r);
+    }
     let ip = net::resolve(&u.host).map_err(String::from)?;
     let tcp = TcpStream::connect(ip, u.port).map_err(String::from)?;
     let raw = if u.https {

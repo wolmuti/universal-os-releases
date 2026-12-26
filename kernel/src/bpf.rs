@@ -55,6 +55,8 @@ const DEFS: [Def; 32] = [
 pub struct Map {
     id: usize,
     data: Bkl<BTreeMap<Vec<u8>, Vec<u8>>>,
+    /// Qualcuno la sta svuotando: "prima chiave, cancella" finche' non resta niente.
+    emptying: Bkl<bool>,
 }
 static MAPS: Bkl<BTreeMap<usize, Arc<Map>>> = Bkl::new(BTreeMap::new());
 
@@ -106,7 +108,7 @@ fn open(path: &str) -> Result<Arc<Map>, i32> {
         if DEFS[id].1 == ARRAY {
             t.extend((0..DEFS[id].4 as u32).map(|i| (i.to_le_bytes().to_vec(), alloc::vec![0; DEFS[id].3])));
         }
-        Arc::new(Map { id, data: Bkl::new(t) })
+        Arc::new(Map { id, data: Bkl::new(t), emptying: Bkl::new(false) })
     });
     Ok(m.clone())
 }
@@ -131,11 +133,13 @@ pub fn call(cmd: u32, a: u64, len: usize) -> Result<u64, i32> {
     let FileKind::Bpf(m) = &f.kind else { return Err(EINVAL) };
     let (_, ty, ks, vs, max) = DEFS[m.id];
     // Anche prima di scambiare le due tabelle: chi le scambia legge subito quella di prima.
-    let from_start = cmd != 4 || q(8) == 0;
-    if from_start && DEFS[m.id].0.contains("map_netd_") {
+    // Chi svuota una tabella non deve vederla riempirsi di nuovo, o non finisce piu'.
+    let first = cmd == 4 && q(8) == 0;
+    if (cmd < 3 || first) && !(first && *m.emptying.g()) && DEFS[m.id].0.contains("map_netd_") {
         count_traffic();
     }
     let t = m.data.g();
+    *m.emptying.g() = cmd == 3 || first && *m.emptying.g() && !t.is_empty();
     match cmd {
         1 => {
             let v = t.get(&read_vec(q(8), ks)?).ok_or(ENOENT)?;

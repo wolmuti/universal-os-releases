@@ -12,3 +12,5 @@ $A -shared -msse2 -Wl,-soname,libasound.so -o $O/libasound.so libasound_osu.c $B
 $A -pie -Wl,--dynamic-linker=/system/bin/linker64 -Wl,--allow-shlib-undefined -o $O/audio64 avvio.S audio64.c $L/libhidlbase.so $B/libc.so
 # Il servizio dei suoni e dei video nelle immagini c'e' solo a 32 bit.
 ${A/x86_64/i686} -shared -msse2 -Wl,-soname,gralloc.osu.so -o $O/gralloc.osu32.so gralloc_osu.c ${B/lib64/lib}/libc.so ${B/lib64/lib}/libdl.so ${L/lib64/lib}/liblog.so
+# Gli appunti in comune, in C++: parlano con il servizio delle immagini.
+${A/clang /clang++ } -fno-rtti -fno-exceptions -std=c++17 -pie -Wl,--dynamic-linker=/system/bin/linker64 -Wl,--allow-shlib-undefined -o $O/appunti64 avvio.S appunti_osu.cpp "$R/vendor/lib64/vendor.waydroid.clipboard@1.0.so" $L/libhidlbase.so $L/libutils.so $B/libc.so
