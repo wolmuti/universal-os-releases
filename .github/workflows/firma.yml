@@ -1,0 +1,64 @@
+# Firma un aggiornamento di Universal OS. Parte quando da-firmare/aggiornamento.txt arriva su main.
+# Il primo lavoro non vede i segreti; il secondo aspetta l'ok del revisore dell'ambiente "firma".
+# Niente azioni di altri autori: solo git, Python e openssl della macchina di GitHub.
+name: Firma aggiornamento
+run-name: Firma aggiornamento
+on:
+  push:
+    branches: [main]
+    paths: [da-firmare/aggiornamento.txt]
+permissions: {}
+concurrency: firma
+defaults:
+  run:
+    shell: bash
+jobs:
+  controlla:
+    if: github.repository == 'wolmuti/universal-os-releases' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      presente: ${{ steps.c.outputs.presente }}
+    steps:
+      - name: Controlla il file e la release
+        id: c
+        run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY.git" r
+          cd r
+          git checkout -q "$GITHUB_SHA"
+          if [ ! -f da-firmare/aggiornamento.txt ]; then echo "Niente da firmare."; exit 0; fi
+          python3 -I firma/firma.py controlla
+          echo presente=si >> "$GITHUB_OUTPUT"
+  firma:
+    needs: controlla
+    if: needs.controlla.outputs.presente == 'si' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: firma
+    permissions:
+      contents: write
+    steps:
+      - name: Prende i file
+        run: |
+          git clone -q "https://github.com/$GITHUB_REPOSITORY.git" r
+          cd r
+          git checkout -q "$GITHUB_SHA"
+      - name: Firma e verifica
+        working-directory: r
+        env:
+          CHIAVE_FIRMA: ${{ secrets.CHIAVE_FIRMA }}
+          PASSWORD_FIRMA: ${{ secrets.PASSWORD_FIRMA }}
+        run: python3 -I firma/firma.py firma
+      - name: Pubblica su main
+        working-directory: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A aggiornamento.txt aggiornamento.firma da-firmare
+          git commit -qm "Canale degli aggiornamenti: $(sed -n 's/^tag=v//p' aggiornamento.txt)"
+          # Se main e' cambiato nel frattempo il push fallisce e non si pubblica niente.
+          git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push -q origin HEAD:main
