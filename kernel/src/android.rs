@@ -361,6 +361,27 @@ impl Fuse {
 /// La cartella /data/media di Android.
 pub static MEDIA: Bkl<Weak<Node>> = Bkl::new(Weak::new());
 
+/// La cartella di Dati che si vede anche dentro Android, e il nome che ha nella sua memoria comune.
+/// Non sta fra i figli veri: chi cancella Android non deve portarsi via i documenti.
+pub const SHARE: &str = "/dati/Android";
+pub const COMMON: &str = "Universal OS";
+static SHARED: Bkl<Weak<Node>> = Bkl::new(Weak::new());
+pub fn common() -> Option<Arc<Node>> {
+    if proc().droid { SHARED.g().upgrade() } else { None }
+}
+/// La memoria comune del primo utente di Android.
+pub fn shelf() -> Option<Arc<Node>> {
+    MEDIA.g().upgrade()?.lookup("0")
+}
+/// `n`, per chi sta dentro Android, contiene la cartella in comune?
+pub fn shares(n: &Arc<Node>) -> bool {
+    proc().droid && shelf().is_some_and(|s| Arc::ptr_eq(&s, n))
+}
+fn share() {
+    let here = crate::vfs::with(|v| v.exists(SHARE) || v.mkdir(SHARE).is_ok());
+    *SHARED.g() = fs::lookup(SHARE).filter(|n| here && n.is_dir()).map(|n| Arc::downgrade(&n)).unwrap_or_default();
+}
+
 /// Le cartelle dove Android monta la memoria comune: portano tutte a /data/media.
 fn storage(root: Arc<Node>) {
     for d in ["mnt", "storage"] {
@@ -395,6 +416,7 @@ pub fn link_flags() -> u32 {
 pub fn prepare() {
     if let Some(r) = proc().root.clone() {
         storage(r);
+        share();
     }
     LINK.store(false, Ordering::Relaxed);
     if let (Some(c), Some(root)) = (cable(), proc().root.clone()) {

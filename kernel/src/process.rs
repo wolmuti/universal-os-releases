@@ -64,6 +64,8 @@ pub struct Thread {
     pub tls: [u64; 3],
     fpu: Box<Fpu>,
     pub sigmask: u64,
+    /// Segnali aspettati con sigwait: arrivano anche se il programma li ignora.
+    pub awaited: u64,
     pub saved_mask: Option<u64>,
     pub sig: SigState,
     pub altstack: (u64, u64, u32),
@@ -287,7 +289,7 @@ fn new_thread(name: &str, proc: Option<Arc<Process>>, stack: bool) -> Option<&'s
     n[..l].copy_from_slice(&b[..l]);
     v[slot] = Some(Box::new(Thread {
         tid, slot, proc, state: State::Blocked, name: n, kstack, krsp: 0, fs_base: 0, gs_base: 0, sel: [0; 4], tls: [0; 3],
-        fpu: Fpu::fresh(), sigmask: 0, saved_mask: None, sig: SigState::new(), altstack: (0, 0, 2), clear_tid: 0, robust: 0,
+        fpu: Fpu::fresh(), sigmask: 0, awaited: 0, saved_mask: None, sig: SigState::new(), altstack: (0, 0, 2), clear_tid: 0, robust: 0,
         seq: 0, deadline: NO_DEADLINE, timed_out: false, slice: SLICE, ticks: 0, cpu_ns: 0, switched_in: 0, syscalls: 0,
         killed: false, vfork_done: None, uaddr_futex: 0, seccomp: None,
     }));

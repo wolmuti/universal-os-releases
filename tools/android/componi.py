@@ -128,6 +128,7 @@ for a in ('system/build.prop', 'vendor/build.prop', 'vendor/odm/etc/build.prop',
     s = s.replace('zygote64_32', 'zygote64').replace('ro.debuggable=1', 'ro.debuggable=0').replace('persist.sys.usb.config=adb', 'persist.sys.usb.config=none')
     # Alla prima accensione i programmi di Android si preparano in fretta; il resto lo fa piano piano da solo.
     s = re.sub(r'(pm\.dexopt\.(?:first-boot|boot-after-ota))=.*', r'\1=extract', s)
+    s = re.sub(r'(ro\.product\.(?:\w+\.)?model)=.*', r'\1=Universal OS', s)
     if a == 'vendor/build.prop':
         s += '\n'.join(('', 'ro.hardware=osu', 'ro.boot.hardware=osu', 'ro.hardware.gralloc=osu', 'ro.hardware.egl=angle', 'ro.hardware.vulkan=pastel',
                         'debug.stagefright.ccodec=4', 'ro.sf.lcd_density=160', 'dalvik.vm.extra-opts=-XjdwpProvider:none', 'dalvik.vm.usejit=true',

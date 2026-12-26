@@ -11,6 +11,8 @@ case $1 in
     # Quello che resta dell'accensione di prima fa cadere init.
     rm -rf /dev/__properties__ /dev/socket
     mkdir -p /dev/socket /data/property
+    # Lingua e ora giuste gia' alla prima accensione.
+    printf 'ro.product.locale=%s\npersist.sys.timezone=%s\n' "$2" "${3:-GMT}" > /vendor/default.prop
     # Il registro si tiene solo per le prove (se c'e' il file /.registro).
     f=/dev/null; [ -e /.registro ] && f=/data/registro.txt
     osu-registro >$f 2>/dev/null </dev/null &
@@ -31,7 +33,15 @@ case $1 in
     # Il volume si regola da Universal OS: quello di Android sta al massimo.
     cmd media_session volume --stream 3 --set 15 >/dev/null 2>&1
     input keyevent 82
-    mkdir -p $E; : > /dev/osu-android-pronto ;;
+    mkdir -p $E; : > /dev/osu-android-pronto
+    # Foto, musica e video messi nella cartella in comune compaiono da soli nelle app, quando la copia e' finita.
+    visti=$(ls -lR /dati/Android 2>/dev/null | cksum); prima=$visti
+    while sleep 5 && kill -0 $i 2>/dev/null; do
+      ora=$(ls -lR /dati/Android 2>/dev/null | cksum)
+      [ "$ora" = "$prima" ] && [ "$ora" != "$visti" ] && { visti=$ora
+        content call --uri content://media/ --method scan_volume --arg external_primary >/dev/null 2>&1; }
+      prima=$ora
+    done ;;
   app)
     n=0; until [ -e /dev/osu-android-pronto ] || [ $n -gt 900 ]; do sleep 1; n=$((n+1)); done
     p=$(cat "$E/$3" 2>/dev/null)

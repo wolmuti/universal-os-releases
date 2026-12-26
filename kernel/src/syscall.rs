@@ -772,9 +772,10 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
                 let t = current();
                 let old = t.sigmask;
                 t.sigmask &= !set;
+                t.awaited = old & set;
                 begin_wait();
                 let r = block(dl);
-                t.sigmask = old;
+                (t.sigmask, t.awaited) = (old, 0);
                 match r {
                     Wake::Timeout => return Err(EAGAIN),
                     Wake::Signal if (t.sig.set | proc().sig.set) & set == 0 => return Err(EINTR),
@@ -1760,6 +1761,9 @@ fn getdents(fd: i32, a: u64, len: usize, new: bool) -> R {
         None => {
             let mut l: Vec<(String, u64, u32)> = alloc::vec![(".".into(), n.ino, S_IFDIR), ("..".into(), n.ino, S_IFDIR)];
             l.extend(n.names());
+            if let Some(c) = crate::android::shares(n).then(crate::android::common).flatten() {
+                l.push((crate::android::COMMON.into(), c.ino, S_IFDIR));
+            }
             let l = Arc::new(l);
             *f.elenco.g() = Some(l.clone());
             l
@@ -1908,6 +1912,10 @@ fn readlink(fd: i32, pa: u64, out: u64, len: usize) -> R {
 
 fn chmod(n: &Arc<Node>, mode: u32) -> R {
     let i = n.i.g();
+    // Nella cartella in comune con Android i file restano dell'utente di Universal OS.
+    if proc().droid && i.host {
+        return Ok(0);
+    }
     if proc().uid != 0 && i.uid != proc().uid {
         return Err(EPERM);
     }
@@ -1921,6 +1929,9 @@ fn chmod(n: &Arc<Node>, mode: u32) -> R {
 fn chown(n: &Arc<Node>, u: u32, g: u32) -> R {
     let i = n.i.g();
     let me = proc();
+    if me.droid && i.host {
+        return Ok(0);
+    }
     if me.uid != 0 && (u != u32::MAX && u != i.uid || g != u32::MAX && g != i.gid && !(me.droid && me.uid == i.uid && (g == me.gid || me.groups.contains(&g)))) {
         return Err(EPERM);
     }

@@ -132,7 +132,7 @@ pub fn send_thread(t: &mut Thread, si: SigInfo) {
     if si.signo == SIGKILL {
         return process::begin_exit(&p, SIGKILL);
     }
-    if ignored(si.signo, &a) && t.sigmask & (1 << (si.signo - 1)) == 0 {
+    if ignored(si.signo, &a) && (t.sigmask | t.awaited) & (1 << (si.signo - 1)) == 0 {
         return;
     }
     t.sig.add(si);
@@ -151,7 +151,7 @@ pub fn send_process(p: &Arc<Process>, si: SigInfo) {
     }
     let bit = 1u64 << (si.signo - 1);
     let threads: alloc::vec::Vec<usize> = pp.threads.clone();
-    let blocked_everywhere = threads.iter().all(|&s| process::thread(s).map(|t| t.sigmask & bit != 0).unwrap_or(true));
+    let blocked_everywhere = threads.iter().all(|&s| process::thread(s).map(|t| (t.sigmask | t.awaited) & bit != 0).unwrap_or(true));
     if ignored(si.signo, &pp.actions.g()[si.signo as usize]) && !blocked_everywhere {
         return;
     }

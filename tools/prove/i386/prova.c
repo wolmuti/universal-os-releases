@@ -27,6 +27,8 @@ static void h2(int s,siginfo_t*i,void*u){ucontext_t*c=u;segn=s;info_ok=i->si_pid
 static void h3(int s,siginfo_t*i,void*u){ucontext_t*c=u;info_ok=(long)i->si_addr==0x10;c->uc_mcontext.gregs[REG_EIP]+=2;segn=s;}
 static pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cv=PTHREAD_COND_INITIALIZER; static int conta;
 static void*th(void*a){mio=(int)(long)a;for(int i=0;i<2000;i++){pthread_mutex_lock(&m);conta++;pthread_mutex_unlock(&m);}usleep(1000);void*r=(void*)(long)(mio==(int)(long)a);pthread_mutex_lock(&m);pthread_cond_broadcast(&cv);pthread_mutex_unlock(&m);return r;}
+static volatile int arrivato;
+static void*aspetta(void*q){int n=0;sigwait(q,&n);arrivato=n;return 0;}
 int main(int c,char**v){
  if(c>1){printf("figlio %s %s\n",v[1],getenv("PROVA")?:"-");return 5;}
  V("misura",sizeof(void*)==4);
@@ -52,4 +54,5 @@ int main(int c,char**v){
  fflush(stdout);setenv("PROVA","si",1);pid_t g=fork();if(!g){execl("/proc/self/exe","t","a",NULL);_exit(9);}int w;waitpid(g,&w,0);V("fork ed exec",WIFEXITED(w)&&WEXITSTATUS(w)==5);
  FILE*pp=popen("echo da bash","r");V("popen a 64 bit",fgets(b,64,pp)&&!strcmp(b,"da bash\n"));pclose(pp);
  void*gr=malloc(300<<20);V("300 MB",gr&&memset(gr,1,1<<20));
+ {sigset_t q;sigemptyset(&q);sigaddset(&q,SIGQUIT);signal(SIGQUIT,SIG_IGN);pthread_sigmask(SIG_BLOCK,&q,0);pthread_t t;pthread_create(&t,0,aspetta,&q);usleep(200000);pthread_kill(t,SIGQUIT);usleep(300000);V("sigwait di un segnale ignorato",arrivato==SIGQUIT);}
  printf("prove fallite: %d\n",male);return male;}

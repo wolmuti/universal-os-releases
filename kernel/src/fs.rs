@@ -670,13 +670,14 @@ impl Node {
     /// Sta nella memoria comune di Android (foto, documenti)? La usano tutte le sue app.
     fn in_media(&self) -> bool {
         let Some(top) = crate::android::MEDIA.g().upgrade().filter(|_| crate::process::proc().droid) else { return false };
-        if core::ptr::eq(self, &*top) {
+        let common = crate::android::common();
+        if core::ptr::eq(self, &*top) || common.as_ref().is_some_and(|c| core::ptr::eq(self, &**c)) {
             return true;
         }
         let mut p = self.i.g().parent.upgrade();
         for _ in 0..64 {
             let Some(x) = p else { return false };
-            if Arc::ptr_eq(&x, &top) {
+            if Arc::ptr_eq(&x, &top) || common.as_ref().is_some_and(|c| Arc::ptr_eq(&x, c)) {
                 return true;
             }
             p = x.i.g().parent.upgrade();
@@ -696,6 +697,10 @@ impl Node {
         let i = n.i.g();
         (i.uid, i.gid) = (uid, gid);
         i.host = me.host;
+        if me.host && crate::process::proc().droid {
+            (i.uid, i.gid) = (me.uid, me.gid);
+            i.mode |= if n.is_dir() { 0o755 } else { 0o644 };
+        }
         self.attach(name, n.clone());
         if me.host {
             let p = n.path();
@@ -910,6 +915,10 @@ pub struct Walk {
 
 /// Cartelle in comune fra il sistema e chi ha una radice sua (le app Android).
 const SHARED: [&str; 7] = ["proc", "dev", "sys", "tmp", "run", "home", "dati"];
+/// Android completo vede i documenti solo dalla sua cartella in comune (android::common).
+fn shared(name: &str) -> bool {
+    SHARED[..if crate::process::proc().droid { 3 } else { 7 }].contains(&name)
+}
 /// Anche utenti, nomi di rete e ora sono quelli del sistema.
 const SHARED_ETC: [&str; 5] = ["passwd", "group", "hosts", "resolv.conf", "localtime"];
 
@@ -923,8 +932,13 @@ pub fn seen(path: &str) -> String {
     let Some(r) = crate::process::own_root().map(|r| r.path()) else { return path.into() };
     match path.strip_prefix(&r) {
         Some("") => "/".into(),
+        // Le app Android trovano la memoria comune dove la vedono sui telefoni.
+        Some(p) if crate::process::proc().droid && p.starts_with("/data/media/") => p.replacen("/data/media", "/storage/emulated", 1),
         Some(p) if p.starts_with('/') => p.into(),
-        _ => path.into(),
+        _ => match path.strip_prefix(crate::android::SHARE) {
+            Some(p) if crate::process::proc().droid && (p.is_empty() || p.starts_with('/')) => format!("/storage/emulated/0/{}{p}", crate::android::COMMON),
+            _ => path.into(),
+        },
     }
 }
 
@@ -947,7 +961,9 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
             return Err(ENOTDIR);
         }
         let mut next = match own {
-            Some(o) if Arc::ptr_eq(&cur, o) && SHARED.contains(part) => root().lookup(part),
+            Some(o) if Arc::ptr_eq(&cur, o) && shared(part) => root().lookup(part),
+            Some(_) if *part == crate::android::COMMON && crate::android::shares(&cur) => crate::android::common(),
+            Some(_) if *part == ".." && crate::android::common().is_some_and(|c| Arc::ptr_eq(&c, &cur)) => crate::android::shelf(),
             Some(o) if SHARED_ETC.contains(part) && o.lookup("etc").is_some_and(|e| Arc::ptr_eq(&e, &cur)) => root().lookup("etc").and_then(|e| e.lookup(part)),
             // Non si sale sopra la propria radice, nemmeno passando da una cartella in comune.
             Some(o) if *part == ".." && (Arc::ptr_eq(&cur, o) || cur.lookup("..").is_some_and(|n| Arc::ptr_eq(&n, &root()))) => Some(o.clone()),
