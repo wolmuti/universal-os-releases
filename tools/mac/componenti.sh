@@ -6,6 +6,7 @@ set -e
 R=$1; QUI=$(cd "$(dirname "$0")" && pwd)
 mkdir -p $R/opt/mac $R/System/Library/CoreServices
 tar c -C /opt/mac --exclude=./include --exclude=./share --exclude=./lib/pkgconfig --exclude='./lib/GNUstep/Tools' --exclude='*.h' . | tar x -C $R/opt/mac
+rm -rf $R/opt/mac/lib/GNUstep/Bundles/libgnustep-back-*   # lo disegna il modulo cairo
 rm -rf $R/opt/mac/bin; mkdir $R/opt/mac/bin
 for b in gdnc gpbs make_services gopen; do [ ! -f /opt/mac/bin/$b ] || cp /opt/mac/bin/$b $R/opt/mac/bin/; done
 gcc -std=gnu11 -D_GNU_SOURCE -O2 -fPIC -shared -w -Werror=implicit-function-declaration -fexceptions -fobjc-exceptions -fno-strict-aliasing -DGNUSTEP -D_REENTRANT \
