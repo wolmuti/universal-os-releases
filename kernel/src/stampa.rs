@@ -483,6 +483,21 @@ fn pdf_image(d: &[u8]) -> Result<Vec<u8>, String> {
     Ok(o.end())
 }
 
+/// Fogli scansionati (JPEG con larghezza e altezza in punti) in un PDF solo, a grandezza naturale.
+pub fn pdf_sheets(l: &[(Vec<u8>, usize, usize)], dpi: usize) -> Vec<u8> {
+    let mut o = Pdf::new();
+    o.object("<< /Type /Catalog /Pages 2 0 R >>");
+    let kids: String = (0..l.len()).map(|i| format!("{} 0 R ", 3 + i * 3)).collect();
+    o.object(&format!("<< /Type /Pages /Count {} /Kids [ {kids}] >>", l.len()));
+    for (i, (d, w, h)) in l.iter().enumerate() {
+        let (n, pw, ph) = (3 + i * 3, w * 72 / dpi, h * 72 / dpi);
+        o.object(&format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /XObject << /I {} 0 R >> >> /Contents {} 0 R >>", n + 2, n + 1));
+        o.stream("", format!("q {pw} 0 0 {ph} 0 0 cm /I Do Q").as_bytes());
+        o.stream(&format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /BitsPerComponent 8 /ColorSpace /{} /Filter /DCTDecode", if jpeg_parts(d) == Some(1) { "DeviceGray" } else { "DeviceRGB" }), d);
+    }
+    o.end()
+}
+
 fn fit(w: usize, h: usize, pw: usize, ph: usize) -> (usize, usize) {
     if w * ph > h * pw { (pw, (h * pw / w).max(1)) } else { ((w * ph / h).max(1), ph) }
 }

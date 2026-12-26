@@ -34,6 +34,9 @@ pub enum Job {
     FindPrinters,
     /// E' stata attaccata una stampante (o uno scanner) USB.
     UsbPrinter(alloc::sync::Arc<crate::usb::carta::Paper>),
+    /// true: anche nella rete.
+    FindScanners(bool),
+    Scan(crate::scansione::Wish),
     /// Un lavoro dell'Utilita' disco.
     Disk(usize, crate::dischi::Op),
 }
@@ -128,6 +131,18 @@ fn run(j: Job) {
         }
         Job::Print(w) => gui::printed(crate::stampa::print(w)),
         Job::AddPrinter(h) => done(crate::stampa::add(&h).map(|n| tf!("Aggiunta: {n}", "Added: {n}")).map_err(|e| err(&e))),
+        Job::FindScanners(wide) => gui::scanners_found(crate::scansione::find(wide), wide),
+        Job::Scan(w) => {
+            let mut last = (0, 0);
+            let r = crate::scansione::scan(w.clone(), &mut |n, b| {
+                let now = interrupts::uptime_ms();
+                if n != last.0 || now > last.1 + 200 {
+                    last = (n, now);
+                    gui::scan_step(n, b);
+                }
+            });
+            gui::scanned(r, w);
+        }
         Job::FindPrinters => done(crate::stampa::search().map_err(|e| err(&e))),
         Job::UsbPrinter(p) => {
             // Dopo l'accensione le stampanti ci mettono un po' a rispondere.

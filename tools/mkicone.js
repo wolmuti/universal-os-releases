@@ -33,6 +33,9 @@ const icone = [
   'M7 11h10v9H7zM9 11V7.500a3 3 0 0 1 6 0V11', // Lucchetto
   'M5 8h14l-1 12H6zM9 10V7a3 3 0 0 1 6 0v3', // Borsa dello Store
   'M8.5 11l7-4M8.5 13l7 4M6 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM18 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM18 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z', // Condivisioni
+  'M4 14h16v6H4zM5 13.500L18 4.500M8 17h.01M12 17h4', // Scanner
+  'M3 8h15v8H3zM21 11v2', // Batteria
+  'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', // Luminosita'
 ];
 (async () => {
   const b = await chromium.launch();

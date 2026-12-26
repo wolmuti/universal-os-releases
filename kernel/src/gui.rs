@@ -15,6 +15,7 @@ mod installa;
 mod periferiche;
 mod personalizza;
 mod progresso;
+mod scanner;
 mod scrivania;
 mod tasto;
 mod tendine;
@@ -110,6 +111,8 @@ pub enum Kind {
     Notes,
     /// Avanzamento delle installazioni.
     Install,
+    /// Scansione di fogli.
+    Scan,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -183,6 +186,7 @@ enum Action {
     FilePrint,
     FileShare,
     Calc(usize),
+    Scan(scanner::Sa),
     Cal(agenda::Ca),
     Note(blocco::No),
     SetWallpaper,
@@ -469,6 +473,7 @@ pub struct Gui {
     /// Dove comincia l'orologio: un clic apre il calendario.
     clock_at: i32,
     calc: calcola::State,
+    scan: scanner::State,
     agenda: agenda::State,
     note: blocco::State,
     browser: BrowserState,
@@ -570,6 +575,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Disks, (wi - dischi::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 30, dischi::SIZE.0.min(wi - 20), avail_h.min(dischi::SIZE.1), false),
         mk(Kind::Devices, (wi - periferiche::SIZE.0.min(wi - 20)) / 2 - bar_x + 20, TOPBAR + 34, periferiche::SIZE.0.min(wi - 20), avail_h.min(periferiche::SIZE.1), false),
         mk(Kind::Install, (wi - progresso::SIZE.0) / 2 - bar_x, TOPBAR + 110, progresso::SIZE.0, progresso::SIZE.1, false),
+        mk(Kind::Scan, (wi - scanner::SIZE.0) / 2 - bar_x, TOPBAR + 44, scanner::SIZE.0, scanner::SIZE.1, false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -624,6 +630,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         lang_at: i32::MIN / 2,
         clock_at: i32::MAX,
         calc: calcola::State::new(),
+        scan: scanner::State::new(),
         agenda: agenda::State::load(),
         note: blocco::State::new(),
         browser: BrowserState {
@@ -1222,6 +1229,7 @@ impl Gui {
             Kind::Disks => self.disks_open(),
             Kind::Devices => self.devices_open(),
             Kind::Feedback => self.feedback_open(),
+            Kind::Scan => self.scan_opened(),
             _ => {}
         }
         if k == Kind::Calendar && !self.windows[i].visible {
@@ -2078,6 +2086,7 @@ impl Gui {
                 }
             }
             Action::Calc(i) => self.calc_button(i),
+            Action::Scan(a) => self.scan_act(a),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
@@ -2708,6 +2717,7 @@ impl Gui {
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
+                Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
@@ -3009,7 +3019,11 @@ impl Gui {
 
 /// Apre un file o una cartella come con un doppio clic in Esplora.
 pub fn open_path(path: &str) {
-    change(|g| {
+    change(|g| g.open_at(path));
+}
+impl Gui {
+    fn open_at(&mut self, path: &str) {
+        let g = self;
         let folder = vfs::with(|v| v.list(path).is_ok());
         g.go_to(if folder { path } else { &path[..path.rfind('/').unwrap_or(0).max(1)] });
         let name = path.rsplit('/').next().unwrap_or("");
@@ -3022,7 +3036,7 @@ pub fn open_path(path: &str) {
             }
             None => g.show(Kind::Files),
         }
-    });
+    }
 }
 
 /// Un byte dalla tastiera: true se lo riceve un'applicazione o e' una scorciatoia del desktop.
@@ -3229,6 +3243,11 @@ pub fn poll() {
             g.damage((x - 8, y - 8, x + ORB + 8, y + ORB + 8));
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
+        }
+        if g.scan_busy() && now > g.inst_seen + 90 {
+            g.inst_seen = now;
+            g.stale(Kind::Scan);
+            g.damage_window(Kind::Scan);
         }
         if TERM.swap(false, Ordering::AcqRel) {
             g.damage_window(Kind::Terminal);
@@ -3650,6 +3669,7 @@ pub fn printed(r: Result<String, String>) {
 }
 
 pub use progresso::told;
+pub use scanner::{scan_step, scanned, scanners_found};
 
 pub fn open_note(path: &str) {
     change(|g| g.note_open(path));

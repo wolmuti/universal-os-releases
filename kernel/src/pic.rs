@@ -60,6 +60,13 @@ fn png(d: &[u8]) -> Result<Pic, &'static str> {
     pack(w, h, n, &raw)
 }
 
+/// Larghezza e altezza di un JPEG, senza aprirlo tutto.
+pub fn size(d: &[u8]) -> Option<(usize, usize)> {
+    let mut p = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options());
+    p.decode_headers().ok()?;
+    p.dimensions().map(|(w, h)| (w as usize, h as usize)).filter(|p| p.0 > 0 && p.1 > 0)
+}
+
 fn jpeg(d: &[u8]) -> Result<Pic, &'static str> {
     let mut p = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options());
     let raw = p.decode().map_err(|_| "JPEG non valido")?;

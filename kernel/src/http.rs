@@ -337,6 +337,18 @@ pub fn post(url: &str, kind: &str, body: &[u8]) -> Result<Response, String> {
     send(&u, &[req.as_bytes(), body].concat(), &mut |_| {})
 }
 
+/// Come `get`, per chi ci mette molto a rispondere: uno scanner prima passa tutto il foglio.
+pub fn slow(url: &str, method: &str, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
+    let u = Url::parse(url)?;
+    let req = format!("{method} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: UniversalOS/{}\r\nAccept: */*\r\nConnection: close\r\n\r\n", u.path, u.name(), env!("CARGO_PKG_VERSION"));
+    if u.host.starts_with("usb-") {
+        return send(&u, req.as_bytes(), progress);
+    }
+    let mut tcp = TcpStream::connect(net::resolve(&u.host).map_err(String::from)?, u.port).map_err(String::from)?;
+    tcp.timeout_ms = 120_000;
+    parse_response(&exchange(&mut tcp, req.as_bytes(), progress)?)
+}
+
 fn fetch(u: &Url, progress: &mut dyn FnMut(usize)) -> Result<Response, String> {
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {}\r\nAccept: text/html,text/plain,*/*\r\nAccept-Encoding: identity\r\nAccept-Language: it,en\r\nConnection: close\r\n\r\n",

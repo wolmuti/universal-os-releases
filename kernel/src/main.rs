@@ -40,6 +40,7 @@ mod ponte;
 mod finestre;
 mod ntfs;
 mod nvme;
+mod scansione;
 mod schede;
 mod scsi;
 mod seccomp;
