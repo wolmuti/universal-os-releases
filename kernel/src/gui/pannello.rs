@@ -83,6 +83,7 @@ const SECTIONS: [((&str, &str), Icon); 15] = [
     (("Condivisioni", "Sharing"), Icon::Share),
     (("Informazioni", "About"), Icon::Book),
 ];
+pub const SCREEN: usize = 0;
 pub const USERS: usize = 1;
 pub const PROGRAMS: usize = 2;
 const PERMITS: usize = 3;

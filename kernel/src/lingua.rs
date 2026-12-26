@@ -58,6 +58,9 @@ pub fn err(e: &str) -> String {
 }
 
 const ERRORS: &[(&str, &str)] = &[
+    ("c'e' gia' un archivio in preparazione", "an archive is already being made"),
+    ("troppo grande per l'archivio: comprimi meno file per volta", "too large for the archive: compress fewer files at a time"),
+    ("errore nella compressione", "compression error"),
     ("disco pieno", "disk full"),
     ("tabella FAT rovinata", "damaged FAT table"),
     ("cartella rovinata", "damaged folder"),

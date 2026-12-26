@@ -8,7 +8,8 @@ u16 numero di segni, u16 numero di coppie, poi i segni ordinati (u16 codice, i8 
 u8 larghezza, u8 altezza, u16 avanzamento in 1/64 di pixel, u32 posizione dei punti) e le coppie di
 lettere da avvicinare o allontanare (u16, u16, i8 in 1/64 di pixel); in fondo i punti, un byte per pixel.
 Ogni segno e' disegnato quattro volte, spostato di un quarto di pixel: cosi' le distanze restano giuste.
-Il carattere a larghezza fissa sta sempre sul pixel e ha un disegno solo.
+Inter (peso 350) si disegna con le sue curve, senza adattarle ai pixel: adattate, le lettere sembrano rigide.
+Il carattere a larghezza fissa e' adattato, sta sempre sul pixel e ha un disegno solo.
 Servono freetype-py e uharfbuzz.
 """
 import freetype as ft, json, os, struct, sys
@@ -24,9 +25,9 @@ BOXES = list(range(0x2500, 0x25A0)) + [0x25A0, 0x25B2, 0x25B6, 0x25BC, 0x25C0, 0
 PAIRED = [ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÈÉÌÒÙàèéìòù0123456789.,:;'\"’“”-/()"]
 
 
-def draw(face, c, shift):
+def draw(face, c, shift, hint):
     """Il segno spostato di `shift` sessantaquattresimi: {(x, y): copertura}, con y verso il basso."""
-    face.load_char(chr(c), ft.FT_LOAD_NO_BITMAP | ft.FT_LOAD_TARGET_LIGHT)
+    face.load_char(chr(c), ft.FT_LOAD_NO_BITMAP | (ft.FT_LOAD_TARGET_LIGHT if hint else ft.FT_LOAD_NO_HINTING))
     ft.FT_Outline_Translate(ft.byref(face.glyph.outline._FT_Outline), shift, 0)
     ft.FT_Render_Glyph(face.glyph._FT_GlyphSlot, ft.FT_RENDER_MODE_NORMAL)
     b, g = face.glyph.bitmap, face.glyph
@@ -62,7 +63,7 @@ for name, size, line, base, extra in FONTS:
     for c in [ord(x) for x in "0123456789: "] if size >= 40 else CHARS + BOXES if mono else CHARS:
         if not face.get_char_index(c):
             continue
-        steps = [draw(face, c, s) for s in ((0,) if mono else (0, 16, 32, 48))]
+        steps = [draw(face, c, s, mono) for s in ((0,) if mono else (0, 16, 32, 48))]
         adv = 512 if mono else round(face.glyph.linearHoriAdvance / 1024) + extra
         on = [p for d in steps for p, v in d.items() if v]
         l, t, w, h = 0, 0, 0, 0

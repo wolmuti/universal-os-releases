@@ -2,6 +2,8 @@
 
 use core::fmt::{self, Write};
 use crate::gfx::{FONT_H, FONT_W, mono_dots};
+use alloc::string::String;
+use alloc::vec::Vec;
 use spin::Mutex;
 
 const LINE_H: usize = FONT_H + 2;
@@ -28,6 +30,10 @@ pub struct Console {
     col: usize,
     row: usize,
     fg: Color,
+    /// I caratteri sullo schermo, riga per riga: solo per la finestra del Terminale.
+    text: Vec<char>,
+    /// Testo scelto con il mouse: prima e ultima casella, contate dall'inizio.
+    sel: Option<(usize, usize)>,
 }
 
 unsafe impl Send for Console {}
@@ -46,6 +52,8 @@ impl Console {
             col: 0,
             row: 0,
             fg: FG,
+            text: Vec::new(),
+            sel: None,
         };
         c.clear();
         c
@@ -53,7 +61,8 @@ impl Console {
 
     /// Console che disegna in un buffer in memoria (pixel 0x00RRGGBB), per esempio una finestra.
     pub fn with_buffer(base: *mut u8, width: usize, height: usize, pitch: usize) -> Self {
-        let mut c = Console { base, width, height, pitch, bpp: 4, shifts: (16, 8, 0), col: 0, row: 0, fg: FG };
+        let mut c = Console { base, width, height, pitch, bpp: 4, shifts: (16, 8, 0), col: 0, row: 0, fg: FG, text: Vec::new(), sel: None };
+        c.text = alloc::vec![' '; c.cols() * c.rows()];
         c.clear();
         c
     }
@@ -108,6 +117,53 @@ impl Console {
         self.fill_rect(0, 0, w, h, BG);
         self.col = 0;
         self.row = 0;
+        self.text.fill(' ');
+        self.sel = None;
+    }
+
+    /// Il mouse sceglie il testo: `start` al primo punto, poi l'altro capo.
+    pub fn select(&mut self, x: i32, y: i32, start: bool) {
+        if self.text.is_empty() {
+            return;
+        }
+        let row = ((y - MARGIN as i32).max(0) as usize / LINE_H).min(self.rows() - 1);
+        let col = ((x - MARGIN as i32).max(0) as usize / FONT_W).min(self.cols() - 1);
+        let at = row * self.cols() + col;
+        self.sel = Some((if start { at } else { self.sel.map(|s| s.0).unwrap_or(at) }, at));
+    }
+
+    pub fn select_all(&mut self) {
+        let end = self.row * self.cols() + self.col;
+        self.sel = Some((0, end.min(self.text.len().saturating_sub(1))));
+    }
+
+    pub fn unselect(&mut self) {
+        self.sel = None;
+    }
+
+    /// I rettangoli da evidenziare. Un clic senza trascinare non sceglie niente.
+    pub fn selected(&self, mut f: impl FnMut(i32, i32, i32, i32)) {
+        let Some((a, b)) = self.sel.filter(|s| s.0 != s.1).map(|s| (s.0.min(s.1), s.0.max(s.1))) else { return };
+        let n = self.cols();
+        for r in a / n..=b / n {
+            let (from, to) = (if r == a / n { a % n } else { 0 }, if r == b / n { b % n } else { n - 1 });
+            f((MARGIN + from * FONT_W) as i32, (MARGIN + r * LINE_H) as i32, ((to - from + 1) * FONT_W) as i32, LINE_H as i32);
+        }
+    }
+
+    pub fn chosen_text(&self) -> String {
+        let mut s = String::new();
+        let Some((a, b)) = self.sel.filter(|s| s.0 != s.1).map(|s| (s.0.min(s.1), s.0.max(s.1))) else { return s };
+        let n = self.cols();
+        for r in a / n..=b / n {
+            let line: String = self.text[a.max(r * n)..=b.min(r * n + n - 1)].iter().collect();
+            s.push_str(line.trim_end());
+            // Una riga piena continua in quella dopo.
+            if r < b / n && self.text[r * n + n - 1] == ' ' {
+                s.push('\n');
+            }
+        }
+        String::from(s.trim_end())
     }
 
     pub fn set_color(&mut self, c: Color) {
@@ -123,6 +179,10 @@ impl Console {
         let x0 = MARGIN + col * FONT_W;
         let y0 = MARGIN + row * LINE_H;
         self.fill_rect(x0, y0, FONT_W, LINE_H, BG);
+        let k = row * self.cols() + col;
+        if let Some(t) = self.text.get_mut(k) {
+            *t = ch;
+        }
         let fg = self.fg;
         mono_dots(ch, |dx, dy, v| self.put(x0 + dx, y0 + dy, Self::blend(BG, fg, v)));
     }
@@ -142,6 +202,14 @@ impl Console {
         let used = self.rows() * line_bytes;
         unsafe {
             core::ptr::copy(self.base.add(top + line_bytes), self.base.add(top), used - line_bytes);
+        }
+        let n = self.cols();
+        if self.text.len() > n {
+            self.text.copy_within(n.., 0);
+            let l = self.text.len();
+            self.text[l - n..].fill(' ');
+            // Quello che esce in alto non si puo' piu' copiare.
+            self.sel = self.sel.and_then(|s| Some((s.0.checked_sub(n)?, s.1.checked_sub(n)?)));
         }
         let y = MARGIN + (self.rows() - 1) * LINE_H;
         let w = self.width;

@@ -44,8 +44,16 @@ static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Ctrl+V: la prima riga degli appunti, come se fosse scritta a mano. Mai l'Invio: chi incolla
 /// un comando deve poterlo leggere prima di eseguirlo.
+/// Incolla chiesto dal menu del tasto destro.
+pub static PASTE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 fn paste() {
     let text = crate::ospite::clipboard();
+    if crate::gui::in_terminal() && text.trim_end().contains('\n') {
+        // Piu' comandi: partono uno dopo l'altro, l'ultimo aspetta Invio.
+        TYPED.lock().extend(text.trim_end().chars().filter(|c| *c == '\n' || !c.is_control()).take(8000));
+        return;
+    }
     for c in text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).take(1000) {
         if !crate::gui::on_key(&DecodedKey::Unicode(c)) {
             TYPED.lock().push_back(c);
@@ -57,13 +65,20 @@ fn paste() {
 /// della shell restano in coda. Si puo' chiamare anche mentre si aspetta la rete.
 pub fn pump_keys() -> bool {
     let mut got = false;
+    if PASTE.swap(false, Relaxed) {
+        paste();
+        got = true;
+    }
     while let Some(sc) = interrupts::pop_scancode() {
         got = true;
         let taken = crate::gui::on_scancode(sc);
         match sc {
             0x1D | 0x9D => CTRL.store(sc == 0x1D, Relaxed),
             0x2E if CTRL.load(Relaxed) && !taken && !crate::gui::wants_ctrl() => {
-                STOP.store(true, Relaxed);
+                // Con del testo scelto nel Terminale Ctrl+C lo copia; senza, ferma il comando.
+                if !crate::gui::term_copy() {
+                    STOP.store(true, Relaxed);
+                }
                 continue;
             }
             0x2F if CTRL.load(Relaxed) && !taken && !crate::gui::wants_ctrl() => {
@@ -235,6 +250,7 @@ pub fn pulse() {
     crate::condividi::tick();
     crate::ospite::tick();
     copy_tick();
+    crate::zip::tick();
     crate::backup::tick();
     crate::intera::tick();
     if let Some((root, list, seen, done)) = crate::cerca::tick() {

@@ -89,6 +89,7 @@ mod utenti;
 mod vbox;
 mod vfs;
 mod vmware;
+mod zip;
 mod aggiorna;
 #[macro_use]
 mod lingua;

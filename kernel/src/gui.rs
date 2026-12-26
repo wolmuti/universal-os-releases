@@ -14,6 +14,8 @@ mod dischi;
 mod installa;
 mod periferiche;
 mod personalizza;
+mod scrivania;
+mod tasto;
 mod tendine;
 
 use crate::console::{self, Console};
@@ -200,6 +202,30 @@ enum Action {
     BrSubmit(usize),
     BrUp,
     BrDown,
+    BrCopy,
+    /// Menu del tasto destro: Esplora, scrivania, Terminale, caselle di testo.
+    FileOpen,
+    FileAll,
+    FileRefresh,
+    FileTerminal,
+    FileInfo,
+    FileZip,
+    FileLink,
+    Desk(scrivania::De),
+    OrbLink(usize),
+    TermCopy,
+    TermAll,
+    TextPaste,
+}
+
+/// Trascinamento dentro Esplora.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FDrag {
+    None,
+    /// Selezione di righe da questa.
+    Rows(usize),
+    /// Voci premute in questo punto; `true` quando si stanno spostando.
+    Move(i32, i32, bool),
 }
 
 #[derive(Clone, Copy)]
@@ -285,7 +311,11 @@ unsafe impl Send for Fb {}
 struct FilesState {
     cwd: String,
     entries: Vec<vfs::VEntry>,
+    /// L'ultima voce scelta, tutte quelle scelte e quella da cui si allarga con Maiusc.
     selected: Option<usize>,
+    chosen: Vec<usize>,
+    anchor: Option<usize>,
+    drag: FDrag,
     last_click: (usize, u64),
     preview: Option<(String, Vec<String>)>,
     message: (String, u32),
@@ -440,6 +470,11 @@ pub struct Gui {
     orbita: orbita::State,
     thumbs: Vec<Canvas>,
     jobs: Jobs,
+    desk: scrivania::State,
+    /// Menu del tasto destro.
+    menu: Option<tasto::Menu>,
+    /// Si sta selezionando nel Terminale.
+    term_drag: bool,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -565,7 +600,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         last_second: u64::MAX,
         last_render: 0,
         mouse_ok,
-        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM()), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false), searched: false },
+        files: FilesState { cwd: String::from("/dati"), entries: Vec::new(), selected: None, chosen: Vec::new(), anchor: None, drag: FDrag::None, last_click: (usize::MAX, 0), preview: None, message: (String::new(), C_DIM()), ask: None, scroll: 0, shown: String::new(), held: (Vec::new(), false), searched: false },
         panel: pannello::PanelState::new(),
         dialog: None,
         login: None,
@@ -597,6 +632,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         orbita: orbita::State::new(),
         thumbs: Vec::new(),
         jobs: Jobs::default(),
+        desk: scrivania::State::new(),
+        menu: None,
+        term_drag: false,
     };
     if live {
         g.panel.section = pannello::DISKS;
@@ -723,7 +761,8 @@ pub fn human(n: u64) -> String {
 // ---------------- Esplora ----------------
 
 /// Nome, percorso e descrizione dei dischi, nelle due lingue.
-const PLACES: [((&str, &str), (&str, &str), &str); 7] = [
+const PLACES: [((&str, &str), (&str, &str), &str); 8] = [
+    (("Scrivania", "Desktop"), ("file sullo sfondo", "files on the desktop"), scrivania::DIR),
     (("Dati", "Data"), ("exFAT, condivisa", "exFAT, shared"), "/dati"),
     (("Sistema", "System"), ("UFS, con permessi", "UFS, with permissions"), "/sistema"),
     (("Avvio", "Boot"), ("FAT, sola lettura", "FAT, read only"), "/avvio"),
@@ -735,20 +774,45 @@ const PLACES: [((&str, &str), (&str, &str), &str); 7] = [
 
 /// Le cartelle standard hanno un nome italiano sul disco; in inglese si mostrano tradotte.
 fn shown_name<'a>(cwd: &str, name: &'a str) -> &'a str {
-    const NAMES: [(&str, &str, &str); 12] = [
+    const NAMES: [(&str, &str, &str); 13] = [
+        ("/dati", "Scrivania", "Desktop"),
         ("/dati", "Documenti", "Documents"), ("/dati", "Immagini", "Pictures"), ("/dati", "Musica", "Music"), ("/dati", "Scaricati", "Downloads"), ("/dati", "Cestino", "Trash"),
         ("/dati", "Aggiornamenti", "Updates"), ("/", "dati", "Data"), ("/", "sistema", "System"), ("/", "avvio", "Boot"), ("/", "rete", "Network"), ("/", "cd", "CD"), ("/", "esterni", "External"),
     ];
+    let name = scrivania::plain(name);
     if !crate::lingua::en() {
         return name;
     }
     NAMES.iter().find(|n| n.0 == cwd && n.1 == name).map(|n| n.2).unwrap_or(name)
 }
 
+/// Il testo del Terminale. Se in quel momento ci sta scrivendo un altro processore si lascia stare.
+fn term(f: impl FnOnce(&mut Console)) {
+    if let Some(mut g) = console::CONSOLE.try_lock() {
+        if let Some(c) = g.as_mut() {
+            f(c);
+        }
+    }
+}
+
+/// Ctrl+C nel Terminale: se c'e' del testo scelto lo copia, altrimenti ferma il comando.
+pub fn term_copy() -> bool {
+    without_interrupts(|| GUI.lock().as_mut().is_some_and(|g| g.login.is_none() && g.top() == Some(g.index_of(Kind::Terminal)) && g.term_copy()))
+}
+/// Davanti c'e' il Terminale: qui si incollano anche piu' righe.
+pub fn in_terminal() -> bool {
+    without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.login.is_none() && g.dialog.is_none() && g.top() == Some(g.index_of(Kind::Terminal))))
+}
+
 /// Il disco esterno in cui si trova una cartella.
 fn outside(path: &str) -> Option<crate::esterni::Info> {
     let name = path.strip_prefix("/esterni/")?.split('/').next()?;
     crate::esterni::infos().into_iter().find(|i| i.name == name)
+}
+
+/// Cartelle in cui non si puo' creare, incollare o cancellare.
+fn read_only(cwd: &str) -> bool {
+    cwd == "/" || cwd == "/esterni" || cwd == "/rete" || cwd.starts_with("/cd") || cwd.starts_with("/avvio") || cwd.starts_with(vfs::TRASH) || outside(cwd).is_some_and(|d| !d.writable)
 }
 
 fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
@@ -761,17 +825,17 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     let mut y = 12;
     for (i, (name, desc, path)) in PLACES.iter().enumerate() {
         let mounted = vfs::with(|v| match i {
-            0 => v.data.is_some(),
-            1 => v.system.is_some(),
-            2 => v.boot.is_some(),
-            3 => v.cd.is_some(),
-            5 => crate::esterni::any(),
+            0 | 1 => v.data.is_some(),
+            2 => v.system.is_some(),
+            3 => v.boot.is_some(),
+            4 => v.cd.is_some(),
+            6 => crate::esterni::any(),
             _ => true,
         });
         if !mounted {
             continue;
         }
-        let active = st.cwd.starts_with(path) && (i > 0 || !st.cwd.starts_with(vfs::TRASH));
+        let active = st.cwd.starts_with(path) && (i != 1 || !st.cwd.starts_with(vfs::TRASH) && !st.cwd.starts_with(scrivania::DIR));
         if active {
             c.round_rect(6, y - 4, 138, 42, 6, blend(C_SIDE(), acc, 50));
         }
@@ -823,7 +887,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     // A destra del percorso: copia, taglia e incolla.
     let mut rx = w - 12;
     let working = crate::copia::busy();
-    let ro = st.cwd == "/" || st.cwd == "/esterni" || st.cwd == "/rete" || st.cwd.starts_with("/cd") || st.cwd.starts_with("/avvio") || st.cwd.starts_with(vfs::TRASH) || outside(&st.cwd).is_some_and(|d| !d.writable);
+    let ro = read_only(&st.cwd);
     let mut put = |c: &mut Canvas, label: &str, a: Action, primary: bool| {
         rx -= text_width(label) + 20;
         button(c, hits, rx, 38, label, a, primary);
@@ -879,7 +943,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
         for (i, e) in st.entries.iter().enumerate().skip(st.scroll).take(rows) {
             let yy = list_top + (i - st.scroll) as i32 * ROW_H;
-            if st.selected == Some(i) {
+            if st.chosen.contains(&i) {
                 c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL(), acc, 60));
             }
             if e.is_dir {
@@ -942,6 +1006,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     c.fill(150, h - 26, w - 150, 1, C_BORDER());
     let (status, col) = match crate::copia::progress() {
         Some(p) => (p, settings::accent()),
+        None if crate::zip::busy() => (crate::zip::progress(), settings::accent()),
         None if st.message.0.is_empty() => (orbita::count_text(st.entries.len()), C_DIM()),
         None => st.message.clone(),
     };
@@ -1221,7 +1286,7 @@ impl Gui {
 
     /// Comunica alle applicazioni quale finestra ha la tastiera.
     fn sync_focus(&mut self) {
-        let id = self.top().map(|i| self.windows[i].xid).unwrap_or(0);
+        let id = if self.desk.focus { 0 } else { self.top().map(|i| self.windows[i].xid).unwrap_or(0) };
         if id != self.xfocus {
             let old = core::mem::replace(&mut self.xfocus, id);
             if finestre::mine(old) {
@@ -1661,6 +1726,7 @@ impl Gui {
 
     /// Porta davanti una finestra con tutta la sua famiglia (finestra principale e dialoghi).
     fn raise(&mut self, i: usize) {
+        self.desk.focus = false;
         let mut top = i;
         for _ in 0..16 {
             let p = self.windows[top].parent;
@@ -1784,6 +1850,9 @@ impl Gui {
             }
         }
         self.files.selected = None;
+        self.files.chosen.clear();
+        self.files.anchor = None;
+        self.files.drag = FDrag::None;
         self.files.searched = false;
         crate::cerca::cancel();
         let rows = self.files_rows();
@@ -1919,22 +1988,52 @@ impl Gui {
             Action::LogOk => self.login_go(),
             Action::FbKind(_) | Action::FbField(_) | Action::FbTech | Action::FbPreview | Action::FbSend | Action::FbSave => self.feedback_act(a),
             Action::Place(i) => self.go_to(PLACES[i as usize].2),
-            Action::FilePick(cut) => match self.files.selected.and_then(|i| self.files.entries.get(i)) {
-                Some(e) => {
-                    let m = if cut { tf!("'{}' è pronto da spostare: apri la cartella di arrivo e premi Incolla.", "'{}' is ready to move: open the destination folder and press Paste.", e.name) } else { tf!("'{}' è copiato: apri la cartella di arrivo e premi Incolla.", "'{}' is copied: open the destination folder and press Paste.", e.name) };
-                    self.files.held = (alloc::vec![vfs::join(&self.files.cwd, &e.name)], cut);
-                    self.files.message = (m, C_DIM());
+            Action::FilePick(cut) => {
+                let (dir, l) = (self.files.cwd.clone(), self.chosen());
+                if l.is_empty() {
+                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN());
                 }
-                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
-            },
+                self.pick(&dir, &l, cut);
+            }
             Action::FilePaste => {
-                let (l, cut) = self.files.held.clone();
-                match crate::copia::start(&l, &self.files.cwd, cut) {
-                    Ok(()) if cut => self.files.held.0.clear(),
-                    Ok(()) => {}
-                    Err(e) => self.files_msg(Err(e)),
+                let dir = self.files.cwd.clone();
+                if !read_only(&dir) {
+                    self.paste_files(&dir);
                 }
             }
+            Action::FileOpen => {
+                if let Some(i) = self.files.selected {
+                    self.open_entry(i);
+                }
+            }
+            Action::FileAll => self.choose_all(),
+            Action::FileRefresh => {
+                self.files_refresh();
+                self.files.message = (String::new(), C_DIM());
+            }
+            Action::FileTerminal => {
+                let dir = self.files.cwd.clone();
+                self.terminal_at(&dir);
+            }
+            Action::FileInfo => {
+                let (dir, l) = (self.files.cwd.clone(), self.chosen());
+                self.info(&dir, &l);
+            }
+            Action::FileZip => {
+                let (dir, l) = (self.files.cwd.clone(), self.chosen());
+                self.zip_files(&dir, &l);
+            }
+            Action::FileLink => self.link_chosen(),
+            Action::Desk(a) => self.desk_act(a),
+            Action::OrbLink(n) => self.link_program(n),
+            Action::TermCopy => {
+                self.term_copy();
+            }
+            Action::TermAll => {
+                term(|c| c.select_all());
+            }
+            Action::TextPaste => crate::shell::PASTE.store(true, Ordering::Release),
+            Action::BrCopy => crate::ospite::copy(&self.browser.current),
             Action::FileStop => {
                 crate::copia::cancel();
                 self.files_refresh();
@@ -2055,24 +2154,20 @@ impl Gui {
                 self.files_msg(r);
             }
             Action::Delete => {
-                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
-                    let name = e.name.clone();
-                    let path = vfs::join(&self.files.cwd, &name);
-                    let r = vfs::with(|v| v.trash(&path)).map(|kept| if kept { tf!("'{}' ora è nel cestino", "'{}' is now in the trash", name) } else { tf!("Eliminato '{}'", "Deleted '{}'", name) });
-                    self.files_refresh();
-                    self.files_msg(r);
-                } else {
-                    self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN());
+                let (dir, l) = (self.files.cwd.clone(), self.chosen());
+                self.trash_files(&dir, &l);
+            }
+            Action::Untrash => {
+                let l = self.chosen();
+                let mut last = String::new();
+                let r = l.iter().try_for_each(|n| vfs::with(|v| v.untrash(n)).map(|p| last = vfs::parent(&p)));
+                self.files_refresh();
+                match l.len() {
+                    0 => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
+                    1 => self.files_msg(r.map(|_| tf!("Rimesso in {}", "Put back in {}", last))),
+                    n => self.files_msg(r.map(|_| tf!("Ripristinati {} elementi", "{} items restored", n))),
                 }
             }
-            Action::Untrash => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
-                Some(name) => {
-                    let r = vfs::with(|v| v.untrash(&name)).map(|p| tf!("Rimesso in {}", "Put back in {}", vfs::parent(&p)));
-                    self.files_refresh();
-                    self.files_msg(r);
-                }
-                None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
-            },
             Action::EmptyTrash => {
                 let r = vfs::with(|v| v.list(vfs::TRASH)?.iter().try_for_each(|e| v.remove(&vfs::join(vfs::TRASH, &e.name))));
                 self.files_refresh();
@@ -2105,6 +2200,7 @@ impl Gui {
                     let sel = self.files.selected;
                     self.files_refresh();
                     self.files.selected = sel;
+                    self.files.chosen = sel.into_iter().collect();
                     self.files_msg(r);
                 } else {
                     self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN());
@@ -2113,10 +2209,19 @@ impl Gui {
             Action::Row(i) => {
                 let double = self.files.last_click.0 == i && now - self.files.last_click.1 < 500;
                 self.files.last_click = (i, now);
+                if self.keys.held(37) || self.keys.held(105) || self.keys.held(50) || self.keys.held(62) {
+                    return self.choose(i);
+                }
+                // Un clic su una voce gia' scelta serve anche a trascinarle tutte.
+                if !self.files.chosen.contains(&i) {
+                    self.choose(i);
+                }
                 self.files.selected = Some(i);
-                self.files.message = (String::new(), C_DIM());
                 if double {
+                    self.files.last_click.1 = 0;
                     self.open_entry(i);
+                } else {
+                    self.files_grab(i);
                 }
             }
         }
@@ -2127,50 +2232,72 @@ impl Gui {
 
     /// Doppio clic su una voce di Esplora.
     fn open_entry(&mut self, i: usize) {
-        if let Some(e) = self.files.entries.get(i) {
-            let path = vfs::join(&self.files.cwd, &e.name);
-            let lower = e.name.to_ascii_lowercase();
-            if e.is_dir {
-                self.files.cwd = path;
-                self.files_refresh();
-            } else if lower.ends_with(".html") || lower.ends_with(".htm") {
-                self.browser.pending = Some((format!("file:{path}"), true));
-                let bi = self.index_of(Kind::Browser);
-                self.windows[bi].visible = true;
-                self.raise(bi);
-            } else if pic::is_image(&lower) {
-                self.browser.pending = Some((format!("file:{path}"), true));
-                let b = self.index_of(Kind::Browser);
-                self.windows[b].visible = true;
-                self.raise(b);
-            } else if launch::opens(&lower) {
-                let name = e.name.clone();
-                self.open(&name, alloc::vec![String::from("osu-apri"), path]);
-            } else if text_like(&lower) && e.size <= blocco::MAX {
-                self.note_open(&path);
-            } else if e.size > 32 << 20 {
-                self.files.message = (tf!("'{}' è grande ({}) e di un tipo che non so aprire.", "'{}' is large ({}) and of a type I cannot open.", e.name, human(e.size)), C_WARN());
+        if let Some(e) = self.files.entries.get(i).cloned() {
+            self.open_file(&vfs::join(&self.files.cwd, &e.name), &e, false);
+        }
+    }
+
+    /// Apre un file o una cartella. Dalla scrivania (`desk`) gli avvisi vanno nella barra in alto.
+    fn open_file(&mut self, path: &str, e: &vfs::VEntry, desk: bool) {
+        let lower = e.name.to_ascii_lowercase();
+        let say = |g: &mut Gui, m: String, c: u32| {
+            if desk {
+                g.toast = (m, interrupts::uptime_ms() + 8000);
             } else {
-                let name = e.name.clone();
-                match vfs::with(|v| v.read(&path)) {
-                    // Programmi Linux e Mac: spesso non hanno estensione.
-                    Ok(data) if [&b"\x7fELF"[..], b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"].iter().any(|m| data.starts_with(m)) && launch::apps_version().is_some() => {
-                        self.open(&name, alloc::vec![String::from("osu-apri"), path]);
-                    }
-                    Ok(data) => {
-                        // Un testo senza estensione conosciuta.
-                        if data.len() as u64 <= blocco::MAX && !data.is_empty() && !data.contains(&0) && core::str::from_utf8(&data).is_ok() {
-                            return self.note_open(&path);
-                        }
-                        let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
-                            alloc::vec![tf!("File binario di {}.", "Binary file, {}.", human(data.len() as u64))]
-                        } else {
-                            String::from_utf8_lossy(&data[..data.len().min(8192)]).lines().take(40).map(|l| l.chars().take(90).collect()).collect()
-                        };
-                        self.files.preview = Some((name, lines));
-                    }
-                    Err(e) => self.files.message = (tf!("Impossibile aprire '{}': {}", "Cannot open '{}': {}", name, err(e)), C_ERR()),
+                g.files.message = (m, c);
+            }
+        };
+        if e.is_dir {
+            self.go_to(path);
+            if desk {
+                self.show(Kind::Files);
+            }
+        } else if e.name.ends_with(scrivania::LINK) {
+            let lost = || tf!("Il collegamento '{}' non trova più quello che apriva.", "The shortcut '{}' can no longer find what it opened.", scrivania::plain(&e.name));
+            match scrivania::target(path) {
+                Some((true, to)) => match vfs::with(|v| v.entry(&to)) {
+                    // Un collegamento che apre un altro collegamento potrebbe girare in tondo.
+                    Ok(x) if !x.name.ends_with(scrivania::LINK) => self.open_file(&to, &x, desk),
+                    _ => say(self, lost(), C_WARN()),
+                },
+                Some((false, k)) => match self.orbita.all.iter().find(|i| orbita::key(i) == k).cloned() {
+                    Some(i) => self.run_item(i.run, &i.name),
+                    None => say(self, lost(), C_WARN()),
+                },
+                None => say(self, lost(), C_WARN()),
+            }
+        } else if lower.ends_with(".html") || lower.ends_with(".htm") || pic::is_image(&lower) {
+            self.browser.pending = Some((format!("file:{path}"), true));
+            self.show(Kind::Browser);
+        } else if launch::opens(&lower) {
+            self.open(&e.name, alloc::vec![String::from("osu-apri"), path.into()]);
+        } else if text_like(&lower) && e.size <= blocco::MAX {
+            self.note_open(path);
+        } else if e.size > 32 << 20 {
+            say(self, tf!("'{}' è grande ({}) e di un tipo che non so aprire.", "'{}' is large ({}) and of a type I cannot open.", e.name, human(e.size)), C_WARN());
+        } else {
+            match vfs::with(|v| v.read(path)) {
+                // Programmi Linux e Mac: spesso non hanno estensione.
+                Ok(data) if [&b"\x7fELF"[..], b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"].iter().any(|m| data.starts_with(m)) && launch::apps_version().is_some() => {
+                    self.open(&e.name, alloc::vec![String::from("osu-apri"), path.into()]);
                 }
+                Ok(data) => {
+                    // Un testo senza estensione conosciuta.
+                    if data.len() as u64 <= blocco::MAX && !data.is_empty() && !data.contains(&0) && core::str::from_utf8(&data).is_ok() {
+                        return self.note_open(path);
+                    }
+                    let lines: Vec<String> = if data.iter().take(4096).any(|&b| b == 0) {
+                        alloc::vec![tf!("File binario di {}.", "Binary file, {}.", human(data.len() as u64))]
+                    } else {
+                        String::from_utf8_lossy(&data[..data.len().min(8192)]).lines().take(40).map(|l| l.chars().take(90).collect()).collect()
+                    };
+                    if desk {
+                        self.go_to(&vfs::parent(path));
+                        self.show(Kind::Files);
+                    }
+                    self.files.preview = Some((e.name.clone(), lines));
+                }
+                Err(x) => say(self, tf!("Impossibile aprire '{}': {}", "Cannot open '{}': {}", e.name, err(x)), C_ERR()),
             }
         }
     }
@@ -2268,6 +2395,24 @@ impl Gui {
         self.buttons = (ev.left, ev.middle, ev.right);
         let pressed = ev.left && !old.0;
         let released = !ev.left && old.0;
+        let right = ev.right && !old.2;
+        if self.login.is_none() && self.menu.is_some() && !self.menu_mouse(pressed || right || ev.middle && !old.1) {
+            return;
+        }
+        if self.desk.busy() {
+            return self.desk_move(ev.left);
+        }
+        if self.files.drag != FDrag::None {
+            return self.files_move(ev.left);
+        }
+        if self.term_drag {
+            self.term_drag = ev.left;
+            let (cx, cy) = self.windows[self.index_of(Kind::Terminal)].origin();
+            let (x, y) = (self.mx - cx, self.my - cy);
+            term(|c| c.select(x, y, false));
+            DIRTY.store(true, Ordering::Release);
+            return;
+        }
         let hover = self.on_orb();
         if hover != self.hover {
             self.hover = hover;
@@ -2399,6 +2544,15 @@ impl Gui {
                 DIRTY.store(true, Ordering::Release);
             }
         }
+        if right && !bars {
+            DIRTY.store(true, Ordering::Release);
+            match over {
+                None => self.desk_menu(),
+                Some(i) if !self.windows[i].is_app() => self.right_click(i),
+                _ => {}
+            }
+            return;
+        }
         if !pressed {
             return;
         }
@@ -2426,10 +2580,7 @@ impl Gui {
         }
         let Some(i) = over else {
             self.dismiss();
-            if let Some(d) = self.desktop_icons().iter().find(|d| (d.0..d.0 + 84).contains(&self.mx) && (d.1..d.1 + 84).contains(&self.my)) {
-                self.act(d.4);
-            }
-            return;
+            return self.desk_press();
         };
         let win = &self.windows[i];
         let near = |(cx, cy): (i32, i32)| (self.mx - cx).pow(2) + (self.my - cy).pow(2) <= 81;
@@ -2467,6 +2618,11 @@ impl Gui {
             let hit = self.windows[i].hits.iter().rev().find(|h| lx >= h.x && lx < h.x + h.w && ly >= h.y && ly < h.y + h.h).map(|h| h.a);
             if let Some(a) = hit {
                 self.act(a);
+            } else if self.windows[i].kind == Kind::Files && lx > 150 && ly > 76 {
+                self.files_empty();
+            } else if self.windows[i].kind == Kind::Terminal {
+                self.term_drag = true;
+                term(|c| c.select(lx, ly, true));
             }
         }
     }
@@ -2580,6 +2736,9 @@ impl Gui {
         }
         if !win.is_app() {
             back.blit(&win.content, cx, cy);
+            if win.kind == Kind::Terminal {
+                term(|c| c.selected(|x, y, w, h| back.fill_alpha(cx + x, cy + y, w, h, settings::accent(), 90)));
+            }
             return;
         }
         if finestre::mine(win.xid) {
@@ -2615,13 +2774,13 @@ impl Gui {
         let full = self.fullscreen();
         if !full {
             self.back.blit(&self.wallpaper, 0, 0);
-            self.draw_desktop();
+            self.draw_desk();
         }
         for &i in &self.order {
             let win = &self.windows[i];
             let hit = win.x - 20 < r.2 && win.y - 14 < r.3 && win.x + win.w() + 20 > r.0 && win.y + win.h() + 26 > r.1;
             if win.visible && hit && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
-                Self::draw_window(&mut self.back, win, Some(i) == top);
+                Self::draw_window(&mut self.back, win, Some(i) == top && !self.desk.focus);
             }
         }
         if !full {
@@ -2632,6 +2791,17 @@ impl Gui {
                     Self::draw_window(&mut self.back, &self.windows[i], false);
                 }
             }
+        }
+        if let FDrag::Move(_, _, true) = self.files.drag {
+            let n = self.chosen();
+            let s = if let [n] = &n[..] { gfx::fit(Font::Ui, scrivania::plain(n), 220) } else { tf!("{} elementi", "{} items", n.len()) };
+            let (x, y) = (self.mx + 14, self.my + 12);
+            self.back.round_rect(x, y, text_width(&s) + 20, 26, 7, settings::accent());
+            self.back.round_rect(x + 1, y + 1, text_width(&s) + 18, 24, 6, C_TOP());
+            self.back.text(x + 10, y + 5, &s, C_TEXT());
+        }
+        if let Some(m) = &self.menu {
+            m.draw(&mut self.back);
         }
         if self.mouse_ok {
             let shape = self.cursor_shape();
@@ -2692,27 +2862,6 @@ impl Gui {
             at(0, "Manuale", gfx::Icon::Book, Action::Page("about:manuale")), at(1, "Manual", gfx::Icon::Book, Action::Page("about:manual")),
             at(2, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(3, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),
         ]
-    }
-
-    fn draw_desktop(&mut self) {
-        let acc = settings::accent();
-        for (x, y, name, icon, _) in self.desktop_icons() {
-            let over = self.window_at(self.mx, self.my).is_none() && self.mx >= x && self.mx < x + 84 && self.my >= y && self.my < y + 84;
-            self.back.round_rect(x + 17, y, 50, 50, 12, C_BORDER());
-            self.back.round_rect(x + 18, y + 1, 48, 48, 11, if over { C_TITLE_ON() } else { C_TOP() });
-            self.back.icon(icon, x + 30, y + 13, acc);
-            // Il nome sta sullo sfondo: scuro sul chiaro, altrimenti bianco con un'ombra.
-            let nx = x + 42 - width(Font::Ui, name) / 2;
-            let p = self.wallpaper.px[(y + 64).clamp(0, self.wallpaper.h as i32 - 1) as usize * self.wallpaper.w + x as usize + 42];
-            if (p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255) > 640 {
-                self.back.text(nx, y + 56, name, 0x14233A);
-                continue;
-            }
-            for (dx, dy) in [(1, 1), (0, 1), (1, 2), (-1, 1), (0, 2)] {
-                self.back.text(nx + dx, y + 56 + dy, name, 0x0A1424);
-            }
-            self.back.text(nx, y + 56, name, 0xFFFFFF);
-        }
     }
 
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
@@ -2842,6 +2991,9 @@ pub fn on_scancode(sc: u8) -> bool {
 pub fn wants_ctrl() -> bool {
     without_interrupts(|| {
         GUI.lock().as_ref().is_some_and(|g| {
+            if g.login.is_none() && g.dialog.is_none() && (g.menu.is_some() || g.desk.focus) {
+                return true;
+            }
             let covered = g.login.is_some() || g.dialog.is_some() || g.windows[g.index_of(Kind::Orbita)].visible;
             !covered && match g.top().map(|i| g.windows[i].kind) {
                 Some(Kind::Files) => g.files.ask.is_none(),
@@ -2861,8 +3013,13 @@ pub fn on_key(key: &DecodedKey) -> bool {
             let mut taken = true;
             if g.login.is_some() {
                 g.login_key(key);
+            } else if g.menu.is_some() {
+                g.menu_key(key);
             } else if g.dialog.is_some() {
                 g.dialog_key(key);
+            } else if g.desk.focus && !g.windows[g.index_of(Kind::Orbita)].visible {
+                // Senza finestre aperte quello che si scrive va nel Terminale, come sempre.
+                taken = g.desk_key(key) || g.top().is_some();
             } else if g.top() == Some(g.index_of(Kind::Feedback)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 g.feedback_key(key);
             } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
@@ -2903,6 +3060,12 @@ pub fn on_key(key: &DecodedKey) -> bool {
                     DecodedKey::Unicode('\u{18}') => Some(Action::FilePick(true)),
                     DecodedKey::Unicode('\u{16}') => Some(Action::FilePaste),
                     DecodedKey::Unicode('\u{6}') => Some(Action::FileFind),
+                    DecodedKey::Unicode('\u{1}') => Some(Action::FileAll),
+                    DecodedKey::RawKey(KeyCode::F2) => Some(Action::Rename),
+                    DecodedKey::RawKey(KeyCode::F5) => Some(Action::FileRefresh),
+                    DecodedKey::Unicode('\u{7f}') | DecodedKey::RawKey(KeyCode::Delete) if !g.files.chosen.is_empty() => Some(Action::Delete),
+                    DecodedKey::Unicode('\u{8}') | DecodedKey::RawKey(KeyCode::Backspace) => Some(Action::Up),
+                    DecodedKey::Unicode('\n' | '\r') | DecodedKey::RawKey(KeyCode::Return) if g.files.selected.is_some() => Some(Action::FileOpen),
                     _ => None,
                 };
                 if let Some(a) = a {
@@ -2924,7 +3087,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 if g.files.ask.is_some() {
                     g.files_key(key);
                 } else {
-                    g.files_scroll(step);
+                    g.files_step(step);
                 }
                 DIRTY.store(true, Ordering::Release);
                 return true;
@@ -3001,6 +3164,9 @@ pub fn poll() {
             g.damage((0, 0, g.fb.w as i32, TOPBAR));
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
                 g.toast = (m, now + 60_000);
+            }
+            if g.session {
+                g.desk_tick();
             }
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Login] {
                 g.stale(k);
@@ -3098,6 +3264,8 @@ pub fn resize(w: usize, h: usize) -> bool {
             win.y = win.y.min(hi - bottom - win.h()).max(top);
         }
         (g.mx, g.my) = (g.mx.min(wi - 1), g.my.min(hi - 1));
+        g.menu = None;
+        g.desk_arrange();
         g.jobs.wallpaper = true;
         g.jobs.bars = true;
         true
@@ -3180,6 +3348,8 @@ fn run_jobs() {
             if sel < g.orbita.shown.len() {
                 (g.orbita.sel, g.orbita.scroll) = (sel, scroll);
             }
+            // I collegamenti ai programmi ora trovano la loro icona.
+            g.desk_refresh();
             g.stale(Kind::Orbita);
         });
     }
@@ -3277,6 +3447,8 @@ pub fn session_started() {
         g.agenda = agenda::State::load();
         g.note = blocco::State::new();
         g.go_to("/dati");
+        g.desk = scrivania::State::new();
+        g.desk_tick();
         g.bars_moved();
     });
 }
@@ -3301,6 +3473,8 @@ pub fn session_closed() {
         g.panel.section = 0;
         g.orbita.files.clear();
         g.orbita.installed.clear();
+        g.desk = scrivania::State::new();
+        g.files.held.0.clear();
         g.files.entries.clear();
         g.files.cwd = String::from("/dati");
         g.files.preview = None;
@@ -3373,6 +3547,11 @@ pub fn copy_changed(end: Option<Result<String, String>>) {
         }
     });
     DIRTY.store(true, Ordering::Release);
+}
+
+/// Un lavoro sui file va avanti: la riga in fondo a Esplora lo racconta.
+pub fn files_changed() {
+    change(|g| g.stale(Kind::Files));
 }
 
 /// Risultati della ricerca nei file.

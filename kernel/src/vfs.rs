@@ -73,7 +73,7 @@ pub fn populate_system(fs: &mut Ufs) -> Result<(), &'static str> {
 }
 
 pub fn populate_data(fs: &mut ExFat) -> Result<(), &'static str> {
-    for d in ["/Documenti", "/Immagini", "/Musica", "/Scaricati"] {
+    for d in ["/Documenti", "/Immagini", "/Musica", "/Scaricati", "/Scrivania"] {
         let _ = fs.mkdir(d);
     }
     fs.write(

@@ -26,6 +26,32 @@ pub struct Item {
     pub run: Run,
 }
 
+/// Il nome con cui un collegamento ritrova il programma: non cambia con la lingua.
+pub fn key(i: &Item) -> String {
+    match &i.run {
+        Run::Window(k) => format!("sistema:{}", match k {
+            Kind::Shop => "store",
+            Kind::Files => "esplora",
+            Kind::Terminal => "terminale",
+            Kind::Browser => "navigatore",
+            Kind::Feedback => "feedback",
+            Kind::Panel => "pannello",
+            Kind::Custom => "personalizza",
+            Kind::Update => "aggiorna",
+            Kind::Processes => "processi",
+            Kind::Notes => "note",
+            Kind::Calc => "calcolatrice",
+            Kind::Calendar => "calendario",
+            Kind::Devices => "periferiche",
+            Kind::Disks => "dischi",
+            _ => "",
+        }),
+        Run::App(n) => format!("app:{}", launch::APPS[*n].name.0),
+        Run::Program(c) => format!("programma:{}", c.join(" ")),
+        _ => String::new(),
+    }
+}
+
 pub struct State {
     pub text: String,
     pub sel: usize,
@@ -401,7 +427,7 @@ impl Gui {
                 self.go_to(&vfs::parent(&p));
                 let n = p.rsplit('/').next().unwrap_or("");
                 if let Some(i) = self.files.entries.iter().position(|e| e.name == n) {
-                    self.files.selected = Some(i);
+                    (self.files.selected, self.files.chosen) = (Some(i), alloc::vec![i]);
                     self.open_entry(i);
                     // Un'anteprima si vede in Esplora; il resto si apre nella sua finestra.
                     if self.files.preview.is_some() || !self.files.message.0.is_empty() {

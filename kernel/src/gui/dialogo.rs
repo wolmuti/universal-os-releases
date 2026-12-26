@@ -32,6 +32,10 @@ pub enum What {
     Disk(usize, crate::dischi::Op),
     /// Cartella da condividere.
     Share(String),
+    /// Nuovo nome per questo file.
+    Rename(String),
+    /// Solo da leggere.
+    Info,
 }
 
 pub struct Field {
@@ -331,7 +335,8 @@ impl Gui {
                     self.panel_say(Ok(()), t("Cartella condivisa. Ora scegli chi può entrare.", "Folder shared. Now choose who can open it."));
                 }
                 What::Disk(id, op) => self.disks_run(*id, op.clone()),
-                What::Guard(_) => {}
+                What::Rename(p) => self.rename_at(p, d.value(0)).map_err(err)?,
+                What::Guard(_) | What::Info => {}
             }
             Ok(())
         })();
@@ -434,6 +439,9 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
 impl Gui {
     pub(super) fn lock(&mut self) {
         self.close_orbita();
+        self.menu = None;
+        self.term_drag = false;
+        term(|c| c.unselect());
         let (w, h) = (self.fb.w, self.fb.h);
         self.login = Some(Login::new());
         let i = self.index_of(Kind::Login);
