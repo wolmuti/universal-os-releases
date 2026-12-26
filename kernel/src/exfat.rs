@@ -56,6 +56,8 @@ pub struct ExFat {
     pub label: String,
     /// Cambia a ogni modifica di nomi o posizioni: chi tiene un file aperto sa di doverlo ricercare.
     pub turn: u64,
+    /// Chi cancella copre anche i nomi, non solo le voci (documenti che passano nella cartella cifrata).
+    pub scrub: bool,
 }
 
 fn up(table: &[u16], c: u16) -> u16 {
@@ -276,6 +278,7 @@ impl ExFat {
         let more = bs[108] - 9;
         let mut fs = ExFat {
             turn: 0,
+            scrub: false,
             dev,
             fat_off: (u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64) << more,
             heap_off: (u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64) << more,
@@ -363,7 +366,21 @@ impl ExFat {
                 free += 1;
             }
         }
-        free * self.cbytes() as u64
+        let free = free * self.cbytes() as u64;
+        // Un volume che cresce man mano non puo' avere piu' posto del disco su cui sta.
+        match self.dev.spare() {
+            Some(s) => free.min(s.saturating_sub(self.total_bytes() - free)),
+            None => free,
+        }
+    }
+
+    /// In questi settori c'e' qualcosa? Prima dei dati la risposta e' sempre si'.
+    pub fn any_used(&self, lba: u64, n: u64) -> bool {
+        if lba < self.heap_off {
+            return true;
+        }
+        let c = |l: u64| 2 + ((l - self.heap_off) >> self.spc_shift) as u32;
+        (c(lba)..=c(lba + n - 1)).take_while(|c| *c < self.clusters + 2).any(|c| self.is_used(c))
     }
 
     fn fat_get(&self, c: u32) -> Result<u32, &'static str> {
@@ -739,7 +756,11 @@ impl ExFat {
         let d = self.resolve_dir(dir_path)?;
         let (mut data, cl) = self.read_dir(&d)?;
         for k in 0..e.count {
-            data[e.offset + k * 32] &= 0x7F; // voce eliminata
+            let v = &mut data[e.offset + k * 32..][..32];
+            v[0] &= 0x7F; // voce eliminata
+            if self.scrub {
+                v[1..].fill(0);
+            }
         }
         self.write_dir(&data, &cl)
     }
@@ -771,6 +792,9 @@ impl ExFat {
         let mut first = 0;
         if len > 0 {
             let n = u32::try_from(len.div_ceil(self.cbytes() as u64)).map_err(|_| "spazio su disco insufficiente")?;
+            if self.dev.spare().is_some() && len > self.free_bytes() {
+                return Err("spazio su disco insufficiente");
+            }
             first = self.alloc_contiguous(n)?;
             if !content.is_empty() {
                 self.write_data(first, content)?;
@@ -807,6 +831,12 @@ impl ExFat {
             }
         }
         let e = self.stat(path)?;
+        if self.scrub && e.is_dir {
+            let zero = vec![0u8; self.cbytes()];
+            for c in self.clusters_of(e.first_cluster, e.contiguous, e.size)? {
+                self.dev.write(self.cl_lba(c), &zero)?;
+            }
+        }
         self.free_entry_clusters(&e)?;
         self.flush_bitmap()?;
         self.remove_set(&parent, &e)

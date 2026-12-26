@@ -152,6 +152,11 @@ fn launch() {
     }
 }
 
+/// E' il programma dei driver (o qualcosa avviato da lui).
+pub fn ours(pid: u32) -> bool {
+    pid != 0 && pid == DRIVER.load(Ordering::Relaxed)
+}
+
 /// Il programma e' finito: le schede si fermano e spariscono dalla rete.
 pub fn ended(pid: u32) {
     if pid == 0 || DRIVER.load(Ordering::Relaxed) != pid {

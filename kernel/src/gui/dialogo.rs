@@ -34,6 +34,10 @@ pub enum What {
     Share(String),
     /// Nuovo nome per questo file.
     Rename(String),
+    /// Cifrare i documenti: password, poi il codice da ricopiare.
+    Vault,
+    VaultCode(String),
+    VaultOff,
     /// Solo da leggere.
     Info,
 }
@@ -281,6 +285,15 @@ impl Gui {
                     twice(&d, 0)?;
                     servizi::push(Job::Password(*id, d.fields[0].text.clone()));
                 }
+                What::Vault => servizi::push(Job::VaultStart(d.fields[0].text.clone())),
+                What::VaultCode(c) => {
+                    let last = c.rsplit('-').next().unwrap_or("");
+                    if !d.value(0).eq_ignore_ascii_case(last) {
+                        return Err(t("Non è l'ultimo gruppo del codice.", "That is not the last group of the code.").into());
+                    }
+                    servizi::push(Job::VaultGo);
+                }
+                What::VaultOff => servizi::push(Job::VaultOff(d.fields[0].text.clone())),
                 What::RenameUser(id) => {
                     let r = utenti::rename(*id, d.value(0));
                     if let Err(e) = r {
@@ -365,6 +378,18 @@ impl Gui {
         DIRTY.store(true, Ordering::Release);
     }
 
+    /// Il codice di recupero: si va avanti solo dopo averne ricopiato un pezzo.
+    pub(super) fn vault_code(&mut self, c: String) {
+        let mut d = Dialog::new(
+            What::VaultCode(c.clone()),
+            t("Codice di recupero", "Recovery code"),
+            &tf!("Scrivi questo codice su un foglio e conservalo lontano dal computer. Se dimentichi la password è l'unico modo per riavere i documenti: nessuno, nemmeno noi, può aprirli senza.\n \n{c}\n \nQuando continui, i programmi si chiudono e torni alla schermata d'ingresso.", "Write this code on paper and keep it away from the computer. If you forget the password it is the only way to get the documents back: nobody, not even us, can open them without it.\n \n{c}\n \nWhen you continue, the programs close and you return to the sign-in screen."),
+        );
+        d.field(t("Ricopia l'ultimo gruppo di cinque caratteri", "Type the last group of five characters"), "", false);
+        d.buttons = alloc::vec![t("Cifra i documenti", "Encrypt the documents").into(), t("Annulla", "Cancel").into()];
+        self.dialog_open(d);
+    }
+
     /// Da utente normale ad amministratore (con la password, se c'e') e ritorno.
     pub(super) fn toggle_admin(&mut self) {
         let u = utenti::current();
@@ -392,15 +417,24 @@ pub struct Login {
     password: String,
     error: String,
     checking: bool,
+    /// Che cosa si sta facendo, o un avviso.
+    step: String,
 }
 
 impl Login {
+    pub fn step(&mut self, s: String) {
+        (self.checking, self.step) = (true, s);
+    }
+    pub fn note(&mut self, s: String) {
+        self.step = s;
+    }
+
     pub fn new() -> Login {
         let me = utenti::uid();
-        Login { sel: utenti::list().iter().position(|u| u.uid == me).unwrap_or(0), password: String::new(), error: String::new(), checking: false }
+        Login { sel: utenti::list().iter().position(|u| u.uid == me).unwrap_or(0), password: String::new(), error: String::new(), checking: false, step: String::new() }
     }
     pub fn refused(old: Option<Login>, error: String) -> Login {
-        Login { error, checking: false, password: String::new(), ..old.unwrap_or_else(Login::new) }
+        Login { error, step: String::new(), checking: false, password: String::new(), ..old.unwrap_or_else(Login::new) }
     }
 }
 
@@ -443,8 +477,10 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
     let label = if session { t("Sblocca", "Unlock") } else { t("Entra", "Sign in") };
     let bw = big_width(label);
     big_button(c, hits, (w - bw) / 2, y + 42, label, Action::LogOk, true);
-    let msg = if l.checking { t("Un momento…", "One moment…") } else { &l.error };
-    c.text((w - text_width(msg)) / 2, y + 96, msg, if l.checking { C_DIM() } else { C_ERR() });
+    let msg = if !l.error.is_empty() { &l.error } else if !l.step.is_empty() { &l.step } else if l.checking { t("Un momento…", "One moment…") } else { "" };
+    for (i, s) in wrap(msg, (w - 60).min(560)).iter().enumerate() {
+        c.text((w - text_width(s)) / 2, y + 96 + i as i32 * 20, s, if l.error.is_empty() { C_TEXT() } else { C_ERR() });
+    }
     let off = t("Spegni", "Shut down");
     button(c, hits, w - text_width(off) - 44, h - 50, off, Action::PowerOff, false);
 }
@@ -459,6 +495,8 @@ impl Gui {
         self.login = Some(Login::new());
         let i = self.index_of(Kind::Login);
         self.windows[i].content = Canvas::new(w, h, 0);
+        // Le barre che cambiano altezza spostano tutte le finestre: questa copre sempre lo schermo intero.
+        (self.windows[i].x, self.windows[i].y) = (0, 0);
         self.app_grab = false;
         self.app_drag = None;
         self.cap = 0;
@@ -480,6 +518,8 @@ impl Gui {
         if let Some(l) = &mut self.login {
             if let Some(u) = utenti::list().get(l.sel).filter(|_| !l.checking) {
                 l.checking = true;
+                l.step.clear();
+                l.error.clear();
                 servizi::push(Job::Login(u.uid, core::mem::take(&mut l.password)));
             }
         }

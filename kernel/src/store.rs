@@ -6,10 +6,13 @@
 //!   /sistema/linux/albero-0|1 elenco (nomi, permessi, cancellazioni), scritto a turno: se la
 //!                             corrente salta resta valido quello precedente.
 
+use crate::block::BlockDev;
+use crate::cassaforte::Want;
 use crate::fs::{self, Kind, Node};
 use crate::smp::Bkl;
 use crate::ufs::ROOT_CRED;
 use crate::vfs;
+use crate::xts::{Clear, Xts};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -26,8 +29,31 @@ const EVERY: u64 = 15_000;
 const LONG: u64 = 16 << 20;
 const PIECE: u64 = 4 << 20;
 
+/// I file con questo bit nel numero sono cifrati (cassaforte.rs). A ogni salvataggio prendono un numero
+/// nuovo: cosi' un settore non si cifra mai due volte con lo stesso numero.
+const HIDDEN: u32 = 1 << 31;
+
+/// Il primo settore di un file cifrato, per il calcolo.
+fn first(id: u32) -> u64 {
+    ((id & !HIDDEN) as u64) << 32
+}
+
+fn new_id(hide: bool) -> u32 {
+    fs::NodeIn::new_store_id() | if hide { HIDDEN } else { 0 }
+}
+
+/// Va salvato di nuovo solo perche' deve diventare cifrato, o smettere di esserlo?
+fn turned(id: u32, p: &str) -> bool {
+    match crate::cassaforte::want(p) {
+        Want::Leave => false,
+        w => id != 0 && (w == Want::Hidden) != (id & HIDDEN != 0),
+    }
+}
+
 /// File lungo a meta' del salvataggio.
 struct Long {
+    /// Con che chiave, se va cifrato.
+    key: Option<Arc<Xts>>,
     node: Arc<Node>,
     id: u32,
     size: u64,
@@ -46,12 +72,14 @@ struct State {
     tree: bool,
     last: u64,
     ids: BTreeSet<u32>,
+    /// Copie in chiaro di file che ora sono cifrati: prima di toglierle si coprono di zeri.
+    wipe: BTreeSet<u32>,
     /// Impronta dell'ultimo contenuto salvato, per i file che i programmi tengono in memoria.
     sums: BTreeMap<u32, u64>,
     error: bool,
 }
 
-static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), sums: BTreeMap::new(), error: false });
+static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), wipe: BTreeSet::new(), sums: BTreeMap::new(), error: false });
 
 fn sum(d: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ d.len() as u64;
@@ -196,8 +224,8 @@ pub fn load() {
         }
     });
     st.ids = sizes.keys().copied().collect();
-    if let Some(m) = st.ids.last() {
-        fs::NodeIn::bump_store(*m);
+    if let Some(m) = st.ids.iter().map(|i| i & !HIDDEN).max() {
+        fs::NodeIn::bump_store(m);
     }
     // Fino alla 0.7 i programmi stavano in una raccolta di Universal OS: di quella restano solo i
     // file degli utenti, perche' il resto cambiava pezzi che ora non ci sono piu'.
@@ -277,9 +305,9 @@ pub fn load() {
 fn collect() {
     let st = ST.g();
     st.todo.clear();
-    walk(&fs::root(), "", &mut |n, _| {
+    walk(&fs::root(), "", &mut |n, p| {
         let i = n.i.g();
-        if matches!(i.kind, Kind::File) && i.upper && (i.dirty || i.mmap_w || i.store_id == 0) {
+        if matches!(i.kind, Kind::File) && i.upper && (i.dirty || i.mmap_w || i.store_id == 0 || turned(i.store_id, p)) {
             st.todo.push(n.clone());
         }
     });
@@ -293,26 +321,40 @@ fn save(n: &Arc<Node>) -> Result<(), &'static str> {
     if i.nlink == 0 {
         return Ok(());
     }
-    let fresh = i.store_id == 0;
+    let path = n.path();
+    let hide = match crate::cassaforte::want(&path) {
+        Want::Leave => i.store_id & HIDDEN != 0,
+        w => w == Want::Hidden,
+    };
+    let key = if hide { crate::cassaforte::home_key() } else { None };
+    if hide && key.is_none() {
+        // La cartella e' chiusa: senza chiave si aspetta che torni l'utente.
+        return Ok(());
+    }
+    let old = i.store_id;
+    let fresh = old == 0 || turned(old, &path);
     if fresh {
-        i.store_id = fs::NodeIn::new_store_id();
         st.tree = true;
     }
-    let id = i.store_id;
     if i.size > LONG {
-        let check = !fresh && !i.dirty && st.sums.contains_key(&id);
+        let check = !fresh && !i.dirty && st.sums.contains_key(&old);
         if !check {
             vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.hold(i.size))?;
         }
         (i.dirty, i.low) = (false, u64::MAX);
-        st.long = Some(Long { node: n.clone(), id, size: i.size, at: 0, hash: 0, check });
+        let id = if check || !fresh && !hide { old } else { new_id(hide) };
+        st.long = Some(Long { key, node: n.clone(), id, size: i.size, at: 0, hash: 0, check });
         return Ok(());
     }
-    let data = n.bytes().map_err(|_| "memoria esaurita")?;
+    let mut data = n.bytes().map_err(|_| "memoria esaurita")?;
     i.dirty = false;
     let h = sum(&data);
-    if !fresh && st.sums.get(&id) == Some(&h) {
+    if !fresh && st.sums.get(&old) == Some(&h) {
         return Ok(());
+    }
+    let id = if fresh || hide { new_id(hide) } else { old };
+    if let Some(k) = &key {
+        Clear::hide(k, first(id), 0, &mut data);
     }
     let p = file_path(id);
     if let Err(e) = sys_write(&p, &data) {
@@ -348,6 +390,9 @@ fn piece(l: &mut Long) -> Result<bool, &'static str> {
         buf.truncate(k);
         l.hash = l.hash.rotate_left(7) ^ sum(&buf);
         if !l.check {
+            if let Some(k) = &l.key {
+                Clear::hide(k, first(l.id), l.at / 512, &mut buf);
+            }
             vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write_held(l.at, &buf))?;
         }
         l.at += k as u64;
@@ -360,6 +405,9 @@ fn piece(l: &mut Long) -> Result<bool, &'static str> {
         }
         vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.hold(i.size))?;
         (l.check, l.at, l.hash, l.size) = (false, 0, 0, i.size);
+        if l.key.is_some() {
+            l.id = new_id(true);
+        }
         (i.dirty, i.low) = (false, u64::MAX);
         return Ok(false);
     }
@@ -374,8 +422,9 @@ fn piece(l: &mut Long) -> Result<bool, &'static str> {
         // Cambiato nel frattempo: si risalva al prossimo giro.
         ST.g().ids.insert(l.id);
         ST.g().sums.remove(&l.id);
+        renumber(i, l.id);
         i.dirty = true;
-        if let Some((len, dev)) = place(&p) {
+        if let Some((len, dev)) = place(l.id) {
             i.rebase(dev, len);
         }
         return Ok(true);
@@ -385,20 +434,47 @@ fn piece(l: &mut Long) -> Result<bool, &'static str> {
 }
 
 /// Dove sta il file salvato.
-fn place(p: &str) -> Option<(u64, Arc<dyn crate::block::BlockDev>)> {
-    vfs::with(|v| {
+pub fn place(id: u32) -> Option<(u64, Arc<dyn BlockDev>)> {
+    let (len, dev) = vfs::with(|v| {
         let s = v.system.as_ref()?;
-        let (len, x) = s.extents(p, ROOT_CRED).ok()?;
-        Some((len, crate::block::Extents::new(s.device(), &x) as Arc<dyn crate::block::BlockDev>))
+        let (len, x) = s.extents(&file_path(id), ROOT_CRED).ok()?;
+        Some((len, crate::block::Extents::new(s.device(), &x) as Arc<dyn BlockDev>))
+    })?;
+    if id & HIDDEN == 0 {
+        return Some((len, dev));
+    }
+    Some((len, Arc::new(Clear { dev, key: crate::cassaforte::home_key()?, base: first(id), len })))
+}
+
+/// Il file da adesso e' quello con questo numero: il vecchio se ne va quando l'elenco e' sul disco.
+fn renumber(i: &mut fs::NodeIn, id: u32) {
+    let st = ST.g();
+    let old = core::mem::replace(&mut i.store_id, id);
+    if old != id {
+        st.tree = true;
+        st.sums.remove(&old);
+        if id & HIDDEN != 0 && old & HIDDEN == 0 && old != 0 {
+            st.wipe.insert(old);
+        }
+    }
+}
+
+/// Resta qualche file cifrato?
+pub fn any_hidden() -> bool {
+    crate::smp::with_bkl(|| {
+        let mut any = false;
+        walk(&fs::root(), "", &mut |n, _| any |= n.i.g().store_id & HIDDEN != 0);
+        any
     })
 }
 
 fn settled(n: &Arc<Node>, id: u32, h: u64) {
     let (st, i) = (ST.g(), n.i.g());
+    renumber(i, id);
     st.sums.insert(id, h);
     st.ids.insert(id);
     // Ora il contenuto sta su disco: le pagine in memoria si possono liberare.
-    if let Some((len, dev)) = place(&file_path(id)) {
+    if let Some((len, dev)) = place(id) {
         i.set_back(dev, len);
         i.modified = i.mmap_w;
         n.enlist();
@@ -419,11 +495,28 @@ fn finish() -> Result<(), &'static str> {
     st.tree = false;
     let gone: Vec<u32> = st.ids.difference(&live).copied().collect();
     for id in gone {
+        if st.wipe.remove(&id) {
+            cover(id);
+        }
         let _ = vfs::with(|v| v.system.as_mut().map(|s| s.remove(&file_path(id), ROOT_CRED)));
         st.ids.remove(&id);
         st.sums.remove(&id);
     }
     Ok(())
+}
+
+/// Copre di zeri un file in chiaro che non serve piu'.
+fn cover(id: u32) {
+    vfs::with(|v| {
+        let Some(s) = v.system.as_ref() else { return };
+        let Ok((_, x)) = s.extents(&file_path(id), ROOT_CRED) else { return };
+        let (dev, zero) = (s.device(), alloc::vec![0u8; 256 * 1024]);
+        for (a, n) in x {
+            for o in (0..n).step_by(512) {
+                let _ = dev.write(a + o, &zero[..(n - o).min(512) as usize * 512]);
+            }
+        }
+    });
 }
 
 fn work() -> bool {

@@ -14,6 +14,7 @@ mod ahci;
 mod android;
 mod audio;
 mod backup;
+mod cassaforte;
 mod cavi;
 mod cavo;
 mod cerca;
@@ -92,6 +93,7 @@ mod utenti;
 mod vbox;
 mod vfs;
 mod vmware;
+mod xts;
 mod zip;
 mod aggiorna;
 #[macro_use]

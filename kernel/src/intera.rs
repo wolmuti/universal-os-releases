@@ -567,12 +567,17 @@ fn prepare(cfg: Config) -> R<Save> {
     let disk = install::our_disk().ok_or("disco assente")?;
     let devs = install::volumes(&disk).ok_or("disco assente")?;
     crate::store::flush();
+    // Con una cartella cifrata aperta conta la partizione vera, non il volume che ci sta dentro.
+    let vault = crate::cassaforte::used_map();
     let maps = vfs::with(|v| {
         let all = |d: &Arc<dyn BlockDev>| vec![0xFFu8; (d.sectors() / 8).div_ceil(8) as usize];
         let maps = [
             devs[0].as_ref().map(all),
             Some(v.system.as_ref().ok_or("sistema non montato")?.used_map()?),
-            Some(v.data.as_ref().ok_or("dati non montati")?.used_map()),
+            Some(match &vault {
+                Some(m) => m.clone(),
+                None => v.data.as_ref().ok_or("dati non montati")?.used_map(),
+            }),
             devs[3].as_ref().map(all),
         ];
         // Da qui in poi i dischi risultano fermi a questo momento.

@@ -10,6 +10,10 @@ pub trait BlockDev: Send + Sync {
     fn sectors(&self) -> u64;
     fn read(&self, lba: u64, buf: &mut [u8]) -> Result<(), &'static str>;
     fn write(&self, lba: u64, buf: &[u8]) -> Result<(), &'static str>;
+    /// Quanto ci sta davvero, per i dischi che crescono man mano.
+    fn spare(&self) -> Option<u64> {
+        None
+    }
 }
 
 pub struct Partition {

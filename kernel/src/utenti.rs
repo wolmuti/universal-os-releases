@@ -148,6 +148,21 @@ pub fn valid_name(name: &str) -> Result<String, &'static str> {
     Ok(n.to_string())
 }
 
+/// Le cartelle dei documenti di un utente che non sia il primo.
+fn folders(v: &mut vfs::Vfs, dir: &str) -> Result<(), &'static str> {
+    if !v.exists("/dati/Utenti") {
+        v.mkdir("/dati/Utenti")?;
+    }
+    let base = format!("/dati/Utenti/{dir}");
+    if !v.exists(&base) {
+        v.mkdir(&base)?;
+        for d in ["Documenti", "Immagini", "Musica", "Scaricati"] {
+            v.mkdir(&format!("{base}/{d}"))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn add(name: &str, password: &str, admin: bool) -> Result<(), &'static str> {
     let name = valid_name(name)?;
     let l = list();
@@ -165,13 +180,9 @@ pub fn add(name: &str, password: &str, admin: bool) -> Result<(), &'static str> 
         set_hash(id, password);
     }
     vfs::with(|v| {
-        if !v.exists("/dati/Utenti") {
-            v.mkdir("/dati/Utenti")?;
-        }
-        let base = format!("/dati/Utenti/{dir}");
-        let _ = v.mkdir(&base);
-        for d in ["Documenti", "Immagini", "Musica", "Scaricati"] {
-            let _ = v.mkdir(&format!("{base}/{d}"));
+        // Se chi lo crea ha la cartella cifrata, "Dati" e' solo la sua: le cartelle nascono al primo ingresso.
+        if !crate::cassaforte::active() {
+            folders(v, &dir)?;
         }
         let f = v.system.as_mut().ok_or("sistema non montato")?;
         let p = format!("/utenti/{dir}");
@@ -246,6 +257,12 @@ pub fn enter(u: &User) {
     crate::esterni::hide_copies();
     vfs::with(|v| {
         v.cred = cred();
+        if u.uid != FIRST {
+            v.base.clear();
+            if let Err(e) = folders(v, &u.dir) {
+                crate::serial_log(format_args!("[utenti] cartelle di {}: {e}", u.dir));
+            }
+        }
         v.base = if u.uid == FIRST { String::new() } else { format!("/Utenti/{}", u.dir) };
     });
     crate::settings::load();

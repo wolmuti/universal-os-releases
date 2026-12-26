@@ -22,6 +22,11 @@ pub enum Job {
     /// L'amministratore cambia la password: serve la sua, se ne ha una.
     Password(u32, String),
     BecomeAdmin(String),
+    /// Cifrare i documenti: controlla la password e prepara il codice di recupero.
+    VaultStart(String),
+    /// Il codice e' stato scritto da qualche parte: si esce e al ritorno si cifra.
+    VaultGo,
+    VaultOff(String),
     Remove(Program),
     Clock,
     Restore(String),
@@ -101,7 +106,7 @@ fn run(j: Job) {
         Job::Login(id, password) => login(id, &password),
         Job::Logout => logout(),
         Job::AddUser(name, password, admin) => s(utenti::add(&name, &password, admin), t("Utente creato.", "User created.")),
-        Job::Password(id, password) => s(utenti::set_password(id, &password), if password.is_empty() { t("Password tolta.", "Password removed.") } else { t("Password cambiata.", "Password changed.") }),
+        Job::Password(id, password) => s(self::password(id, &password), if password.is_empty() { t("Password tolta.", "Password removed.") } else { t("Password cambiata.", "Password changed.") }),
         Job::BecomeAdmin(password) => {
             let u = utenti::current();
             if u.admin && utenti::check(&u, &password) {
@@ -112,6 +117,32 @@ fn run(j: Job) {
                 done(Err(t("Password sbagliata.", "Wrong password.").into()));
             }
         }
+        Job::VaultStart(password) => {
+            let u = utenti::current();
+            if !u.locked() || !utenti::check(&u, &password) {
+                done(Err(t("Password sbagliata.", "Wrong password.").into()));
+            } else {
+                match crate::cassaforte::prepare(&u, &password) {
+                    Ok(c) => gui::vault_code(c),
+                    Err(e) => done(Err(err(e))),
+                }
+            }
+        }
+        Job::VaultGo => match crate::cassaforte::create(&utenti::current()) {
+            Ok(_) => {
+                logout();
+                gui::login_note(t("Entra con la tua password: poi cifro i documenti.", "Sign in with your password: then the documents are encrypted.").into());
+            }
+            Err(e) => done(Err(err(e))),
+        },
+        Job::VaultOff(password) => match crate::cassaforte::give_up(&utenti::current(), &password) {
+            Ok(true) => {
+                logout();
+                gui::login_note(t("Entra con la tua password: poi tolgo la cifratura.", "Sign in with your password: then the encryption is removed.").into());
+            }
+            Ok(false) => done(Err(t("Password sbagliata.", "Wrong password.").into())),
+            Err(e) => done(Err(err(e))),
+        },
         Job::Remove(p) => {
             let r = remove(&p);
             gui::programs_changed();
@@ -220,19 +251,83 @@ fn remove(p: &Program) -> Result<(), String> {
     Ok(())
 }
 
+/// Utente entrato con la password giusta, ma la sua cartella cifrata ne vuole un'altra: aspetta il segreto.
+static WAITING: Mutex<Option<(u32, String)>> = Mutex::new(None);
+
 fn login(id: u32, password: &str) {
     let Some(u) = utenti::list().into_iter().find(|u| u.uid == id) else { return };
-    if !utenti::check(&u, password) {
-        gui::login_result(Some(t("Password sbagliata", "Wrong password").into()));
-        return;
+    let refuse = |s: String| gui::login_result(Some(s));
+    let new = WAITING.lock().take().filter(|w| w.0 == id && !gui::session_open());
+    if new.is_none() && !utenti::check(&u, password) {
+        return refuse(t("Password sbagliata", "Wrong password").into());
     }
     if !gui::session_open() {
+        if crate::cassaforte::has(&u) {
+            if let Err(e) = unlock(&u, password, new) {
+                return refuse(e);
+            }
+        }
         utenti::enter(&u);
         settings::apply();
         gui::session_started();
         autostart();
     }
     gui::login_result(None);
+}
+
+/// Apre la cartella cifrata e, se serve, finisce di spostare i documenti.
+fn unlock(u: &utenti::User, secret: &str, new: Option<(u32, String)>) -> Result<(), String> {
+    use crate::cassaforte;
+    let show = |s: String| {
+        gui::login_step(s);
+        gui::poll();
+    };
+    show(t("Apro i tuoi documenti cifrati…", "Opening your encrypted documents…").into());
+    if !cassaforte::unlock(u, secret).map_err(|e| err(e))? {
+        *WAITING.lock() = Some(new.unwrap_or((u.uid, secret.into())));
+        return Err(t("I documenti sono cifrati con un'altra password: scrivi quella di prima o il codice di recupero.", "The documents are encrypted with another password: type the previous one or the recovery code.").into());
+    }
+    if let Some((_, p)) = new {
+        if let Err(e) = cassaforte::set_password(&p) {
+            gui::message(&err(e));
+        }
+    }
+    if cassaforte::pending() {
+        let mut last = 0;
+        let r = cassaforte::settle(u, &mut |inward, done, total| {
+            net::poll();
+            let now = interrupts::uptime_ms();
+            if now > last + 200 {
+                last = now;
+                let p = done * 100 / total.max(1);
+                show(if inward { tf!("Cifro i tuoi documenti: {p}%. Non spegnere.", "Encrypting your documents: {p}%. Do not turn off.") } else { tf!("Tolgo la cifratura: {p}%. Non spegnere.", "Removing the encryption: {p}%. Do not turn off.") });
+            }
+        });
+        if let Err(e) = r {
+            if cassaforte::pending() {
+                cassaforte::close();
+                return Err(tf!("Non riesco a spostare i documenti: {}", "The documents cannot be moved: {}", err(e)));
+            }
+            gui::message(&tf!("I documenti sono rimasti com'erano: {}", "The documents stayed as they were: {}", err(e)));
+        } else {
+            gui::message(if cassaforte::active() { t("I tuoi documenti ora sono cifrati.", "Your documents are now encrypted.") } else { t("I tuoi documenti non sono più cifrati.", "Your documents are no longer encrypted.") });
+        }
+    }
+    Ok(())
+}
+
+fn password(id: u32, password: &str) -> Result<(), &'static str> {
+    use crate::cassaforte;
+    let u = utenti::list().into_iter().find(|u| u.uid == id).ok_or("utente non trovato")?;
+    if cassaforte::has(&u) {
+        if password.is_empty() {
+            return Err("prima togli la cifratura dei documenti");
+        }
+        if id == utenti::uid() && cassaforte::active() {
+            cassaforte::set_password(password)?;
+        }
+    }
+    utenti::set_password(id, password)
 }
 
 /// Apre i programmi scelti nel pannello.
@@ -246,17 +341,19 @@ pub fn autostart() {
 }
 
 fn logout() {
+    // I driver (rete, energia) non sono di nessun utente e restano accesi.
+    let mine = |p: &process::Process| !p.p.g().zombie && !crate::schede::ours(p.pid) && !crate::energia::awake(p.pid) && !crate::schede::ours(p.p.g().ppid);
     // Prima con le buone, poi senza chiedere.
     for sig in [15, 9] {
         smp::with_bkl(|| {
             for p in process::PROCS.g().values() {
-                if !p.p.g().zombie {
+                if mine(p) {
                     if sig == 9 { process::begin_exit(p, 9) } else { crate::signal::send_process(p, crate::signal::SigInfo::from_user(15)) }
                 }
             }
         });
         let t0 = interrupts::uptime_ms();
-        while interrupts::uptime_ms() < t0 + 3000 && smp::with_bkl(|| process::PROCS.g().values().any(|p| !p.p.g().zombie)) {
+        while interrupts::uptime_ms() < t0 + 3000 && smp::with_bkl(|| process::PROCS.g().values().any(|p| mine(p))) {
             net::poll();
             gui::poll();
             process::relax();
@@ -264,6 +361,7 @@ fn logout() {
     }
     crate::store::flush();
     vfs::with(|v| v.cred = utenti::cred());
+    crate::cassaforte::close();
     gui::session_closed();
     crate::ospite::copy("");
     crate::smb::forget();

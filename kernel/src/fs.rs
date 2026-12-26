@@ -561,12 +561,7 @@ impl Node {
 
     /// Lunghezza e posizione su disco del contenuto salvato.
     fn saved(&self) -> Result<(u64, Arc<dyn BlockDev>), i32> {
-        vfs::with(|v| {
-            let s = v.system.as_ref().ok_or("")?;
-            let (n, x) = s.extents(&crate::store::file_path(self.i.g().store_id), crate::ufs::ROOT_CRED)?;
-            Ok::<_, &'static str>((n, crate::block::Extents::new(s.device(), &x) as Arc<dyn BlockDev>))
-        })
-        .map_err(|_| EIO)
+        crate::store::place(self.i.g().store_id).ok_or(EIO)
     }
 
     /// Prepara la lettura di un file dei dischi del sistema.
@@ -1160,6 +1155,27 @@ pub fn enter(uid: u32, home: &str, accounts: &str) {
                 None => put_file(&format!("/etc/{f}"), text.as_bytes(), 0o644),
             }
         }
+    }
+}
+
+/// L'utente e' uscito: il contenuto dei suoi file sparisce dalla memoria e si riapre dal disco.
+pub fn forget_under(path: &str) {
+    fn go(n: &Arc<Node>) {
+        let i = n.i.g();
+        match &i.kind {
+            Kind::Dir(m) => m.values().for_each(go),
+            Kind::File if i.store_id != 0 && !i.dirty && !i.host => {
+                for (_, f) in core::mem::take(&mut i.pages) {
+                    memory::decref(f);
+                }
+                (i.back, i.back_len, i.modified, i.mmap_w) = (Back::None, i.size, false, false);
+            }
+            _ => {}
+        }
+    }
+    // Si chiama anche dal nucleo, senza un processo: niente lookup, che guarda i permessi di chi chiede.
+    if ready() && let Some(n) = path.split('/').filter(|s| !s.is_empty()).try_fold(root(), |n, s| n.lookup(s)) {
+        go(&n);
     }
 }
 

@@ -216,6 +216,10 @@ impl Vfs {
             "dati" => {
                 let fs = self.data.as_ref().ok_or("dati non montati")?;
                 for e in fs.list(&rest)? {
+                    // Le cartelle cifrate, viste da fuori, si possono solo rovinare.
+                    if rest == "/" && e.name == crate::cassaforte::FOLDER {
+                        continue;
+                    }
                     out.push(VEntry { name: e.name, is_dir: e.is_dir, size: e.size, perm: None, owner: None, modified: e.modified });
                 }
             }

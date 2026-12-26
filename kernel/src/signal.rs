@@ -43,8 +43,10 @@ impl SigInfo {
     }
     pub fn from_user(signo: i32) -> Self {
         let mut s = SigInfo::new(signo, 0);
-        s.pid = cur_proc().pid;
-        s.uid = proc().uid;
+        // Anche il nucleo manda segnali (chiusura della sessione): li' non c'e' un processo.
+        if let Some(p) = &process::current().proc {
+            (s.pid, s.uid) = (p.pid, p.p.g().uid);
+        }
         s
     }
     pub fn encode(&self) -> [u8; 128] {

@@ -3551,6 +3551,28 @@ pub fn locked() -> bool {
 pub fn session_open() -> bool {
     without_interrupts(|| GUI.lock().as_ref().is_some_and(|g| g.session))
 }
+/// Che cosa sta facendo l'ingresso, quando ci mette.
+pub fn login_step(s: String) {
+    change(|g| {
+        if let Some(l) = &mut g.login {
+            l.step(s);
+        }
+        g.stale(Kind::Login);
+    });
+}
+/// Un avviso nella schermata d'ingresso.
+pub fn login_note(s: String) {
+    change(|g| {
+        if let Some(l) = &mut g.login {
+            l.note(s);
+        }
+        g.stale(Kind::Login);
+    });
+}
+/// Il codice di recupero, da scrivere su carta prima di cifrare.
+pub fn vault_code(c: String) {
+    change(|g| g.vault_code(c));
+}
 /// Risposta alla schermata d'ingresso: nessun errore vuol dire che si entra.
 pub fn login_result(e: Option<String>) {
     change(|g| match e {

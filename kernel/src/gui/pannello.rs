@@ -16,6 +16,7 @@ pub enum Pa {
     Password(u32),
     RenameUser(u32),
     ToggleAdmin(u32),
+    Vault,
     RemoveUser(u32),
     Lock,
     NetSpeed,
@@ -294,12 +295,17 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         }
         if !u.locked() {
             pill(c, tx, y + 6, t("senza password", "no password"), C_DIM());
+        } else if u.uid == me.uid && crate::cassaforte::active() {
+            pill(c, tx, y + 6, t("documenti cifrati", "encrypted documents"), C_OK());
         }
         y += 38;
         if me.admin || u.uid == me.uid {
             let mut bx = x + 40;
             bx += button(c, hits, bx, y, t("Password", "Password"), Action::Panel(Pa::Password(u.uid)), false) + 8;
             bx += button(c, hits, bx, y, t("Cambia nome", "Rename"), Action::Panel(Pa::RenameUser(u.uid)), false) + 8;
+            if u.uid == me.uid {
+                bx += button(c, hits, bx, y, if crate::cassaforte::active() { t("Togli la cifratura", "Remove encryption") } else { t("Cifra i documenti", "Encrypt documents") }, Action::Panel(Pa::Vault), false) + 8;
+            }
             if me.admin && u.uid != utenti::FIRST {
                 bx += button(c, hits, bx, y, if u.admin { t("Togli amministratore", "Make standard") } else { t("Rendi amministratore", "Make administrator") }, Action::Panel(Pa::ToggleAdmin(u.uid)), false) + 8;
                 if u.uid != me.uid {
@@ -322,7 +328,7 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     }
     bx += button(c, hits, bx, y + 4, t("Blocca", "Lock"), Action::Panel(Pa::Lock), false) + 8;
     button(c, hits, bx, y + 4, t("Esci", "Sign out"), Action::Panel(Pa::Logout), false);
-    sentence(c, hits, x, y + 44, maxw, &[(t("Ogni utente ha i suoi documenti, le sue impostazioni e i suoi programmi. La partizione Dati si legge anche da altri sistemi: lì le cartelle degli utenti non sono protette da password.", "Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password."), None)], C_DIM());
+    sentence(c, hits, x, y + 44, maxw, &[(t("Ogni utente ha i suoi documenti, le sue impostazioni e i suoi programmi. La partizione Dati si legge anche da altri sistemi: lì le cartelle degli utenti non sono protette da password, a meno di cifrarle.", "Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password unless they are encrypted."), None)], C_DIM());
 }
 
 pub fn avatar(uid: u32) -> u32 {
@@ -978,6 +984,22 @@ impl Gui {
                 let mut d = Dialog::new(What::RenameUser(id), t("Cambia nome", "Rename"), "");
                 d.field(t("Nome", "Name"), &name_of(id), false);
                 d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::Vault => {
+                let u = utenti::current();
+                if !u.locked() {
+                    self.panel.message = (t("Prima scegli una password: senza, cifrare non serve.", "First choose a password: without one, encryption is useless.").into(), C_WARN());
+                    return;
+                }
+                let on = crate::cassaforte::active();
+                let mut d = if on {
+                    Dialog::new(What::VaultOff, t("Togli la cifratura", "Remove the encryption"), t("I programmi si chiudono. Al prossimo ingresso i documenti tornano leggibili anche da altri sistemi.", "The programs close. At the next sign-in the documents become readable from other systems too."))
+                } else {
+                    Dialog::new(What::Vault, t("Cifra i documenti", "Encrypt the documents"), t("I tuoi documenti e i dati dei tuoi programmi si apriranno solo con la password. Chi legge il disco da un altro computer non vedrà niente, e nemmeno tu da Windows o macOS. Prima fai una copia dei documenti importanti.", "Your documents and your programs' data will open only with your password. Anyone reading the disk from another computer will see nothing, and neither will you from Windows or macOS. First make a copy of important documents."))
+                };
+                d.field(t("La tua password", "Your password"), "", true);
+                d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
             Pa::ToggleAdmin(id) if admin => {
