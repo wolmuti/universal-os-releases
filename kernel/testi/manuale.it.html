@@ -127,6 +127,15 @@
 <p>La versione che sostituisci diventa a sua volta una copia, così puoi tornare indietro.</p>
 <h3>La copia di sicurezza</h3>
 <p>In <b>Pannello di controllo</b>, voce <b>Copia di sicurezza</b>, scegli una chiavetta, un disco esterno o una cartella di rete aperta in Esplora, e se farla a mano, ogni giorno o ogni settimana. Dopo la prima volta si copia solo ciò che è cambiato; di ogni file cambiato resta anche la versione di prima. <b>Riprendi i file mancanti</b> riporta quelli che non hai più, senza toccare gli altri. Dal Terminale: <code>backup</code> e <code>backup riprendi</code>.</p>
+<h3>La copia di tutto il computer</h3>
+<p>Nella stessa pagina, sotto <b>Tutto il computer</b>, il sistema copia l'intero disco: Universal OS, programmi, impostazioni e documenti. Puoi continuare a lavorare. Dalla seconda volta salva solo ciò che è cambiato, e può chiudere tutto con una password.</p>
+<ul>
+<li>La copia va su un disco esterno (FAT32, exFAT o NTFS) o in una cartella di rete, a mano o a giorni fissi. Le più vecchie si eliminano da sole.</li>
+<li>Per riprendere un solo documento apri la copia e cercalo come in una cartella.</li>
+<li>Se il disco si rompe, avvia dal CD o dalla chiavetta di Universal OS e scegli il ripristino di una copia. Il disco nuovo deve essere grande almeno quanto le partizioni copiate, e tutto ciò che contiene viene cancellato.</li>
+<li>Dal Terminale: <code>backup computer</code>, <code>backup copie</code>, <code>backup controlla 1</code>, <code>backup tieni 14</code>, <code>backup ogni 1</code>.</li>
+</ul>
+<p>È stata provata in una macchina virtuale, non ancora su dischi molto grandi. Dopo la prima copia fai un controllo, e se perdi la password la copia non si apre più.</p>
 <h3>Che cosa non è coperto dalle copie automatiche</h3>
 <ul>
 <li>Le copie durano 30 giorni e sono al massimo 8 per ogni documento.</li>
@@ -157,21 +166,22 @@
 <h3>Installare un file che hai scaricato</h3>
 <p>Fai doppio clic in Esplora su un file <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> o <code>.pkg</code>. Se non ha una firma compare un avviso, ma la scelta resta tua.</p>
 <h3>Windows</h3>
-<p>I programmi <code>.exe</code> si aprono con il nostro strato, scritto da zero, a 32 e 64 bit. Lo abbiamo provato, tra gli altri, con 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE e DOSBox. Molti altri usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. Non funzionano i giochi 3D e i programmi che installano un driver.</p>
+<p>I programmi <code>.exe</code> si aprono con il nostro strato, scritto da zero, a 32 e 64 bit. Lo abbiamo provato, tra gli altri, con 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE, DOSBox e LibreOffice, che la prima volta può metterci qualche minuto. Molti altri usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. Non funzionano i giochi 3D e i programmi che installano un driver.</p>
 <h3>Linux</h3>
-<p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati.</p>
+<p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati. Vanno sia i programmi a 64 bit sia quelli a 32 bit.</p>
 <h3>Mac</h3>
-<p>Installa <b>Componenti Mac</b> dallo Store, poi apri il file <code>.dmg</code>, <code>.pkg</code> o <code>.zip</code> con un doppio clic. Serve un programma per Mac con processore <b>Intel</b>. Questa parte è agli inizi: abbiamo provato Seashore (disegno) e TigerVNC, e molti altri non si aprono. I programmi in Swift, quelli fatti con Electron e quelli per i soli processori Apple non funzionano, e il sistema te lo dice.</p>
+<p>Installa <b>Componenti Mac</b> dallo Store, poi apri il file <code>.dmg</code>, <code>.pkg</code> o <code>.zip</code> con un doppio clic. Serve un programma per Mac con processore <b>Intel</b>. Questa parte è agli inizi: abbiamo provato Skim (PDF e note), Seashore (disegno) e TigerVNC, e molti altri non si aprono. I programmi in Swift, quelli fatti con Electron e quelli per i soli processori Apple non funzionano, e il sistema te lo dice.</p>
 <h3>Android</h3>
 <p>Ci sono due modi, entrambi nello Store.</p>
 <ul>
-<li><b>Android completo</b> è un Android intero in una finestra, senza niente di Google: ci girano molte più app. Scarica circa 1 GB, ne occupa 2 e vuole 6 GB di memoria. La prima accensione può durare qualche minuto. I file <code>.apk</code> si aprono lì con un doppio clic.</li>
+<li><b>Android completo</b> è un Android intero in una finestra, senza niente di Google: ci girano molte più app. Scarica circa 1 GB, ne occupa 2 e vuole 6 GB di memoria. La prima accensione è la più lunga. I file <code>.apk</code> si aprono lì con un doppio clic.</li>
 <li><b>Componenti Android</b> è più leggero: circa 300 MB da scaricare. Apre una sola app per finestra, ma molte non funzionano.</li>
 </ul>
 <p>Nel gruppo <b>App Android</b> dello Store trovi app libere prese da <b>F-Droid</b>. Con entrambi i modi il mouse fa da dito.</p>
+<p><b>Passare file ad Android completo</b>: mettili nella cartella <b>Android</b> di Dati. Dentro Android li trovi nella cartella <b>Universal OS</b>, con l'app File; foto e video compaiono anche nella Galleria. Funziona anche al contrario.</p>
 <ul>
-<li>Il <b>Play Store</b> e i servizi di Google non ci sono. Le app che ne dipendono e quelle delle banche non funzionano, e nemmeno i video in molte app.</li>
-<li>In Android completo tutte le app possono leggere la memoria condivisa di Android: non metterci documenti privati.</li>
+<li>Il <b>Play Store</b> e i servizi di Google non ci sono. Le app che ne dipendono e quelle delle banche non funzionano. Con i Componenti Android, quelli leggeri, in molte app non vanno nemmeno i video.</li>
+<li>In Android completo tutte le app possono leggere la memoria condivisa di Android e la cartella <b>Android</b> di Dati: non metterci documenti privati. Gli altri tuoi documenti non li vedono.</li>
 </ul>
 <h3>Disinstallare</h3>
 <p>Pannello di controllo, voce <b>Programmi</b>: sono divisi per sistema di origine, con il pulsante per disinstallarli, toglierli dal menu o aprirli all'avvio.</p>

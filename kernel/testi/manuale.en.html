@@ -127,6 +127,15 @@
 <p>The version you replace becomes a copy itself, so you can go back.</p>
 <h3>The backup</h3>
 <p>In the <b>Control panel</b>, <b>Backup</b> section, choose a USB stick, an external disk or a network folder open in Files, and whether to do it by hand, every day or every week. After the first time only what changed is copied; of every changed file the previous version is kept too. <b>Restore missing files</b> returns those you no longer have, without touching the others. From the Terminal: <code>backup</code> and <code>backup restore</code>.</p>
+<h3>Backing up the whole computer</h3>
+<p>On the same page, under <b>The whole computer</b>, the system copies the entire disk: Universal OS, programs, settings and documents. You can keep working. From the second time it saves only what changed, and it can lock everything with a password.</p>
+<ul>
+<li>The backup goes to an external disk (FAT32, exFAT or NTFS) or to a network folder, by hand or every few days. The oldest ones are removed by themselves.</li>
+<li>To get back a single document, open the backup and look for it as in a folder.</li>
+<li>If the disk breaks, start from the Universal OS CD or stick and choose to restore a backup. The new disk must be at least as big as the partitions you copied, and everything on it is erased.</li>
+<li>From the Terminal: <code>backup computer</code>, <code>backup copies</code>, <code>backup check 1</code>, <code>backup keep 14</code>, <code>backup every 1</code>.</li>
+</ul>
+<p>It was tried in a virtual machine, not yet on very large disks. Run a check after the first backup. If you lose the password, the backup cannot be opened.</p>
 <h3>What the automatic copies do not cover</h3>
 <ul>
 <li>Copies last 30 days, with at most 8 for each document.</li>
@@ -157,21 +166,22 @@
 <h3>Installing a file you downloaded</h3>
 <p>In Files double-click an <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> or <code>.pkg</code> file. If it has no signature a warning appears, but the choice is yours.</p>
 <h3>Windows</h3>
-<p><code>.exe</code> programs open with our own layer, written from scratch, 32 and 64 bit. We tried it with 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE and DOSBox, among others. Many more use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. 3D games and programs that install a driver do not work.</p>
+<p><code>.exe</code> programs open with our own layer, written from scratch, 32 and 64 bit. We tried it with 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE, DOSBox and LibreOffice, among others; LibreOffice can take a few minutes the first time. Many more use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. 3D games and programs that install a driver do not work.</p>
 <h3>Linux</h3>
-<p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts.</p>
+<p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts. Both 64-bit and 32-bit programs work.</p>
 <h3>Mac</h3>
-<p>Install <b>Mac components</b> from the Store, then open the <code>.dmg</code>, <code>.pkg</code> or <code>.zip</code> file with a double click. You need a program for <b>Intel</b> Macs. This part is at an early stage: we tried Seashore (drawing) and TigerVNC, and many others do not open. Programs in Swift, those made with Electron and those for Apple processors only do not work, and the system tells you so.</p>
+<p>Install <b>Mac components</b> from the Store, then open the <code>.dmg</code>, <code>.pkg</code> or <code>.zip</code> file with a double click. You need a program for <b>Intel</b> Macs. This part is at an early stage: we tried Skim (PDF and notes), Seashore (drawing) and TigerVNC, and many others do not open. Programs in Swift, those made with Electron and those for Apple processors only do not work, and the system tells you so.</p>
 <h3>Android</h3>
 <p>There are two ways, both in the Store.</p>
 <ul>
-<li><b>Full Android</b> is a whole Android in a window, with nothing from Google: many more apps run in it. It downloads about 1 GB, takes up 2 and needs 6 GB of memory. The first start can take a few minutes. <code>.apk</code> files open there with a double click.</li>
+<li><b>Full Android</b> is a whole Android in a window, with nothing from Google: many more apps run in it. It downloads about 1 GB, takes up 2 and needs 6 GB of memory. The first start is the longest. <code>.apk</code> files open there with a double click.</li>
 <li><b>Android components</b> is lighter: about 300 MB to download. It opens one app per window, but many do not work.</li>
 </ul>
 <p>In the <b>Android apps</b> group of the Store you find free apps from <b>F-Droid</b>. In both ways the mouse acts as your finger.</p>
+<p><b>Moving files to full Android</b>: put them in the <b>Android</b> folder of Data. Inside Android they are in the <b>Universal OS</b> folder, in the Files app; pictures and videos also appear in the Gallery. It works the other way round too.</p>
 <ul>
-<li>There is no <b>Play Store</b> and there are no Google services. Apps that depend on them and banking apps do not work, and neither do videos in many apps.</li>
-<li>In full Android every app can read Android's shared storage: do not keep private documents there.</li>
+<li>There is no <b>Play Store</b> and there are no Google services. Apps that depend on them and banking apps do not work. With the lighter Android components, videos do not work in many apps either.</li>
+<li>In full Android every app can read Android's shared storage and the <b>Android</b> folder of Data: do not keep private documents there. They cannot see your other documents.</li>
 </ul>
 <h3>Uninstalling</h3>
 <p>Control panel, <b>Programs</b> section: they are grouped by system of origin, with buttons to uninstall them, remove them from the menu or open them at start.</p>

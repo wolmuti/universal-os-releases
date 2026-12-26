@@ -6,6 +6,8 @@ Serve Playwright con Chromium. Le schermate inglesi stanno nella sottocartella e
 """
 import base64, io, pathlib, re, subprocess, sys, tempfile
 from PIL import Image
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, TextStringObject
 
 QUI = pathlib.Path(__file__).resolve().parents[2]
 SCHERMATE, USCITA = map(pathlib.Path, sys.argv[1:3])
@@ -180,5 +182,12 @@ with tempfile.TemporaryDirectory() as tmp:
         arg += [str(tmp / f"{l}.html"), str(tmp / nome), piede]
     subprocess.run(["node", str(tmp / "stampa.js"), *arg], check=True)
     for f in tmp.glob("*.pdf"):
-        (USCITA / f.name).write_bytes(f.read_bytes())
+        # Chromium scrive due volte ogni titolo nell'indice laterale.
+        w = PdfWriter(clone_from=f)
+        for o in w._objects:
+            if isinstance(o, dict) and "/Title" in o and "/Parent" in o:
+                v = str(o["/Title"]).strip()
+                if len(v) % 2 == 0 and v[:len(v) // 2] == v[len(v) // 2:]:
+                    o[NameObject("/Title")] = TextStringObject(v[:len(v) // 2])
+        w.write(USCITA / f.name)
         print(USCITA / f.name, f.stat().st_size)
