@@ -25,6 +25,9 @@ install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/
 for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install -m644 $O/fonts/$f/* $R/usr/share/fonts/truetype/$f/; done
 # I driver Wi-Fi e di rete originali di Linux (schede/LEGGIMI.md): SCHEDE = albero di Linux compilato, FIRMWARE = uscita di firmware.sh
 [ -z "$SCHEDE" ] || strip -o $R/usr/local/bin/osu-schede $SCHEDE/linux
+# Batteria, coperchio, luminosita' e touchpad: ACPICA = sorgenti di acpica-unix (energia/costruisci.sh)
+[ -z "$ACPICA" ] || bash $QUI/energia/costruisci.sh $ACPICA ${TMPDIR:-/tmp}/osu-energia
+[ -z "$ACPICA" ] || install -m755 ${TMPDIR:-/tmp}/osu-energia $R/usr/local/bin/
 [ -z "$FIRMWARE" ] || cp -a $FIRMWARE $R/usr/share/osu/firmware
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
 install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox

@@ -699,7 +699,7 @@ impl Gui {
                 if let Some(b) = f.failed.take().or_else(|| f.trial.is_some().then(|| f.build())) {
                     f.message = match servizi::save_feedback(&b) {
                         // Dalla chiavetta i documenti stanno in memoria.
-                        Ok(p) if !vfs::with(|v| v.installed) => (tf!("Salvato in {p}: copialo su un'altra chiavetta prima di spegnere.", "Saved in {p}: copy it to another USB stick before shutting down."), C_OK()),
+                        Ok(_) if !vfs::with(|v| v.installed) => (t("Salvato in Documenti: copialo su un'altra chiavetta.", "Saved in Documents: copy it to another USB stick.").into(), C_OK()),
                         Ok(p) => (tf!("Salvato in {p}: puoi spedirlo a support@wolmuti.com.", "Saved in {p}: you can email it to support@wolmuti.com."), C_OK()),
                         Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR()),
                     };
