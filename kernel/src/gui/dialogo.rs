@@ -50,6 +50,8 @@ pub struct Dialog {
     text: String,
     fields: Vec<Field>,
     focus: usize,
+    /// Il testo della casella e' tutto scelto: il primo carattere lo sostituisce.
+    pub fresh: bool,
     /// Il primo e' quello principale, l'ultimo annulla.
     pub buttons: Vec<String>,
     error: String,
@@ -61,7 +63,7 @@ const DIALOG_W: i32 = 480;
 
 impl Dialog {
     pub fn new(what: What, title: &str, text: &str) -> Dialog {
-        Dialog { what, title: title.into(), text: text.into(), fields: Vec::new(), focus: 0, buttons: Vec::new(), error: String::new(), permit: false }
+        Dialog { what, title: title.into(), text: text.into(), fields: Vec::new(), focus: 0, fresh: false, buttons: Vec::new(), error: String::new(), permit: false }
     }
     /// In risalto Annulla: Invio non cancella un disco per sbaglio.
     pub fn careful(mut self) -> Dialog {
@@ -123,6 +125,10 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, d: Option<&Dialog>) {
     for (i, f) in d.fields.iter().enumerate() {
         c.write(Font::Small, 24, y, &f.label, C_DIM());
         textbox(c, hits, 24, y + 17, w - 48, &f.text, f.secret, i == d.focus, Action::DlgField(i));
+        if d.fresh && i == d.focus {
+            let s = if f.secret { f.text.chars().map(|_| '•').collect() } else { f.text.clone() };
+            c.fill_alpha(33, y + 21, text_width(gfx::fit_tail(&s, w - 72)), 20, settings::accent(), 90);
+        }
         y += 54;
     }
     if !d.error.is_empty() {
@@ -238,7 +244,14 @@ impl Gui {
                     return self.dialog_button(0);
                 }
             }
-            DecodedKey::Unicode(c) if n > 0 => type_in(&mut d.fields[d.focus].text, *c, 120),
+            DecodedKey::Unicode('\u{1}') if n > 0 => d.fresh = true,
+            DecodedKey::RawKey(KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::Home | KeyCode::End) => d.fresh = false,
+            DecodedKey::Unicode(c) if n > 0 => {
+                if core::mem::take(&mut d.fresh) {
+                    d.fields[d.focus].text.clear();
+                }
+                type_in(&mut d.fields[d.focus].text, *c, 120);
+            }
             _ => {}
         }
         self.stale(Kind::Dialog);

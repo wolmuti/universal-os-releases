@@ -338,7 +338,6 @@ struct Ask {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AskKind {
-    Rename,
     AddHost,
     Login,
     Find,
@@ -975,7 +974,6 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     }
     if let Some(a) = &st.ask {
         let (title, labels): (&str, &[&str]) = match a.what {
-            AskKind::Rename => (t("Nuovo nome", "New name"), &[t("Nome", "Name")]),
             AskKind::AddHost => (t("Aggiungi un computer", "Add a computer"), &[t("Nome o indirizzo IP", "Name or IP address")]),
             AskKind::Find => (t("Cerca in questa cartella, anche dentro i testi", "Search this folder, inside text files too"), &[t("Parole da cercare", "Words to find")]),
             AskKind::Login => (t("Accedi al computer", "Sign in to the computer"), &[t("Nome utente", "User name"), "Password"]),
@@ -1779,14 +1777,6 @@ impl Gui {
             return;
         }
         match a.what {
-            AskKind::Rename => {
-                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
-                    let path = vfs::join(&self.files.cwd, &e.name);
-                    let r = if t.contains('/') { Err("il nome non puo' contenere /") } else { vfs::with(|v| v.rename(&path, &t)).map(|_| tf!("Ora si chiama '{t}'", "It is now called '{t}'")) };
-                    self.files_refresh();
-                    self.files_msg(r);
-                }
-            }
             AskKind::Find => {
                 crate::cerca::start(&self.files.cwd, &t);
                 self.files.message = (tf!("Cerco '{t}'…", "Searching for '{t}'…"), C_DIM());
@@ -2092,7 +2082,10 @@ impl Gui {
             Action::NetAdd => self.ask(AskKind::AddHost, ""),
             Action::NetLogin => self.ask(AskKind::Login, ""),
             Action::Rename => match self.files.selected.and_then(|i| self.files.entries.get(i)).map(|e| e.name.clone()) {
-                Some(n) => self.ask(AskKind::Rename, &n),
+                Some(n) => {
+                    let p = vfs::join(&self.files.cwd, &n);
+                    self.ask_name(&p);
+                }
                 None => self.files.message = (String::from(t("Seleziona prima un elemento.", "Select an item first.")), C_WARN()),
             },
             Action::AskField(i) => {
@@ -2857,7 +2850,7 @@ impl Gui {
     fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 4] {
         // A destra: le finestre si aprono a sinistra e le coprirebbero.
         let (x, top) = (self.fb.w as i32 - 104, settings::bars().1 + 18);
-        let at = |i: i32, name, icon, a| (x, top + i * 92, name, icon, a);
+        let at = |i: i32, name, icon, a| (x, top + i * 96, name, icon, a);
         [
             at(0, "Manuale", gfx::Icon::Book, Action::Page("about:manuale")), at(1, "Manual", gfx::Icon::Book, Action::Page("about:manual")),
             at(2, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(3, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),

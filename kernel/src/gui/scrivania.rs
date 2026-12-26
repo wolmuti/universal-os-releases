@@ -12,7 +12,7 @@ const PLACES: &str = "/dati/Scrivania/.posizioni.txt";
 /// Un collegamento e' un testo con dentro `apri=percorso` oppure `programma=nome`.
 pub const LINK: &str = ".collegamento";
 
-const STEP: i32 = 92;
+const STEP: i32 = 96;
 /// Le icone del sistema occupano le prime righe della prima colonna.
 const FIXED: i32 = 4;
 
@@ -632,7 +632,7 @@ impl Gui {
     fn desk_at(&self, x: i32, y: i32) -> Option<usize> {
         self.desk.cells.iter().position(|&c| {
             let (cx, cy) = self.corner(c);
-            c.0 >= 0 && (cx..cx + 84).contains(&x) && (cy..cy + 78).contains(&y)
+            c.0 >= 0 && (cx..cx + 84).contains(&x) && (cy..cy + 88).contains(&y)
         })
     }
 
@@ -680,24 +680,35 @@ impl Gui {
     #[allow(clippy::too_many_arguments)]
     fn draw_icon(c: &mut Canvas, back: &Canvas, x: i32, y: i32, name: &str, icon: Icon, color: u32, over: bool, on: bool) {
         let acc = settings::accent();
+        // Un nome lungo va su due righe, se si puo' tra una parola e l'altra.
+        let (mut one, mut two) = (String::from(name), String::new());
+        if width(Font::Ui, name) > 88 {
+            let fits = |i: &usize| width(Font::Ui, name[..*i].trim_end()) <= 88;
+            let cut = name.char_indices().filter(|(_, c)| matches!(c, ' ' | '-' | '_')).map(|(i, c)| i + c.len_utf8()).filter(fits).last();
+            let cut = cut.or_else(|| name.char_indices().map(|(i, _)| i).filter(fits).last()).unwrap_or(0);
+            one = name[..cut].trim_end().into();
+            two = gfx::fit(Font::Ui, &name[cut..], 88);
+        }
         if on {
-            c.fill_alpha(x, y - 4, 84, 80, acc, 70);
+            c.fill_alpha(x - 2, y - 3, 88, if two.is_empty() { 78 } else { 93 }, acc, 70);
         }
         c.round_rect(x + 17, y, 50, 50, 12, if on { acc } else { C_BORDER() });
         c.round_rect(x + 18, y + 1, 48, 48, 11, if over || on { C_TITLE_ON() } else { C_TOP() });
         c.icon(icon, x + 30, y + 13, color);
-        let name = gfx::fit(Font::Ui, name, 88);
         // Il nome sta sullo sfondo: scuro sul chiaro, altrimenti bianco con un'ombra.
-        let nx = x + 42 - width(Font::Ui, &name) / 2;
         let p = back.px[(y + 64).clamp(0, back.h as i32 - 1) as usize * back.w + (x + 42).clamp(0, back.w as i32 - 1) as usize];
-        if (p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255) > 640 {
-            c.text(nx, y + 56, &name, 0x14233A);
-            return;
+        let dark = (p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255) > 640;
+        for (k, s) in [&one, &two].into_iter().enumerate() {
+            let (nx, ny) = (x + 42 - width(Font::Ui, s) / 2, y + 55 + k as i32 * 15);
+            if dark {
+                c.text(nx, ny, s, 0x14233A);
+                continue;
+            }
+            for (dx, dy) in [(1, 1), (0, 1), (1, 2), (-1, 1), (0, 2)] {
+                c.text(nx + dx, ny + dy, s, 0x0A1424);
+            }
+            c.text(nx, ny, s, 0xFFFFFF);
         }
-        for (dx, dy) in [(1, 1), (0, 1), (1, 2), (-1, 1), (0, 2)] {
-            c.text(nx + dx, y + 56 + dy, &name, 0x0A1424);
-        }
-        c.text(nx, y + 56, &name, 0xFFFFFF);
     }
 
     /// Tasto sinistro premuto sulla scrivania.
@@ -912,10 +923,7 @@ impl Gui {
             }
             De::Rename => {
                 if let [n] = &names[..] {
-                    let mut d = dialogo::Dialog::new(dialogo::What::Rename(vfs::join(DIR, n)), t("Rinomina", "Rename"), "");
-                    d.field(t("Nome", "Name"), plain(n), false);
-                    d.buttons = alloc::vec![t("Conferma", "OK").into(), t("Annulla", "Cancel").into()];
-                    self.dialog_open(d);
+                    self.ask_name(&vfs::join(DIR, n));
                 }
             }
             De::Trash if names.is_empty() => {}
@@ -939,22 +947,43 @@ impl Gui {
         DIRTY.store(true, Ordering::Release);
     }
 
+    /// Chiede il nuovo nome di un file. Il nome di adesso e' gia' scelto: scrivere lo sostituisce.
+    pub(super) fn ask_name(&mut self, path: &str) {
+        let name = path.rsplit('/').next().unwrap_or("");
+        let mut d = dialogo::Dialog::new(dialogo::What::Rename(path.into()), t("Rinomina", "Rename"), "");
+        d.field(t("Nome", "Name"), plain(name), false);
+        d.fresh = true;
+        d.buttons = alloc::vec![t("Conferma", "OK").into(), t("Annulla", "Cancel").into()];
+        self.dialog_open(d);
+    }
+
     /// Rinomina dalla finestra di domanda.
     pub(super) fn rename_at(&mut self, path: &str, name: &str) -> Result<(), &'static str> {
         if name.is_empty() || name.contains('/') {
             return Err("il nome non puo' contenere /");
         }
         let old = path.rsplit('/').next().unwrap_or("");
-        let new = if old.ends_with(LINK) { format!("{name}{LINK}") } else { String::from(name) };
+        let folder = vfs::with(|v| v.entry(path)).is_ok_and(|e| e.is_dir);
+        let new = match old.rsplit_once('.') {
+            _ if old.ends_with(LINK) => format!("{name}{LINK}"),
+            // Chi scrive solo il nome non deve perdere il tipo del file.
+            Some((b, x)) if !folder && !b.is_empty() && !name.contains('.') => format!("{name}.{x}"),
+            _ => String::from(name),
+        };
         if new != old {
             vfs::with(|v| v.rename(path, &new))?;
-            if let Some(f) = self.desk.fixed.iter_mut().find(|f| f.0 == old) {
-                f.0 = new.clone();
-                self.desk_save();
+            if vfs::parent(path) == DIR {
+                if let Some(f) = self.desk.fixed.iter_mut().find(|f| f.0 == old) {
+                    f.0 = new.clone();
+                    self.desk_save();
+                }
+                self.desk.sel = alloc::vec![new.clone()];
             }
-            self.desk.sel = alloc::vec![new];
         }
         self.reload(&vfs::parent(path));
+        if let Some(i) = self.files.entries.iter().position(|e| e.name == new).filter(|_| self.files.cwd == vfs::parent(path)) {
+            (self.files.selected, self.files.chosen, self.files.anchor) = (Some(i), alloc::vec![i], Some(i));
+        }
         Ok(())
     }
 
