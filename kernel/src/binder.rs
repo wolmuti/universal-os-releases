@@ -121,6 +121,8 @@ struct Thread {
     /// Thread avviato su nostra richiesta.
     asked: bool,
     waiting: bool,
+    /// Deve tornare al programma anche senza lavori: qualcuno ha chiuso il dispositivo.
+    leave: bool,
     /// Ultimi comandi e ultime risposte, per capire un errore (solo con android::TRACE).
     past: VecDeque<(u32, u64)>,
 }
@@ -824,6 +826,15 @@ impl Proc {
         Ok(())
     }
 
+    /// Un descrittore di questo dispositivo e' stato chiuso: chi aspetta torna al programma, che cosi' se ne
+    /// accorge. Senza, i programmi che finiscono restano fermi ad aspettare i loro thread.
+    pub fn flush(&self) {
+        for t in self.s.g().threads.values_mut() {
+            t.leave = true;
+        }
+        self.q.wake_all();
+    }
+
     fn ready(&self, tid: u32) -> bool {
         let t = self.thread(tid);
         !t.todo.is_empty() || Self::idle(t) && !self.s.g().todo.is_empty()
@@ -861,8 +872,11 @@ impl Proc {
                     }
                     let free = Self::idle(self.thread(tid));
                     self.thread(tid).waiting = free;
-                    let r = self.q.wait(NO_DEADLINE, || self.ready(tid));
+                    let r = self.q.wait(NO_DEADLINE, || self.ready(tid) || self.thread(tid).leave);
                     self.thread(tid).waiting = false;
+                    if core::mem::take(&mut self.thread(tid).leave) && !self.ready(tid) && r != Wake::Signal {
+                        break;
+                    }
                     if r == Wake::Signal {
                         w[4] = p - w[5];
                         put(a, w)?;

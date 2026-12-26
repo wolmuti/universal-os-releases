@@ -653,6 +653,9 @@ pub fn install_at(f: Arc<File>, fd: usize, cloexec: bool) {
 }
 pub fn close(fd: i32) -> Result<(), i32> {
     let f = proc().files.g().fds.get_mut(fd as usize).and_then(|x| x.take()).ok_or(EBADF)?;
+    if let FileKind::Binder(p) = &f.0.kind {
+        p.flush();
+    }
     drop(f);
     Ok(())
 }
