@@ -365,6 +365,14 @@ impl File {
                         crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
                         return Ok(n);
                     }
+                    Kind::Dev(Dev::Progresso) => {
+                        let p = crate::process::cur_proc();
+                        let (group, uid) = (p.p.g().pgid, p.p.g().uid);
+                        for l in String::from_utf8_lossy(&mm::read_vec(a, n.min(2048))?).lines() {
+                            crate::gui::told(l, group, uid);
+                        }
+                        return Ok(n);
+                    }
                     Kind::Dev(Dev::Programma) => {
                         crate::guardia::declare(String::from_utf8_lossy(&mm::read_vec(a, n.min(1024))?).trim())?;
                         return Ok(n);

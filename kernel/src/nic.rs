@@ -60,7 +60,10 @@ impl Nic {
     }
     pub fn recv(&mut self) -> Option<Vec<u8>> {
         let p = self.card.recv()?;
-        self.rx_packets += !p.is_empty() as u64;
+        if !p.is_empty() {
+            self.rx_packets += 1;
+            crate::conta::card(false, p.len());
+        }
         Some(p)
     }
     pub fn can_send(&self) -> bool {
@@ -73,6 +76,7 @@ impl Nic {
         // Le schede piu' vecchie non allungano da sole i pacchetti corti.
         self.card.send(&b[..len.max(60)]);
         self.tx_packets += 1;
+        crate::conta::card(true, len);
         r
     }
 }

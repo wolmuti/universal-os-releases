@@ -172,6 +172,32 @@ impl Canvas {
         }
     }
 
+    /// Grafico: valori a distanza uguale, in sedicesimi di pixel dal basso; sotto la linea il colore e' velato di `under`.
+    pub fn chart(&mut self, x: i32, y: i32, w: i32, h: i32, v: &[i32], c: u32, under: u32) {
+        let at = |i: i32| {
+            let p = i.clamp(0, w - 1) * (v.len() as i32 - 1) * 256 / (w - 1).max(1);
+            let (k, f) = ((p >> 8) as usize, p & 255);
+            h * 16 - (v[k] * (256 - f) + v.get(k + 1).unwrap_or(&v[k]) * f) / 256 - 12
+        };
+        for i in 0..w {
+            let (a, b, z) = (at(i - 1), at(i), at(i + 1));
+            // La linea copre tutto il tratto fra le mezze vie dai vicini, cosi' non si spezza nelle salite.
+            let (l, r) = ((a + b) / 2, (b + z) / 2);
+            let (t, e) = (l.min(r).min(b) - 11, l.max(r).max(b) + 11);
+            for j in (t >> 4).max(0)..h {
+                let on = ((j * 16 + 16).min(e) - (j * 16).max(t)).max(0) as u32 * 16;
+                if under > 0 && j * 16 > b {
+                    self.fill_alpha(x + i, y + j, 1, 1, c, under);
+                }
+                if on > 0 {
+                    self.fill_alpha(x + i, y + j, 1, 1, c, on.min(255));
+                } else if under == 0 {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Cerchio con i bordi sfumati: pieno, o solo il contorno se `thick4` > 0. Misure in quarti di pixel.
     pub fn circle(&mut self, cx4: i32, cy4: i32, r4: i32, thick4: i32, c: u32) {
         let (x0, x1) = ((cx4 - r4) / 4 - 1, (cx4 + r4) / 4 + 1);

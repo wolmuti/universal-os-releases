@@ -24,6 +24,8 @@ pub struct Settings {
     pub wine: bool,
     /// Controllo quotidiano degli aggiornamenti.
     pub daily: bool,
+    /// La velocita' della rete nella barra in alto.
+    pub net_speed: bool,
     /// Difesa dai ransomware con copie automatiche dei documenti.
     pub protect: bool,
     /// Avviso prima di aprire programmi senza firma valida.
@@ -47,7 +49,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true,
+        accent: 0, wallpaper: 0, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true, net_speed: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
@@ -133,6 +135,7 @@ pub fn load() {
             "lingua" => lingua::ENGLISH.store(n == 1, Ordering::Relaxed),
             "wine" => s.wine = n == 1,
             "controllo" => s.daily = n == 1,
+            "velocita" => s.net_speed = n == 1,
             "difesa" => s.protect = n == 1,
             "firme" => s.warn = n == 1,
             "fuso" => s.zone = time::ZONES.iter().position(|z| z.0 == v.trim()).unwrap_or(0),
@@ -152,8 +155,8 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nfondo={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
-        s.accent, s.wallpaper, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.protect as u8, s.warn as u8,
+        "colore={}\nfondo={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
+        s.accent, s.wallpaper, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.net_speed as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|")
     )
 }

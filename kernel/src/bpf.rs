@@ -1,7 +1,7 @@
 //! Le tabelle BPF che i servizi di rete di Android pretendono di trovare.
 //!
 //! Solo archivi di chiavi e valori gia' pronti sotto /sys/fs/bpf: nessun programma BPF viene
-//! caricato o eseguito, quindi i conti del traffico per app restano a zero.
+//! caricato o eseguito. I conti del traffico li mette il nucleo (conta.rs) quando qualcuno guarda.
 
 use crate::errno::*;
 use crate::file::{self, File, FileKind};
@@ -58,6 +58,46 @@ pub struct Map {
 }
 static MAPS: Bkl<BTreeMap<usize, Arc<Map>>> = Bkl::new(BTreeMap::new());
 
+/// Una tabella dei conti del traffico, se i servizi di Android l'hanno gia' aperta.
+fn table(name: &str) -> Option<&'static Arc<Map>> {
+    MAPS.g().get(&DEFS.iter().position(|d| d.0.ends_with(name))?)
+}
+fn bytes(c: &crate::conta::Count) -> Vec<u8> {
+    c.iter().flat_map(|n| n.to_le_bytes()).collect()
+}
+
+/// Porta nelle tabelle il traffico contato finora: totali della scheda, totali per app e, nella
+/// tabella attiva fra le due, quello nuovo per app, etichetta, primo piano e scheda.
+fn count_traffic() {
+    let u4 = |n: u32| n.to_le_bytes().to_vec();
+    if let Some(m) = table("_iface_index_name_map") {
+        for (i, n) in [(1u32, "lo"), (2, "eth0")] {
+            let mut v = n.as_bytes().to_vec();
+            v.resize(16, 0);
+            m.data.g().insert(u4(i), v);
+        }
+    }
+    if let Some(m) = table("_iface_stats_map") {
+        m.data.g().insert(u4(2), bytes(&crate::conta::totals()));
+    }
+    if let Some(m) = table("_app_uid_stats_map") {
+        for (u, c) in crate::conta::users() {
+            m.data.g().insert(u4(u), bytes(&c));
+        }
+    }
+    let second = table("netd_configuration_map").and_then(|m| m.data.g().get(&u4(1)).map(|v| v[0] == 1)).unwrap_or(false);
+    let Some(m) = table(if second { "_stats_map_B" } else { "_stats_map_A" }) else { return };
+    for (u, c) in crate::conta::fresh() {
+        let front = table("_uid_counterset_map").and_then(|m| m.data.g().get(&u4(u)).map(|v| v[0] as u32)).unwrap_or(0);
+        let k: Vec<u8> = [u, 0, front, 2].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let v = m.data.g().entry(k).or_insert_with(|| alloc::vec![0; 32]);
+        for (b, n) in v.chunks_exact_mut(8).zip(c) {
+            let old = u64::from_le_bytes((&*b).try_into().unwrap());
+            b.copy_from_slice(&(old + n).to_le_bytes());
+        }
+    }
+}
+
 fn open(path: &str) -> Result<Arc<Map>, i32> {
     let p = path.strip_prefix("/sys/fs/bpf/").ok_or(ENOENT)?;
     let id = DEFS.iter().position(|d| d.0 == p).ok_or(ENOENT)?;
@@ -90,6 +130,11 @@ pub fn call(cmd: u32, a: u64, len: usize) -> Result<u64, i32> {
     let f = file::get(w(0) as i32)?;
     let FileKind::Bpf(m) = &f.kind else { return Err(EINVAL) };
     let (_, ty, ks, vs, max) = DEFS[m.id];
+    // Anche prima di scambiare le due tabelle: chi le scambia legge subito quella di prima.
+    let from_start = cmd != 4 || q(8) == 0;
+    if from_start && DEFS[m.id].0.contains("map_netd_") {
+        count_traffic();
+    }
     let t = m.data.g();
     match cmd {
         1 => {

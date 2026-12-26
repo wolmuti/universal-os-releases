@@ -4,15 +4,47 @@ use super::*;
 use crate::gfx::Icon;
 use crate::lingua::{en, t};
 
-/// Misure del menu della rete: piu' alto se c'e' il Wi-Fi.
-fn net_size(air: bool) -> (i32, i32) {
-    (372, if air { 356 + AIR_ROWS * radio::ROW } else { 356 })
+/// Misure del menu della rete: piu' alto se c'e' il Wi-Fi, senza grafico sugli schermi bassi.
+fn net_size(air: bool, sh: i32) -> (i32, i32) {
+    let base = 486 + if air { AIR_ROWS * radio::ROW } else { 0 };
+    (372, if base + GRAPH + TOPBAR + 16 <= sh { base + GRAPH } else { base })
 }
-const AIR_ROWS: i32 = 5;
+const AIR_ROWS: i32 = 3;
+const GRAPH: i32 = 84;
 pub const HELLO: (i32, i32) = (760, 330);
 
 fn line(c: &mut Canvas, y: i32) {
     c.fill(18, y, c.w as i32 - 36, 1, C_BORDER());
+}
+
+/// Byte al secondo in parole: "2,4 MB/s", "180 kB/s".
+pub fn rate(n: u64) -> String {
+    let (n, unit) = match n {
+        0..=999_499 => return format!("{} kB/s", n.div_ceil(1000)),
+        1_000_000_000.. => (n / 1_000_000, "GB/s"),
+        _ => (n / 1000, "MB/s"),
+    };
+    if n >= 99_500 {
+        return format!("{} {unit}", (n + 500) / 1000);
+    }
+    format!("{}{}{} {unit}", n / 1000, if en() { "." } else { "," }, n % 1000 / 100)
+}
+
+/// L'ultimo minuto: la ricezione e' piena, l'invio solo una linea.
+fn graph(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, s: &crate::conta::Speed) {
+    let top = s.past.iter().map(|p| p.0.max(p.1)).max().unwrap_or(0).max(20_000);
+    let gap = crate::conta::MINUTE - s.past.len();
+    // Altezze in sedicesimi di pixel, dal basso.
+    let get = |up: bool| {
+        (0..crate::conta::MINUTE).map(|i| i.checked_sub(gap).map_or(0, |i| {
+            let p = s.past[i];
+            ((if up { p.1 } else { p.0 }) * (h as u64 - 4) * 16 / top) as i32
+        })).collect::<Vec<i32>>()
+    };
+    let (down, up) = (get(false), get(true));
+    c.chart(x, y, w, h, &up, C_DIM(), 0);
+    c.chart(x, y, w, h, &down, settings::accent(), 60);
+    c.fill(x, y + h, w, 1, C_BORDER());
 }
 
 /// Riquadro con un'icona dentro.
@@ -44,23 +76,39 @@ pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, cards: (&[String], &[String
         Some(n) if n.ip.is_none() => (t("Chiedo un indirizzo…", "Asking for an address…").into(), C_DIM()),
         Some(n) => {
             let speed = if n.speed >= 1000 { format!("{}{} Gbit/s", n.speed / 1000, if n.speed % 1000 >= 100 { format!("{}{}", if en() { "." } else { "," }, n.speed % 1000 / 100) } else { String::new() }) } else { format!("{} Mbit/s", n.speed) };
-            (tf!("Collegata, {}", "Connected, {}", speed), C_OK())
+            (format!("{}, {}, {speed}", t("Collegata", "Connected"), n.ip.map(|i| format!("{}", i.address())).unwrap_or_default()), C_OK())
         }
     };
     c.text(74, 41, &gfx::fit(Font::Ui, &state, w - 92), col);
-    let n = n.filter(|n| n.link);
-    let show = |v: Option<String>| v.unwrap_or_else(|| "-".into());
-    let rows = [
-        (t("Indirizzo", "Address"), show(n.as_ref().and_then(|n| n.ip).map(|i| format!("{}", i.address())))),
-        ("Gateway", show(n.as_ref().and_then(|n| n.gateway).map(|g| format!("{g}")))),
-        ("DNS", show(n.as_ref().and_then(|n| n.dns.first()).map(|d| format!("{d}")))),
-    ];
-    for (i, (k, v)) in rows.iter().enumerate() {
-        let y = 78 + i as i32 * 24;
-        c.text(18, y, k, C_DIM());
-        c.text(120, y, &gfx::fit(Font::Ui, v, w - 138), C_TEXT());
+    line(c, 76);
+    let s = crate::conta::speed();
+    for (x, k, v) in [(18, t("Ricezione", "Download"), s.now.0), (w / 2 + 8, t("Invio", "Upload"), s.now.1)] {
+        c.write(Font::Small, x, 86, k, C_DIM());
+        c.write(Font::Title, x, 102, &rate(v), C_TEXT());
     }
-    let mut y = 160;
+    let mut y = 138;
+    if h - 486 - air.map_or(0, |_| AIR_ROWS * radio::ROW) >= GRAPH {
+        graph(c, 18, y, w - 36, 60, &s);
+        c.write(Font::Small, 18, y + 63, t("Ultimo minuto", "Last minute"), C_DIM());
+        y += GRAPH;
+    }
+    line(c, y);
+    c.write(Font::Bold, 18, y + 10, t("Chi usa la rete", "Using the network"), C_TEXT());
+    if s.who.is_empty() {
+        c.text(18, y + 34, t("Nessuno in questo momento", "Nothing right now"), C_DIM());
+    }
+    for (i, (name, n)) in s.who.iter().take(3).enumerate() {
+        let (y, v) = (y + 34 + i as i32 * 24, rate(*n));
+        c.text(18, y, &gfx::fit(Font::Ui, name, w - 60 - text_width(&v)), C_TEXT());
+        c.text(w - 18 - text_width(&v), y, &v, C_DIM());
+    }
+    y += 114;
+    line(c, y);
+    c.text(18, y + 13, t("Mostra la velocità nella barra", "Show the speed in the bar"), C_TEXT());
+    // Prima si legge e poi si disegna: anche il disegno chiede le impostazioni.
+    let shown = settings::SETTINGS.lock().net_speed;
+    pannello::toggle(c, hits, w - 58, y + 11, shown, pannello::Pa::NetSpeed);
+    y += 44;
     if let Some(a) = air {
         line(c, y);
         c.icon(Icon::Wifi, 18, y + 16, settings::accent());
@@ -143,8 +191,8 @@ impl Gui {
         if air {
             crate::schede::search();
         }
-        let (w, h) = net_size(air);
         let sw = self.fb.w as i32;
+        let (w, h) = net_size(air, self.fb.h as i32);
         let win = &mut self.windows[i];
         if (win.cw, win.ch) != (w, h) {
             win.content = Canvas::new(w as usize, h as usize, C_PANEL());

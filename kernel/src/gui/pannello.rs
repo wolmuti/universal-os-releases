@@ -18,6 +18,7 @@ pub enum Pa {
     ToggleAdmin(u32),
     RemoveUser(u32),
     Lock,
+    NetSpeed,
     Logout,
     Run(usize),
     Uninstall(usize),
@@ -154,7 +155,7 @@ fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
     w
 }
 
-fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
+pub fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
     c.round_rect(x, y, 40, 22, 11, if on { settings::accent() } else { C_BORDER() });
     c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
@@ -1030,12 +1031,13 @@ impl Gui {
                     guardia::forget(id);
                 }
             }
-            Pa::Warn | Pa::Wine | Pa::Protect => {
+            Pa::Warn | Pa::Wine | Pa::Protect | Pa::NetSpeed => {
                 {
                     let mut s = SETTINGS.lock();
                     let v = match a {
                         Pa::Warn => &mut s.warn,
                         Pa::Wine => &mut s.wine,
+                        Pa::NetSpeed => &mut s.net_speed,
                         _ => &mut s.protect,
                     };
                     *v = !*v;

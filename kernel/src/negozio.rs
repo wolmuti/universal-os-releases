@@ -145,6 +145,13 @@ fn st<T>(f: impl FnOnce(&mut State) -> T) -> T {
     gui::shop_changed();
     r
 }
+/// Che cosa sta facendo lo Store, se lavora.
+pub fn doing() -> Option<(u32, String)> {
+    without_interrupts(|| {
+        let s = ST.lock();
+        s.now.as_ref().filter(|o| !matches!(o, Op::Search(_))).map(|_| (s.percent, s.text.clone()))
+    })
+}
 /// Copia dello stato, per disegnare.
 pub fn state() -> State {
     without_interrupts(|| ST.lock().clone())

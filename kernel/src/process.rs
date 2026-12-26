@@ -1014,6 +1014,21 @@ pub fn kill_group(pgid: u32) {
     })
 }
 
+/// Chiede di smettere a un comando e a tutti i programmi del suo gruppo (SIGTERM): possono fare pulizia.
+pub fn term_group(pgid: u32) {
+    smp::with_bkl(|| {
+        let l: Vec<_> = PROCS.g().values().filter(|p| (p.p.g().pgid == pgid || p.pid == pgid) && !p.p.g().zombie).cloned().collect();
+        for p in l {
+            crate::signal::send_process(&p, crate::signal::SigInfo::new(15, 0));
+        }
+    })
+}
+
+/// C'e' ancora qualcuno al lavoro in questo gruppo?
+pub fn group_alive(pgid: u32) -> bool {
+    smp::with_bkl(|| PROCS.g().values().any(|p| (p.p.g().pgid == pgid || p.pid == pgid) && !p.p.g().zombie))
+}
+
 pub fn alive(pid: u32) -> bool {
     smp::with_bkl(|| by_pid(pid).map(|p| !p.p.g().zombie).unwrap_or(false))
 }

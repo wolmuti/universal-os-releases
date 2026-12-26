@@ -4,10 +4,43 @@
 # nella cartella personale, oppure estrae un archivio. Non servono i permessi di amministratore.
 . osu-lingua
 f=$(realpath "$1"); n=$(basename "$f"); A=~/Applicazioni
-errore() { avviso "$1"; exit 1; }
+K=$$; detto=; apre=()
+errore() { pro errore $K "$1"; exit 1; }
+fine() { pro fine $K "${1:-$detto}" "${apre[@]}"; exit 0; }
 rotto=$(t "Il file $n è rovinato o di un tipo non riconosciuto." "The file $n is damaged or of an unknown type.")
 T=$(mktemp -d ~/.cache/installa.XXXX) || exit 1
 trap 'rm -rf "$T"' EXIT
+# Annulla: si toglie quello che c'e' di mezzo e non resta niente.
+trap 'exec 2>/dev/null; exit 143' TERM
+menu=$(t "comparirà in Orbita" "it will appear in Orbit")
+tre="$(t "Controllo del file" "Checking the file")|$(t "Installazione" "Installing")|$(t "Pronto da aprire" "Ready to open")"
+apri() { pro apri $K "$1" "$2" "$n" "$3"; }
+va() { pro va $K "$1" "$2"; }
+bene=$(t "file integro" "file is sound")
+
+# Mentre un programma riempie una cartella: quanto manca lo dice lo spazio occupato. <cartella> <KB in tutto>
+segui() {
+  local k
+  while sleep 0.4; do
+    k=$(du -sk "$1" 2>/dev/null | cut -f1); k=${k:-0}
+    va $(($2 > 0 ? (k >= $2 ? 99 : k * 100 / $2) : -1)) "$(mega $((k * 1024)))$([ "$2" -gt 0 ] && echo " / $(mega $(($2 * 1024)))")"
+  done
+}
+# Legge un file a pezzi e lo passa avanti, dicendo a che punto e'. <file>
+passa() {
+  local tot pz i=0; tot=$(stat -c %s "$1"); pz=$(((tot / 50 / 1048576 + 1) * 1048576))
+  while [ $((i * pz)) -lt "$tot" ]; do
+    dd if="$1" bs=$pz skip=$i count=1 2>/dev/null || return 1
+    i=$((i + 1)); va $((i * pz >= tot ? 99 : i * pz * 100 / tot)) "$(mega $((i * pz > tot ? tot : i * pz))) / $(mega "$tot")"
+  done
+}
+# 7z dice da se' la percentuale.
+sette() {
+  7z x -y -bso0 -bse0 -bsp1 -o"$1" "$2" 2>/dev/null </dev/null | tr '\r\b' '\n\n' | while read -r p; do
+    p=${p%%%*}; case $p in ''|*[!0-9]*) ;; *) [ "$p" = "$u" ] || va "$p"; u=$p ;; esac
+  done
+  return "${PIPESTATUS[0]}"
+}
 
 # Copia nella cartella dei programmi al posto della versione precedente.
 metti() { mkdir -p "$A"; rm -rf "${A:?}/$2"; mv "$1" "$A/$2" || errore "$rotto"; }
@@ -20,6 +53,7 @@ mac() {   # <cartella estratta>: installa la prima applicazione, o il primo coma
   done < <(find "$1" -maxdepth 5 -name '*.app' -type d -prune ! -path '*/__MACOSX/*' -printf '%d\t%p\n' | sort -n)
   if [ ${#tutte[@]} -gt 0 ]; then
     local nome exe no=
+    pro fase $K 2 "$bene"
     for app in "${tutte[@]}"; do
       nome=$(basename "$app" .app)
       if ! exe=$(osu-mac --principale "$app" 2>/dev/null); then
@@ -32,6 +66,7 @@ mac() {   # <cartella estratta>: installa la prima applicazione, o il primo coma
       scheda "mac-$nome" "$nome" mac "$A/$nome.app" osu-avvia osu-mac "$A/$nome.app"
     done
     [ -z "$no" ] || errore "$no"
+    pro fase $K 3
     return 0
   fi
   local c
@@ -49,7 +84,11 @@ mac() {   # <cartella estratta>: installa la prima applicazione, o il primo coma
 case ${f,,} in
   *.deb)
     nome=$(dpkg-deb -f "$f" Package 2>/dev/null) || errore "$rotto"
-    mkdir "$T/r"; dpkg-deb -x "$f" "$T/r" || errore "$rotto"
+    apri "$nome" linux "$tre"; peso=$(dpkg-deb -f "$f" Installed-Size 2>/dev/null)
+    case $peso in ''|*[!0-9]*) peso=0 ;; esac
+    pro fase $K 2 "$bene"
+    mkdir "$T/r"; segui "$T/r" "$peso" & S=$!
+    dpkg-deb -x "$f" "$T/r" & wait $!; r=$?; kill $S 2>/dev/null; [ $r = 0 ] || errore "$rotto"
     # Il programma da aprire: quello del suo file .desktop, oppure il primo comando.
     d=$(find "$T/r/usr/share/applications" -name '*.desktop' 2>/dev/null | head -1)
     titolo=$nome; cmd=
@@ -65,6 +104,7 @@ case ${f,,} in
     [ -L "$p" ] && l=$(readlink "$p") && case $l in /*) rel=${l#/} ;; esac
     [ -e "$T/r/$rel" ] || errore "$rotto"
     manca=$(LD_LIBRARY_PATH=$T/r/usr/lib/x86_64-linux-gnu:$T/r/usr/lib:$(dirname "$T/r/$rel") ldd "$T/r/$rel" 2>/dev/null | sed -n 's/^\s*\(\S*\) => not found.*/\1/p' | head -3 | paste -sd' ')
+    [ -n "$d" ] && pro nome $K "$titolo"
     metti "$T/r" "$nome"
     R=$A/$nome
     cat > "$R/avvia" <<S
@@ -79,39 +119,74 @@ S
     else
       scheda "linux-$nome" "$titolo" linux "$R" osu-avvia xterm -hold -e "$R/avvia"
     fi
-    [ -z "$manca" ] || avviso "$(t "$titolo è installato, ma chiede librerie che qui mancano: $manca. Potrebbe non aprirsi." "$titolo is installed, but needs libraries missing here: $manca. It may not open.")" ;;
+    pro fase $K 3
+    [ -z "$manca" ] || fine "$(t "!$titolo è installato, ma chiede librerie che qui mancano: $manca. Potrebbe non aprirsi." "!$titolo is installed, but needs libraries missing here: $manca. It may not open.")"
+    fine ;;
   *.appimage)
     nome=$(basename "$f" | sed 's/\.[Aa]pp[Ii]mage$//; s/[-_](x86_64|amd64)$//')
-    cp "$f" "$T/a"; chmod 755 "$T/a"
-    (cd "$T" && ./a --appimage-extract >/dev/null 2>&1); [ -d "$T/squashfs-root" ] || errore "$rotto"
+    apri "$nome" linux "$tre"
+    passa "$f" > "$T/a"; chmod 755 "$T/a"
+    # Quanti file ci sono lo dice l'intestazione dell'archivio che ha dentro.
+    o=$("$T/a" --appimage-offset 2>/dev/null); case $o in ''|*[!0-9]*) tot=0 ;; *) tot=$(od -An -tu4 -j$((o + 4)) -N4 "$T/a" 2>/dev/null | tr -d ' ') ;; esac
+    pro fase $K 2 "$bene"
+    (cd "$T" && ./a --appimage-extract 2>/dev/null) | { i=0; while read -r _; do
+      i=$((i + 1)); [ $((i % 40)) = 0 ] && [ "${tot:-0}" -gt 0 ] && va $((i >= tot ? 99 : i * 100 / tot)) "$(t "File" "Files"): $i / $tot"
+    done; }
+    [ -d "$T/squashfs-root" ] || errore "$rotto"
     chmod 755 "$T/squashfs-root"
     d=$(ls "$T"/squashfs-root/*.desktop 2>/dev/null | head -1); titolo=$(sed -n 's/^Name=//p' "$d" 2>/dev/null | head -1); titolo=${titolo:-$nome}
-    metti "$T/squashfs-root" "$nome"
-    scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "$A/$nome/AppRun" ;;
+    pro nome $K "$titolo"
+    metti "$T/squashfs-root" "$nome"; pro fase $K 3
+    scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "$A/$nome/AppRun"; fine ;;
   *.apk)
+    nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
+    K=$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)
+    apri "${nome##*.}" android "$(t "File controllato|Android acceso|Installazione in corso|Pronta da aprire" "File checked|Android running|Installing|Ready to open")"
     [ -f /opt/android-completo/.pronto ] || [ -x /opt/android/usr/bin/android-translation-layer ] || errore "$(t "Per aprire le app Android installa prima \"Android completo\" dallo Store." "To open Android apps, first install \"Android completo\" from the Store.")"
     7z l "$f" AndroidManifest.xml 2>/dev/null | grep -q AndroidManifest || errore "$rotto"
-    nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
-    mkdir "$T/r"; cp "$f" "$T/r/app.apk"; metti "$T/r" "$nome"
-    scheda "android-$nome" "${nome##*.}" android "$A/$nome" osu-avvia osu-android "$A/$nome/app.apk"
-    exec osu-android "$A/$nome/app.apk" ;;
+    mkdir "$T/r"; passa "$f" > "$T/r/app.apk"; metti "$T/r" "$nome"; app=$A/$nome/app.apk
+    fatto() { scheda "android-$nome" "${nome##*.}" android "$A/$nome" osu-avvia osu-android "$app"; }
+    if [ ! -f /opt/android-completo/.pronto ]; then pro fase $K 4 "$bene"; fatto; fine; fi
+    pro fase $K 2 "$bene"
+    # L'app la installa Android: si aspetta che dica com'e' andata.
+    E=/run/osu-android/$K; OSU_CHIAVE=$K setsid osu-android "$app" </dev/null >/dev/null 2>&1 &
+    i=0; until [ -f "$E" ]; do
+      sleep 0.5; i=$((i + 1))
+      [ $i -lt 20 ] || pgrep -x osu-cornice >/dev/null || [ -f "$E" ] || { rm -rf "${A:?}/$nome"; errore "$(t "La finestra di Android è stata chiusa prima della fine." "The Android window was closed before the end.")"; }
+    done
+    esito=$(cat "$E")
+    [ "$esito" = ok ] || { rm -rf "${A:?}/$nome"; errore "${esito:-$rotto}"; }
+    fatto; apre=(); fine "$(t "L'app è installata e si apre nella finestra di Android. La trovi anche nel menu Orbita." "The app is installed and opens in the Android window. You can also find it in the Orbit menu.")" ;;
   *.dmg|*.pkg)
-    7z x -y -o"$T/r" "$f" >/dev/null 2>&1 || [ -n "$(ls "$T/r" 2>/dev/null)" ] || errore "$rotto"
+    apri "${n%.*}" mac "$(t "Apertura del file" "Opening the file")|$(t "Installazione" "Installing")|$(t "Pronto da aprire" "Ready to open")"
+    sette "$T/r" "$f" || [ -n "$(ls "$T/r" 2>/dev/null)" ] || errore "$rotto"
     # Un'immagine puo' contenere un volume, un .pkg contiene archivi "Payload".
-    while read -r v; do 7z x -y -o"$T/r/volume" "$v" >/dev/null 2>&1; done < <(find "$T/r" -maxdepth 1 -name '*.hfs' -o -maxdepth 1 -name '*.apfs')
+    while read -r v; do sette "$T/r/volume" "$v"; done < <(find "$T/r" -maxdepth 1 -name '*.hfs' -o -maxdepth 1 -name '*.apfs')
     while read -r v; do
       mkdir -p "$T/r/dati"
       (cd "$T/r/dati" && { gzip -dc "$v" 2>/dev/null || cat "$v"; } | 7z x -y -si -tcpio >/dev/null 2>&1)
     done < <(find "$T/r" -name 'Payload*' -type f)
-    mac "$T/r" || errore "$(t "$n non contiene programmi Mac che si possano aprire: servono programmi per processori Intel." "$n contains no Mac program that can be opened: it must be a program for Intel processors.")" ;;
+    mac "$T/r" || errore "$(t "$n non contiene programmi Mac che si possano aprire: servono programmi per processori Intel." "$n contains no Mac program that can be opened: it must be a program for Intel processors.")"
+    fine ;;
   *)
+    base=${n%.*}; base=${base%.tar}
+    apri "$base" archivio "$(t "Estrazione" "Extracting")|$(t "Copia nella cartella" "Copying to the folder")"
+    case ${f,,} in *.gz|*.tgz) z=-z ;; *.xz|*.txz) z=-J ;; *.bz2|*.tbz2) z=-j ;; *.zst) z=--zstd ;; *.tar) z=-- ;; *) z= ;; esac
     case ${f,,} in
-      *.tar.*|*.tgz|*.tbz2|*.txz) mkdir "$T/r"; tar xf "$f" -C "$T/r" --no-same-owner 2>/dev/null || errore "$rotto" ;;
-      *) 7z x -y -o"$T/r" "$f" >/dev/null 2>&1 || errore "$rotto" ;;
+      *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.tbz2|*.txz) mkdir "$T/r"
+        set -o pipefail; if [ $z = -- ]; then passa "$f" | tar x -C "$T/r" --no-same-owner 2>/dev/null; else passa "$f" | tar x $z -C "$T/r" --no-same-owner 2>/dev/null; fi || errore "$rotto"; set +o pipefail ;;
+      *.tar.*) mkdir "$T/r"; tar xf "$f" -C "$T/r" --no-same-owner 2>/dev/null || errore "$rotto" ;;
+      *) sette "$T/r" "$f" || errore "$rotto" ;;
     esac
-    if [ -n "$(find "$T/r" -maxdepth 3 -name '*.app' -type d | head -1)" ]; then mac "$T/r"; exit; fi
-    base=${n%.*}; base=${base%.tar}; d=$(dirname "$f"); [ -w "$d" ] || d=/dati/Scaricati
+    if [ -n "$(find "$T/r" -maxdepth 3 -name '*.app' -type d | head -1)" ]; then mac "$T/r"; fine; fi
+    d=$(dirname "$f"); case $d/ in /cd/*|/avvio/*) d=/dati/Scaricati ;; esac; [ -w "$d" ] || d=/dati/Scaricati
     c=$d/$base; i=2; while [ -e "$c" ]; do c="$d/$base ($i)"; i=$((i + 1)); done
-    mkdir "$c" && cp -r "$T/r/." "$c/" || errore "$(t "Non riesco a scrivere in $d." "Cannot write to $d.")"
-    avviso "$(t "Estratto in $c" "Extracted to $c")" ;;
+    pro fase $K 2; peso=$(du -sk "$T/r" | cut -f1)
+    # Annullando a meta' copia la cartella nuova non deve restare.
+    trap 'kill $S 2>/dev/null; rm -rf "$c"; exit 143' TERM
+    mkdir "$c" || errore "$(t "Non riesco a scrivere in $d." "Cannot write to $d.")"
+    segui "$c" "$peso" & S=$!
+    cp -r "$T/r/." "$c/" & wait $!; r=$?; kill $S 2>/dev/null
+    [ $r = 0 ] || errore "$(t "Non riesco a scrivere in $d." "Cannot write to $d.")"
+    apre=(osu-esplora "$c"); fine "$(t "Estratto in $c" "Extracted to $c")" ;;
 esac

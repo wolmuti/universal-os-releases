@@ -47,12 +47,28 @@ case $1 in
     p=$(cat "$E/$3" 2>/dev/null)
     if [ -z "$p" ] || ! pm path "$p" >/dev/null 2>&1; then
       prima=$(ls -d /data/app/*/*/ 2>/dev/null)
-      r=$(pm install -S "$(stat -c %s "$2")" -r < "$2" 2>&1)
+      # Il file passa ad Android a pezzi, cosi' si vede a che punto e'.
+      tot=$(stat -c %s "$2"); pz=$(((tot / 40 / 262144 + 1) * 262144)); rm -f $E/esito
+      { i=0; while [ $((i * pz)) -lt $tot ]; do
+          dd if="$2" bs=$pz skip=$i count=1 2>/dev/null; i=$((i + 1)); n=$((i * pz)); [ $n -gt $tot ] && n=$tot
+          [ $n = $tot ] && printf 'va\t%s\t-1\t%s\n' "$3" "$4" > /dev/progresso ||
+            printf 'va\t%s\t%s\t%s MB / %s MB\n' "$3" $((n * 100 / tot)) $((n / 1048576)) $((tot / 1048576)) > /dev/progresso
+        done; } | { pm install -S $tot -r > $E/nuovo 2>&1; mv $E/nuovo $E/esito; } & lavoro=$!
+      while [ ! -e $E/esito ] && [ ! -e /data/local/annulla ]; do sleep 0.3; done
+      if [ -e /data/local/annulla ]; then
+        kill $lavoro 2>/dev/null; pkill -f 'pm install -S' 2>/dev/null; sleep 3
+        # Se Android aveva quasi finito l'app c'e' lo stesso: si toglie.
+        for d in $(ls -td /data/app/*/*/); do case $prima in *$d*) ;; *) d=${d%/}; d=${d##*/}; pm uninstall "${d%-??????????????????????==}" >/dev/null 2>&1 ;; esac; break; done
+        exit 3
+      fi
+      r=$(cat $E/esito)
       case $r in *Success*) ;; *) echo "${r##*Failure }"; exit 1 ;; esac
       # La cartella nuova porta il nome del pacchetto.
       for d in $(ls -td /data/app/*/*/); do case $prima in *$d*) ;; *) d=${d%/}; d=${d##*/}; p=${d%-*}; case $d in *==) p=${d%-??????????????????????==} ;; esac; break ;; esac; done
       [ -n "$p" ] || exit 1
       echo "$p" > "$E/$3"
+      # Le notifiche si vedono senza doverle permettere; si tolgono dalle impostazioni di Android.
+      pm grant "$p" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
     fi
     a=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER -a android.intent.action.MAIN "$p" | tail -n 1)
     case $a in */*) am start -n "$a" >/dev/null 2>&1 ;; *) exit 2 ;; esac ;;

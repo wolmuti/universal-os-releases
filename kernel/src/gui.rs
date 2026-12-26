@@ -14,6 +14,7 @@ mod dischi;
 mod installa;
 mod periferiche;
 mod personalizza;
+mod progresso;
 mod scrivania;
 mod tasto;
 mod tendine;
@@ -107,6 +108,8 @@ pub enum Kind {
     Calendar,
     /// Blocco note.
     Notes,
+    /// Avanzamento delle installazioni.
+    Install,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -212,6 +215,7 @@ enum Action {
     FileZip,
     FileLink,
     Desk(scrivania::De),
+    Progress(progresso::Pr),
     OrbLink(usize),
     TermCopy,
     TermAll,
@@ -458,6 +462,8 @@ pub struct Gui {
     shop: negozio::ShopState,
     /// Posizione della scritta della rete nella barra in alto.
     net_at: (i32, i32),
+    /// E' comparsa una finestra nuova: se c'e' un'installazione che si vede, resta davanti.
+    inst_front: bool,
     sound_at: i32,
     lang_at: i32,
     /// Dove comincia l'orologio: un clic apre il calendario.
@@ -472,6 +478,11 @@ pub struct Gui {
     desk: scrivania::State,
     /// Menu del tasto destro.
     menu: Option<tasto::Menu>,
+    inst: Vec<progresso::Inst>,
+    inst_shown: usize,
+    inst_seen: u64,
+    /// Installazioni da fermare, fuori dal blocco del desktop.
+    stops: Vec<(String, u32)>,
     /// Si sta selezionando nel Terminale.
     term_drag: bool,
 }
@@ -558,6 +569,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
         mk(Kind::Disks, (wi - dischi::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 30, dischi::SIZE.0.min(wi - 20), avail_h.min(dischi::SIZE.1), false),
         mk(Kind::Devices, (wi - periferiche::SIZE.0.min(wi - 20)) / 2 - bar_x + 20, TOPBAR + 34, periferiche::SIZE.0.min(wi - 20), avail_h.min(periferiche::SIZE.1), false),
+        mk(Kind::Install, (wi - progresso::SIZE.0) / 2 - bar_x, TOPBAR + 110, progresso::SIZE.0, progresso::SIZE.1, false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -574,7 +586,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         setup: Default::default(),
         disks: Default::default(),
         devices: Default::default(),
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 10],
+        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 10],
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -607,6 +619,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         feed: dialogo::FeedState::new(),
         shop: negozio::ShopState::new(),
         net_at: (0, 0),
+        inst_front: false,
         sound_at: i32::MIN / 2,
         lang_at: i32::MIN / 2,
         clock_at: i32::MAX,
@@ -633,6 +646,10 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         jobs: Jobs::default(),
         desk: scrivania::State::new(),
         menu: None,
+        inst: Vec::new(),
+        inst_shown: 0,
+        inst_seen: 0,
+        stops: Vec::new(),
         term_drag: false,
     };
     if live {
@@ -1364,6 +1381,7 @@ impl Gui {
             kind: Kind::App, title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
             visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0,
         };
+        self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
             Some(i) => {
                 self.windows[i] = nw;
@@ -2015,6 +2033,7 @@ impl Gui {
             }
             Action::FileLink => self.link_chosen(),
             Action::Desk(a) => self.desk_act(a),
+            Action::Progress(a) => return self.inst_act(a),
             Action::OrbLink(n) => self.link_program(n),
             Action::TermCopy => {
                 self.term_copy();
@@ -2689,6 +2708,7 @@ impl Gui {
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
+                Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
             }
@@ -2899,7 +2919,21 @@ impl Gui {
             self.back.text(e, 6, &label, if ok { C_TEXT() } else { C_WARN() });
             self.back.icon(if pannello::on_air() { gfx::Icon::Wifi } else { gfx::Icon::Cable }, e - 28, 2, if ok { C_TEXT() } else { C_WARN() });
             e -= 48;
-            let (info, col) = if self.toast.1 > interrupts::uptime_ms() { (self.toast.0.as_str(), C_WARN()) } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM()) };
+            if ok && SETTINGS.lock().net_speed {
+                // Posti fissi: la barra non deve ballare quando cambiano le cifre.
+                let (down, up) = crate::conta::speed().now;
+                for (arrow, n) in [('↑', up), ('↓', down)] {
+                    e -= 82;
+                    self.back.text(e, 6, &format!("{arrow} {}", tendine::rate(n)), acc);
+                }
+                e -= 6;
+            }
+            let work = self.inst_now();
+            let (info, col) = if self.toast.1 > interrupts::uptime_ms() {
+                (self.toast.0.as_str(), C_WARN())
+            } else if let Some(w) = &work {
+                (w.0.as_str(), acc)
+            } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM()) };
             // Al centro, ma senza coprire quello che c'e' ai lati.
             let info = gfx::fit(Font::Ui, info, (e - x).max(40));
             let iw = text_width(&info);
@@ -2911,9 +2945,29 @@ impl Gui {
         }
         let open = self.windows[self.index_of(Kind::Orbita)].visible;
         self.back.shadow(x, y + 3, ORB, ORB, 8, if settings::light() { 60 } else { 110 });
-        let edge = if open { 2 } else { 1 };
-        self.back.round_rect(x, y, ORB, ORB, 14, if open || self.hover { acc } else { C_BORDER() });
-        self.back.round_rect(x + edge, y + edge, ORB - 2 * edge, ORB - 2 * edge, 13, if self.hover { C_TITLE_ON() } else { C_TOP() });
+        // Durante un'installazione il bordo diventa un anello che si riempie in senso orario.
+        let work = self.inst_now().map(|w| w.1);
+        let edge = if open || work.is_some() { 3 } else { 1 };
+        self.back.round_rect(x, y, ORB, ORB, 14, if work.is_none() && (open || self.hover) { acc } else { C_BORDER() });
+        if let Some(p) = work {
+            let old = self.back.clip;
+            let half = ORB / 2;
+            // Quattro lati, a partire dal centro in alto.
+            let mut left = 4 * ORB * p.clamp(2, 100) / 100;
+            for (a, b, len, flip, side) in [(x + half, y, half, false, 0), (x + ORB - 3, y, ORB, false, 1), (x, y + ORB - 3, ORB, true, 0), (x, y, ORB, true, 1), (x, y, half, false, 0)] {
+                let n = left.min(len);
+                left -= n;
+                if n <= 0 {
+                    break;
+                }
+                let from = if flip { len - n } else { 0 };
+                let r = if side == 0 { (a + from, b, a + from + n, b + 3) } else { (a, b + from, a + 3, b + from + n) };
+                self.back.clip = (r.0.max(old.0), r.1.max(old.1), r.2.min(old.2), r.3.min(old.3));
+                self.back.round_rect(x, y, ORB, ORB, 14, acc);
+            }
+            self.back.clip = old;
+        }
+        self.back.round_rect(x + edge, y + edge, ORB - 2 * edge, ORB - 2 * edge, 14 - edge, if self.hover { C_TITLE_ON() } else { C_TOP() });
         for (i, p) in SYMBOL.chunks_exact(4).enumerate() {
             let (px, py) = (x + 2 + i as i32 % 48, y + 2 + i as i32 / 48);
             // La luce del simbolo e' bianca: sul tema chiaro diventa blu.
@@ -3161,10 +3215,20 @@ pub fn poll() {
             if g.session {
                 g.desk_tick();
             }
+            g.inst_tick();
+            crate::conta::tick(now);
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
             }
+        }
+        // Barre senza percentuale e anello: si muovono anche quando nessuno scrive.
+        if now > g.inst_seen + 90 && g.inst_now().is_some() {
+            g.inst_seen = now;
+            let (x, y) = g.orb();
+            g.damage((x - 8, y - 8, x + ORB + 8, y + ORB + 8));
+            g.stale(Kind::Install);
+            g.damage_window(Kind::Install);
         }
         if TERM.swap(false, Ordering::AcqRel) {
             g.damage_window(Kind::Terminal);
@@ -3197,6 +3261,10 @@ pub fn poll() {
     });
     ponte::flush();
     finestre::flush();
+    let l = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.stops)).unwrap_or_default());
+    if !l.is_empty() {
+        progresso::stop(l);
+    }
     run_jobs();
     // Avvio delle applicazioni, fuori dal blocco del desktop.
     let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
@@ -3466,6 +3534,7 @@ pub fn session_closed() {
         g.panel.section = 0;
         g.orbita.files.clear();
         g.orbita.installed.clear();
+        g.inst.clear();
         g.desk = scrivania::State::new();
         g.files.held.0.clear();
         g.files.entries.clear();
@@ -3579,6 +3648,8 @@ pub fn printed(r: Result<String, String>) {
         g.toast = (m, interrupts::uptime_ms() + 9000);
     });
 }
+
+pub use progresso::told;
 
 pub fn open_note(path: &str) {
     change(|g| g.note_open(path));

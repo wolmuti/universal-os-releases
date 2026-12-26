@@ -19,6 +19,7 @@ mod cavo;
 mod cerca;
 mod comandi;
 mod console;
+mod conta;
 mod compat;
 mod copia;
 mod errno;

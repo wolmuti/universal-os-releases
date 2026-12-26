@@ -1,6 +1,7 @@
 //! Socket di rete (TCP e UDP su IPv4) per i programmi, sopra lo stack del kernel.
 //! I collegamenti verso 127.0.0.1 restano dentro il sistema e usano le socket locali.
 
+use crate::conta;
 use crate::errno::*;
 use crate::mm;
 use crate::net;
@@ -328,6 +329,7 @@ impl Inet {
             let St::Udp(h) = self.st.g() else { return Err(ENETUNREACH) };
             let h = *h;
             net::with(|n| n.socks().get_mut::<udp::Socket>(h).send_slice(&v, IpEndpoint { addr: IpAddress::Ipv4(to.0), port: to.1 }).is_ok());
+            conta::program(true, v.len());
             return Ok(len);
         }
         if let St::Local(u) = self.st.g() {
@@ -364,7 +366,10 @@ impl Inet {
                         _ => {}
                     }
                 }
-                Some(k) => done += k,
+                Some(k) => {
+                    conta::program(true, k);
+                    done += k;
+                }
             }
         }
         Ok(done)
@@ -426,6 +431,9 @@ impl Inet {
                 let (v, f) = r?;
                 let k = v.len().min(len);
                 mm::copy_out(a, &v[..k])?;
+                if !peek && matches!(self.st.g(), St::Tcp(_) | St::Udp(_)) {
+                    conta::program(false, v.len());
+                }
                 return Ok((k, f));
             }
             if nonblock {

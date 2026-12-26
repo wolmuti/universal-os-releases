@@ -11,7 +11,22 @@ echo $$ > $F
 finestra() { pgrep -x osu-cornice >/dev/null; }
 residui() { local p; for p in /proc/[0-9]*; do [ "$(readlink "$p/root" 2>/dev/null)" = $R ] && echo "${p#/proc/}"; done; }
 rm -f $R/dev/osu-android-pronto /dev/osu-android-pronto
+# Qui si scrive com'e' andata ogni installazione: la cartella e' nostra, chi usa il computer la legge soltanto.
+X=/run/osu-android; rm -rf $X; mkdir -p -m 755 $X
+D=$R/data/local/osu-accensione; prima=$(cat $D 2>/dev/null); case $prima in ''|*[!0-9]*) prima=0 ;; esac
 dentro avvio "$2" "$3" >/tmp/registro-android.txt 2>&1 &
+da=$SECONDS
+( until [ -e /dev/osu-android-pronto ]; do finestra || exit; sleep 0.5; done; echo $((SECONDS - da)) > $D ) &
+# Aspetta che Android sia acceso; quanto manca si stima dalla volta prima. <chiave>
+acceso() {
+  local s
+  while [ ! -e /dev/osu-android-pronto ]; do
+    finestra || return 1; [ ! -e "/tmp/.osu-annulla-$1" ] || return 1
+    s=$((SECONDS - da))
+    pro va "$1" $((prima > 0 ? (s >= prima ? 99 : s * 100 / prima) : -1)) "$(t "Android si accende: $s secondi. La prima volta ci mette di più." "Android is starting: $s seconds. The first time takes longer.")"
+    sleep 1
+  done
+}
 ( while finestra; do
     for f in "$S"/*.apri; do
       [ -e "$f" ] || continue
@@ -20,9 +35,27 @@ dentro avvio "$2" "$3" >/tmp/registro-android.txt 2>&1 &
       k=$(basename "$f" .apri); rm -f "$f"
       [ "$(stat -Lc %u /proc/self/fd/5)" = "$U" ] || { exec 5<&-; continue; }
       mkdir -p $R/data/local; cat <&5 > $R/data/local/apri.apk; exec 5<&-
-      e=$(dentro app /data/local/apri.apk "$k"); r=$?
-      rm -f $R/data/local/apri.apk
-      [ $r = 0 ] || avviso "$(t "Android non ha installato l'app" "Android did not install the app"): ${e:-$(t "file non valido" "invalid file")}"
+      sul=$([ -e /dev/osu-android-pronto ] && t "era già pronto" "it was already on")
+      acceso "$k"; pro fase "$k" 3 "$sul"
+      # L'annullamento arriva da fuori: dentro Android si vede solo la sua radice.
+      ( while sleep 0.5; do [ -e "/tmp/.osu-annulla-$k" ] && { : > $R/data/local/annulla; break; }; done ) & G=$!
+      e=$(dentro app /data/local/apri.apk "$k" "$(t "Android controlla e prepara l'app: per le più grandi ci vuole un minuto." "Android checks and prepares the app: large ones take a minute.")"); r=$?
+      kill $G 2>/dev/null; rm -f $R/data/local/apri.apk $R/data/local/annulla "/tmp/.osu-annulla-$k"
+      [ $r = 0 ] && pro fase "$k" 4
+      # Il numero dell'errore non dice niente a chi legge: i casi piu' comuni in parole semplici.
+      case $e in
+        *NO_MATCHING_ABIS*) e=$(t "l'app è fatta solo per i processori dei telefoni (ARM)" "the app is made only for phone processors (ARM)") ;;
+        *OLDER_SDK*) e=$(t "l'app vuole un Android più nuovo del 13" "the app needs an Android newer than 13") ;;
+        *INSUFFICIENT_STORAGE*) e=$(t "non c'è abbastanza spazio sul disco" "there is not enough disk space") ;;
+        *UPDATE_INCOMPATIBLE*|*SIGNATURES*) e=$(t "c'è già la stessa app, ma fatta da qualcun altro: togli prima quella" "the same app is already there, but made by someone else: remove that one first") ;;
+        *VERSION_DOWNGRADE*) e=$(t "c'è già una versione più nuova" "a newer version is already installed") ;;
+        *MISSING_SPLIT*) e=$(t "il file è solo un pezzo dell'app: serve l'APK completo" "the file is only a part of the app: the complete APK is needed") ;;
+        *NOT_APK*|*PARSE*|*BAD_*) e=$(t "il file è rovinato" "the file is damaged") ;;
+      esac
+      # Installata ma senza schermata da aprire (codice 2): widget, tastiere.
+      case $r in 0|2) echo ok > "$X/$k" ;; *) echo "$(t "Android non ha installato l'app" "Android did not install the app"): ${e:-$(t "file non valido" "invalid file")}." > "$X/$k" ;; esac
+      # Senza la finestra dell'installazione (app aperta dal menu) lo dice la barra in alto.
+      [ $r = 0 ] || [ $r = 2 ] || [ $r = 3 ] || avviso "$(t "Android non ha installato l'app" "Android did not install the app"): ${e:-$(t "file non valido" "invalid file")}"
     done
     sleep 0.5
   done )

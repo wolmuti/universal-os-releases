@@ -384,7 +384,12 @@ pub fn content(path: &str) -> Vec<u8> {
                 s.push_str("nameserver 1.1.1.1\n");
             }
         }
-        "net/dev" => s.push_str("Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\n  eth0:    1000      10    0    0    0     0          0         0     1000      10    0    0    0     0       0          0\n"),
+        "net/dev" => {
+            s.push_str("Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n");
+            for (n, c) in [("lo", [0; 4]), ("eth0", crate::conta::totals())] {
+                let _ = writeln!(s, "{n:>6}: {:7} {:7}    0    0    0     0          0         0 {:8} {:7}    0    0    0     0       0          0", c[1], c[0], c[3], c[2]);
+            }
+        }
         "net/route" => {
             s.push_str("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n");
             let n = crate::net::NET.lock().as_ref().map(|n| (n.ip, n.gateway));

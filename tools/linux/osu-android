@@ -5,7 +5,7 @@
 if [ -f /opt/android-completo/.pronto ]; then
   S=/tmp/android-$(id -u); mkdir -p -m 700 "$S"
   if [ -n "$1" ]; then
-    f=$(realpath "$1"); k=$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)
+    f=$(realpath "$1"); k=${OSU_CHIAVE:-$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)}
     cp "$f" "$S/$k.nuovo" && mv "$S/$k.nuovo" "$S/$k.apri" || exit 1
   fi
   pgrep -x osu-cornice >/dev/null && exit 0

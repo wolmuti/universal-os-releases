@@ -46,7 +46,7 @@ S=$R/etc/skel
 printf '[core]\nvout=xcb_x11\n' > $S/.config/vlc/vlcrc
 printf '[Settings]\ngtk-enable-animations=0\ngtk-application-prefer-dark-theme=0\ngtk-font-name=Inter 10\n' > $S/.config/gtk-3.0/settings.ini
 cat > $S/.config/user-dirs.dirs <<'F'
-XDG_DESKTOP_DIR="/dati"
+XDG_DESKTOP_DIR="/dati/Scrivania"
 XDG_DOWNLOAD_DIR="/dati/Scaricati"
 XDG_DOCUMENTS_DIR="/dati/Documenti"
 XDG_MUSIC_DIR="/dati/Musica"
