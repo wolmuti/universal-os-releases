@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=1
-data=2026-12-25
-tag=v1.0.1
+numero=2
+data=2026-12-26
+tag=v1.1.0
 critico=0
-sistema=1.0.1
+sistema=1.1.0
 sistema.file=kernel
-sistema.byte=7621152
-sistema.sha256=2ceafcdbcebeceda290a692d24905d98060a00c5655d652cb5fd96869ee48271
-app=1.0.1
+sistema.byte=8181952
+sistema.sha256=19fad9d997c0ef85d02103132f67f4bd66becbfb2e97c08c5c3bedc72e053355
+app=1.1.0
 app.file=applicazioni.img
-app.byte=68384768
-app.sha256=7ee2fa6bd3caaeccddd4666d089a85f0d9d619abd6567e06de398ca0105ee44e
-note.it=Driver di rete e Wi-Fi aggiornati a Linux 6.18.71, con il firmware di altre schede Intel recenti.
-note.en=Network and Wi-Fi drivers updated to Linux 6.18.71, with firmware for more recent Intel cards.
+app.byte=71057408
+app.sha256=bd2ced5ee353adbac4e24f7636679263f06bc148aac2185d47268d08a9993f87
+note.it=Copia dell'intero computer, LibreOffice per Windows e Skim per Mac, filmati e cartella in comune per Android. Le app Android non leggono più le cartelle personali.
+note.en=Backup of the whole computer, LibreOffice for Windows and Skim for Mac, video and a shared folder for Android. Android apps can no longer read your personal folders.
