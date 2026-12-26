@@ -613,6 +613,14 @@ fn clone(regs: &Regs, a: [u64; 6]) -> R {
     Ok(id)
 }
 
+/// La pagina sopra lo stack: int 0x80 e ret; a 16 rt_sigreturn; a 32 pop eax e sigreturn.
+pub const CODE: [u8; 40] = [
+    0xCD, 0x80, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, //
+    0xB8, 173, 0, 0, 0, 0xCD, 0x80, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, //
+    0x58, 0xB8, 119, 0, 0, 0, 0xCD, 0x80,
+];
+const SA_RESTORER: u64 = 0x0400_0000;
+
 // Misure delle cornici dei segnali.
 const SC: usize = 22; // numeri di sigcontext
 const RT_INFO: u64 = 16;
@@ -650,11 +658,12 @@ pub fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) 
     let mask = t.saved_mask.unwrap_or(t.sigmask);
     let c = context(regs, t, fp);
     let info = act.flags & SA_SIGINFO != 0;
+    let back = if act.flags & SA_RESTORER != 0 { act.restorer as u32 } else { mm::STACK32 as u32 + if info { 16 } else { 32 } };
     let len = if info { RT_END } else { 8 + SC as u64 * 4 + 4 };
     // All'ingresso del gestore lo stack e' allineato come dopo una chiamata.
     let frame = ((fp - len + 4) & !15) - 4;
     if info {
-        put(frame, [act.restorer as u32, si.signo as u32, (frame + RT_INFO) as u32, (frame + RT_UC) as u32])?;
+        put(frame, [back, si.signo as u32, (frame + RT_INFO) as u32, (frame + RT_UC) as u32])?;
         put(frame + RT_INFO, siginfo(&si.encode()))?;
         let st = if t.altstack.2 & 2 != 0 { 2 } else { on as u32 };
         put(frame + RT_UC, [0, 0, t.altstack.0 as u32, st, t.altstack.1 as u32])?;
@@ -662,7 +671,7 @@ pub fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) 
         put(frame + RT_SC + SC as u64 * 4, mask)?;
         (regs.rdx, regs.rcx) = (frame + RT_INFO, frame + RT_UC);
     } else {
-        put(frame, [act.restorer as u32, si.signo as u32])?;
+        put(frame, [back, si.signo as u32])?;
         put(frame + 8, c)?;
         put(frame + 8 + SC as u64 * 4, (mask >> 32) as u32)?;
         (regs.rdx, regs.rcx) = (0, 0);

@@ -266,6 +266,13 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     // Stack: cresce fino a 8 MiB.
     let top = if h.i386 { mm::STACK32 } else if bits32 { 0x7FFF_0000 } else { USER_TOP - (crate::random::u64() & 0xFFF) * 4096 };
     m.stack_top = top;
+    if h.i386 {
+        // Il pezzo di codice che i programmi a 32 bit usano per chiamare il sistema (AT_SYSINFO) e per
+        // tornare dai gestori dei segnali.
+        m.insert(top, Vma { end: top + 4096, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: false });
+        poke(m, top, &crate::compat::CODE)?;
+        m.protect(top, top + 4096, PROT_READ | PROT_EXEC);
+    }
     m.insert(top - 0x21000, Vma { end: top, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: true });
     let mut st: Vec<u8> = Vec::new(); // contenuto dal fondo verso l'alto
     let put = |st: &mut Vec<u8>, d: &[u8]| {
@@ -315,6 +322,9 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         (26, if gdt::FSGSBASE.load(Ordering::Relaxed) { 2 } else { 0 }),
         (51, 3632),
     ];
+    if h.i386 {
+        aux.push((32, top));
+    }
     aux.push((0, 0));
     let words = 1 + argv.len() + 1 + envp.len() + 1 + aux.len() * 2;
     let word = if h.i386 { 4 } else { 8 };

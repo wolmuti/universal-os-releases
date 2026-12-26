@@ -10,4 +10,5 @@ $A -shared -Wl,-soname,libnetd_updatable.so -Wl,--version-script=netd.map -o $O/
 $A -shared -msse2 -Wl,-soname,gralloc.osu.so -o $O/gralloc.osu.so gralloc_osu.c $B/libc.so $B/libdl.so $L/liblog.so
 $A -shared -msse2 -Wl,-soname,libasound.so -o $O/libasound.so libasound_osu.c $B/libc.so $B/libdl.so $L/liblog.so
 $A -pie -Wl,--dynamic-linker=/system/bin/linker64 -Wl,--allow-shlib-undefined -o $O/audio64 avvio.S audio64.c $L/libhidlbase.so $B/libc.so
-$A -pie -Wl,--dynamic-linker=/system/bin/linker64 -Wl,--allow-shlib-undefined -o $O/osu-media avvio.S media.c $L/libbinder_ndk.so $L/liblog.so $B/libc.so
+# Il servizio dei suoni e dei video nelle immagini c'e' solo a 32 bit.
+${A/x86_64/i686} -shared -msse2 -Wl,-soname,gralloc.osu.so -o $O/gralloc.osu32.so gralloc_osu.c ${B/lib64/lib}/libc.so ${B/lib64/lib}/libdl.so ${L/lib64/lib}/liblog.so

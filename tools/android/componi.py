@@ -3,7 +3,7 @@
 # Prepara Android completo dalle immagini LineageOS di Waydroid (senza niente di Google): le apre, toglie
 # quello che qui non serve e mette i nostri pezzi, che stanno accanto a questo file.
 # Scrive "percentuale<TAB>testo" come osu-negozio. Serve debugfs (e2fsprogs).
-import glob, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
+import glob, json, os, re, shutil, struct, subprocess, sys, tempfile, time, zipfile
 QUI = os.path.dirname(os.path.realpath(__file__)) + '/'
 DA, R = sys.argv[1].rstrip('/') + '/', sys.argv[2].rstrip('/') + '/'
 IT = os.environ.get('OSU_LINGUA', 'it') != 'en'
@@ -45,16 +45,51 @@ apri('system', R, 0, 60)
 shutil.rmtree(R + 'vendor', ignore_errors=True) if not os.path.islink(R + 'vendor') else os.remove(R + 'vendor')
 apri('vendor', R + 'vendor', 60, 85)
 
-# Quello che qui non serve: librerie a 32 bit, programmi dell'interfaccia del telefono, caratteri enormi.
+# Quello che qui non serve: programmi dell'interfaccia del telefono, caratteri enormi.
 def togli(*modelli):
     for m in modelli:
         for f in glob.glob(R + m):
             os.remove(f) if os.path.islink(f) or not os.path.isdir(f) else shutil.rmtree(f)
-togli('lost+found', 'vendor/lost+found', 'vendor/lib', 'system/lib', 'system/apex/*/lib', 'system/framework/x86', 'system/framework/oat/x86',
+togli('lost+found', 'vendor/lost+found', 'system/framework/x86', 'system/framework/oat/x86',
       'system/system_ext/priv-app/ThemePicker', 'system/system_ext/priv-app/Seedvault', 'system/product/media', 'system/fonts/NotoSerif*CJK*',
       'system/app/NfcNci', 'system/app/SecureElement', 'system/app/EasterEgg', 'system/product/app/webview/lib/x86', 'system/system_ext/priv-app/EmergencyInfo',
       'system/system_ext/priv-app/WaydroidUpdater', 'system/priv-app/LiveWallpapersPicker', 'system/product/app/Aperture', 'system/priv-app/MmsService',
       'system/system_ext/priv-app/LineageParts', 'system/product/app/Jelly')
+
+# mediaserver, che fa suonare e vedere i filmati a chi usa MediaPlayer, c'e' solo a 32 bit: delle librerie a
+# 32 bit restano le sue e quelle che servono al suo pezzo di grafica.
+def servono(f):
+    """Le librerie chieste da un file ELF a 32 bit."""
+    with open(f, 'rb') as h: b = h.read()
+    if b[:5] != b'\x7fELF\x01': return []
+    ph, n = struct.unpack_from('<I', b, 28)[0], struct.unpack_from('<H', b, 44)[0]
+    seg = [struct.unpack_from('<8I', b, ph + i * 32) for i in range(n)]
+    dove = lambda va: next(va - s[2] + s[1] for s in seg if s[0] == 1 and s[2] <= va < s[2] + s[4])
+    din = next((struct.unpack_from(f'<{s[4] // 4}I', b, s[1]) for s in seg if s[0] == 2), ())
+    voci = list(zip(din[::2], din[1::2]))
+    testi = dove(next((v for t, v in voci if t == 5), 0)) if voci else 0
+    return [b[testi + v:b.index(b'\0', testi + v)].decode() for t, v in voci if t == 1]
+def tieni(partenze, cartelle, tenute):
+    coda = [R + p for p in partenze]
+    while coda:
+        f = coda.pop()
+        if f in tenute: continue
+        tenute.add(f)
+        # I collegamenti sono assoluti, e /apex per ora sta in system.
+        if os.path.islink(f):
+            p = os.readlink(f)
+            coda.append(R + ('system' + p if p.startswith('/apex/') else p[1:])); continue
+        coda += [p for p in (next((d + n for d in [os.path.dirname(f) + '/'] + cartelle if os.path.lexists(d + n)), None) for n in servono(f)) if p]
+tenute, vndk = set(), R + 'system/apex/com.android.vndk.current/lib/'
+sistema = [R + 'system/lib/'] + [d for d in sorted(glob.glob(R + 'system/apex/*/lib/') + glob.glob(R + 'system/apex/*/lib/bionic/')) if d != vndk]
+tieni(['system/bin/mediaserver'], sistema, tenute)
+tieni(['vendor/lib/hw/android.hardware.graphics.mapper@2.0-impl-2.1.so', 'vendor/lib/hw/gralloc.default.so'], [R + 'vendor/lib/', vndk] + sistema, tenute)
+for l in [R + 'system/lib', R + 'vendor/lib'] + glob.glob(R + 'system/apex/*/lib'):
+    for base, dirs, files in os.walk(l, topdown=False):
+        for f in files + [d for d in dirs if os.path.islink(f'{base}/{d}')]:
+            if f'{base}/{f}' not in tenute: os.remove(f'{base}/{f}')
+        if not os.listdir(base): os.rmdir(base)
+
 for base, dirs, _ in os.walk(R):
     if os.path.basename(base) == 'oat' and 'x86' in dirs: shutil.rmtree(base + '/x86'); dirs.remove('x86')
 if not os.path.islink(R + 'apex'): shutil.rmtree(R + 'apex', ignore_errors=True)
@@ -103,9 +138,10 @@ scrivi(R + 'apex/apex-info-list.xml', '<?xml version="1.0" encoding="utf-8"?>\n<
 
 # I nostri pezzi al posto di quelli per un telefono vero.
 for n, d in (('audio64', 'vendor/bin/hw/'), ('libnetd_updatable.so', 'apex/com.android.tethering/lib64/'), ('gralloc.osu.so', 'vendor/lib64/hw/'),
-             ('libasound.so', 'vendor/lib64/'), ('lmkd', 'system/bin/'), ('osu-registro', 'system/bin/'), ('osu-media', 'system/bin/'), ('osu-android.sh', 'system/bin/')):
+             ('libasound.so', 'vendor/lib64/'), ('lmkd', 'system/bin/'), ('osu-registro', 'system/bin/'), ('osu-android.sh', 'system/bin/')):
     if os.path.lexists(R + d + n): os.remove(R + d + n)
     shutil.copy(QUI + n, R + d + n); os.chmod(R + d + n, 0o755)
+shutil.copy(QUI + 'gralloc.osu32.so', R + 'vendor/lib/hw/gralloc.osu.so'); os.chmod(R + 'vendor/lib/hw/gralloc.osu.so', 0o755)
 # Niente filtro dei pacchetti: iptables-restore risponde solo ai segnali di netd.
 for n in ('iptables', 'ip6tables'):
     p = R + f'system/bin/{n}-restore'; os.remove(p)

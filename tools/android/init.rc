@@ -168,10 +168,10 @@ service media.swcodec /apex/com.android.media.swcodec/bin/mediaswcodec
     class main
     user mediacodec
     group camera drmrpc mediadrm
-service osu-media /system/bin/osu-media
+service media /system/bin/mediaserver
     class main
     user media
-    group media audio
+    group audio camera inet drmrpc mediadrm
 service idmap2d /system/bin/idmap2d
     class main
     user system
