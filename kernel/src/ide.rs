@@ -236,7 +236,7 @@ static CHANNEL: Mutex<()> = Mutex::new(());
 
 const DMA_MAX: usize = 65536;
 static DMA: Mutex<Option<(u16, u64, u64)>> = Mutex::new(None); // porte, tabella, buffer
-/// Se un trasferimento DMA fallisce si torna al modo lento per sempre.
+/// Se il DMA non funziona si torna al modo lento per sempre.
 static DMA_OK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn dma_init() {
@@ -275,8 +275,11 @@ fn dma(base: u16, n: usize, write: bool, cmd: impl FnOnce() -> Result<(), &'stat
     let r = loop {
         let s = inb(bm + 2);
         let st = inb(base + STATUS);
-        if s & 2 != 0 || st & (ERR | DF) != 0 && st & BSY == 0 {
+        if s & 2 != 0 {
             break Err("errore DMA");
+        }
+        if st & (ERR | DF) != 0 && st & BSY == 0 {
+            break Err(REFUSED);
         }
         if s & 1 == 0 && st & (BSY | DRQ) == 0 {
             break Ok(());
@@ -294,7 +297,14 @@ fn dma(base: u16, n: usize, write: bool, cmd: impl FnOnce() -> Result<(), &'stat
 fn dma_on() -> bool {
     DMA_OK.load(core::sync::atomic::Ordering::Relaxed)
 }
-fn dma_fail(e: &str) {
+/// Ha detto di no il lettore o il disco (per esempio un lettore senza CD): il DMA in se' va.
+const REFUSED: &str = "comando non riuscito";
+/// Dischi che rifiutano sempre il DMA: dopo qualche volta si smette di chiederlo.
+static REFUSALS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn dma_fail(e: &str, cd: bool) {
+    if e == REFUSED && (cd || REFUSALS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) < 8) {
+        return;
+    }
     crate::serial_log(format_args!("[ide] {e}: continuo in modo lento"));
     DMA_OK.store(false, core::sync::atomic::Ordering::Relaxed);
 }
@@ -371,7 +381,7 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
             })
         });
         if let Err(e) = r {
-            dma_fail(e);
+            dma_fail(e, false);
             break;
         }
         buf[..k].copy_from_slice(dma_buf(k));
@@ -428,7 +438,7 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
             })
         });
         if let Err(e) = r {
-            dma_fail(e);
+            dma_fail(e, false);
             break;
         }
         buf = &buf[k..];
@@ -502,7 +512,7 @@ pub fn read_cd(d: &Drive, lba: u32, buf: &mut [u8]) -> Result<(), &'static str> 
             })
         });
         if let Err(e) = r {
-            dma_fail(e);
+            dma_fail(e, true);
             break;
         }
         buf[..k].copy_from_slice(dma_buf(k));
