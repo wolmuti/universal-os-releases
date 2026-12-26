@@ -165,6 +165,7 @@ android_completo() {
   rm -rf $T
   # Una versione nuova tiene le app e i dati di prima.
   [ -d $AC/data ] && { rm -rf $AC.nuovo/data; mv $AC/data $AC.nuovo/data; }
+  cat /usr/share/osu/android/* | cksum > $AC.nuovo/.nostri
   rm -rf $AC; mv $AC.nuovo $AC
 }
 
@@ -250,6 +251,11 @@ S
     elenchi forza || fallito "$rete"
     con_barra 5 60 dist-upgrade || fallito "$(causa)"
     [ -d /opt/firefox ] && { firefox || fallito "$rete"; }
+    # Con una versione nuova di Universal OS cambiano i nostri pezzi dentro Android: si ricompone, app e dati restano.
+    if [ -f $AC/.pronto ] && [ "$(cat $O/android/* | cksum)" != "$(cat $AC/.nostri 2>/dev/null)" ]; then
+      pgrep -x osu-cornice >/dev/null && fallito "$(t "Chiudi prima la finestra di Android." "Close the Android window first.")"
+      android_completo || fallito "$(t "Android non si è aggiornato." "Android was not updated.") $(tail -1 $registro)"
+    fi
     if [ -f $D/usr/share/osu-pronto ]; then
       # Se i componenti sono cambiati, le app vanno tradotte di nuovo.
       p=$(cksum < $D/lib/apk/db/installed)

@@ -16,7 +16,7 @@ install -m755 $QUI/osu-* $R/usr/local/bin/
 # Android completo: i nostri pezzi, da mettere nelle immagini che scarica lo Store. ANDROID = uscita di tools/android/compila.sh
 if [ -n "$ANDROID" ]; then
   mkdir -p $R/usr/share/osu/android; install -m755 $ANDROID/osu-cornice $R/usr/local/bin/
-  install -m755 $ANDROID/{audio64,libnetd_updatable.so,gralloc.osu.so,libasound.so,lmkd,osu-registro,osu-media} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
+  install -m755 $ANDROID/{audio64,libnetd_updatable.so,gralloc.osu.so,gralloc.osu32.so,libasound.so,lmkd,osu-registro} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
   install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
 fi
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/

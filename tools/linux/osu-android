@@ -9,6 +9,8 @@ if [ -f /opt/android-completo/.pronto ]; then
     cp "$f" "$S/$k.nuovo" && mv "$S/$k.nuovo" "$S/$k.apri" || exit 1
   fi
   pgrep -x osu-cornice >/dev/null && exit 0
+  [ "$(cat /usr/share/osu/android/* | cksum)" = "$(cat /opt/android-completo/.nostri 2>/dev/null)" ] ||
+    avviso "$(t "C'è una versione migliore di Android: apri lo Store e premi Aggiorna tutto. App e dati restano." "A better version of Android is available: open the Store and press Update all. Apps and data stay.")"
   avviso "$(t "Android si sta accendendo: la prima volta ci vuole qualche minuto." "Android is starting: the first time it takes a few minutes.")"
   read -r W H _ < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; }
   w=$((W * 82 / 100)); h=$((H * 80 / 100)); [ $w -gt 1280 ] && w=1280; [ $h -gt 800 ] && h=800
