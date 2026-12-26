@@ -108,6 +108,9 @@ moduli = sorted(n for n in os.listdir(R + 'apex') if n.startswith('com.'))
 apex = [f'    mkdir /data/{b}/apexdata/{n} {m} system system' for n in moduli for b, m in (('misc', '0771'), ('misc_de/0', '0771'), ('misc_ce/0', '0771'))]
 apex.append('    mkdir /data/misc/apexdata/com.android.tethering/netstats 0771 system system')
 rc = leggi(QUI + 'init.rc').replace('@CLASSPATH@', '\n'.join(cp)).replace('@CARTELLE@', '\n'.join(cartelle)).replace('@APEX@', '\n'.join(apex))
+# Annunci, cuffie senza fili e finestre del Wi-Fi del telefono: non servono, e la prima accensione li prepara uno per uno.
+togli('apex/com.android.adservices/priv-app/AdServicesApk*', 'apex/com.android.ondevicepersonalization/app/OnDevicePersonalization*',
+      'apex/com.android.tethering/app/HalfSheetUX*', 'apex/com.android.wifi/app/OsuLogin*', 'apex/com.android.wifi/app/WifiDialog*')
 togli('system/etc/init', 'vendor/etc/init')
 scrivi(R + 'system/etc/init/hw/init.rc', rc); os.makedirs(R + 'vendor/etc/init')
 scrivi(R + 'system/etc/osu-ambiente', ''.join(f'export {l}\n' for l in amb.splitlines() if l))
@@ -128,7 +131,9 @@ for a in ('system/build.prop', 'vendor/build.prop', 'vendor/odm/etc/build.prop',
     if a == 'vendor/build.prop':
         s += '\n'.join(('', 'ro.hardware=osu', 'ro.boot.hardware=osu', 'ro.hardware.gralloc=osu', 'ro.hardware.egl=angle', 'ro.hardware.vulkan=pastel',
                         'debug.stagefright.ccodec=4', 'ro.sf.lcd_density=160', 'dalvik.vm.extra-opts=-XjdwpProvider:none', 'dalvik.vm.usejit=true',
-                        'dalvik.vm.dex2oat64.enabled=true', 'ro.hw_timeout_multiplier=10', 'config.disable_cameraservice=true', ''))
+                        'dalvik.vm.dex2oat64.enabled=true', 'ro.hw_timeout_multiplier=10', 'config.disable_cameraservice=true',
+                        # Preparare tutti i disegni prima di partire, senza scheda video, tiene fermo l'avvio quasi un minuto.
+                        'service.sf.prime_shader_cache=0', ''))
     scrivi(R + a, s, os.stat(R + a).st_mode & 0o777)
 
 os.rename(R + 'apex/com.android.vndk.current', R + 'apex/com.android.vndk.v33')
