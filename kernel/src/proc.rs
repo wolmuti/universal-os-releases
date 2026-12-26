@@ -93,6 +93,7 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Fuse(_) => "/dev/fuse".into(),
         FileKind::Scheda => "/dev/osu-scheda".into(),
         FileKind::Rete => "/dev/osu-rete".into(),
+        FileKind::Energia => "/dev/osu-energia".into(),
         FileKind::Input(_) => "/dev/input/event".into(),
         FileKind::Console | FileKind::Domanda(_) => "/dev/console".into(),
     }

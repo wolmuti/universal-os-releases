@@ -41,6 +41,7 @@ mod finestre;
 mod ntfs;
 mod nvme;
 mod scansione;
+mod energia;
 mod schede;
 mod scsi;
 mod seccomp;
@@ -293,6 +294,7 @@ extern "C" fn kmain() -> ! {
     boot!(true, "Interrupt attivi: timer {} a {} Hz", "Interrupts on: {} timer at {} Hz", if pit { "PIT" } else { "APIC" }, interrupts::TIMER_HZ);
 
     schede::start();
+    energia::start();
 
     let (bl_name, bl_ver) = BOOTLOADER
         .response()

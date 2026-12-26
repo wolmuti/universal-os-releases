@@ -34,6 +34,11 @@ pub fn init(rsdp: u64) -> bool {
     find().is_some()
 }
 
+/// Dove cominciano le tabelle, per chi le legge tutte.
+pub fn root() -> u64 {
+    RSDP.load(Ordering::Relaxed)
+}
+
 fn find() -> Option<()> {
     let r = bytes(RSDP.load(Ordering::Relaxed), 36)?;
     if &r[..8] != b"RSD PTR " {

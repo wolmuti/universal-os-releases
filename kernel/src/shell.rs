@@ -1206,6 +1206,7 @@ pub fn shutdown() {
     crate::store::flush();
     crate::esterni::calm(None, true);
     crate::raid::stop();
+    crate::energia::before_off();
     crate::acpi::power_off();
     unsafe {
         Port::<u16>::new(0x604).write(0x2000); // QEMU

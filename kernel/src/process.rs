@@ -364,7 +364,11 @@ extern "C" fn idle_main() -> ! {
             continue;
         }
         smp::ack_flush();
-        x86_64::instructions::interrupts::enable_and_hlt();
+        if crate::energia::asleep() {
+            smp::deep_idle();
+        } else {
+            x86_64::instructions::interrupts::enable_and_hlt();
+        }
     }
 }
 
@@ -406,6 +410,7 @@ fn run_timers() {
         return;
     }
     crate::schede::wake();
+    crate::energia::wake();
     let q = TIMERS.g();
     while let Some(&(d, slot, seq)) = q.first() {
         if d > now {
@@ -446,11 +451,27 @@ pub fn add_timerfd(d: u64, id: u64) {
 }
 
 /// Passa a un altro thread. Il chiamante possiede il BKL e ha gia' cambiato il proprio stato.
+/// Thread fermi mentre il computer dorme.
+static PARKED: Bkl<Vec<usize>> = Bkl::new(Vec::new());
+fn freezes(t: &Thread) -> bool {
+    crate::energia::asleep() && t.proc.as_ref().is_some_and(|p| !crate::energia::awake(p.pid))
+}
+/// Al risveglio ripartono tutti.
+pub fn thaw() {
+    for s in core::mem::take(PARKED.g()) {
+        enqueue(s, false);
+    }
+}
+
 fn schedule() {
     let c = this();
     let prev_slot = c.current;
     let prev = thread(prev_slot).unwrap();
     let idle = IDLE.g()[c.id];
+    if prev.state == State::Running && prev_slot != idle && freezes(prev) {
+        prev.state = State::Ready;
+        PARKED.g().push(prev_slot);
+    }
     loop {
         let next_slot = match pick() {
             Some(s) => s,
@@ -463,6 +484,10 @@ fn schedule() {
         }
         let Some(next) = thread(next_slot) else { continue };
         if next_slot != idle && next.state != State::Ready {
+            continue;
+        }
+        if next_slot != idle && freezes(next) {
+            PARKED.g().push(next_slot);
             continue;
         }
         if prev.state == State::Running {

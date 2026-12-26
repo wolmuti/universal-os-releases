@@ -131,6 +131,13 @@ pub fn type_name(t: u64) -> &'static str {
     }
 }
 
+/// I pezzi di RAM a disposizione del sistema: inizio e fine.
+static FREE_AT: [(AtomicU64, AtomicU64); 128] = [const { (AtomicU64::new(0), AtomicU64::new(0)) }; 128];
+/// Questo indirizzo e' RAM nostra, e non una tabella del firmware o i registri di una scheda?
+pub fn usable(p: u64) -> bool {
+    FREE_AT.iter().any(|f| (f.0.load(Ordering::Relaxed)..f.1.load(Ordering::Relaxed)).contains(&p))
+}
+
 /// Inizializza l'allocatore. Restituisce false se la RAM non basta.
 pub fn init(entries: &[&Entry], hhdm: u64) -> bool {
     let mut stats = STATS.lock();
@@ -148,6 +155,10 @@ pub fn init(entries: &[&Entry], hhdm: u64) -> bool {
     b.frames = frames;
     META.store(hhdm + home, Ordering::Relaxed);
     META_N.store(frames, Ordering::Relaxed);
+    for (i, e) in usable().take(FREE_AT.len()).enumerate() {
+        FREE_AT[i].0.store(e.base, Ordering::Relaxed);
+        FREE_AT[i].1.store(e.base + e.length, Ordering::Relaxed);
+    }
     for e in usable() {
         stats.total_usable += e.length;
         stats.regions += 1;

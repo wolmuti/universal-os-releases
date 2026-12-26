@@ -59,6 +59,7 @@ pub fn pointer() -> Vec<Pointer> {
     v.extend(crate::vbox::pointer());
     v.extend(crate::usb::pointer());
     v.extend(crate::hyperv::pointer());
+    v.extend(crate::energia::pointer());
     v
 }
 

@@ -85,6 +85,7 @@ pub enum FileKind {
     Bpf(Arc<crate::bpf::Map>),
     Scheda,
     Rete,
+    Energia,
 }
 
 pub struct File {
@@ -245,6 +246,7 @@ impl File {
             FileKind::Scheda => crate::schede::card_read(a, n, at, nb),
             _ if at.is_some() => Err(ESPIPE),
             FileKind::Rete => crate::schede::net_read(a, n, nb),
+            FileKind::Energia => crate::energia::read(a, n, nb),
             FileKind::PipeR(p) => p.read(a, n, nb),
             FileKind::Unix(u) => crate::socket::recv_flags(u, a, n, nb, self.until(0), false),
             FileKind::Inet(s) => s.recv(a, n, nb, self.until(0), false).map(|r| r.0),
@@ -398,6 +400,7 @@ impl File {
             FileKind::Scheda => crate::schede::card_write(a, n, at),
             _ if at.is_some() => Err(ESPIPE),
             FileKind::Rete => crate::schede::net_write(a, n),
+            FileKind::Energia => crate::energia::write(a, n),
             FileKind::PipeW(p) => p.write(a, n, nb),
             FileKind::Unix(u) => crate::socket::send_simple(u, a, n, nb, self.until(1)),
             FileKind::Inet(s) => s.send(a, n, None, nb, self.until(1)),
@@ -497,6 +500,7 @@ impl File {
             FileKind::Fuse(x) => x.poll(w),
             FileKind::Scheda => crate::schede::card_poll(w),
             FileKind::Rete => crate::schede::net_poll(w),
+            FileKind::Energia => crate::energia::poll_file(w),
             FileKind::Inotify => 0,
             FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
             FileKind::PidFd(p) => {
@@ -520,6 +524,7 @@ impl File {
             FileKind::Input(i) => e(&i.q),
             FileKind::Scheda => crate::schede::card_events(),
             FileKind::Rete => crate::schede::net_events(),
+            FileKind::Energia => crate::energia::events(),
             FileKind::PtyM(p) | FileKind::PtyS(p) => e(&p.q),
             _ => crate::process::SWITCHES.load(Ordering::Relaxed),
         }

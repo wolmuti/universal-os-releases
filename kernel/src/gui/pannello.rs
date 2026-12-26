@@ -270,7 +270,7 @@ fn general(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y += 34;
     y = heading(c, x, y, t("Spegnimento", "Power"));
     let mut bx = x;
-    for (label, a) in [(t("Spegni", "Shut down"), Action::PowerOff), (t("Riavvia", "Restart"), Action::Reboot), (t("Esci", "Sign out"), Action::Panel(Pa::Logout)), (t("Blocca", "Lock"), Action::Panel(Pa::Lock))] {
+    for (label, a) in [(t("Spegni", "Shut down"), Action::PowerOff), (t("Riavvia", "Restart"), Action::Reboot), (t("Esci", "Sign out"), Action::Panel(Pa::Logout)), (t("Blocca", "Lock"), Action::Panel(Pa::Lock)), (t("Sospendi", "Sleep"), Action::Energy(super::energia::En::Sleep))] {
         bx += button(c, hits, bx, y, label, a, false) + 8;
     }
     y += 44;

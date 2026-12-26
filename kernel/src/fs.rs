@@ -66,6 +66,8 @@ pub enum Dev {
     /// Schede PCI e rete per i driver di Linux.
     Scheda,
     Rete,
+    /// Il firmware, per osu-energia.
+    Energia,
 }
 
 pub enum Kind {
@@ -230,7 +232,11 @@ impl Node {
     // ---- contenuto ----
 
     pub fn device_page(&self, off: u64) -> Option<u64> {
-        if matches!(self.i.g().kind, Kind::Dev(Dev::Scheda)) { crate::schede::page(off) } else { None }
+        match self.i.g().kind {
+            Kind::Dev(Dev::Scheda) => crate::schede::page(off),
+            Kind::Dev(Dev::Energia) => crate::energia::page(off),
+            _ => None,
+        }
     }
     pub fn cached(&self, idx: u64) -> Option<u64> {
         self.i.g().pages.get(&idx).copied()
@@ -1060,7 +1066,7 @@ pub fn init(img: Option<&'static Image>) {
     volatile("/run", 0o755, 0);
     volatile("/var/tmp", 0o1777, 0);
     let dev = volatile("/dev", 0o755, 0);
-    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("progresso", Dev::Progresso), ("appunti", Dev::Appunti), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio), ("binder", Dev::Binder(0)), ("hwbinder", Dev::Binder(1)), ("vndbinder", Dev::Binder(2)), ("kmsg", Dev::Kmsg), ("osu-scheda", Dev::Scheda), ("osu-rete", Dev::Rete)] {
+    for (n, k) in [("null", Dev::Null), ("zero", Dev::Zero), ("full", Dev::Full), ("random", Dev::Random), ("urandom", Dev::Random), ("tty", Dev::Tty), ("ptmx", Dev::Ptmx), ("ponte", Dev::Ponte), ("finestra", Dev::Finestra), ("avviso", Dev::Avviso), ("progresso", Dev::Progresso), ("appunti", Dev::Appunti), ("domanda", Dev::Domanda), ("programma", Dev::Programma), ("audio-osu", Dev::Audio), ("binder", Dev::Binder(0)), ("hwbinder", Dev::Binder(1)), ("vndbinder", Dev::Binder(2)), ("kmsg", Dev::Kmsg), ("osu-scheda", Dev::Scheda), ("osu-rete", Dev::Rete), ("osu-energia", Dev::Energia)] {
         dev.attach(n, Node::new(Kind::Dev(k), S_IFCHR | 0o666));
     }
     for (d, n, k) in [("/dev/graphics", "fb0", Dev::Fb), ("/dev/dma_heap", "system", Dev::Memoria), ("/dev/dma_heap", "system-uncached", Dev::Memoria), ("/dev/input", "event0", Dev::Input(0)), ("/dev/input", "event1", Dev::Input(1))] {

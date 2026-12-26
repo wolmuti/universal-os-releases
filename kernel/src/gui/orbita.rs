@@ -486,7 +486,7 @@ pub fn title(k: Kind) -> String {
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),
         Kind::Install => t("Installazione", "Installation"),
-        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Hello => "",
+        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Hello => "",
     };
     s.into()
 }

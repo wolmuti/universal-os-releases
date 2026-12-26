@@ -58,8 +58,10 @@ fn lapic_init(bsp: bool) {
     lapic_w(0xF0, 0x100 | V_SPURIOUS as u32);
 }
 
+static OWN: AtomicBool = AtomicBool::new(false);
 /// Il timer del primo core al posto del PIT, regolato sul contatore della CPU.
 pub fn own_timer() {
+    OWN.store(true, Ordering::Relaxed);
     x86_64::instructions::interrupts::without_interrupts(|| {
         lapic_w(0x350, 0x1_0000);
         lapic_w(0x3E0, 0b0011); // diviso 16
@@ -105,6 +107,24 @@ pub fn kick_idle() {
             }
             return;
         }
+    }
+}
+
+/// Attesa nel sonno piu' profondo che il processore sa fare; con gli interrupt spenti, come `hlt`.
+pub fn deep_idle() {
+    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    static LINE: AtomicU64 = AtomicU64::new(0);
+    let c = __cpuid(1);
+    // Il contatore del tempo deve continuare anche nel sonno profondo, e il timer deve stare fuori dal processore.
+    let steady = __cpuid(0x8000_0000).eax >= 0x8000_0007 && __cpuid(0x8000_0007).edx & 1 << 8 != 0;
+    if c.ecx & 1 << 3 == 0 || !steady || OWN.load(Ordering::Relaxed) || __cpuid(0).eax < 5 {
+        return x86_64::instructions::interrupts::enable_and_hlt();
+    }
+    let states = __cpuid_count(5, 0).edx;
+    let deepest = (1..8).rev().find(|i| states >> (4 * i) & 0xF != 0).unwrap_or(1);
+    unsafe {
+        core::arch::asm!("monitor", in("rax") &LINE, in("ecx") 0, in("edx") 0, options(nostack));
+        core::arch::asm!("sti", "mwait", in("eax") (deepest - 1) << 4, in("ecx") 0, options(nostack));
     }
 }
 

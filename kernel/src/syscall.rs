@@ -1344,6 +1344,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
             Kind::Dev(Dev::Scheda) => crate::schede::open().map(|_| Some(FileKind::Scheda))?,
             Kind::Dev(Dev::Rete) => crate::schede::open().map(|_| Some(FileKind::Rete))?,
+            Kind::Dev(Dev::Energia) => crate::energia::open().map(|_| Some(FileKind::Energia))?,
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.
             Kind::Dev(Dev::Domanda) if guardia::stranger() => return Err(EACCES),
@@ -2110,6 +2111,7 @@ fn ioctl(fd: i32, cmd: u32, a: u64) -> R {
         FileKind::Binder(p) => p.ioctl(cmd, a, f.nonblock()),
         FileKind::Input(i) => i.ioctl(cmd, a),
         FileKind::Scheda => crate::schede::card_ioctl(cmd, a),
+        FileKind::Energia => crate::energia::ioctl(cmd, a),
         // DMA_HEAP_IOCTL_ALLOC: un file anonimo della misura chiesta; DMA_BUF_IOCTL_SYNC non serve.
         FileKind::Node(n) if cmd == 0xC018_4800 && matches!(n.i.g().kind, Kind::Dev(Dev::Memoria)) => {
             let len: u64 = get(a)?;
@@ -2393,6 +2395,8 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
             node = Some((crate::android::screen().ok_or(ENODEV)?, off));
         } else if matches!(f.kind, FileKind::Scheda) {
             node = Some((crate::schede::node(), off));
+        } else if matches!(f.kind, FileKind::Energia) {
+            node = Some((crate::energia::node(), off));
         }
         let n = match &node {
             Some((n, _)) => n,
@@ -2403,7 +2407,7 @@ fn mmap(hint: u64, len: u64, prot: u32, flags: u32, fd: i32, off: u64) -> R {
         }
         match &n.i.g().kind {
             Kind::File => {}
-            Kind::Dev(Dev::Zero | Dev::Scheda) => {}
+            Kind::Dev(Dev::Zero | Dev::Scheda | Dev::Energia) => {}
             _ => return Err(ENODEV),
         }
         if shared && prot & PROT_WRITE != 0 {

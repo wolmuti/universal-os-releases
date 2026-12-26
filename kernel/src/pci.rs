@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use x86_64::instructions::port::Port;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Device {
     pub bus: u8,
     pub dev: u8,

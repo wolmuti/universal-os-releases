@@ -15,6 +15,7 @@ mod installa;
 mod periferiche;
 mod personalizza;
 mod progresso;
+mod energia;
 mod scanner;
 mod scrivania;
 mod tasto;
@@ -113,6 +114,8 @@ pub enum Kind {
     Install,
     /// Scansione di fogli.
     Scan,
+    /// Menu della batteria.
+    Energy,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -187,6 +190,7 @@ enum Action {
     FileShare,
     Calc(usize),
     Scan(scanner::Sa),
+    Energy(energia::En),
     Cal(agenda::Ca),
     Note(blocco::No),
     SetWallpaper,
@@ -470,6 +474,11 @@ pub struct Gui {
     inst_front: bool,
     sound_at: i32,
     lang_at: i32,
+    energy_at: i32,
+    /// Chiesto di dormire.
+    nap: u8,
+    /// Quanto e' scarica la batteria (0..3), e quando si spegne da soli.
+    low: (u8, u64),
     /// Dove comincia l'orologio: un clic apre il calendario.
     clock_at: i32,
     calc: calcola::State,
@@ -538,7 +547,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         ch,
         xid: 0,
         flags: match kind {
-            Kind::Orbita | Kind::Net | Kind::Hello => F_NOFRAME,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello => F_NOFRAME,
             Kind::Login => F_NOFRAME | F_FULL,
             _ => 0,
         },
@@ -569,6 +578,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Calendar, (wi - agenda::SIZE.0) / 2, TOPBAR + 30, agenda::SIZE.0, agenda::SIZE.1, false),
         mk(Kind::Notes, 70, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
+        mk(Kind::Energy, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
@@ -628,6 +638,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         inst_front: false,
         sound_at: i32::MIN / 2,
         lang_at: i32::MIN / 2,
+        energy_at: i32::MIN / 2,
+        nap: 0,
+        low: (0, 0),
         clock_at: i32::MAX,
         calc: calcola::State::new(),
         scan: scanner::State::new(),
@@ -1201,7 +1214,7 @@ impl Gui {
                 if w.is_app() {
                     return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
                 }
-                w.visible && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Hello | Kind::Login | Kind::Dialog)
+                w.visible && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Login | Kind::Dialog)
             })
             .collect()
     }
@@ -1251,7 +1264,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
-            if matches!(w.kind, Kind::Orbita | Kind::Net) || w.xid != 0 && (!w.frame() || !w.visible) {
+            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy) || w.xid != 0 && (!w.frame() || !w.visible) {
                 continue;
             }
             let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
@@ -1782,7 +1795,7 @@ impl Gui {
         self.order.sort_by_key(|&k| match w[k].kind {
             Kind::Login => 4,
             Kind::Dialog => 3,
-            Kind::Orbita | Kind::Net => 2,
+            Kind::Orbita | Kind::Net | Kind::Energy => 2,
             _ => (w[k].flags & F_OVERRIDE != 0) as u8,
         });
     }
@@ -2087,6 +2100,7 @@ impl Gui {
             }
             Action::Calc(i) => self.calc_button(i),
             Action::Scan(a) => self.scan_act(a),
+            Action::Energy(a) => self.energy_act(a),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
@@ -2505,6 +2519,9 @@ impl Gui {
         if pressed && over != Some(self.index_of(Kind::Net)) && !(self.my < TOPBAR && self.on_net()) {
             self.close_net();
         }
+        if pressed && over != Some(self.index_of(Kind::Energy)) && !self.on_energy() {
+            self.close_energy();
+        }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
                 self.dismiss();
@@ -2583,6 +2600,9 @@ impl Gui {
             self.dismiss();
             if self.my < TOPBAR && self.on_net() {
                 return self.toggle_net();
+            }
+            if self.on_energy() {
+                return self.toggle_energy();
             }
             if self.my < TOPBAR && (self.sound_at..self.sound_at + 30).contains(&self.mx) {
                 self.panel_section(pannello::SOUND);
@@ -2717,6 +2737,7 @@ impl Gui {
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
+                Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
@@ -2751,7 +2772,7 @@ impl Gui {
             }
         }
         let (cx, cy) = win.origin();
-        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Hello) {
+        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello) {
             back.shadow(x, y + 6, w, h, 20, if settings::light() { 70 } else { 130 });
             back.round_rect(x - 1, y - 1, w + 2, h + 2, 14, C_BORDER());
             back.blit_round(&win.content, x, y, 13);
@@ -2918,6 +2939,7 @@ impl Gui {
             e -= 38;
             self.back.icon(gfx::Icon::Sound, e, 2, C_TEXT());
             self.sound_at = e - 3;
+            e = self.draw_battery(e);
             // La rete: un clic apre il suo menu.
             let (label, ok) = pannello::net_label();
             let nw = text_width(&label);
@@ -2994,7 +3016,8 @@ impl Gui {
 
     fn present(&mut self, r: (i32, i32, i32, i32)) {
         let fb = &self.fb;
-        let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0);
+        let dim = crate::energia::DIM.load(Ordering::Relaxed);
+        let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0) && dim >= 256;
         let (x0, x1) = (r.0 as usize, r.2 as usize);
         for y in r.1 as usize..r.3 as usize {
             let src = &self.back.px[y * fb.w + x0..y * fb.w + x1];
@@ -3004,7 +3027,7 @@ impl Gui {
                     core::ptr::copy_nonoverlapping(src.as_ptr() as *const u8, row, src.len() * 4);
                 } else {
                     for (x, &p) in src.iter().enumerate() {
-                        let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
+                        let (r, g, b) = (((p >> 16) & 0xFF) * dim >> 8, ((p >> 8) & 0xFF) * dim >> 8, (p & 0xFF) * dim >> 8);
                         let v = (r << fb.shifts.0) | (g << fb.shifts.1) | (b << fb.shifts.2);
                         let o = row.add(x * fb.bpp);
                         for k in 0..fb.bpp {
@@ -3191,6 +3214,9 @@ fn direct_ended() {
 }
 
 pub fn poll() {
+    if energia::asleep() {
+        return;
+    }
     let busy = install::tick();
     direct_ended();
     without_interrupts(|| {
@@ -3230,8 +3256,9 @@ pub fn poll() {
                 g.desk_tick();
             }
             g.inst_tick();
+            g.energy_tick();
             crate::conta::tick(now);
-            for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Login] {
+            for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Energy, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
             }

@@ -31,6 +31,9 @@ pub fn pop_scancode() -> Option<u8> {
 
 /// Un tasto dalla tastiera PS/2 (dall'interrupt) o USB.
 pub fn push_scancode(sc: u8) {
+    if sc < 0x80 {
+        crate::energia::stir();
+    }
     static ONE: Mutex<()> = Mutex::new(());
     x86_64::instructions::interrupts::without_interrupts(|| {
         let _g = ONE.lock();
@@ -105,6 +108,16 @@ pub fn init() {
         Port::<u8>::new(0x40).write((divisor & 0xFF) as u8);
         Port::<u8>::new(0x40).write((divisor >> 8) as u8);
     }
+}
+
+/// Mentre si dorme bastano 18 battiti al secondo: fra uno e l'altro il processore si spegne quasi del tutto.
+pub fn slow(on: bool) {
+    let divisor = if on { 0 } else { (1_193_182 / TIMER_HZ) as u16 };
+    x86_64::instructions::interrupts::without_interrupts(|| unsafe {
+        Port::<u8>::new(0x43).write(0x34);
+        Port::<u8>::new(0x40).write((divisor & 0xFF) as u8);
+        Port::<u8>::new(0x40).write((divisor >> 8) as u8);
+    });
 }
 
 /// Attesa senza interrupt, sul contatore della CPU.
