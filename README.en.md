@@ -2,9 +2,17 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.0.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.1.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.0
+## What is new in 1.1
+
+- **Backup of the whole computer**: scheduled, with a password, to another disk or a network folder. You can also restore it by starting from the ISO.
+- **Windows programs**: LibreOffice opens without Wine and writes, saves and reopens documents.
+- **Mac programs**: Skim opens PDF files, searches the text and saves notes. Intel processors only.
+- **Android**: video and music, a folder shared with Universal OS, faster start. Apps no longer see your personal folders in the system.
+- **32-bit Linux programs.**
+
+## What was in 1.0
 
 - **Look**: a single button at the bottom left, nine wallpapers with embossed lettering, light and dark theme, network menu at the top.
 - **Start and installation**: a single window; disk choice, software RAID 0, 1 and 10, partition choice, user creation.
@@ -33,7 +41,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 
 ## Limits to know
 
-- 1.0 was tested in QEMU only. Never on real computers, Macs, real Wi-Fi cards or a real Windows.
+- 1.1 was tested in QEMU only. Never on real computers, Macs, real Wi-Fi cards or a real Windows.
 - Wi-Fi: no WPA3-only networks, company networks or USB sticks.
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
 - Mac programs: the few we tried are Seashore and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.

@@ -2,9 +2,17 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.0.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.1.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.0
+## Cosa c'è di nuovo nella 1.1
+
+- **Copia di sicurezza dell'intero computer**: a orario, con password, su un altro disco o in una cartella di rete. Si ripristina anche avviando dalla ISO.
+- **Programmi Windows**: LibreOffice si apre senza Wine e scrive, salva e riapre i documenti.
+- **Programmi Mac**: Skim apre i PDF, cerca nel testo e salva le note. Solo per processori Intel.
+- **Android**: filmati e musica, cartella in comune con Universal OS, avvio più veloce. Le app non vedono più le cartelle personali del sistema.
+- **Programmi Linux a 32 bit.**
+
+## Cosa c'era nella 1.0
 
 - **Aspetto**: un solo pulsante in basso a sinistra, nove sfondi con scritte in rilievo, tema chiaro e scuro, menu della rete in alto.
 - **Avvio e installazione**: una sola finestra; scelta del disco, RAID software 0, 1 e 10, scelta delle partizioni, creazione dell'utente.
@@ -33,13 +41,13 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 1 --sistema 1.0.1 kernel --app 1.0.1 applicazioni.img` prepara i file.
+1. `python3 tools/mkaggiornamento.py uscita 2 --sistema 1.1.0 kernel --app 1.1.0 applicazioni.img` prepara i file.
 2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`. La chiave privata resta solo sul tuo computer: mai su GitHub, in chat o nelle cartelle condivise.
 3. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt`, allega `kernel` e `applicazioni.img`, poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
 
 ## Limiti da conoscere
 
-- La 1.0 è stata provata solo in QEMU. Mai su computer veri, su Mac, con schede Wi-Fi vere o con un Windows vero.
+- La 1.1 è stata provata solo in QEMU. Mai su computer veri, su Mac, con schede Wi-Fi vere o con un Windows vero.
 - Wi-Fi: senza WPA3 puro, reti aziendali e chiavette USB.
 - Android: la prima accensione richiede alcuni minuti; mancano le app legate a Google; tutte le app possono leggere la memoria condivisa di Android.
 - Programmi Mac: i pochi provati sono Seashore e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
