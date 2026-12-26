@@ -1160,11 +1160,12 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
     [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", @"NO", @"SUEnableAutomaticChecks", @"YES", @"SUHasLaunchedBefore",   // Sparkle non puo' aggiornare niente qui
+         @"YES", @"GSDisableSpellCheckerServer", // non c'e' un correttore: cercarlo ferma il programma fino a 30 secondi
          @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void), cocoa_pdf(void); cocoa_tema(); cocoa_pdf(); }
-    { extern void cocoa_tipi(void); cocoa_tipi(); }
+    { extern void cocoa_tipi(void); cocoa_tipi(); extern void cocoa_salva(void); cocoa_salva(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio
     return 0;

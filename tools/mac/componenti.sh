@@ -8,7 +8,7 @@ mkdir -p $R/opt/mac $R/System/Library/CoreServices
 tar c -C /opt/mac --exclude=./include --exclude=./share --exclude=./lib/pkgconfig --exclude='./lib/GNUstep/Tools' --exclude='*.h' . | tar x -C $R/opt/mac
 rm -rf $R/opt/mac/bin; mkdir $R/opt/mac/bin
 for b in gdnc gpbs make_services gopen; do [ ! -f /opt/mac/bin/$b ] || cp /opt/mac/bin/$b $R/opt/mac/bin/; done
-gcc -std=gnu11 -D_GNU_SOURCE -O2 -fPIC -shared -w -fexceptions -fobjc-exceptions -fno-strict-aliasing -DGNUSTEP -D_REENTRANT \
+gcc -std=gnu11 -D_GNU_SOURCE -O2 -fPIC -shared -w -Werror=implicit-function-declaration -fexceptions -fobjc-exceptions -fno-strict-aliasing -DGNUSTEP -D_REENTRANT \
   -D_NATIVE_OBJC_EXCEPTIONS -DGNUSTEP_BASE_LIBRARY=1 -DGNU_RUNTIME=1 -DGNU_GUI_LIBRARY=1 -DBASE_NATIVE_OBJC_EXCEPTIONS=1 \
   -fconstant-string-class=NSConstantString -I/opt/mac/include $(pkg-config --cflags cairo poppler-glib 2>/dev/null) -o $R/opt/mac/lib/osu-cocoa.so \
   $QUI/{cocoa,grafica,aggiunte,tema,nib,pdf,mancanti,disposizione,tabelle}.m -L/opt/mac/lib -Wl,-rpath,/opt/mac/lib -lgnustep-gui -lgnustep-base -l:libobjc.so.4 -l:libcairo.so.2 -lpthread -lm

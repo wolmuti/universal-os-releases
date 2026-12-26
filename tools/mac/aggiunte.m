@@ -507,13 +507,45 @@ PIU(NSSegmentedControl)
 PIU(NSCell)
 - (void)setAllowsExpansionToolTips:(BOOL)b { } - (void)setUserInterfaceLayoutDirection:(long)d { }
 @end
-// Chi modifica un testo si annuncia al documento; quando il documento si salva, le modifiche aperte vanno chiuse.
-#define MODIFICHE - (void)objectDidBeginEditing:(id)o { osu_modifica(self, o, YES); } - (void)objectDidEndEditing:(id)o { osu_modifica(self, o, NO); }
-static void osu_modifica(id chi, id o, BOOL si) {
-    static char k; NSMutableArray *l = m_getAssociated(chi, &k); if (!l) { l = [NSMutableArray array]; m_setAssociated(chi, &k, l, 0x301); }
-    if (!o) return; if (si) [l addObject:o]; else { NSUInteger i = [l indexOfObjectIdenticalTo:o]; if (i != NSNotFound) [l removeObjectAtIndex:i]; }
+// Chi modifica un testo si annuncia al documento.
+static NSArray *osu_modifiche(id chi);
+#define MODIFICHE - (BOOL)osuConferma { for (NSValue *v in osu_modifiche(self)) { id o = [v pointerValue]; if ([o respondsToSelector:@selector(commitEditing)] && ![o commitEditing]) return NO; } return YES; } \
+    - (void)objectDidBeginEditing:(id)o { osu_modifica(self, o, YES); } - (void)objectDidEndEditing:(id)o { osu_modifica(self, o, NO); }
+extern id cocoa_associato(id, const void *); extern void cocoa_associa(id, const void *, id);
+static char k_modifiche;
+static NSArray *osu_modifiche(id chi) { return [[cocoa_associato(chi, &k_modifiche) copy] autorelease]; }
+static void osu_modifica(id chi, id o, BOOL si) { NSMutableArray *l = cocoa_associato(chi, &k_modifiche); if (!l) { if (!si) return; l = [NSMutableArray array]; cocoa_associa(chi, &k_modifiche, l); }
+    if (!o) return; NSValue *v = [NSValue valueWithPointer:o]; // senza tenere in vita chi modifica: potrebbe finire insieme al documento
+    if (si) [l addObject:v]; else { NSUInteger i = [l indexOfObject:v]; if (i != NSNotFound) [l removeObjectAtIndex:i]; }
 }
-PIU(NSDocument) MODIFICHE @end
+PIU(NSDocument) MODIFICHE
+@end
+// Prima di salvare, il testo che si sta scrivendo entra nel documento.
+static void (*salva_vera)(id, SEL, id, SEL, void *);
+static void salva(NSDocument *d, SEL s, id a, SEL b, void *c) {
+    for (id w in [d windowControllers]) [w osuConferma]; [d osuConferma];
+    // Quelle modifiche contano come fatte prima del salvataggio, non dopo.
+    NSUndoManager *u = [d undoManager]; for (int i = 0; i < 8 && [u groupsByEvent] && [u groupingLevel] > 0; i++) [u endUndoGrouping];
+    salva_vera(d, s, a, b, c);
+}
+// Gli errori di AppKit senza testo: una frase al posto di dominio e numero.
+static NSString *(*descrive_vero)(id, SEL);
+static NSString *descrive(NSError *e, SEL s) {
+    NSString *t = nil; NSDictionary *u = [e userInfo]; BOOL it = [[[NSUserDefaults standardUserDefaults] stringForKey:@"AppleLocale"] hasPrefix:@"it"] || !strncmp(getenv("LANG") ? getenv("LANG") : "", "it", 2);
+    if ([[e domain] isEqual:NSCocoaErrorDomain] && ![u objectForKey:NSLocalizedDescriptionKey] && ![u objectForKey:NSLocalizedFailureReasonErrorKey]) switch ([e code]) {
+        case 4: case 260: t = it ? @"Il file non esiste." : @"The file does not exist."; break;
+        case 257: t = it ? @"Non hai il permesso di aprire il file." : @"You don't have permission to open the file."; break;
+        case 256: case 259: t = it ? @"Il file non si può aprire." : @"The file couldn't be opened."; break;
+        case 513: t = it ? @"Non hai il permesso di salvare il file." : @"You don't have permission to save the file."; break;
+        case 512: t = it ? @"Il file non si può salvare." : @"The file couldn't be saved."; break;
+        case 640: t = it ? @"Non c'è più spazio sul disco." : @"There isn't enough space on the disk."; break;
+    }
+    if (t && [u objectForKey:NSFilePathErrorKey]) t = [NSString stringWithFormat:@"%@: %@", [[u objectForKey:NSFilePathErrorKey] lastPathComponent], t];
+    return t ? t : descrive_vero(e, s);
+}
+void cocoa_salva(void) {
+    descrive_vero = (void *)class_replaceMethod([NSError class], @selector(localizedDescription), (IMP)descrive, "@16@0:8");
+    salva_vera = (void *)class_replaceMethod([NSDocument class], @selector(saveDocumentWithDelegate:didSaveSelector:contextInfo:), (IMP)salva, "v@:@:^v"); }
 PIU(NSWindowController) MODIFICHE @end
 PIU(NSViewController) MODIFICHE @end
 PIU(NSTableView)
