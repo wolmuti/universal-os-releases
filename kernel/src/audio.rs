@@ -527,10 +527,92 @@ impl Dev {
     }
 }
 
+impl Dev {
+    /// Mette al massimo `k` byte (non piu' di `room`) dopo quelli gia' scritti da questa voce.
+    fn add(&mut self, k: usize, fill: impl FnOnce(&mut [u8]) -> Result<(), i32>) -> Result<usize, i32> {
+        let d = self;
+        // La posizione di scrittura nel cerchio: quanto manca da suonare, dopo il punto attuale.
+        let cur = d.cursor();
+        let at = (d.pos + (cur - d.played) as usize) % RING;
+        let k = k.min(RING - at);
+        // Dove un altro programma ha gia' scritto si somma, il resto si copia.
+        let mixed = (d.written.saturating_sub(cur) as usize).min(k) & !1;
+        let old = unsafe { core::slice::from_raw_parts(d.buf.add(at) as *const i16, mixed / 2) }.to_vec();
+        fill(unsafe { core::slice::from_raw_parts_mut(d.buf.add(at), k) })?;
+        let v = VOLUME.load(Ordering::Relaxed);
+        if v < 100 {
+            // Campioni a 16 bit; la scala quadratica segue meglio l'orecchio.
+            let gain = (v * v * 65536 / 10_000) as i32;
+            for s in unsafe { core::slice::from_raw_parts_mut(d.buf.add(at) as *mut i16, k / 2) } {
+                *s = ((*s as i32 * gain) >> 16) as i16;
+            }
+        }
+        for (i, o) in old.iter().enumerate() {
+            let s = unsafe { &mut *(d.buf.add(at) as *mut i16).add(i) };
+            *s = s.saturating_add(*o);
+        }
+        d.voice().1 = cur + k as u64;
+        d.written = d.written.max(cur + k as u64);
+        if !d.running && d.written - d.played >= AHEAD / 2 {
+            d.run(true);
+        }
+        Ok(k)
+    }
+}
+
+/// Suono di prova: campioni che mancano. Si chiede da dove il blocco del nucleo non si puo' prendere.
+static CHIME: AtomicU32 = AtomicU32::new(0);
+const CHIME_LEN: u32 = 48_000;
+
+/// Due note, per sentire se l'audio va.
+pub fn chime() {
+    CHIME.store(CHIME_LEN, Ordering::Release);
+}
+
+/// I prossimi campioni delle due note, finche' c'e' posto.
+fn ring(d: &mut Dev) {
+    let left = CHIME.load(Ordering::Acquire);
+    if left == 0 {
+        return;
+    }
+    d.update();
+    let mut n = CHIME_LEN - left;
+    while n < CHIME_LEN {
+        let k = d.room().min(((CHIME_LEN - n) * 4) as usize);
+        if k == 0 {
+            break;
+        }
+        let first = n;
+        let r = d.add(k, |to| {
+            for (i, s) in to.chunks_exact_mut(4).enumerate() {
+                let v = note(first + i as u32).to_le_bytes();
+                s[..2].copy_from_slice(&v);
+                s[2..].copy_from_slice(&v);
+            }
+            Ok(())
+        });
+        n += r.unwrap_or(0) as u32 / 4;
+    }
+    CHIME.store(CHIME_LEN - n, Ordering::Release);
+}
+
+/// La (659 e 880 Hz): onda morbida fatta di parabole, che si spegne piano.
+fn note(n: u32) -> i16 {
+    let half = CHIME_LEN / 2;
+    let (hz, at) = if n < half { (659, n) } else { (880, n - half) };
+    let phase = (at as u64 * hz * 65536 / 48_000 % 65536) as i64;
+    let x = phase % 32768;
+    let wave = x * (32768 - x) * 4 / 32768 * if phase < 32768 { 1 } else { -1 };
+    let attack = (at as i64).min(480) * 65536 / 480;
+    let fade = (half - at) as i64 * 65536 / half as i64;
+    (wave * attack / 65536 * fade / 65536 * fade / 65536 * 2 / 5) as i16
+}
+
 /// Dal ciclo principale, circa 100 volte al secondo.
 pub fn tick() {
     crate::smp::with_bkl(|| {
         if let Some(d) = DEV.g() {
+            ring(d);
             if d.running {
                 d.update();
                 if d.room() >= 2048 {
@@ -575,32 +657,8 @@ pub fn write(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
             }
             continue;
         }
-        // La posizione di scrittura nel cerchio: quanto manca da suonare, dopo il punto attuale.
-        let cur = d.cursor();
-        let at = (d.pos + (cur - d.played) as usize) % RING;
-        let k = k.min(RING - at);
-        // Dove un altro programma ha gia' scritto si somma, il resto si copia.
-        let mixed = (d.written.saturating_sub(cur) as usize).min(k) & !1;
-        let old = unsafe { core::slice::from_raw_parts(d.buf.add(at) as *const i16, mixed / 2) }.to_vec();
-        mm::copy_in(unsafe { core::slice::from_raw_parts_mut(d.buf.add(at), k) }, a + done as u64)?;
-        let v = VOLUME.load(Ordering::Relaxed);
-        if v < 100 {
-            // Campioni a 16 bit; la scala quadratica segue meglio l'orecchio.
-            let gain = (v * v * 65536 / 10_000) as i32;
-            for s in unsafe { core::slice::from_raw_parts_mut(d.buf.add(at) as *mut i16, k / 2) } {
-                *s = ((*s as i32 * gain) >> 16) as i16;
-            }
-        }
-        for (i, o) in old.iter().enumerate() {
-            let s = unsafe { &mut *(d.buf.add(at) as *mut i16).add(i) };
-            *s = s.saturating_add(*o);
-        }
-        d.voice().1 = cur + k as u64;
-        d.written = d.written.max(cur + k as u64);
-        done += k;
-        if !d.running && d.written - d.played >= AHEAD / 2 {
-            d.run(true);
-        }
+        let from = a + done as u64;
+        done += d.add(k, |to| mm::copy_in(to, from))?;
     }
     Ok(done)
 }

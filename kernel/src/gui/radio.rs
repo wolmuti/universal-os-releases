@@ -41,8 +41,8 @@ pub fn state(w: &Wifi) -> (String, u32) {
 /// Perche' non ci si puo' collegare, se e' cosi'.
 fn unable(n: &Network) -> Option<&'static str> {
     match n.lock.as_str() {
-        "aperta" | "wpa2" => None,
-        "wpa3" => Some(t("Solo WPA3: non ancora possibile", "WPA3 only: not possible yet")),
+        "aperta" | "wpa2" | "wpa3+" => None,
+        "wpa3" => Some(t("Solo WPA3: questa scheda non lo sa fare", "WPA3 only: this card cannot do it")),
         "impresa" => Some(t("Rete aziendale: non ancora possibile", "Company network: not possible yet")),
         _ => Some(t("Protezione vecchia e insicura: non si usa", "Old and unsafe protection: not used")),
     }

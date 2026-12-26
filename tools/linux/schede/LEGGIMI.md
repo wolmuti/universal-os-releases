@@ -13,4 +13,4 @@ Wi-Fi e di rete. Gira sul nostro nucleo come un programma qualunque: vede le sch
 Chi distribuisce la ISO deve rendere disponibili questi sorgenti e quelli di Linux 6.18.71.
 
 Provato: schede via cavo emulate da QEMU (igb, e1000e, e100, 8139cp) e Wi-Fi simulato (mac80211_hwsim con
-hostapd: WPA2, PMF, rete aperta). Mai provato su schede Wi-Fi vere. Non ci sono WPA3, reti aziendali, WEP.
+hostapd: WPA2, PMF, rete aperta). Mai provato su schede Wi-Fi vere. Le reti solo WPA3 usano osu_sae.c (SAE, gruppo 19), provato contro hostapd con password giusta, sbagliata, ricordata e con il gettone contro gli abusi. Non ci sono reti aziendali e WEP.

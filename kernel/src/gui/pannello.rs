@@ -93,7 +93,7 @@ pub const NETWORK: usize = 5;
 pub const SOUND: usize = 7;
 pub const DISKS: usize = 8;
 const BACKUP: usize = 11;
-const PRINTERS: usize = 12;
+pub const PRINTERS: usize = 12;
 pub const SHARES: usize = 13;
 
 const SIDE: i32 = 186;

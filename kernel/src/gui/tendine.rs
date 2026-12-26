@@ -157,7 +157,7 @@ pub fn draw_hello(c: &mut Canvas, hits: &mut Vec<Hit>) {
     let cw = (w - 60 - 16) / 2;
     let cards = [
         (Icon::Disk, t("Installa sul computer", "Install on this computer"), t("Scegli il disco e segui i passaggi. Prima di scrivere vedi un riepilogo.", "Choose the disk and follow the steps. You see a summary before anything is written."), Action::HelloInstall),
-        (Icon::Play, t("Prova senza installare", "Try without installing"), t("Si apre la scrivania vuota. Il disco non viene toccato e allo spegnimento non resta nulla.", "The empty desktop opens. The disk is not touched and nothing is kept after shutdown."), Action::HelloTry),
+        (Icon::Play, t("Prova senza installare", "Try without installing"), t("Vedi che cosa funziona in questo computer. Il disco non viene toccato e allo spegnimento non resta nulla.", "See what works on this computer. The disk is not touched and nothing is kept after shutdown."), Action::HelloTry),
     ];
     for (i, (icon, title, text, a)) in cards.into_iter().enumerate() {
         let (x, y, ch) = (30 + i as i32 * (cw + 16), 96, 172);

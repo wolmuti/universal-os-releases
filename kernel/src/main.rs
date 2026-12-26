@@ -100,6 +100,7 @@ mod sfondi;
 mod gfx;
 mod guardia;
 mod gui;
+mod modello;
 mod mouse;
 mod nic;
 mod ospite;
@@ -120,7 +121,7 @@ use lingua::t;
 use limine::firmware;
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use limine::request::{EfiMemmapRequest, EfiRequest,
-    BootloaderInfoRequest, DateAtBootRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest,
+    BootloaderInfoRequest, DateAtBootRequest, ExecutableCmdlineRequest, FirmwareTypeRequest, FramebufferRequest, HhdmRequest, MemmapRequest, MpRequest, RsdpRequest, SmbiosRequest,
     StackSizeRequest,
 };
 use print::{set_color, status};
@@ -144,6 +145,10 @@ static HHDM: HhdmRequest = HhdmRequest::new();
 #[used]
 #[unsafe(link_section = ".limine_requests")]
 static RSDP: RsdpRequest = RsdpRequest::new();
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static SMBIOS: SmbiosRequest = SmbiosRequest::new();
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -227,6 +232,9 @@ extern "C" fn kmain() -> ! {
     boot!(true, "Memoria: {} MiB, recuperata alla chiusura dei programmi", "Memory: {} MiB, reclaimed when programs close", memory::STATS.lock().total_usable / 1024 / 1024);
     if let Some(r) = RSDP.response() {
         acpi::init(r.address as u64);
+    }
+    if let Some(r) = SMBIOS.response() {
+        modello::init(r.entry_32 as u64, r.entry_64 as u64);
     }
     let clock = time::settle();
     boot!(clock, "Processore a {} MHz, eccezioni e interrupt configurati", "Processor at {} MHz, exceptions and interrupts set up", time::mhz());

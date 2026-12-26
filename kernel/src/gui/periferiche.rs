@@ -214,8 +214,8 @@ fn usb_item(d: &usb::Info) -> Item {
     } else if d.faces.iter().any(|f| matches!(f, (2, 6 | 0x0D))) || d.ids.0 == 0x0B95 {
         (WIRED, Some(t("Rete USB", "USB network")))
     } else if has(7) {
-        note = t("Le stampanti USB non hanno ancora un driver. Se la stampante ha anche la rete, aggiungila nel pannello, alla voce Stampanti.", "USB printers have no driver yet. If the printer also has a network connection, add it in the control panel, under Printers.");
-        (PRINT, None)
+        open = Some((t("Apri le stampanti", "Open printers"), Action::Devices(Pe::Panel(pannello::PRINTERS))));
+        (PRINT, Some(t("Stampante USB", "USB printer")))
     } else if has(0x0E) {
         note = t("Le webcam non sono ancora gestite.", "Webcams are not supported yet.");
         (USB, None)
@@ -263,6 +263,12 @@ fn scan() -> Vec<Item> {
     }
     l.sort_by_key(|i| (i.group, i.health != Health::Missing));
     l
+}
+
+/// L'elenco come testo e quante sono senza driver.
+pub fn inventory() -> (String, usize) {
+    let s = State { items: scan(), ..Default::default() };
+    (s.text(), s.missing())
 }
 
 enum Line {

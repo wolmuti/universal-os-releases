@@ -167,6 +167,10 @@ impl Gui {
         DIRTY.store(true, Ordering::Release);
     }
 
+    pub(super) fn light_step(&mut self, up: bool) {
+        self.energy_events(alloc::vec![if up { "luce+" } else { "luce-" }]);
+    }
+
     fn set_light(&mut self, p: u32) {
         energia::set_light(p);
         self.save_settings();

@@ -473,7 +473,7 @@ pub struct Network {
     pub raw: String,
     pub dbm: i32,
     pub freq: u32,
-    /// aperta, wpa2, wpa3, impresa, wep, wpa, altro.
+    /// aperta, wpa2, wpa3+ (si puo'), wpa3 (la scheda non lo sa fare), impresa, wep, wpa, altro.
     pub lock: String,
 }
 

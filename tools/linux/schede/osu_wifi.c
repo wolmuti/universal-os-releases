@@ -8,7 +8,7 @@
  *   'T' text              a command (to us) or a piece of news (from us), fields split by tabs
  *
  * There is no user space here, so the parts that wpa_supplicant usually plays (choosing the
- * access point, WPA2 four-way handshake, group keys) are done in this file.
+ * access point, WPA2 and WPA3 handshakes, group keys) are done here and in osu_sae.c.
  */
 #include <crypto/aes.h>
 #include <crypto/hash.h>
@@ -35,6 +35,7 @@
 #include "core.h"
 #include "rdev-ops.h"
 #include "nl80211.h"
+#include "osu_sae.h"
 
 #define MAX_CARDS 8
 #define MAX_KNOWN 32
@@ -72,7 +73,7 @@ struct known {
 	bool ready;
 };
 
-enum { S_IDLE, S_SCAN, S_JOIN, S_KEYS, S_UP };
+enum { S_IDLE, S_SCAN, S_SAE, S_JOIN, S_KEYS, S_UP };
 
 struct card {
 	struct net_device *dev;
@@ -87,9 +88,12 @@ struct card {
 	u8 ie[64], ie_len;
 	u8 ap_ie[64], ap_ie_len;
 	bool sha256, mfp, got1, got3, installed;
-	u8 anonce[32], snonce[32], ptk[48], replay[8], tk[16];
+	u8 pmk[32], anonce[32], snonce[32], ptk[48], replay[8], tk[16];
 	struct { u8 bssid[ETH_ALEN]; unsigned long until; } bad[8];
-	struct sk_buff_head eapol;
+	struct sk_buff_head eapol, auth;
+	struct sae *sae;		/* WPA3: only while joining */
+	bool wpa3;
+	struct ieee80211_channel *ch;
 };
 
 static struct card *cards[MAX_CARDS];
@@ -276,7 +280,7 @@ static void make_ptk(struct card *c)
 		for (i = 0; i < 2; i++) {
 			struct hmac_sha256_ctx x;
 
-			hmac_sha256_init_usingrawkey(&x, c->net.pmk, 32);
+			hmac_sha256_init_usingrawkey(&x, c->pmk, 32);
 			put_unaligned_le16(i + 1, le);
 			hmac_sha256_update(&x, le, 2);
 			hmac_sha256_update(&x, label, sizeof(label) - 1);
@@ -289,7 +293,7 @@ static void make_ptk(struct card *c)
 		for (i = 0; i < 3; i++) {
 			struct hmac_sha1_ctx x;
 
-			hmac_sha1_init_usingrawkey(&x, c->net.pmk, 32);
+			hmac_sha1_init_usingrawkey(&x, c->pmk, 32);
 			hmac_sha1_update(&x, label, sizeof(label));	/* with its zero */
 			hmac_sha1_update(&x, d, sizeof(d));
 			n = i;
@@ -473,6 +477,9 @@ static void leave(struct card *c)
 	wiphy_lock(w);
 	cfg80211_disconnect(wiphy_to_rdev(w), c->dev, WLAN_REASON_DEAUTH_LEAVING, false);
 	wiphy_unlock(w);
+	kfree_sensitive(c->sae);
+	c->sae = NULL;
+	skb_queue_purge(&c->auth);
 	c->link = false;
 	c->state = S_IDLE;
 	c->since = jiffies;
@@ -495,7 +502,13 @@ static void linked(struct card *c)
 	c->since = jiffies;
 	news(c, "collegata");
 	/* the host remembers it, and only ever sees the derived key */
-	tell("chiave\t%*phN\t%*phN", c->net.len, c->net.ssid, c->net.pass[0] ? 32 : 0, c->net.pmk);
+	/* WPA3 has no derived key that is good for the next time: only the password is */
+	if (c->wpa3)
+		tell("chiave\t%*phN\twpa3=%*phN", c->net.len, c->net.ssid, (int)strlen(c->net.pass),
+		     c->net.pass);
+	else
+		tell("chiave\t%*phN\t%*phN", c->net.len, c->net.ssid, c->net.pass[0] ? 32 : 0,
+		     c->net.pmk);
 	if (only_set) {
 		remember(&only);
 		only_set = false;
@@ -608,11 +621,11 @@ static bool parse_rsn(const u8 *e, struct rsn *r)
 }
 
 /* What we can do with a network: 0 nothing, 1 open, 2 password. */
-static int usable(const struct rsn *r, bool has_rsn, bool privacy)
+static int usable(const struct rsn *r, bool has_rsn, bool privacy, bool sae)
 {
 	if (!has_rsn)
 		return privacy ? 0 : 1;
-	if (r->ccmp && (r->psk || r->psk256) &&
+	if (r->ccmp && (r->psk || r->psk256 || (r->sae && sae)) &&
 	    (r->group == WLAN_CIPHER_SUITE_CCMP || r->group == WLAN_CIPHER_SUITE_TKIP))
 		return 2;
 	return 0;
@@ -657,10 +670,12 @@ static void each_bss(struct wiphy *w, struct cfg80211_bss *b, void *data)
 		return;
 	if (e && !parse_rsn(e, &r))
 		return;
-	use = usable(&r, e, privacy);
+	/* cards that join by themselves must also know WPA3 */
+	use = usable(&r, e, privacy, wiphy_to_rdev(w)->ops->auth ||
+		     wiphy_ext_feature_isset(w, NL80211_EXT_FEATURE_SAE_OFFLOAD));
 	if (p->list) {
 		const char *t = !e ? wpa ? "wpa" : privacy ? "wep" : "aperta" :
-				use ? "wpa2" : r.sae ? "wpa3" : r.eap ? "impresa" : "altro";
+				use ? r.psk || r.psk256 ? "wpa2" : "wpa3+" : r.sae ? "wpa3" : r.eap ? "impresa" : "altro";
 
 		tell("rete\t%d\t%pM\t%d\t%d\t%s\t%*phN", p->n, b->bssid, b->channel->center_freq,
 		     dbm, t, s[1], s + 2);
@@ -678,6 +693,8 @@ static void each_bss(struct wiphy *w, struct cfg80211_bss *b, void *data)
 			continue;
 		if (k->len != s[1] || memcmp(k->ssid, s + 2, k->len) || (use == 2) != !!k->pass[0])
 			continue;
+		if (use == 2 && !r.psk && !r.psk256 && strlen(k->pass) == 64)
+			continue;	/* a WPA2 key is of no use for WPA3 */
 		if (e && e[1] + 2 > sizeof(c->ap_ie))
 			return;
 		p->best = score;
@@ -772,6 +789,114 @@ static u8 *suite(u8 *p, u32 v)
 	return p + 4;
 }
 
+/* ---- WPA3: we speak with the access point before joining it ---- */
+
+/* From cfg80211, for every authentication answer: see metti.sh. */
+void osu_auth(struct net_device *dev, const u8 *buf, size_t len);
+void osu_auth(struct net_device *dev, const u8 *buf, size_t len)
+{
+	const struct ieee80211_mgmt *m = (const void *)buf;
+	struct sk_buff *skb;
+	int i;
+
+	for (i = 0; i < MAX_CARDS; i++) {
+		if (!cards[i] || cards[i]->dev != dev || cards[i]->state != S_SAE ||
+		    !ether_addr_equal(m->bssid, cards[i]->bssid))
+			continue;
+		skb = alloc_skb(len, GFP_ATOMIC);
+		if (!skb)
+			return;
+		skb_put_data(skb, buf, len);
+		skb_queue_tail(&cards[i]->auth, skb);
+		wake();
+	}
+}
+
+static struct cfg80211_bss *sae_bss(struct card *c)
+{
+	return cfg80211_get_bss(c->dev->ieee80211_ptr->wiphy, c->ch, c->bssid, c->net.ssid,
+				c->net.len, IEEE80211_BSS_TYPE_ESS, IEEE80211_PRIVACY_ANY);
+}
+
+static int sae_send(struct card *c, bool confirm)
+{
+	struct wiphy *w = c->dev->ieee80211_ptr->wiphy;
+	struct cfg80211_auth_request q = { .auth_type = NL80211_AUTHTYPE_SAE, .link_id = -1, .key_idx = -1 };
+	u8 *d = kmalloc(SAE_ROOM, GFP_KERNEL);
+	int err = -ENOENT;
+
+	if (!d)
+		return -ENOMEM;
+	q.auth_data = d;
+	q.auth_data_len = confirm ? osu_sae_confirm(c->sae, d) : osu_sae_commit(c->sae, d);
+	q.bss = sae_bss(c);
+	if (q.bss) {
+		wiphy_lock(w);
+		err = cfg80211_mlme_auth(wiphy_to_rdev(w), c->dev, &q);
+		wiphy_unlock(w);
+		cfg80211_put_bss(w, q.bss);
+	}
+	kfree(d);
+	if (err)
+		pr_err("osu: wpa3: %d\n", err);
+	return err;
+}
+
+/* Both sides know the password: now the ordinary part. */
+static int sae_join(struct card *c)
+{
+	struct wiphy *w = c->dev->ieee80211_ptr->wiphy;
+	struct cfg80211_assoc_request q = { .link_id = -1, .ie = c->ie, .ie_len = c->ie_len, .use_mfp = true };
+	int err = -ENOENT;
+
+	q.crypto.control_port = true;
+	q.crypto.control_port_ethertype = htons(ETH_P_PAE);
+	q.crypto.wpa_versions = NL80211_WPA_VERSION_3;
+	q.crypto.cipher_group = c->rsn.group;
+	q.crypto.n_ciphers_pairwise = 1;
+	q.crypto.ciphers_pairwise[0] = WLAN_CIPHER_SUITE_CCMP;
+	q.crypto.n_akm_suites = 1;
+	q.crypto.akm_suites[0] = WLAN_AKM_SUITE_SAE;
+	q.bss = sae_bss(c);
+	if (!q.bss)
+		return err;
+	wiphy_lock(w);
+	err = cfg80211_mlme_assoc(wiphy_to_rdev(w), c->dev, &q, NULL);
+	wiphy_unlock(w);
+	cfg80211_put_bss(w, q.bss);
+	return err;
+}
+
+/* 0 while it goes on, or why it ended. */
+static const char *sae_step(struct card *c)
+{
+	const int head = offsetof(struct ieee80211_mgmt, u.auth.auth_transaction);
+	struct sk_buff *skb;
+	int r, err = 0;
+
+	while (c->state == S_SAE && (skb = skb_dequeue(&c->auth))) {
+		r = osu_sae_hear(c->sae, skb->data + head, (int)skb->len - head);
+		kfree_skb(skb);
+		if (r == -EACCES)
+			return "password";
+		if (r == SAE_AGAIN)
+			err = sae_send(c, false);
+		else if (r == SAE_CONFIRM)
+			err = sae_send(c, true);
+		else if (r == SAE_DONE) {
+			memcpy(c->pmk, c->sae->pmk, 32);
+			kfree_sensitive(c->sae);
+			c->sae = NULL;
+			c->state = S_JOIN;
+			c->since = jiffies;
+			err = sae_join(c);
+		}
+		if (r < 0 || err)
+			return "rifiutata";
+	}
+	return NULL;
+}
+
 static bool join(struct card *c)
 {
 	struct wireless_dev *wdev = c->dev->ieee80211_ptr;
@@ -788,7 +913,9 @@ static bool join(struct card *c)
 	make_pmk(p.k);
 	c->net = *p.k;
 	c->freq = p.ch->center_freq;
-	c->got1 = c->got3 = c->installed = c->sha256 = c->mfp = false;
+	c->ch = p.ch;
+	memcpy(c->pmk, c->net.pmk, 32);
+	c->got1 = c->got3 = c->installed = c->sha256 = c->mfp = c->wpa3 = false;
 	c->ie_len = 0;
 	skb_queue_purge(&c->eapol);
 	q.channel = p.ch;
@@ -800,9 +927,10 @@ static bool join(struct card *c)
 	q.crypto.control_port = true;
 	q.crypto.control_port_ethertype = htons(ETH_P_PAE);
 	if (c->net.pass[0]) {
-		c->mfp = c->rsn.caps & RSN_MFPR;
+		c->wpa3 = !c->rsn.psk && !c->rsn.psk256;
+		c->mfp = c->rsn.caps & RSN_MFPR || c->wpa3;
 		c->sha256 = !c->rsn.psk;
-		akm = c->sha256 ? WLAN_AKM_SUITE_PSK_SHA256 : WLAN_AKM_SUITE_PSK;
+		akm = c->wpa3 ? WLAN_AKM_SUITE_SAE : c->sha256 ? WLAN_AKM_SUITE_PSK_SHA256 : WLAN_AKM_SUITE_PSK;
 		e = c->ie;
 		*e++ = WLAN_EID_RSN;
 		e++;
@@ -831,9 +959,24 @@ static bool join(struct card *c)
 		q.crypto.n_akm_suites = 1;
 		q.crypto.akm_suites[0] = akm;
 	}
-	c->state = S_JOIN;
 	c->since = jiffies;
 	news(c, "collego");
+	if (c->wpa3 && wiphy_to_rdev(w)->ops->auth) {
+		c->state = S_SAE;
+		c->sae = kmalloc(sizeof(*c->sae), GFP_KERNEL);
+		if (!c->sae || osu_sae_start(c->sae, c->net.pass, c->dev->dev_addr, c->bssid) ||
+		    sae_send(c, false)) {
+			leave(c);
+			return false;
+		}
+		return true;
+	}
+	if (c->wpa3) {
+		q.crypto.sae_pwd = c->net.pass;
+		q.crypto.sae_pwd_len = strlen(c->net.pass);
+		q.auth_type = NL80211_AUTHTYPE_SAE;
+	}
+	c->state = S_JOIN;
 	wiphy_lock(w);
 	err = cfg80211_connect(wiphy_to_rdev(w), c->dev, &q, NULL, NULL);
 	wiphy_unlock(w);
@@ -897,13 +1040,23 @@ static void wifi_step(struct card *c, int n)
 		if (want && !join(c))
 			news(c, "assente");
 		break;
+	case S_SAE: {
+		const char *why = sae_step(c);
+
+		/* after our proof, silence means that it did not convince */
+		if (!why && time_after(jiffies, c->since + 8 * HZ))
+			why = c->sae->half ? "password" : "rifiutata";
+		if (why)
+			failed(c, why);
+		break;
+	}
 	case S_JOIN:
 	case S_KEYS:
 		if (connected && !c->net.pass[0]) {
 			open_port(c);
 			linked(c);
 		} else if (time_after(jiffies, c->since + 12 * HZ) ||
-			   (!connected && time_after(jiffies, c->since + HZ / 2) &&
+			   (!connected && time_after(jiffies, c->since + (c->wpa3 ? 5 * HZ : HZ / 2)) &&
 			    !wdev->u.client.ssid_len))
 			/* our answer was refused: that is what a wrong password looks like */
 			failed(c, c->got1 && !c->got3 ? "password" : "rifiutata");
@@ -949,6 +1102,10 @@ static bool read_known(struct known *k, char *ssid, char *pass)
 	if (n < 1 || n > 32 || hex2bin(k->ssid, ssid, n))
 		return false;
 	k->len = n;
+	/* "wpa3=" and the password in hexadecimal: what linked() gave us the last time */
+	if (pass && !strncmp(pass, "wpa3=", 5) && strlen(pass) <= 5 + 2 * 63 && !hex2bin(k->pass, pass + 5, strlen(pass + 5) / 2))
+		return true;
+	memset(k->pass, 0, sizeof(k->pass));
 	if (pass)
 		strscpy(k->pass, pass, sizeof(k->pass));
 	return true;
@@ -1027,6 +1184,7 @@ again:
 		c->dev = d;
 		c->next_scan = jiffies;
 		skb_queue_head_init(&c->eapol);
+		skb_queue_head_init(&c->auth);
 		d->wanted_features &= ~(NETIF_F_GRO | NETIF_F_LRO | NETIF_F_GRO_HW);
 		netdev_update_features(d);
 		err = netdev_rx_handler_register(d, from_card, c) ?: dev_open(d, NULL);

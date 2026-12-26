@@ -517,6 +517,11 @@ pub struct FeedState {
     report: String,
     /// Si sta guardando tutto cio' che parte.
     preview: bool,
+    /// Riga da cui si legge l'anteprima, righe in tutto e quante se ne vedono.
+    from: usize,
+    lines: core::cell::Cell<(usize, usize)>,
+    /// Il resoconto della prova sul computer, al posto dei dati tecnici.
+    trial: Option<String>,
     sending: bool,
     pub failed: Option<Feedback>,
     message: (String, u32),
@@ -524,13 +529,13 @@ pub struct FeedState {
 
 impl FeedState {
     pub fn new() -> FeedState {
-        FeedState { kind: 0, text: Default::default(), focus: 2, tech: true, report: String::new(), preview: false, sending: false, failed: None, message: (String::new(), C_DIM()) }
+        FeedState { kind: 0, text: Default::default(), focus: 2, tech: true, report: String::new(), preview: false, from: 0, lines: Default::default(), trial: None, sending: false, failed: None, message: (String::new(), C_DIM()) }
     }
     fn build(&self) -> Feedback {
         let [name, mail, message] = self.text.each_ref().map(|s| String::from(s.trim()));
         let mut text = format!("Tipo: {}\nNome: {}\nEmail: {}\n\n{}\n", KINDS[self.kind].0, if name.is_empty() { "-" } else { &name }, if mail.is_empty() { "-" } else { &mail }, message);
         if self.tech {
-            text += &format!("\n----- SISTEMA -----\n{}", self.report);
+            text += &format!("\n----- SISTEMA -----\n{}", self.trial.as_ref().unwrap_or(&self.report));
         }
         Feedback { kind: KINDS[self.kind].0, name, mail, message, text }
     }
@@ -569,14 +574,23 @@ pub fn draw_feedback(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FeedState) {
     if st.preview {
         c.write(Font::Bold, x, 18, t("Ecco tutto ciò che viene inviato a wolmuti", "This is everything that is sent to wolmuti"), settings::accent());
         c.round_rect(x, 46, maxw, h - 110, 6, C_SIDE());
-        for (i, l) in wrap(&st.build().text, maxw - 24).iter().enumerate() {
-            let y = 56 + i as i32 * 18;
-            if y > h - 90 {
-                break;
-            }
-            c.text(x + 12, y, l, C_TEXT());
+        let lines = wrap(&st.build().text, maxw - 36);
+        let fit = ((h - 110 - 16) / 18).max(1) as usize;
+        st.lines.set((lines.len(), fit));
+        for (i, l) in lines.iter().skip(st.from).take(fit).enumerate() {
+            c.text(x + 12, 56 + i as i32 * 18, l, C_TEXT());
         }
-        button(c, hits, x, h - 44, t("Torna indietro", "Go back"), Action::FbPreview, true);
+        if lines.len() > fit {
+            let (track, total) = (h - 122, lines.len() as i32);
+            let bar = (track * fit as i32 / total).max(24);
+            c.round_rect(x + maxw - 10, 52 + (track - bar) * st.from as i32 / (total - fit as i32).max(1), 4, bar, 2, C_BORDER());
+        }
+        let bx = x + button(c, hits, x, h - 44, t("Torna indietro", "Go back"), Action::FbPreview, st.trial.is_none()) + 8;
+        if st.trial.is_some() {
+            let bx = bx + button(c, hits, bx, h - 44, t("Invia", "Send"), Action::FbSend, true) + 8;
+            let bx = bx + button(c, hits, bx, h - 44, t("Salva in un file", "Save to a file"), Action::FbSave, false) + 12;
+            c.write(Font::Small, bx, h - 38, &gfx::fit(Font::Small, &st.message.0, x + maxw - bx), st.message.1);
+        }
         return;
     }
     let mut bx = x;
@@ -632,6 +646,31 @@ impl Gui {
         }
     }
 
+    /// Il resoconto della prova: si apre gia' in anteprima, cosi' chi lo manda lo rilegge.
+    pub(super) fn feedback_trial(&mut self, text: String, model: &str) {
+        let f = &mut self.feed;
+        if f.sending {
+            return;
+        }
+        (f.kind, f.tech, f.preview, f.from, f.failed) = (1, true, true, 0, None);
+        f.message.0.clear();
+        if f.text[2].trim().is_empty() || f.trial.is_some() {
+            f.text[2] = tf!("Prova sul computer: {}", "Computer check: {}", if model.is_empty() { "?" } else { model });
+        }
+        f.trial = Some(text);
+        self.show(Kind::Feedback);
+    }
+
+    pub(super) fn feedback_scroll(&mut self, n: i32) {
+        let f = &mut self.feed;
+        let (all, fit) = f.lines.get();
+        if f.preview {
+            f.from = (f.from as i32 + n).clamp(0, all.saturating_sub(fit) as i32) as usize;
+            self.stale(Kind::Feedback);
+            DIRTY.store(true, Ordering::Release);
+        }
+    }
+
     pub(super) fn feedback_report(&mut self, r: String) {
         self.feed.report = r;
         self.stale(Kind::Feedback);
@@ -643,7 +682,7 @@ impl Gui {
             Action::FbKind(i) => f.kind = i,
             Action::FbField(i) => f.focus = i,
             Action::FbTech => f.tech = !f.tech,
-            Action::FbPreview => f.preview = !f.preview,
+            Action::FbPreview => (f.preview, f.from) = (!f.preview, 0),
             Action::FbSend if !f.sending => {
                 let b = f.build();
                 if b.message.chars().count() < 5 {
@@ -657,8 +696,10 @@ impl Gui {
                 }
             }
             Action::FbSave => {
-                if let Some(b) = &f.failed {
-                    f.message = match servizi::save_feedback(b) {
+                if let Some(b) = f.failed.take().or_else(|| f.trial.is_some().then(|| f.build())) {
+                    f.message = match servizi::save_feedback(&b) {
+                        // Dalla chiavetta i documenti stanno in memoria.
+                        Ok(p) if !vfs::with(|v| v.installed) => (tf!("Salvato in {p}: copialo su un'altra chiavetta prima di spegnere.", "Saved in {p}: copy it to another USB stick before shutting down."), C_OK()),
                         Ok(p) => (tf!("Salvato in {p}: puoi spedirlo a support@wolmuti.com.", "Saved in {p}: you can email it to support@wolmuti.com."), C_OK()),
                         Err(e) => (tf!("Non salvato: {}", "Not saved: {}", err(e)), C_ERR()),
                     };
@@ -676,6 +717,8 @@ impl Gui {
             Ok(_) => {
                 f.text[2].clear();
                 f.failed = None;
+                f.trial = None;
+                f.preview = false;
                 f.message = (t("Inviato. Grazie!", "Sent. Thank you!").into(), C_OK());
             }
             Err(e) => {
@@ -689,6 +732,14 @@ impl Gui {
     pub(super) fn feedback_key(&mut self, key: &DecodedKey) {
         let f = &mut self.feed;
         if f.preview {
+            let page = f.lines.get().1 as i32;
+            match key {
+                DecodedKey::RawKey(KeyCode::ArrowDown) => self.feedback_scroll(1),
+                DecodedKey::RawKey(KeyCode::ArrowUp) => self.feedback_scroll(-1),
+                DecodedKey::RawKey(KeyCode::PageDown) => self.feedback_scroll(page),
+                DecodedKey::RawKey(KeyCode::PageUp) => self.feedback_scroll(-page),
+                _ => {}
+            }
             return;
         }
         match key {

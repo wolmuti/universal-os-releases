@@ -3,7 +3,7 @@ set -e
 q=$(cd $(dirname $0); pwd); cd $1
 cp $q/osu.h arch/um/include/shared/osu.h
 cp $q/osu_pci.c $q/osu_user.c arch/um/drivers/
-cp $q/osu_wifi.c net/wireless/
+cp $q/osu_wifi.c $q/osu_sae.c $q/osu_sae.h net/wireless/
 python3 - <<'P'
 import re
 def cambia(f,*c):
@@ -15,7 +15,10 @@ def cambia(f,*c):
 cambia('arch/um/drivers/Makefile',
  ("obj-$(CONFIG_UML_PCI) += virt-pci.o\n","obj-$(CONFIG_UML_PCI) += virt-pci.o osu_pci.o osu_user.o\n"),
  ("USER_OBJS := fd.o","USER_OBJS := osu_user.o fd.o"))
-cambia('net/wireless/Makefile',("obj-$(CONFIG_CFG80211) += cfg80211.o\n","obj-$(CONFIG_CFG80211) += cfg80211.o osu_wifi.o\n"))
+cambia('net/wireless/Makefile',("obj-$(CONFIG_CFG80211) += cfg80211.o\n","obj-$(CONFIG_CFG80211) += cfg80211.o osu_wifi.o osu_sae.o\n"))
+# le risposte dei punti di accesso, per WPA3
+cambia('net/wireless/mlme.c',
+ ("	if (ieee80211_is_auth(fc))\n		cfg80211_process_auth(wdev, buf, len);","	if (ieee80211_is_auth(fc)) {\n		void osu_auth(struct net_device *dev, const u8 *buf, size_t len);\n\n		osu_auth(dev, buf, len);\n		cfg80211_process_auth(wdev, buf, len);\n	}"))
 cambia('arch/um/drivers/virt-pci.c',
  ("	um_pci_devices[free].dev = dev;\n\nout:","	irq_set_chip_and_handler(dev->irq, &dummy_irq_chip, handle_simple_irq);\n	um_pci_devices[free].dev = dev;\n\nout:"))
 # memoria: quella delle schede, senza la parte occupata dal programma

@@ -16,6 +16,7 @@ mod periferiche;
 mod personalizza;
 mod progresso;
 mod energia;
+mod resoconto;
 mod scanner;
 mod scrivania;
 mod tasto;
@@ -114,6 +115,8 @@ pub enum Kind {
     Install,
     /// Scansione di fogli.
     Scan,
+    /// Prova sul computer, con il resoconto.
+    Trial,
     /// Menu della batteria.
     Energy,
     /// Domande del sistema: sta sopra tutte le altre finestre.
@@ -190,6 +193,7 @@ enum Action {
     FileShare,
     Calc(usize),
     Scan(scanner::Sa),
+    Report(resoconto::Re),
     Energy(energia::En),
     Cal(agenda::Ca),
     Note(blocco::No),
@@ -417,6 +421,7 @@ struct Jobs {
     programs: bool,
     copies: bool,
     report: bool,
+    trial: bool,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
     resize: Option<(usize, usize)>,
@@ -483,6 +488,7 @@ pub struct Gui {
     clock_at: i32,
     calc: calcola::State,
     scan: scanner::State,
+    trial: resoconto::State,
     agenda: agenda::State,
     note: blocco::State,
     browser: BrowserState,
@@ -586,6 +592,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Devices, (wi - periferiche::SIZE.0.min(wi - 20)) / 2 - bar_x + 20, TOPBAR + 34, periferiche::SIZE.0.min(wi - 20), avail_h.min(periferiche::SIZE.1), false),
         mk(Kind::Install, (wi - progresso::SIZE.0) / 2 - bar_x, TOPBAR + 110, progresso::SIZE.0, progresso::SIZE.1, false),
         mk(Kind::Scan, (wi - scanner::SIZE.0) / 2 - bar_x, TOPBAR + 44, scanner::SIZE.0, scanner::SIZE.1, false),
+        mk(Kind::Trial, (wi - resoconto::SIZE.0) / 2 - bar_x, TOPBAR + 34, resoconto::SIZE.0, avail_h.min(resoconto::SIZE.1), false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -644,6 +651,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         clock_at: i32::MAX,
         calc: calcola::State::new(),
         scan: scanner::State::new(),
+        trial: Default::default(),
         agenda: agenda::State::load(),
         note: blocco::State::new(),
         browser: BrowserState {
@@ -1243,6 +1251,7 @@ impl Gui {
             Kind::Devices => self.devices_open(),
             Kind::Feedback => self.feedback_open(),
             Kind::Scan => self.scan_opened(),
+            Kind::Trial => self.jobs.trial = true,
             _ => {}
         }
         if k == Kind::Calendar && !self.windows[i].visible {
@@ -1983,6 +1992,8 @@ impl Gui {
                 self.windows[i].visible = false;
                 if a == Action::HelloInstall {
                     self.setup_open();
+                } else {
+                    self.show(Kind::Trial);
                 }
             }
             Action::OrbOpen(i) => {
@@ -2100,6 +2111,7 @@ impl Gui {
             }
             Action::Calc(i) => self.calc_button(i),
             Action::Scan(a) => self.scan_act(a),
+            Action::Report(a) => self.report_act(a),
             Action::Energy(a) => self.energy_act(a),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
@@ -2574,6 +2586,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Devices)) {
                 self.devices_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Feedback)) {
+                self.feedback_scroll(-ev.wheel * 3);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Calendar)) {
                 self.cal_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -2739,6 +2754,7 @@ impl Gui {
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
+                Kind::Trial => resoconto::draw(&mut self.windows[i].content, &mut hits, &self.trial),
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
@@ -3257,6 +3273,11 @@ pub fn poll() {
             }
             g.inst_tick();
             g.energy_tick();
+            // La rete e la batteria cambiano mentre si guarda.
+            if now > g.trial.at + 2500 && g.windows[g.index_of(Kind::Trial)].visible {
+                g.trial.at = now;
+                g.jobs.trial = true;
+            }
             crate::conta::tick(now);
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Energy, Kind::Login] {
                 g.stale(k);
@@ -3444,6 +3465,10 @@ fn run_jobs() {
     if jobs.report {
         let mut r = crate::servizi::report();
         done(&mut |g| g.feedback_report(core::mem::take(&mut r)));
+    }
+    if jobs.trial {
+        let mut l = resoconto::look();
+        done(&mut |g| g.trial_look(core::mem::take(&mut l)));
     }
     if jobs.scan {
         let (mut programs, mut files) = orbita::scan();
