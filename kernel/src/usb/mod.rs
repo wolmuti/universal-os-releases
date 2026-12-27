@@ -7,6 +7,7 @@ mod ehci;
 pub mod hid;
 mod massa;
 pub mod occhio;
+pub mod radio;
 mod ohci;
 mod rete;
 mod uhci;
@@ -196,6 +197,7 @@ enum Found {
     Net(Handle, rete::Spec),
     Paper(carta::Paper),
     Eye(occhio::Eye),
+    Radio(radio::Radio),
     Gone(Handle),
 }
 
@@ -286,10 +288,12 @@ fn look() -> bool {
             },
             Found::Paper(p) => carta::add(p),
             Found::Eye(e) => occhio::add(e),
+            Found::Radio(r) => radio::add(r),
             Found::Gone(h) => {
                 massa::gone(h);
                 carta::gone(h);
                 occhio::gone(h);
+                radio::gone(h);
             }
         }
     }
@@ -315,6 +319,7 @@ pub fn pointer() -> Vec<Pointer> {
         TURN.store(now + 700, Ordering::Relaxed);
         look();
     }
+    crate::dente::legame::tick(&mut out);
     out
 }
 
@@ -472,7 +477,7 @@ impl Bus {
         for i in 0..d[17].clamp(1, 4) {
             let Some(c) = self.config(id, i) else { continue };
             let f = faces(&c);
-            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 7 | 8 | 14, _) | (2, 6 | 0x0D)));
+            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 7 | 8 | 14, _) | (0xE0, 1) | (2, 6 | 0x0D)));
             let fair = f.iter().any(Face::rndis);
             if good || conf.is_empty() || fair && !faces(&conf).iter().any(Face::rndis) {
                 conf = c;
@@ -511,6 +516,7 @@ impl Bus {
         }
         found.extend(self.open_paper(id, me, &all, &dev));
         found.extend(occhio::know(me, &dev.name, &all).map(Found::Eye));
+        found.extend(radio::know(me, &d, conf[5], &all, place.speed).map(Found::Radio));
         Some(dev)
     }
 

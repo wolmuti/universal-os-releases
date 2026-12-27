@@ -1,12 +1,13 @@
 //! Schede di rete guidate dai driver di Linux, in un programma a parte (`osu-schede`).
 //!
 //! Il programma e' un nucleo Linux compilato come programma (User-Mode Linux) con i driver originali:
-//! qui gli diamo le schede, attraverso due dispositivi che solo lui puo' aprire.
+//! qui gli diamo le schede, attraverso tre dispositivi che solo lui puo' aprire.
 //!
 //! - `/dev/osu-scheda`: spazio di configurazione PCI, registri, un blocco di memoria contiguo per il
 //!   DMA e gli avvisi di interruzione. Gli indirizzi dei registri e i messaggi MSI che il programma
 //!   scrive non arrivano alla scheda: quelli veri li conosce solo il nucleo.
 //! - `/dev/osu-rete`: pacchetti ('F', numero, dati) e righe di testo ('T'), uno per lettura o scrittura.
+//! - `/dev/osu-usb`: le radio Bluetooth USB (`usb/radio.rs`) e cio' che passa per loro (`dente`).
 
 use crate::errno::*;
 use crate::fs::{self, Node};
@@ -60,17 +61,25 @@ static NETQ: WaitQueue = WaitQueue::new();
 
 // ---------------- scelta delle schede ----------------
 
+/// La memoria del programma, presa alla prima occasione.
+fn memory() -> bool {
+    if DMA.lock().1 == 0 {
+        let want = if crate::memory::total_pages() * 4096 > 1800 * MIB { 96 * MIB } else { 64 * MIB };
+        let Some(p) = crate::memory::alloc_low(want) else { return false };
+        unsafe { core::ptr::write_bytes(crate::paging::phys_to_virt(p), 0, want as usize) };
+        *DMA.lock() = (p, want);
+    }
+    true
+}
+
 /// Mette da parte una scheda per i driver di Linux. Si chiama all'avvio.
 pub fn claim(d: &Device) -> bool {
     let n = CARDS.lock().len();
     if n >= MAX {
         return false;
     }
-    if DMA.lock().1 == 0 {
-        let want = if crate::memory::total_pages() * 4096 > 1800 * MIB { 96 * MIB } else { 64 * MIB };
-        let Some(p) = crate::memory::alloc_low(want) else { return false };
-        unsafe { core::ptr::write_bytes(crate::paging::phys_to_virt(p), 0, want as usize) };
-        *DMA.lock() = (p, want);
+    if !memory() {
+        return false;
     }
     // Con la scheda che non risponde si misurano i registri, poi tutto torna com'era.
     let cmd = pci::read(d, 4, 2) as u16;
@@ -134,9 +143,9 @@ pub fn claimed() -> usize {
     CARDS.lock().len()
 }
 
-/// Avvia il programma dei driver, se c'e' qualche scheda per lui.
+/// Avvia il programma dei driver, se c'e' qualche scheda o radio Bluetooth per lui.
 pub fn start() {
-    if claimed() == 0 || DRIVER.load(Ordering::Relaxed) != 0 {
+    if claimed() == 0 && !(crate::usb::radio::present() && memory()) || DRIVER.load(Ordering::Relaxed) != 0 {
         return;
     }
     launch();
@@ -144,7 +153,7 @@ pub fn start() {
 
 fn launch() {
     let r = smp::with_bkl(|| {
-        crate::launch::start(&[PROGRAM, "osu_scheda=/dev/osu-scheda", "osu_rete=/dev/osu-rete", "con=null", "stderr=1", "console=stderr", "quiet"], "/", None, None, &["HOME=/", "PATH=/usr/bin"], 0)
+        crate::launch::start(&[PROGRAM, "osu_scheda=/dev/osu-scheda", "osu_rete=/dev/osu-rete", "osu_usb=/dev/osu-usb", "con=null", "stderr=1", "console=stderr", "quiet"], "/", None, None, &["HOME=/", "PATH=/usr/bin"], 0)
     });
     match r {
         Ok(pid) => DRIVER.store(pid, Ordering::Relaxed),
@@ -180,6 +189,9 @@ pub fn ended(pid: u32) {
         n.out.clear();
         n.up = false;
     });
+    without_interrupts(|| USB.lock().clear());
+    crate::usb::radio::down();
+    crate::dente::legame::down();
     DRIVER.store(0, Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
     // Un errore puo' capitare: si riprova, ma non all'infinito.
@@ -197,6 +209,12 @@ pub fn poll() {
     if a != 0 && crate::interrupts::uptime_ms() > a {
         AGAIN.store(0, Ordering::Relaxed);
         launch();
+    } else if a == 0 && DRIVER.load(Ordering::Relaxed) == 0 && FALLS.load(Ordering::Relaxed) == 0 && crate::usb::radio::present() {
+        // Una radio attaccata adesso: se non parte non si insiste.
+        start();
+        if DRIVER.load(Ordering::Relaxed) == 0 {
+            FALLS.store(9, Ordering::Relaxed);
+        }
     }
 }
 
@@ -465,7 +483,51 @@ pub fn wake() {
             CARDQ.wake_all();
         }
         NETQ.wake_all();
+        USBQ.wake_all();
     }
+}
+
+// ---------------- /dev/osu-usb ----------------
+
+static USBQ: WaitQueue = WaitQueue::new();
+static USB: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
+
+/// Un messaggio per il programma; se non gira si perde.
+pub fn usb_send(m: Vec<u8>) {
+    if DRIVER.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    without_interrupts(|| USB.lock().push_back(m));
+    ring();
+}
+pub fn usb_read(a: u64, n: usize, nb: bool) -> Result<usize, i32> {
+    loop {
+        if let Some(v) = without_interrupts(|| USB.lock().pop_front()) {
+            let k = v.len().min(n);
+            mm::copy_out(a, &v[..k])?;
+            return Ok(k);
+        }
+        if nb {
+            return Err(EAGAIN);
+        }
+        if USBQ.wait(NO_DEADLINE, || without_interrupts(|| !USB.lock().is_empty())) == Wake::Signal {
+            return Err(ERESTART);
+        }
+    }
+}
+pub fn usb_write(a: u64, n: usize) -> Result<usize, i32> {
+    crate::dente::legame::message(mm::read_vec(a, n.min(8192))?);
+    process::input_event();
+    Ok(n)
+}
+pub fn usb_poll(w: Option<(usize, u64)>) -> u32 {
+    if let Some(w) = w {
+        USBQ.add(w);
+    }
+    4 | without_interrupts(|| !USB.lock().is_empty()) as u32
+}
+pub fn usb_events() -> u64 {
+    USBQ.events.load(Ordering::Relaxed)
 }
 
 // ---------------- /dev/osu-rete ----------------

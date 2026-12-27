@@ -4,6 +4,7 @@
 mod agenda;
 mod aggiorna;
 mod blocco;
+mod bluetooth;
 pub mod calcola;
 mod dialogo;
 mod negozio;
@@ -143,6 +144,7 @@ enum Action {
     NetSettings,
     /// Reti senza fili: cerca, collegati, dimentica.
     AirSearch,
+    Blue(bluetooth::Bl),
     AirJoin(usize),
     AirForget(usize),
     HelloInstall,
@@ -1992,6 +1994,7 @@ impl Gui {
                 self.show(Kind::Panel);
             }
             Action::AirSearch => crate::schede::search(),
+            Action::Blue(b) => self.blue(b),
             Action::AirJoin(i) => self.air_join(i),
             Action::AirForget(i) => self.air_forget(i),
             Action::HelloTry | Action::HelloInstall => {

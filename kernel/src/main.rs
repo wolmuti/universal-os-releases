@@ -24,6 +24,7 @@ mod conta;
 mod compat;
 mod copia;
 mod errno;
+mod dente;
 mod dischi;
 mod esterni;
 mod ext4;

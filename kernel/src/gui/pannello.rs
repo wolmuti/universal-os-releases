@@ -453,7 +453,6 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
 struct Radio {
     wifi: Vec<String>,
     bluetooth: Vec<String>,
-    usb: usize,
 }
 impl Radio {
     fn find() -> Radio {
@@ -472,7 +471,6 @@ impl Radio {
         Radio {
             wifi: named(&|d| d.class == 2 && d.subclass == 0x80 || d.class == 0x0D && matches!(d.subclass, 0x20 | 0x21)),
             bluetooth: named(&|d| d.class == 0x0D && d.subclass == 0x11),
-            usb: l.iter().filter(|d| d.class == 0x0C && d.subclass == 3).count(),
         }
     }
 }
@@ -531,16 +529,18 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
         }
         _ => {
             let r = &st.radio;
-            y = heading(c, x, y, t("Schede Bluetooth", "Bluetooth adapters"));
+            y = heading(c, x, y, "Bluetooth");
+            if let Some(v) = crate::dente::legame::view() {
+                return bluetooth::draw(c, hits, x, y, maxw, &v);
+            }
             for n in &r.bluetooth {
                 y = fact(c, x, y, maxw, n, t("riconosciuta, senza driver", "recognised, no driver"));
             }
-            if r.bluetooth.is_empty() {
-                let text = if r.usb > 0 { t("Quasi tutte le schede Bluetooth sono collegate alle porte USB, che questa versione non legge ancora: se c'è, non si può vedere.", "Almost all Bluetooth adapters are connected to the USB ports, which this version cannot read yet: if there is one, it cannot be seen.") } else { t("Nessuna scheda Bluetooth trovata.", "No Bluetooth adapter found.") };
-                y = sentence(c, hits, x, y, maxw, &[(text, None)], C_TEXT()) + 10;
+            if crate::dente::legame::starting() {
+                sentence(c, hits, x, y, maxw, &[(t("Preparo la radio Bluetooth… Se resta così, questa radio non risponde ai driver di questa versione.", "Getting the Bluetooth radio ready… If it stays like this, this radio does not respond to the drivers in this version."), None)], C_DIM());
+            } else if r.bluetooth.is_empty() {
+                sentence(c, hits, x, y, maxw, &[(t("Nessuna radio Bluetooth trovata. Si può aggiungere con una chiavetta Bluetooth USB; in una macchina virtuale va collegata dal menu USB.", "No Bluetooth radio found. You can add one with a USB Bluetooth dongle; in a virtual machine, connect it from the USB menu."), None)], C_TEXT());
             }
-            y = heading(c, x, y + 6, t("Dispositivi", "Devices"));
-            sentence(c, hits, x, y, maxw, &[(t("In questa versione beta il Bluetooth non è ancora disponibile: cuffie, mouse e tastiere senza fili arriveranno con i driver USB e Bluetooth.", "Bluetooth is not available yet in this beta version: wireless headphones, mice and keyboards will come with the USB and Bluetooth drivers."), None)], C_WARN());
         }
     }
 }
@@ -1140,7 +1140,12 @@ impl Gui {
             }
             Pa::Prefer(i) => self.panel_say(crate::stampa::prefer(i), t("Ora è la predefinita.", "It is now the default.")),
             Pa::NoPrinter(i) => self.panel_say(crate::stampa::remove(i), t("Tolta.", "Removed.")),
-            Pa::NetTab(i) => self.panel.net_tab = i,
+            Pa::NetTab(i) => {
+                self.panel.net_tab = i;
+                if i == 2 {
+                    crate::dente::legame::seek();
+                }
+            }
             Pa::ShareNew => {
                 self.go_to("/dati");
                 self.show(Kind::Files);

@@ -79,6 +79,7 @@ pub fn tick() {
                 let _ = settings::save();
             }
             crate::schede::poll();
+            crate::dente::legame::save();
             let now = interrupts::uptime_ms();
             if now > NEXT_CLOCK.load(Ordering::Relaxed) && net::configured() && !SETTINGS.lock().clock_server.is_empty() {
                 // Se il server non risponde si riprova piu' tardi, in silenzio.

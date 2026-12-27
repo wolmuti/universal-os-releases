@@ -218,6 +218,167 @@ pub fn layout(d: &[u8]) -> Option<Map> {
     maps.into_iter().find(|m| m.1 && m.2).map(|m| m.0)
 }
 
+/// Una tastiera di qualunque forma, dalla descrizione dei rapporti: anche i tasti multimediali.
+pub struct Keys {
+    /// (rapporto, bit, uso) dei tasti con un bit ciascuno.
+    bits: Vec<(u8, usize, u32)>,
+    /// (rapporto, bit, misura, quanti, uso del primo valore, primo valore) degli elenchi.
+    lists: Vec<(u8, usize, usize, usize, u32, u32)>,
+    held: Vec<(u8, u32)>,
+    last: u32,
+    again: u64,
+}
+
+const KEYS: u32 = 7 << 16;
+const MEDIA: u32 = 0xC << 16;
+
+impl Keys {
+    pub fn new(d: &[u8]) -> Option<Keys> {
+        let mut k = Keys { bits: Vec::new(), lists: Vec::new(), held: Vec::new(), last: 0, again: 0 };
+        // Come in `layout`, ma servono solo gli usi delle pagine 7 (tasti) e 12 (multimediali).
+        let (mut page, mut min, mut size, mut count, mut id) = (0u32, 0u32, 0usize, 0usize, 0u8);
+        let (mut stack, mut usages, mut span) = (Vec::new(), Vec::new(), (0u32, 0u32));
+        let mut at = [0usize; 256];
+        let mut i = 0;
+        while i < d.len() {
+            let b = d[i];
+            if b == 0xFE {
+                i += 3 + d.get(i + 1).copied().unwrap_or(0) as usize;
+                continue;
+            }
+            let n = [0, 1, 2, 4][b as usize & 3];
+            let v = d.get(i + 1..i + 1 + n)?.iter().rev().fold(0u32, |a, x| a << 8 | *x as u32);
+            i += 1 + n;
+            let full = |v: u32| if n == 4 { v } else { page << 16 | v };
+            match b & 0xFC {
+                0x04 => page = v,
+                0x14 => min = v,
+                0x74 => size = (v as usize).min(1024),
+                0x94 => count = (v as usize).min(1024),
+                0x84 => {
+                    id = v as u8;
+                    at[id as usize] = at[id as usize].max(8);
+                }
+                0xA4 => stack.push((page, min, size, count, id)),
+                0xB4 => (page, min, size, count, id) = stack.pop()?,
+                0x08 => usages.push(full(v)),
+                0x18 => span.0 = full(v),
+                0x28 => span.1 = full(v),
+                0x80 => {
+                    let start = at[id as usize];
+                    at[id as usize] += size * count;
+                    let ours = |u: u32| matches!(u >> 16, 7 | 0xC);
+                    if v & 3 == 2 && size == 1 {
+                        for k2 in 0..count {
+                            let u = usages.get(k2).copied().unwrap_or(span.0 + k2 as u32);
+                            if ours(u) && (k2 < usages.len() || u <= span.1) {
+                                k.bits.push((id, start + k2, u));
+                            }
+                        }
+                    } else if v & 3 == 0 && usages.is_empty() && ours(span.0) && (1..=32).contains(&size) {
+                        k.lists.push((id, start, size, count.min(32), span.0, min));
+                    } else if v & 3 == 0 && (1..=32).contains(&size) {
+                        // Un elenco con usi sparsi: ogni valore e' un posto nell'elenco.
+                        for (j, u) in usages.iter().enumerate().filter(|(_, u)| ours(**u)) {
+                            k.lists.push((id, start, size, count.min(32), *u, 1 << 31 | (min + j as u32)));
+                        }
+                    }
+                    usages.clear();
+                    span = (0, 0);
+                }
+                0x90 | 0xB0 | 0xA0 | 0xC0 => {
+                    usages.clear();
+                    span = (0, 0);
+                }
+                _ => {}
+            }
+        }
+        (!k.bits.is_empty() || !k.lists.is_empty()).then_some(k)
+    }
+
+    pub fn report(&mut self, r: &[u8]) {
+        let numbered = self.bits.iter().map(|b| b.0).chain(self.lists.iter().map(|l| l.0)).any(|i| i != 0);
+        let id = if numbered { r.first().copied().unwrap_or(0) } else { 0 };
+        let read = |bit: usize, size: usize| Field { bit, size, min: 0, max: 0, rel: false }.read(r) as u32;
+        let mut now: Vec<u32> = Vec::new();
+        let mut mine = false;
+        for b in self.bits.iter().filter(|b| b.0 == id) {
+            mine = true;
+            if read(b.1, 1) != 0 {
+                now.push(b.2);
+            }
+        }
+        for l in self.lists.iter().filter(|l| l.0 == id) {
+            mine = true;
+            for i in 0..l.3 {
+                let v = read(l.1 + i * l.2, l.2);
+                if l.5 >> 31 != 0 {
+                    if v == l.5 & !(1 << 31) {
+                        now.push(l.4);
+                    }
+                } else if v >= l.5 {
+                    let u = l.4 + (v - l.5);
+                    if u == KEYS | 1 {
+                        return; // troppi tasti insieme
+                    }
+                    if u & 0xFFFF != 0 && (u >> 16 != 7 || u & 0xFFFF > 3) {
+                        now.push(u);
+                    }
+                }
+            }
+        }
+        if !mine {
+            return;
+        }
+        let old: Vec<u32> = self.held.iter().filter(|h| h.0 == id).map(|h| h.1).collect();
+        old.iter().filter(|u| !now.contains(u)).for_each(|u| press(*u, false));
+        for u in now.iter().filter(|u| !old.contains(u)) {
+            press(*u, true);
+            if u >> 16 == 7 && u & 0xFF < 0xE0 {
+                (self.last, self.again) = (*u, crate::interrupts::uptime_ms() + 450);
+            }
+        }
+        self.held.retain(|h| h.0 != id);
+        self.held.extend(now.into_iter().map(|u| (id, u)));
+    }
+    /// La ripetizione dei tasti tenuti premuti.
+    pub fn again(&mut self) {
+        let now = crate::interrupts::uptime_ms();
+        if self.last != 0 && now >= self.again && self.held.iter().any(|h| h.1 == self.last) {
+            press(self.last, true);
+            self.again = now + 40;
+        }
+    }
+    /// Il dispositivo se n'e' andato con dei tasti premuti.
+    pub fn release(&mut self) {
+        self.held.drain(..).for_each(|h| press(h.1, false));
+    }
+}
+
+fn press(u: u32, down: bool) {
+    match u & !0xFFFF {
+        KEYS if u & 0xFFFF < 0x100 => key(u as u8, down),
+        MEDIA => media((u & 0xFFFF) as u16, down),
+        _ => {}
+    }
+}
+
+/// Un tasto multimediale (pagina 12), con i codici delle tastiere PS/2.
+pub fn media(u: u16, down: bool) {
+    let c: u8 = match u {
+        0xE9 => 0x30,
+        0xEA => 0x2E,
+        0xE2 => 0x20,
+        0xCD => 0x22,
+        0xB5 => 0x19,
+        0xB6 => 0x10,
+        0xB7 => 0x24,
+        _ => return,
+    };
+    crate::interrupts::push_scancode(0xE0);
+    crate::interrupts::push_scancode(c | (!down as u8) << 7);
+}
+
 /// Codici USB da 4 a 0x64 nei codici delle tastiere PS/2 (con 0x80: preceduti da E0).
 #[rustfmt::skip]
 const CODES: [u8; 97] = [

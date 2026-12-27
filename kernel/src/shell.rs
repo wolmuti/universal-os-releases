@@ -38,6 +38,30 @@ const DOWN: char = '\u{F701}';
 static TYPED: Mutex<VecDeque<char>> = Mutex::new(VecDeque::new());
 static KEYS: Mutex<Option<Keyboard<crate::keyboard::Layout, ScancodeSet1>>> = Mutex::new(None);
 
+/// L'ultimo codice era il prefisso dei tasti aggiunti.
+static EXT: AtomicBool = AtomicBool::new(false);
+/// Il volume prima del silenzio.
+static LOUD: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(50);
+
+fn volume(sc: u8) {
+    let v = {
+        let mut s = crate::settings::SETTINGS.lock();
+        s.volume = match sc {
+            0x30 => (s.volume + 5).min(100),
+            0x2E => s.volume.saturating_sub(5),
+            _ if s.volume > 0 => {
+                LOUD.store(s.volume, Relaxed);
+                0
+            }
+            _ => LOUD.load(Relaxed),
+        };
+        s.volume
+    };
+    crate::audio::VOLUME.store(v, Relaxed);
+    crate::schede::SAVE.store(true, Relaxed);
+    crate::gui::panel_changed();
+}
+
 static CTRL: AtomicBool = AtomicBool::new(false);
 /// Ctrl+C: ferma il comando Linux in corso.
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -71,7 +95,12 @@ pub fn pump_keys() -> bool {
     }
     while let Some(sc) = interrupts::pop_scancode() {
         got = true;
-        let taken = crate::gui::on_scancode(sc);
+        // I tasti del volume valgono ovunque.
+        let loud = EXT.swap(sc == 0xE0, Relaxed) && matches!(sc, 0x20 | 0x2E | 0x30);
+        let taken = crate::gui::on_scancode(sc) || loud;
+        if loud {
+            volume(sc);
+        }
         match sc {
             0x1D | 0x9D => CTRL.store(sc == 0x1D, Relaxed),
             0x2E if CTRL.load(Relaxed) && !taken && !crate::gui::wants_ctrl() => {

@@ -51,13 +51,21 @@ pub fn err(e: &str) -> String {
         return e.into();
     }
     let mut s: String = e.into();
-    for (a, b) in [("e' ", "è "), ("puo' ", "può "), ("gia'", "già"), ("piu' ", "più "), ("autorita'", "autorità")] {
+    for (a, b) in [("e' ", "è "), ("puo' ", "può "), ("gia'", "già"), ("piu' ", "più "), ("autorita'", "autorità"), ("modalita' ", "modalità ")] {
         s = s.replace(a, b);
     }
     s
 }
 
 const ERRORS: &[(&str, &str)] = &[
+    ("abbinamento rifiutato", "pairing refused"),
+    ("abbinamento annullato", "pairing cancelled"),
+    ("abbinamento non riuscito", "pairing failed"),
+    ("il dispositivo non risponde", "the device does not respond"),
+    ("il dispositivo non risponde: controlla che sia in modalita' abbinamento", "the device does not respond: check that it is in pairing mode"),
+    ("il dispositivo non riconosce piu' il computer: rimuovilo e abbinalo di nuovo", "the device no longer recognises this computer: remove it and pair it again"),
+    ("non e' un mouse o una tastiera", "it is not a mouse or a keyboard"),
+    ("queste cuffie non accettano il nostro suono", "these headphones do not accept our sound"),
     ("la webcam non accetta questa misura", "the webcam does not accept this size"),
     ("la webcam non e' piu' collegata", "the webcam is no longer connected"),
     ("la webcam e' attaccata a una porta che non regge le immagini: prova una porta USB 3", "the webcam is plugged into a port that cannot carry pictures: try a USB 3 port"),
