@@ -491,14 +491,14 @@ impl Gui {
         let one = self.files.chosen.len() == 1;
         if cwd.starts_with(vfs::TRASH) {
             l.push(item(Icon::Update, t("Ripristina", "Restore"), "", Action::Untrash));
-            l.push(item(Icon::Trash, t("Elimina per sempre", "Delete forever"), "Canc", Action::Delete));
+            l.push(item(Icon::Trash, t("Elimina per sempre", "Delete forever"), t("Canc", "Del"), Action::Delete));
             line(&mut l);
             l.push(item(Icon::Gear, t("Proprietà", "Properties"), "", Action::FileInfo));
             return l;
         }
         let e = self.files.entries[i].clone();
         if one {
-            l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), "Invio", Action::FileOpen));
+            l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), t("Invio", "Enter"), Action::FileOpen));
             line(&mut l);
         }
         if !ro {
@@ -525,7 +525,7 @@ impl Gui {
             if one {
                 l.push(item(Icon::Note, t("Rinomina", "Rename"), "F2", Action::Rename));
             }
-            l.push(item(Icon::Trash, if cwd.starts_with("/dati") { t("Sposta nel cestino", "Move to trash") } else { t("Elimina", "Delete") }, "Canc", Action::Delete));
+            l.push(item(Icon::Trash, if cwd.starts_with("/dati") { t("Sposta nel cestino", "Move to trash") } else { t("Elimina", "Delete") }, t("Canc", "Del"), Action::Delete));
         }
         l.push(item(Icon::Gear, t("Proprietà", "Properties"), "", Action::FileInfo));
         l
@@ -878,7 +878,7 @@ impl Gui {
             self.desk.sel = alloc::vec![e.name.clone()];
         }
         let one = self.desk.sel.len() == 1;
-        l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), "Invio", de(De::Open)));
+        l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), t("Invio", "Enter"), de(De::Open)));
         line(&mut l);
         l.push(item(Icon::Close, t("Taglia", "Cut"), "Ctrl+X", de(De::Pick(true))));
         l.push(item(Icon::Text, t("Copia", "Copy"), "Ctrl+C", de(De::Pick(false))));
@@ -887,7 +887,7 @@ impl Gui {
         if one {
             l.push(item(Icon::Note, t("Rinomina", "Rename"), "F2", de(De::Rename)));
         }
-        l.push(item(Icon::Trash, t("Sposta nel cestino", "Move to trash"), "Canc", de(De::Trash)));
+        l.push(item(Icon::Trash, t("Sposta nel cestino", "Move to trash"), t("Canc", "Del"), de(De::Trash)));
         l.push(item(Icon::Gear, t("Proprietà", "Properties"), "", de(De::Info)));
         self.menu_open(l);
     }

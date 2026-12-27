@@ -2,9 +2,19 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.1.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.2.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.1
+## Cosa c'è di nuovo nella 1.2
+
+- **Wolmuti IA**: scrivi una richiesta o un problema con parole tue. Propone un comando o un rimedio e lo esegue solo se premi il pulsante. Gira tutta sul computer.
+- **Desktop**: tasto destro, Copia, Taglia e Incolla, avanzamento di ogni installazione, carattere più fine.
+- **Bluetooth**: mouse, tastiere, cuffie e casse.
+- **Stampanti, scanner e webcam USB.**
+- **Portatili**: batteria, luminosità, coperchio, touchpad e sospensione leggera.
+- **Cartella personale cifrata**, con codice di recupero.
+- **Wi-Fi WPA3** e **prova sul computer** dalla chiavetta, senza toccare il disco.
+
+## Cosa c'era nella 1.1
 
 - **Copia di sicurezza dell'intero computer**: a orario, con password, su un altro disco o in una cartella di rete. Si ripristina anche avviando dalla ISO.
 - **Programmi Windows**: LibreOffice si apre senza Wine e scrive, salva e riapre i documenti.
@@ -41,18 +51,24 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 2 --sistema 1.1.0 kernel --app 1.1.0 applicazioni.img` prepara i file.
-2. Con `firma-universal-os.exe` e la tua chiave privata firma `uscita/aggiornamento.txt`. La chiave privata resta solo sul tuo computer: mai su GitHub, in chat o nelle cartelle condivise.
-3. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt`, allega `kernel` e `applicazioni.img`, poi carica `aggiornamento.txt` e `aggiornamento.firma` nel ramo `main`.
+1. `python3 tools/mkaggiornamento.py uscita 3 --sistema 1.2.0 kernel --app 1.2.0 applicazioni.img` prepara i file.
+2. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel`, `applicazioni.img`, `modello.gguf` e `modello.stato` (gli ultimi due sono di Wolmuti IA).
+3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
+4. Copia i due file firmati nella radice di `main`.
 
 ## Limiti da conoscere
 
-- La 1.1 è stata provata solo in QEMU. Mai su computer veri, su Mac, con schede Wi-Fi vere o con un Windows vero.
-- Wi-Fi: senza WPA3 puro, reti aziendali e chiavette USB.
+- La 1.2 è stata provata solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
+- Wi-Fi: senza reti aziendali e chiavette USB.
+- Bluetooth: senza microfono delle cuffie, chiamate, LE Audio e scambio di file.
+- La webcam si usa solo con Fotocamera, non dai programmi.
+- La sospensione spegne lo schermo e ferma i processori, ma consuma più di quella di altri sistemi.
+- Wolmuti IA è un modello piccolo e può sbagliare: leggi il comando prima di premere Esegui.
+- Cartella cifrata: senza password e codice di recupero i documenti sono persi, e la 1.1 non la apre.
 - Android: la prima accensione richiede alcuni minuti; mancano le app legate a Google; tutte le app possono leggere la memoria condivisa di Android.
 - Programmi Mac: i pochi provati sono Seashore e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
 - Molti programmi Windows usano funzioni che ancora mancano. Niente giochi 3D.
-- Mancano Bluetooth, stampanti e audio USB, grafica 3D, webcam e Secure Boot.
+- Mancano audio USB, grafica 3D e Secure Boot.
 - Non c'è un antivirus.
 
 ## Compilare
@@ -125,6 +141,7 @@ windows/                  il nostro livello Windows (DLL a 32 e 64 bit) e il Blo
 tools/linux/              lo strato per i programmi e gli script dello Store (LEGGIMI.md)
 tools/mac/                caricatore dei programmi Mac da terminale
 tools/mkapp.py            comprime lo strato in applicazioni.img
+ia/                       Wolmuti IA: il programma che fa girare il modello
 tools/mkaggiornamento.py  prepara un aggiornamento da firmare
 kernel/src/binder.rs      collegamento fra i processi di Android
 kernel/src/android.rs     avvio di Android completo

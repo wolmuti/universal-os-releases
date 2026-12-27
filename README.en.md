@@ -2,9 +2,19 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.1.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.2.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.1
+## What is new in 1.2
+
+- **Wolmuti IA**: describe a request or a problem in your own words. It suggests a command or a fix and runs it only when you press the button. It runs entirely on your computer.
+- **Desktop**: right click, Copy, Cut and Paste, progress for every installation, a thinner typeface.
+- **Bluetooth**: mice, keyboards, headphones and speakers.
+- **USB printers, scanners and webcams.**
+- **Laptops**: battery, brightness, lid, touchpad and light suspend.
+- **Encrypted personal folder**, with a recovery code.
+- **WPA3 Wi-Fi** and **Computer check** from the USB stick, without touching the disk.
+
+## What was in 1.1
 
 - **Backup of the whole computer**: scheduled, with a password, to another disk or a network folder. You can also restore it by starting from the ISO.
 - **Windows programs**: LibreOffice opens without Wine and writes, saves and reopens documents.
@@ -41,12 +51,17 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 
 ## Limits to know
 
-- 1.1 was tested in QEMU only. Never on real computers, Macs, real Wi-Fi cards or a real Windows.
-- Wi-Fi: no WPA3-only networks, company networks or USB sticks.
+- 1.2 was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
+- Wi-Fi: no company networks or USB sticks.
+- Bluetooth: no headset microphone, calls, LE Audio or file transfer.
+- The webcam works only in Camera, not in other programs.
+- Suspend turns off the screen and stops the processors, but uses more power than in other systems.
+- Wolmuti IA is a small model and can be wrong: read the command before you press Run.
+- Encrypted folder: without the password and the recovery code the documents are lost, and 1.1 cannot open it.
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
 - Mac programs: the few we tried are Seashore and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.
 - Many Windows programs use functions that are still missing. No 3D games.
-- No Bluetooth, USB printers or audio, 3D graphics, webcam or Secure Boot.
+- No USB audio, 3D graphics or Secure Boot.
 - There is no antivirus.
 
 ## Building

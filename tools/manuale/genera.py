@@ -25,7 +25,7 @@ FIGURE = [
      "La scelta del disco, qui con due dischi in RAID 1.",
      "Choosing the disk, here with two disks in RAID 1."),
     ("ol:installare", "installa-partizioni", "en/spazio", INSTALLA,
-     "Le partizioni: si usa uno spazio libero e gli altri sistemi restano.",
+     "Lo spazio per il sistema e quello per i documenti.",
      "The space for the system and for your documents."),
     ("ol:installare", "utente", "en/utente", INSTALLA,
      "La creazione del primo utente.", "Creating the first user."),
@@ -38,8 +38,12 @@ FIGURE = [
      "Personalizza: sfondi, colore e tema.", "Personalize: wallpapers, colour and theme."),
     ("ul:desktop", "tema-chiaro", "en/tema-chiaro", None,
      "Il tema chiaro.", "The light theme."),
+    ("ia", "wolmuti-ia", "en/wolmuti-ia", (270, 40, 1012, 712),
+     "Wolmuti IA: il comando parte solo dopo Esegui.", "Wolmuti IA: the command runs only after Run."),
     ("ul:file", "file", "en/file", ESPLORA,
      "Esplora, con i luoghi a sinistra.", "Files, with the places on the left."),
+    ("ul:file", "tasto-destro", "en/tasto-destro", ESPLORA,
+     "Il menu del tasto destro.", "The right-click menu."),
     ("h3:4", "utilita-disco", "en/dischi", (205, 44, 1090, 666),
      "Utilità disco.", "Disk utility."),
     ("ol:store", "store", "en/store", (196, 40, 1090, 690),
@@ -52,8 +56,10 @@ FIGURE = [
      "Un'app in Android completo.", "An app in Full Android."),
     ("periferiche", "gestione-periferiche", "en/periferiche", (228, 58, 1096, 666),
      "Gestione periferiche.", "Device manager."),
-    ("ul:rete", "rete", "en/rete", (640, 0, 1280, 400),
+    ("ul:rete", "rete", "en/rete", (640, 0, 1280, 620),
      "Il menu della rete, in alto a destra.", "The network menu, at the top right."),
+    ("bluetooth", "bluetooth", "en/bluetooth", PANNELLO,
+     "I dispositivi Bluetooth abbinati.", "Paired Bluetooth devices."),
     ("ol:condividi", "condivisioni", "en/condivisioni", PANNELLO,
      "Le cartelle condivise e chi può aprirle.", "Shared folders and who can open them."),
 ]
@@ -122,6 +128,8 @@ def posto(t, dove, en):
     if dove == "mac": return dopo(t, "<h3>Mac</h3>", "</p>")
     if dove == "android": return dopo(t, "<h3>Android</h3>", "</ul>")
     if dove == "periferiche": return dopo(t, s("<h3>Gestione periferiche</h3>", "<h3>Device manager</h3>"), "</p>")
+    if dove == "ia": return dopo(t, "<h3>Wolmuti IA</h3>", "</p>")
+    if dove == "bluetooth": return dopo(t, s("<h3>Mouse, tastiere e cuffie Bluetooth</h3>", "<h3>Bluetooth mice, keyboards and headphones</h3>"), "</ol>")
     if dove == "ul:rete": return dopo(t, 'id="rete"', "</ul>")
     if dove == "ol:condividi": return dopo(t, s("<h3>Condividere una tua cartella</h3>", "<h3>Sharing one of your folders</h3>"), "</ol>")
     raise KeyError(dove)
