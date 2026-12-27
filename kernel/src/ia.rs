@@ -29,23 +29,13 @@ pub fn ask(arg: &str, cwd: &str) -> Option<String> {
         warn(t("Wolmuti IA non c'è: serve la ISO con il modello.", "Wolmuti IA is missing: it needs the ISO with the model."));
         return None;
     }
-    let (what, text) = match arg.split_once(' ') {
-        Some(("spiega" | "explain", x)) => ("spiega", x.trim()),
-        _ => ("comando", arg),
-    };
-    let r = match run(what, text) {
+    let r = match run(arg) {
         Ok(r) => r,
         Err(e) => {
             warn(&e);
             return None;
         }
     };
-    if what == "spiega" {
-        set_color(DIM);
-        say!("Risposta di Wolmuti IA: può sbagliare.", "Answer by Wolmuti IA: it can be wrong.");
-        set_color(FG);
-        return None;
-    }
     if r.is_empty() {
         say!("Non ho un comando per questo. So usare i file, i programmi, la rete e le impostazioni di base.", "I have no command for that. I can use files, programs, the network and basic settings.");
         return None;
@@ -75,9 +65,9 @@ fn warn(s: &str) {
     set_color(FG);
 }
 
-/// Avvia il programma e raccoglie la risposta: per i comandi e' cio' che segue il byte 1, il resto
+/// Avvia il programma e raccoglie la risposta, cioe' quello che segue il byte 1; il resto
 /// (avanzamento ed errori) si vede subito.
-fn run(what: &str, text: &str) -> Result<String, String> {
+fn run(text: &str) -> Result<String, String> {
     if !loaded() && crate::memory::free_pages() + (crate::fs::cached_pages() as u64) < NEED {
         return Err(t("Memoria libera insufficiente per Wolmuti IA: ne servono 1,3 GB.", "Not enough free memory for Wolmuti IA: it needs 1.3 GB.").to_string());
     }
@@ -86,7 +76,7 @@ fn run(what: &str, text: &str) -> Result<String, String> {
         *p.readers.g() += 1;
         File::new(FileKind::PipeW(p.clone()), O_WRONLY)
     });
-    let pid = crate::launch::start(&[PROGRAM, what, if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
+    let pid = crate::launch::start(&[PROGRAM, "comando", if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
     let mut answer: Option<Vec<u8>> = None;
     let mut live: Vec<u8> = Vec::new();
     loop {

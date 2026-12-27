@@ -1,6 +1,8 @@
 # Wolmuti IA
 
-Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio; `ia spiega <messaggio>` spiega un messaggio (può sbagliare). In inglese: `ai`, `ai explain`.
+Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio. In inglese: `ai`.
+
+Il programma sa anche spiegare un messaggio (`wolmuti-ia spiega it <messaggio>`), ma nelle prove ha dato consigli sbagliati o rischiosi, come eliminare il documento che non si riesce a salvare: per questo il Terminale non lo offre.
 
 - **Modello**: Qwen3.5 da 0,8 miliardi di parametri, pesi a 8 bit, formato GGUF, licenza Apache 2.0. Non sta nel deposito. Il file usato nelle prove viene da Docker Hub (`ai/qwen3.5`, etichetta `0.8b-q8_0`), SHA-256 `0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c`. A 4 bit occupa meno, ma capisce molto meno.
 - **Motore** (`src/`): Rust senza librerie esterne. AVX2 con ripiego su SSE2, più core. `calcolo.rs` prodotti e thread, `gguf.rs` lettura del file a blocchi, `modello.rs` gli strati, `parole.rs` testo e numeri, `riuso.rs` memoria riusata.
