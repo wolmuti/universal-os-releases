@@ -1,0 +1,17 @@
+perché non riesco a navigare?	problema-internet
+chrome dice che non sono connesso	problema-internet
+il wi-fi non vede la mia rete	problema-internet
+le cuffie non vanno, silenzio totale	problema-audio
+youtube non si sente	problema-audio
+mi avvisa che la memoria del disco è finita	problema-spazio
+non c'è più posto per le mie foto	problema-spazio
+perché il pc è così lento oggi?	problema-lento
+si è bloccato tutto per un minuto	problema-lento
+mando il foglio alla stampante e non succede niente	problema-stampante
+la stampante risulta scollegata	problema-stampante
+clicco su libreoffice e non succede nulla	problema-programma
+vlc crasha	problema-programma
+la nuova versione non si installa	problema-aggiornamento
+errore durante l'aggiornamento	problema-aggiornamento
+il touchpad non risponde	problema-altro
+il bluetooth non trova le cuffie	problema-altro

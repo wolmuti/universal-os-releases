@@ -40,6 +40,8 @@ pub enum Step {
     FormatData,
     /// Copia delle applicazioni nella prima meta' della quarta partizione.
     Apps { done: u64, total: u64 },
+    /// Il modello di Wolmuti IA, se sulla ISO c'e' e sul disco ci sta.
+    Model { done: u64, total: u64 },
     /// Una copia dell'intero computer torna sul disco.
     Restore { done: u64, total: u64 },
     /// Dal CD: sistema nuovo nello slot libero di un disco gia' installato.
@@ -144,9 +146,10 @@ pub struct Installer {
     apps: Option<crate::iso9660::Entry>,
     /// Aggiornamento dal CD: in quale meta' vanno le applicazioni.
     half: Option<u64>,
+    model: Option<crate::ia::Fetch>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, plan: None, parts: NO_PARTS, image: None, apps: None, half: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, plan: None, parts: NO_PARTS, image: None, apps: None, half: None, model: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -264,7 +267,7 @@ fn upgrade_kernel(disk: &Drive, half: u64) -> Result<(), &'static str> {
 pub fn start(plan: Plan) {
     let ready = plan.check().and_then(|_| plan.layout());
     let mut ins = INSTALLER.lock();
-    ins.half = None;
+    (ins.half, ins.model) = (None, None);
     match ready {
         Ok(parts) => {
             let img = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")));
@@ -389,7 +392,7 @@ pub fn tick() -> bool {
                 vfs::populate_data(&mut fs)?;
                 Ok(match &ins.apps {
                     Some(e) => Step::Apps { done: 0, total: e.size as u64 },
-                    None => finish(&ins)?,
+                    None => after(&mut ins, &disk)?,
                 })
             }
             Step::Apps { done, total } => {
@@ -417,13 +420,26 @@ pub fn tick() -> bool {
                     return Ok(Step::Apps { done: done + n, total });
                 }
                 copy(0, HEAD.min(total))?;
-                if ins.half.is_some() {
-                    return Ok(Step::Upgrade);
+                if ins.half.is_none() {
+                    let mut s = read_slots_of(&disk).ok_or("slots.txt mancante")?;
+                    (s.app_a, s.app_b) = (Some(0), Some(0));
+                    write_config_of(&disk, &s)?;
                 }
-                let mut s = read_slots_of(&disk).ok_or("slots.txt mancante")?;
-                (s.app_a, s.app_b) = (Some(0), Some(0));
-                write_config_of(&disk, &s)?;
-                finish(&ins)
+                after(&mut ins, &disk)
+            }
+            Step::Model { total, .. } => {
+                let f = ins.model.as_mut().ok_or("disco assente")?;
+                match f.step() {
+                    Ok(false) => Ok(Step::Model { done: f.done(), total }),
+                    r => {
+                        // Senza modello il sistema va lo stesso: non e' un motivo per fermare tutto.
+                        if let Err(e) = r {
+                            crate::serial_log(format_args!("[installa] Wolmuti IA: {e}"));
+                        }
+                        ins.model = None;
+                        last(&ins)
+                    }
+                }
             }
             Step::Restore { .. } => Ok(match crate::intera::restore_step()? {
                 (done, total) if done == total => Step::Done,
@@ -446,6 +462,20 @@ pub fn tick() -> bool {
 }
 
 const TABLE: &str = "tabella delle partizioni non valida";
+
+/// Dopo le applicazioni: il modello di Wolmuti IA, se c'e' e se dopo resta posto.
+fn after(ins: &mut Installer, disk: &Drive) -> Result<Step, &'static str> {
+    let fs = volumes(disk).and_then(|v| v[1].clone()).and_then(|d| Ufs::open(d).ok());
+    ins.model = fs.and_then(|fs| crate::ia::Fetch::from_cd(Some(fs)));
+    match &ins.model {
+        Some(f) => Ok(Step::Model { done: 0, total: f.total() }),
+        None => last(ins),
+    }
+}
+
+fn last(ins: &Installer) -> Result<Step, &'static str> {
+    if ins.half.is_some() { Ok(Step::Upgrade) } else { finish(ins) }
+}
 
 /// Ultimo passo: con UEFI il firmware deve sapere da dove partire.
 fn finish(ins: &Installer) -> Result<Step, &'static str> {
@@ -481,7 +511,8 @@ pub fn progress_text() -> Option<(String, u32)> {
         Step::Partitioning => Some((say("Creo le partizioni", "Creating the partitions"), 12)),
         Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
         Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
-        Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 79 / (*total).max(1)) as u32)),
+        Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 59 / (*total).max(1)) as u32)),
+        Step::Model { done, total } => Some((tf!("Copio Wolmuti IA: {} MB su {}", "Copying Wolmuti IA: {} of {} MB", done >> 20, total >> 20), 79 + (done * 20 / (*total).max(1)) as u32)),
         Step::Restore { done, total } => Some((tf!("Riporto la copia sul disco: {} MB su {}", "Writing the copy to the disk: {} of {} MB", done, total), 1 + (done * 98 / (*total).max(1)) as u32)),
         Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
         Step::Done => Some((say("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart"), 100)),

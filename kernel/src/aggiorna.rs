@@ -42,6 +42,11 @@ const CHUNK: usize = 1 << 20;
 const HEAD: usize = 64 * 1024;
 const MAX_KERNEL: u64 = 64 << 20;
 
+/// L'indirizzo scelto al posto di quello pubblico, se c'e'.
+pub fn address() -> Option<String> {
+    system_read(ADDRESS_PATH).and_then(|s| s.lines().next().map(|l| String::from(l.trim().trim_end_matches('/')))).filter(|s| s.contains("://"))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     Search,
@@ -405,8 +410,7 @@ fn search_place(i: usize) -> Result<Option<Offer>, String> {
             if !net::available() {
                 return Err(t("nessuna rete", "no network").into());
             }
-            let base = system_read(ADDRESS_PATH).and_then(|s| s.lines().next().map(|l| String::from(l.trim().trim_end_matches('/')))).filter(|s| s.contains("://"));
-            look(Origin::Web(base.unwrap_or_else(|| WEB.into())), "Internet".into())
+            look(Origin::Web(address().unwrap_or_else(|| WEB.into())), "Internet".into())
         }
     }
 }

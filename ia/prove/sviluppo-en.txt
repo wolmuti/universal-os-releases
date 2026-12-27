@@ -1,0 +1,27 @@
+show me the running programs	ps
+how much RAM is free?	mem
+turn off the computer	shutdown
+restart the machine	reboot
+what files are in the Documents folder?	ls Documents|ls Documenti|ls /dati/Documenti
+put old.txt in the trash	trash old.txt
+make a folder called Holidays	mkdir Holidays
+change the name of photo.jpg to sea.jpg	rename photo.jpg sea.jpg
+what is 128 times 46?	calc 128 * 46|calc 128*46
+which processor do I have?	cpu
+install firefox	store install firefox
+am I connected to the internet?	network
+let me read note.txt	cat note.txt
+copy report.odt to the USB stick	copy report.odt *
+program number 42 is stuck, close it	kill 42
+take a picture of the screen	screenshot
+print letter.pdf	print letter.pdf
+I deleted a document by mistake, I want the earlier version back	restore
+are there any updates?	update
+I need to unplug the stick STICK	eject STICK
+find the invoice file	find invoice*
+I'd like to back up my documents	backup
+which user am I signed in as?	whoami
+which disks are in this computer?	disks
+check whether google.com answers	ping google.com
+who won the 1982 world cup?	-
+write me a poem about the sea	-

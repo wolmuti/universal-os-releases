@@ -137,6 +137,31 @@ pub fn pump_keys() -> bool {
     got
 }
 
+/// Ctrl+C premuto mentre lavorava un comando?
+pub fn stopped() -> bool {
+    STOP.swap(false, Relaxed)
+}
+
+/// Il pulsante Interrompi della finestra Wolmuti IA vale quanto Ctrl+C.
+pub fn stop(on: bool) {
+    STOP.store(on, Relaxed);
+}
+
+/// Comando confermato nella finestra Wolmuti IA: parte appena la shell e' libera, dalla cartella Dati.
+pub static ASKED: Mutex<Option<String>> = Mutex::new(None);
+
+fn asked(info: &BootInfo) {
+    let Some(c) = irq::without_interrupts(|| ASKED.lock().take()) else { return };
+    kprintln!("{}", c);
+    let cwd = core::mem::replace(&mut *CWD.lock(), String::from("/dati"));
+    irq::without_interrupts(|| *crate::print::TAPE.lock() = Some(String::new()));
+    execute(&c, info);
+    let out = irq::without_interrupts(|| crate::print::TAPE.lock().take()).unwrap_or_default();
+    *CWD.lock() = cwd;
+    prompt();
+    crate::gui::assistant_ran(out);
+}
+
 /// Scrive ed esegue un comando come se fosse stato battuto (dal menu Orbita).
 pub fn type_command(c: &str) {
     TYPED.lock().extend(c.chars().chain(['\n']));
@@ -223,6 +248,11 @@ pub fn run(info: BootInfo) -> ! {
                 _ => {}
             }
         }
+        if ASKED.lock().is_some() {
+            cursor(false);
+            asked(&info);
+            kprint!("{}", line);
+        }
         // Comandi dalla porta seriale: utile per le prove e la diagnosi.
         while let Some(b) = crate::serial::read() {
             match b {
@@ -290,6 +320,7 @@ pub fn pulse() {
     crate::gui::browser_tick();
     crate::aggiorna::tick();
     crate::servizi::tick();
+    crate::ia::tick();
     crate::guardia::tick();
     crate::process::relax();
 }
@@ -557,11 +588,19 @@ fn execute(cmd: &str, info: &BootInfo) {
             Ok(()) => say!("Ora si può staccare.", "It is now safe to unplug it."),
             Err(e) => err(e),
         },
-        "calcola" | "cerca" | "modifica" | "stampa" if arg.is_empty() => crate::comandi::help(name),
+        "ia" | "calcola" | "cerca" | "modifica" | "stampa" if arg.is_empty() => crate::comandi::help(name),
         "calcola" => match crate::gui::calcola::compute(&arg.replace("sqrt", "√")) {
             Ok(s) => kprintln!("{}", s),
             Err(e) => err(e),
         },
+        "ia" => {
+            STOP.store(false, Relaxed);
+            let cwd = CWD.lock().clone();
+            if let Some(c) = crate::ia::ask(arg, &cwd) {
+                // Senza Invio: chi legge decide.
+                TYPED.lock().extend(c.chars());
+            }
+        }
         "schermata" => crate::gui::take_shot(),
         "modifica" => crate::gui::open_note(&path(unquoted(arg))),
         "stampa" if matches!(arg.split(' ').next(), Some("aggiungi" | "add")) => match crate::stampa::add(arg.split_once(' ').map(|a| a.1).unwrap_or("")) {

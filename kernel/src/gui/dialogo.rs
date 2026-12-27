@@ -708,6 +708,21 @@ impl Gui {
         self.show(Kind::Feedback);
     }
 
+    /// Un problema controllato da Wolmuti IA: anche questo si apre in anteprima, e parte solo con Invia.
+    /// Quello che uno stava gia' scrivendo resta sopra.
+    pub(super) fn feedback_solution(&mut self, text: String, tech: String) {
+        let f = &mut self.feed;
+        if f.sending {
+            return;
+        }
+        (f.kind, f.tech, f.preview, f.from, f.failed) = (0, true, true, 0, None);
+        f.message.0.clear();
+        let draft = f.text[2].trim();
+        f.text[2] = if f.trial.is_some() || draft.is_empty() { text } else { format!("{draft}\n\n{text}") };
+        f.trial = Some(tech);
+        self.show(Kind::Feedback);
+    }
+
     pub(super) fn feedback_scroll(&mut self, n: i32) {
         let f = &mut self.feed;
         let (all, fit) = f.lines.get();

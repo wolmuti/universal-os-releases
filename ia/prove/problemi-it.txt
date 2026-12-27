@@ -1,0 +1,27 @@
+internet non va	problema-internet
+non mi si connette al wifi	problema-internet
+le pagine web non si aprono	problema-internet
+sono senza rete	problema-internet
+il collegamento a internet cade sempre	problema-internet
+non sento più la musica	problema-audio
+il video non ha audio	problema-audio
+il computer è muto	problema-audio
+non esce nessun suono	problema-audio
+il disco è pieno	problema-spazio
+dice che lo spazio è esaurito	problema-spazio
+non riesco a salvare, manca spazio	problema-spazio
+il computer è lento	problema-lento
+va tutto a scatti	problema-lento
+il pc si pianta spesso	problema-lento
+ci mette una vita ad aprire tutto	problema-lento
+la stampante non stampa	problema-stampante
+non trova la stampante	problema-stampante
+la stampa non parte	problema-stampante
+firefox non si apre	problema-programma
+il gioco si chiude da solo appena parte	problema-programma
+un programma va in errore	problema-programma
+l'aggiornamento non riesce	problema-aggiornamento
+non riesco ad aggiornare il sistema	problema-aggiornamento
+la webcam non funziona	problema-altro
+la tastiera scrive lettere sbagliate	problema-altro
+il mouse non si muove	problema-altro

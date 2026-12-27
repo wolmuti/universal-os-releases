@@ -1,0 +1,33 @@
+che programmi sono aperti in questo momento	ps
+il pc ha abbastanza memoria libera?	mem
+ho finito, puoi spegnere tutto	spegni
+riavvia per favore	riavvia
+elenca il contenuto di Scaricati	ls Scaricati|ls /dati/Scaricati
+elimina bozza.odt ma in modo che possa riprenderla	cestina bozza.odt
+mi serve una nuova cartella Fatture	mkdir Fatture
+rinomina gatto.png in micio.png	rinomina gatto.png micio.png
+quanto è il 20% di 350	calcola 20% * 350|calcola 350 * 20%|calcola 350 * 20 / 100|calcola 350 * 0.2|calcola 350 * 0,2|calcola 20 * 350 / 100|calcola 20 / 100 * 350
+dimmi che cpu c'è in questo computer	cpu
+vorrei installare gimp	store installa gimp
+com'è la connessione di rete?	rete
+leggimi il file ricetta.txt	cat ricetta.txt
+fai un duplicato di tesi.odt nella cartella Scaricati	copia tesi.odt Scaricati|copia tesi.odt /dati/Scaricati
+termina il processo 17	uccidi 17
+cattura lo schermo	schermata
+manda in stampa biglietto.pdf	stampa biglietto.pdf
+recupera la vecchia versione di un documento	ripristina
+aggiorna il sistema	aggiorna|aggiorna installa
+voglio togliere la chiavetta USB	espelli*
+dove ho messo il file del contratto?	cerca contratto*
+salva una copia di tutti i miei documenti su un disco esterno	backup
+qual è il mio nome utente?	chi
+quanti dischi ci sono?	dischi
+prova se wolmuti.com è raggiungibile	ping wolmuti.com
+apri il sito wikipedia.org	naviga wikipedia.org|naviga https://wikipedia.org*
+apri il documento lettera.odt	apri lettera.odt
+voglio correggere appunti.txt	modifica appunti.txt
+che versione di Universal OS sto usando?	info
+condividi la cartella Documenti con gli altri computer	condividi Documenti|condividi /dati/Documenti
+qual è la capitale della Francia?	-
+che tempo farà domani?	-
+scrivi una mail d'amore	-

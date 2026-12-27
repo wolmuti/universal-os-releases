@@ -33,6 +33,12 @@ pub enum Job {
     /// Tutti i documenti cambiati nell'ultima ondata.
     RestoreWave,
     Feedback(Feedback),
+    /// Una richiesta scritta nella finestra Wolmuti IA.
+    Ask(String),
+    /// Controlla un problema (indice in `diagnosi::NAMES`).
+    Look(usize),
+    /// Applica un rimedio confermato e controlla di nuovo.
+    Fix(usize, crate::diagnosi::Fix),
     /// Manda un documento alla stampante predefinita.
     Print(crate::stampa::What),
     AddPrinter(String),
@@ -205,6 +211,30 @@ fn run(j: Job) {
                 process::relax();
             }
             gui::disks_result(crate::dischi::run(id, op));
+        }
+        Job::Ask(text) => {
+            crate::shell::stop(false);
+            // L'avanzamento riscrive la stessa riga: si mostra solo l'ultima.
+            let r = crate::ia::understand(&text, "/dati", &mut |s| {
+                if let Some(l) = s.split(['\r', '\n']).map(|l| l.trim()).rfind(|l| !l.is_empty()) {
+                    gui::assistant_step(l);
+                } else if s.contains('\r') {
+                    // Riga cancellata: il modello e' in memoria.
+                    gui::assistant_step(t("Leggo la richiesta…", "Reading the request…"));
+                }
+            });
+            match r {
+                Ok(crate::ia::Answer::Problem(i)) => {
+                    gui::assistant_step(t("Controllo il sistema…", "Checking the system…"));
+                    gui::assistant_found(crate::diagnosi::look(i), report());
+                }
+                r => gui::assistant_answer(r),
+            }
+        }
+        Job::Look(i) => gui::assistant_found(crate::diagnosi::look(i), report()),
+        Job::Fix(i, x) => {
+            let r = crate::diagnosi::apply(&x);
+            gui::assistant_fixed(r, crate::diagnosi::look(i));
         }
         Job::Feedback(f) => gui::feedback_result(send(&f)),
     }

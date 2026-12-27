@@ -144,6 +144,8 @@ pub struct Ufs {
     /// corrente tornano liberi da soli), con le relative maschere della bitmap.
     held: Vec<u64>,
     mask: BTreeMap<u64, Vec<u8>>,
+    /// Come `mask`, per il file che si scrive in tanto tempo con `reserve`.
+    aside: BTreeMap<u64, Vec<u8>>,
 }
 
 const R: u16 = 4;
@@ -214,7 +216,7 @@ impl Ufs {
             data_start: v(7),
             seq: v(8),
         };
-        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0, ihint: 2, held: Vec::new(), mask: BTreeMap::new() };
+        let mut fs = Ufs { dev, sb, txn: BTreeMap::new(), replayed: 0, hint: 0, ihint: 2, held: Vec::new(), mask: BTreeMap::new(), aside: BTreeMap::new() };
         fs.replay()?;
         Ok(fs)
     }
@@ -336,7 +338,8 @@ impl Ufs {
                         &tmp
                     }
                 };
-                let free = |j: usize, x: u8| x | self.mask.get(&blk).map_or(0, |m| m[j]);
+                let kept = |l: &BTreeMap<u64, Vec<u8>>, j: usize| l.get(&blk).map_or(0, |m| m[j]);
+                let free = |j: usize, x: u8| x | kept(&self.mask, j) | kept(&self.aside, j);
                 d[from..].iter().enumerate().find(|(j, x)| free(from + j, **x) != 0xFF).map(|(j, x)| (from + j, free(from + j, *x).trailing_ones() as u64))
             };
             if let Some((byte, bit)) = found {
@@ -759,7 +762,7 @@ impl Ufs {
                 if self.held.len() == count || k * per + b >= self.sb.blocks {
                     break;
                 }
-                if d[j] & bit == 0 {
+                if (d[j] | self.aside.get(&blk).map_or(0, |a| a[j])) & bit == 0 {
                     m[j] |= bit;
                     self.held.push(k * per + b);
                 }
@@ -777,10 +780,42 @@ impl Ufs {
         self.mask.clear();
     }
 
+    /// Posto per un file che arriva piano (il modello di Wolmuti IA), mentre gli altri si salvano
+    /// con `hold`. Uno solo alla volta; finisce con `settle` o `forsake`.
+    pub fn reserve(&mut self, size: u64) -> Result<Vec<u64>, &'static str> {
+        self.aside.clear();
+        let (held, mask) = (core::mem::take(&mut self.held), core::mem::take(&mut self.mask));
+        // I blocchi degli altri restano fuori anche da questa ricerca.
+        self.aside = mask;
+        let r = self.hold_blocks((size as usize).div_ceil(BS));
+        let mine = core::mem::take(&mut self.mask);
+        self.mask = core::mem::replace(&mut self.aside, mine);
+        let blocks = core::mem::replace(&mut self.held, held);
+        r.inspect_err(|_| self.aside.clear()).map(|_| blocks)
+    }
+
+    pub fn write_reserved(&self, blocks: &[u64], off: u64, data: &[u8]) -> Result<(), &'static str> {
+        Self::spread(&*self.dev, blocks, off, data)
+    }
+
+    pub fn settle(&mut self, path: &str, who: Cred, size: u64, blocks: Vec<u64>) -> Result<(), &'static str> {
+        let r = self.adopt_blocks(path, who, size, &blocks);
+        self.aside.clear();
+        r
+    }
+
+    pub fn forsake(&mut self) {
+        self.aside.clear();
+    }
+
     /// Scrive nello spazio tenuto da parte; `off` e' multiplo di un blocco.
     pub fn write_held(&mut self, off: u64, data: &[u8]) -> Result<(), &'static str> {
+        Self::spread(&*self.dev, &self.held, off, data)
+    }
+
+    fn spread(dev: &dyn BlockDev, held: &[u64], off: u64, data: &[u8]) -> Result<(), &'static str> {
         let first = off as usize / BS;
-        let blocks = self.held.get(first..first + data.len().div_ceil(BS)).ok_or("scrittura fuori dal file")?;
+        let blocks = held.get(first..first + data.len().div_ceil(BS)).ok_or("scrittura fuori dal file")?;
         let mut i = 0;
         while i < blocks.len() {
             let mut k = 1;
@@ -789,11 +824,11 @@ impl Ufs {
             }
             let part = &data[i * BS..((i + k) * BS).min(data.len())];
             if part.len() == k * BS {
-                Self::raw_write(&*self.dev, blocks[i], part)?;
+                Self::raw_write(dev, blocks[i], part)?;
             } else {
                 let mut t = part.to_vec();
                 t.resize(k * BS, 0);
-                Self::raw_write(&*self.dev, blocks[i], &t)?;
+                Self::raw_write(dev, blocks[i], &t)?;
             }
             i += k;
         }
@@ -803,8 +838,14 @@ impl Ufs {
     /// Il file `path` prende i blocchi tenuti da parte: fino a qui resta quello di prima.
     pub fn adopt(&mut self, path: &str, who: Cred, size: u64) -> Result<(), &'static str> {
         let blocks = core::mem::take(&mut self.held);
-        let r = self.txn(|fs| {
-            for &b in &blocks {
+        let r = self.adopt_blocks(path, who, size, &blocks);
+        self.release();
+        r
+    }
+
+    fn adopt_blocks(&mut self, path: &str, who: Cred, size: u64, blocks: &[u64]) -> Result<(), &'static str> {
+        self.txn(|fs| {
+            for &b in blocks {
                 fs.set_bit(b, true)?;
             }
             if fs.lookup(path, who).is_err() {
@@ -815,14 +856,12 @@ impl Ufs {
                 return Err("nome non valido");
             }
             let mut old = n;
-            fs.link_blocks(&mut n, &blocks)?;
+            fs.link_blocks(&mut n, blocks)?;
             fs.free_blocks(&mut old)?;
             n.size = size;
             n.mtime = crate::time::now_local().to_fat();
             fs.put_inode(ino, &n)
-        });
-        self.release();
-        r
+        })
     }
 
     pub fn remove(&mut self, path: &str, who: Cred) -> Result<(), &'static str> {

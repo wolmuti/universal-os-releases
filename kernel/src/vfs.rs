@@ -154,7 +154,7 @@ fn split_mount(path: &str) -> (&str, String) {
 /// Il cestino sta nei dati, cosi' svuotarlo o recuperare un file si fa anche da un altro sistema.
 pub const TRASH: &str = "/dati/Cestino";
 /// Per ogni elemento del cestino, il posto da cui viene: nome, tabulazione, percorso.
-const ORIGINS: &str = "/dati/Cestino/.origini.txt";
+pub const ORIGINS: &str = "/dati/Cestino/.origini.txt";
 
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }

@@ -1,0 +1,33 @@
+what is running right now	ps
+does the pc have enough free memory?	mem
+I'm done, you can power off	shutdown
+please reboot	reboot
+list what's in Scaricati	ls Scaricati|ls /dati/Scaricati
+get rid of draft.odt, but so that I can get it back	trash draft.odt
+I need a new folder named Invoices	mkdir Invoices
+rename cat.png to kitty.png	rename cat.png kitty.png
+what's 20% of 350	calc 20% * 350|calc 350 * 20%|calc 350 * 20 / 100|calc 350 * 0.2|calc 20 * 350 / 100|calc 20 / 100 * 350
+tell me what CPU is in this computer	cpu
+I'd like to install gimp	store install gimp
+how is the network connection?	network
+show the contents of recipe.txt	cat recipe.txt
+make a duplicate of thesis.odt in Scaricati	copy thesis.odt Scaricati|copy thesis.odt /dati/Scaricati
+terminate process 17	kill 17
+grab a screenshot	screenshot
+send ticket.pdf to the printer	print ticket.pdf
+recover an old version of a document	restore
+update the system	update|update install
+I want to remove the USB stick safely	eject*
+where did I put the contract file?	find contract*
+save a copy of all my documents to an external disk	backup
+what is my user name?	whoami
+how many disks are there?	disks
+test if wolmuti.com is reachable	ping wolmuti.com
+open the website wikipedia.org	browse wikipedia.org|browse https://wikipedia.org*
+open the document letter.odt	open letter.odt
+I want to edit notes.txt	edit notes.txt
+which version of Universal OS am I using?	info
+share the Documenti folder with the other computers	share Documenti|share /dati/Documenti
+what is the capital of France?	-
+what will the weather be like tomorrow?	-
+write a love letter	-

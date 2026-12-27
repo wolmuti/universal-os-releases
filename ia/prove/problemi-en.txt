@@ -1,0 +1,25 @@
+the internet is not working	problem-internet
+I can't connect to the wifi	problem-internet
+web pages don't load	problem-internet
+I have no network	problem-internet
+I can't hear the music	problem-sound
+the video has no audio	problem-sound
+there is no sound	problem-sound
+my computer is mute	problem-sound
+the disk is full	problem-space
+it says there is no space left	problem-space
+I can't save, not enough space	problem-space
+the computer is slow	problem-slow
+everything is lagging	problem-slow
+my pc keeps freezing	problem-slow
+the printer doesn't print	problem-printer
+it can't find my printer	problem-printer
+printing does not start	problem-printer
+firefox doesn't open	problem-program
+the game closes by itself	problem-program
+a program keeps crashing	problem-program
+the update fails	problem-update
+I can't update the system	problem-update
+the webcam doesn't work	problem-other
+the keyboard types wrong letters	problem-other
+the mouse doesn't move	problem-other
