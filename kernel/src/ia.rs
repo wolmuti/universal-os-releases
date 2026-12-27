@@ -1,5 +1,7 @@
 //! Wolmuti IA dal lato del sistema: chiede un comando al programma `wolmuti-ia` (cartella ia/), lo
-//! controlla e lo scrive nella riga del Terminale. Non lo esegue mai: l'Invio resta a chi usa il computer.
+//! controlla e lo scrive nella riga del Terminale o nella finestra Wolmuti IA. Non lo esegue mai da
+//! solo: l'Invio, o il pulsante Esegui, resta a chi usa il computer. Qui si prende anche il modello,
+//! dal CD o da Internet, quando sul disco non c'e'.
 
 use crate::console::{ACCENT, DIM, FG, WARN};
 use crate::file::{File, FileKind, O_WRONLY};
@@ -8,7 +10,13 @@ use crate::print::set_color;
 use crate::smp::with_bkl;
 use crate::{kprint, kprintln, say, tf, vfs};
 use alloc::string::{String, ToString};
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::vec;
 use alloc::vec::Vec;
+use crate::ufs::{Ufs, ROOT_CRED};
+use sha2::{Digest, Sha256};
+use spin::Mutex;
 
 const PROGRAM: &str = "/usr/local/bin/wolmuti-ia";
 /// Pagine libere che servono per caricare il modello (1,3 GiB): con meno il sistema va avanti senza AI.
@@ -23,26 +31,54 @@ fn model() -> bool {
     ["/sistema/ia/modello.gguf", "/cd/ia/modello.gguf"].iter().any(|p| vfs::with(|v| v.entry(p)).is_ok())
 }
 
+/// Che cosa ha capito Wolmuti IA.
+pub enum Answer {
+    /// Riga da eseguire e che cosa fa.
+    Command(String, &'static str),
+    /// Un problema che il sistema sa controllare: indice in `diagnosi::NAMES`.
+    Problem(usize),
+    Nothing,
+}
+
+/// Il programma c'e' e il modello pure?
+pub fn here() -> bool {
+    model() && with_bkl(|| crate::fs::lookup(PROGRAM)).is_some()
+}
+
+/// Capisce una richiesta; `live` riceve l'avanzamento.
+pub fn understand(text: &str, cwd: &str, live: &mut dyn FnMut(&str)) -> Result<Answer, String> {
+    let r = run(text, live)?;
+    if r.is_empty() {
+        return Ok(Answer::Nothing);
+    }
+    if let Some(i) = crate::diagnosi::NAMES.iter().position(|n| n.0 == r || n.1 == r) {
+        return Ok(Answer::Problem(i));
+    }
+    let (c, what) = check(&r).ok_or(t("La risposta non è un comando permesso.", "The answer is not an allowed command."))?;
+    Ok(Answer::Command(resolve(&c, cwd), what))
+}
+
 /// Il comando `ia`. Restituisce la riga da scrivere nel Terminale, se c'e'.
 pub fn ask(arg: &str, cwd: &str) -> Option<String> {
-    if !model() || with_bkl(|| crate::fs::lookup(PROGRAM)).is_none() {
-        warn(t("Wolmuti IA non c'è: serve la ISO con il modello.", "Wolmuti IA is missing: it needs the ISO with the model."));
+    if !here() {
+        warn(t("Wolmuti IA non c'è ancora: aprila dal pulsante in basso per scaricarla.", "Wolmuti IA is not here yet: open it from the button at the bottom to download it."));
         return None;
     }
-    let r = match run(arg) {
-        Ok(r) => r,
+    let (c, what) = match understand(arg, cwd, &mut |s| kprint!("{}", s)) {
+        Ok(Answer::Command(c, what)) => (c, what),
+        Ok(Answer::Problem(i)) => {
+            say!("Controllo nella finestra Wolmuti IA.", "Checking in the Wolmuti IA window.");
+            crate::gui::assistant_problem(arg, i);
+            return None;
+        }
+        Ok(Answer::Nothing) => {
+            say!("Non ho un comando per questo. So usare i file, i programmi, la rete e le impostazioni di base.", "I have no command for that. I can use files, programs, the network and basic settings.");
+            return None;
+        }
         Err(e) => {
             warn(&e);
             return None;
         }
-    };
-    if r.is_empty() {
-        say!("Non ho un comando per questo. So usare i file, i programmi, la rete e le impostazioni di base.", "I have no command for that. I can use files, programs, the network and basic settings.");
-        return None;
-    }
-    let Some((c, what)) = check(&r) else {
-        warn(t("La risposta non è un comando permesso.", "The answer is not an allowed command."));
-        return None;
     };
     set_color(ACCENT);
     kprint!("{}", t("Wolmuti IA propone: ", "Wolmuti IA suggests: "));
@@ -51,7 +87,7 @@ pub fn ask(arg: &str, cwd: &str) -> Option<String> {
     set_color(DIM);
     say!("Controlla e premi Invio, oppure correggi o cancella.", "Check it and press Enter, or change or delete it.");
     set_color(FG);
-    Some(resolve(&c, cwd))
+    Some(c)
 }
 
 /// Il modello e' gia' in memoria da una domanda di poco fa?
@@ -66,8 +102,8 @@ fn warn(s: &str) {
 }
 
 /// Avvia il programma e raccoglie la risposta, cioe' quello che segue il byte 1; il resto
-/// (avanzamento ed errori) si vede subito.
-fn run(text: &str) -> Result<String, String> {
+/// (avanzamento ed errori) va subito a `show`.
+fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
     if !loaded() && crate::memory::free_pages() + (crate::fs::cached_pages() as u64) < NEED {
         return Err(t("Memoria libera insufficiente per Wolmuti IA: ne servono 1,3 GB.", "Not enough free memory for Wolmuti IA: it needs 1.3 GB.").to_string());
     }
@@ -100,7 +136,7 @@ fn run(text: &str) -> Result<String, String> {
             Err(_) => live.len(),
         };
         if n > 0 {
-            kprint!("{}", String::from_utf8_lossy(&live[..n]));
+            show(&String::from_utf8_lossy(&live[..n]));
             live.drain(..n);
         }
         if let Some(c) = end {
@@ -108,7 +144,7 @@ fn run(text: &str) -> Result<String, String> {
             return if c == 0 { Ok(String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string()) } else { Err(tf!("Wolmuti IA si è fermata (codice {}).", "Wolmuti IA stopped (code {}).", c >> 8)) };
         }
         if crate::shell::stopped() {
-            kprintln!("^C");
+            show("^C\n");
             crate::process::kill_group(pid);
         }
         crate::shell::pulse();
@@ -163,4 +199,210 @@ fn resolve(c: &str, cwd: &str) -> String {
 
 fn quote(s: String) -> String {
     if s.contains(' ') { alloc::format!("\"{s}\"") } else { s }
+}
+
+// ---------------- il modello sul disco ----------------
+
+/// Nome, misura e impronta dei file, scritti da tools/mkia.py.
+const FILES_IA: &str = include_str!("ia.txt");
+/// Il modello non cambia a ogni versione: resta quello pubblicato con la 1.2.0.
+const WEB: &str = "https://github.com/wolmuti/universal-os-releases/releases/download/v1.2.0";
+const PIECE: usize = 1 << 20;
+/// Quanto deve restare libero dopo averlo copiato.
+const SPARE: u64 = 1 << 30;
+
+enum Source {
+    Cd(crate::iso9660::Entry),
+    Web { stream: Option<crate::http::Stream>, tries: u32, wait: u64 },
+}
+
+struct One {
+    name: &'static str,
+    size: u64,
+    sha: &'static str,
+}
+
+struct Current {
+    f: One,
+    from: Source,
+    hash: Sha256,
+    blocks: Vec<u64>,
+    at: u64,
+}
+
+/// La copia del modello in /sistema/ia, un pezzo per volta.
+pub struct Fetch {
+    /// Il disco appena installato; senza, quello in uso.
+    fs: Option<Ufs>,
+    web: bool,
+    todo: VecDeque<One>,
+    cur: Option<Current>,
+    done: u64,
+    total: u64,
+}
+
+fn files() -> impl Iterator<Item = One> {
+    FILES_IA.lines().filter_map(|l| {
+        let mut p = l.split(' ');
+        Some(One { name: p.next()?, size: p.next()?.parse().ok()?, sha: p.next()? })
+    })
+}
+
+fn on_cd(f: &One) -> Option<crate::iso9660::Entry> {
+    vfs::with(|v| v.cd.as_ref().and_then(|c| c.find(&format!("/ia/{}", f.name)))).filter(|e| e.size as u64 == f.size)
+}
+
+impl Fetch {
+    /// Dal CD, se li' c'e' e il posto basta.
+    pub fn from_cd(fs: Option<Ufs>) -> Option<Fetch> {
+        files().all(|f| on_cd(&f).is_some()).then(|| Self::new(fs, false).ok()).flatten()
+    }
+
+    fn new(fs: Option<Ufs>, web: bool) -> Result<Fetch, String> {
+        let mut f = Fetch { fs, web, todo: files().collect(), cur: None, done: 0, total: 0 };
+        // Quello che c'e' gia' non si riscrive: lo stato invece cambia a ogni versione.
+        let there = f.disk(|u| Ok(u.stat("/ia/modello.gguf", ROOT_CRED).map(|n| n.size).unwrap_or(0)))?;
+        if f.todo.front().is_some_and(|g| g.size == there) {
+            f.todo.pop_front();
+        }
+        f.total = f.todo.iter().map(|o| o.size).sum();
+        let (all, used) = f.disk(|u| u.usage())?;
+        if all - used < f.total + SPARE {
+            return Err(tf!("Sul disco di sistema servono {} MB liberi, ce ne sono {}.", "The system disk needs {} MB free, it has {}.", (f.total + SPARE) >> 20, (all - used) >> 20));
+        }
+        f.disk(|u| {
+            let _ = u.mkdir("/ia", ROOT_CRED, 0o755);
+            Ok(())
+        })?;
+        Ok(f)
+    }
+
+    fn disk<T>(&mut self, f: impl FnOnce(&mut Ufs) -> Result<T, &'static str>) -> Result<T, String> {
+        match &mut self.fs {
+            Some(u) => f(u),
+            None => vfs::with(|v| f(v.system.as_mut().ok_or("sistema non montato")?)),
+        }
+        .map_err(crate::lingua::err)
+    }
+
+    pub fn done(&self) -> u64 {
+        self.done
+    }
+    pub fn total(&self) -> u64 {
+        self.total
+    }
+
+    /// Un pezzo di lavoro; true quando e' tutto a posto.
+    pub fn step(&mut self) -> Result<bool, String> {
+        let r = self.work();
+        if r.is_err() {
+            self.cancel();
+        }
+        r
+    }
+
+    pub fn cancel(&mut self) {
+        self.cur = None;
+        let _ = self.disk(|u| {
+            u.forsake();
+            Ok(())
+        });
+    }
+
+    fn work(&mut self) -> Result<bool, String> {
+        let Some(mut c) = self.cur.take() else {
+            let Some(f) = self.todo.pop_front() else { return Ok(true) };
+            let from = if self.web { Source::Web { stream: None, tries: 0, wait: 0 } } else { Source::Cd(on_cd(&f).ok_or("CD assente")?) };
+            let blocks = self.disk(|u| u.reserve(f.size))?;
+            self.cur = Some(Current { f, from, hash: Sha256::new(), blocks, at: 0 });
+            return Ok(false);
+        };
+        if c.at < c.f.size {
+            let n = (PIECE as u64).min(c.f.size - c.at) as usize;
+            let mut b = vec![0u8; n.next_multiple_of(2048)];
+            match &mut c.from {
+                Source::Cd(e) => vfs::with(|v| v.cd.as_ref().ok_or("CD assente")?.read_part(e, c.at, &mut b)).map_err(crate::lingua::err)?,
+                Source::Web { stream, tries, wait } => {
+                    if crate::interrupts::uptime_ms() < *wait {
+                        self.cur = Some(c);
+                        return Ok(false);
+                    }
+                    let r = match stream {
+                        Some(s) => s.read(&mut b[..n]).and_then(|k| if k == n { Ok(true) } else { Err("il file e' piu' corto del previsto".into()) }),
+                        None => crate::http::Stream::open(&format!("{WEB}/{}", c.f.name), c.at).map(|s| {
+                            *stream = Some(s);
+                            false
+                        }),
+                    };
+                    match r {
+                        Ok(true) => *tries = 0,
+                        Ok(false) => {
+                            self.cur = Some(c);
+                            return Ok(false);
+                        }
+                        // La rete va e viene: si riprende da dove si era arrivati.
+                        Err(e) => {
+                            (*stream, *tries) = (None, *tries + 1);
+                            if *tries > 6 {
+                                return Err(crate::lingua::err(&e));
+                            }
+                            *wait = crate::interrupts::uptime_ms() + 2000 * *tries as u64;
+                            self.cur = Some(c);
+                            return Ok(false);
+                        }
+                    }
+                }
+            }
+            c.hash.update(&b[..n]);
+            self.disk(|u| u.write_reserved(&c.blocks, c.at, &b[..n]))?;
+            c.at += n as u64;
+            self.done += n as u64;
+            self.cur = Some(c);
+            return Ok(false);
+        }
+        let h: String = c.hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if h != c.f.sha {
+            return Err(t("Il file non è quello pubblicato: rifiutato.", "The file is not the published one: refused.").into());
+        }
+        self.disk(|u| u.settle(&format!("/ia/{}", c.f.name), ROOT_CRED, c.f.size, c.blocks))?;
+        Ok(false)
+    }
+}
+
+static FETCH: Mutex<Option<Fetch>> = Mutex::new(None);
+static STOP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Quanti MB da copiare; None se il sistema non e' installato (dal CD il modello si usa da li').
+pub fn missing() -> Option<u64> {
+    (vfs::with(|v| v.installed) && !model()).then(|| files().map(|f| f.size).sum::<u64>() >> 20)
+}
+
+pub fn fetch() -> Result<(), String> {
+    let f = match Fetch::from_cd(None) {
+        Some(f) => f,
+        None => Fetch::new(None, true)?,
+    };
+    STOP.store(false, core::sync::atomic::Ordering::Relaxed);
+    *FETCH.lock() = Some(f);
+    Ok(())
+}
+
+pub fn stop_fetch() {
+    STOP.store(true, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Dal ciclo principale: porta avanti la copia e dice alla finestra a che punto e'.
+pub fn tick() {
+    let Some(mut f) = FETCH.try_lock().and_then(|mut l| l.take()) else { return };
+    if STOP.swap(false, core::sync::atomic::Ordering::Relaxed) {
+        f.cancel();
+        return crate::gui::assistant_fetched(Some(Err(t("Interrotto.", "Stopped.").into())), 0, 0);
+    }
+    match f.step() {
+        Ok(false) => {
+            crate::gui::assistant_fetched(None, f.done >> 20, f.total >> 20);
+            *FETCH.lock() = Some(f);
+        }
+        r => crate::gui::assistant_fetched(Some(r.map(|_| ())), 0, 0),
+    }
 }

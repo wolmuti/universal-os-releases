@@ -16,6 +16,7 @@ mod periferiche;
 mod personalizza;
 mod progresso;
 mod energia;
+mod assistente;
 mod resoconto;
 mod fotocamera;
 mod scanner;
@@ -119,6 +120,8 @@ pub enum Kind {
     Camera,
     /// Prova sul computer, con il resoconto.
     Trial,
+    /// Wolmuti IA: richieste e problemi.
+    Assistant,
     /// Menu della batteria.
     Energy,
     /// Domande del sistema: sta sopra tutte le altre finestre.
@@ -197,6 +200,7 @@ enum Action {
     Scan(scanner::Sa),
     Camera(fotocamera::Fo),
     Report(resoconto::Re),
+    Assistant(assistente::As),
     Energy(energia::En),
     Cal(agenda::Ca),
     Note(blocco::No),
@@ -425,6 +429,9 @@ struct Jobs {
     copies: bool,
     report: bool,
     trial: bool,
+    assistant: bool,
+    /// Prendere il modello di Wolmuti IA.
+    fetch: bool,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
     resize: Option<(usize, usize)>,
@@ -493,6 +500,9 @@ pub struct Gui {
     scan: scanner::State,
     camera: fotocamera::State,
     trial: resoconto::State,
+    assistant: assistente::State,
+    /// Il puntatore e' sul pulsante Wolmuti IA.
+    ia_hover: bool,
     agenda: agenda::State,
     note: blocco::State,
     browser: BrowserState,
@@ -598,6 +608,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Scan, (wi - scanner::SIZE.0) / 2 - bar_x, TOPBAR + 44, scanner::SIZE.0, scanner::SIZE.1, false),
         mk(Kind::Camera, (wi - fotocamera::SIZE.0) / 2 - bar_x, TOPBAR + 34, fotocamera::SIZE.0, avail_h.min(fotocamera::SIZE.1), false),
         mk(Kind::Trial, (wi - resoconto::SIZE.0) / 2 - bar_x, TOPBAR + 34, resoconto::SIZE.0, avail_h.min(resoconto::SIZE.1), false),
+        mk(Kind::Assistant, (wi - assistente::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 24, assistente::SIZE.0.min(wi - 20), avail_h.min(assistente::SIZE.1), false),
     ];
     let mut g = Gui {
         fb: Fb {
@@ -658,6 +669,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         scan: scanner::State::new(),
         camera: fotocamera::State::new(),
         trial: Default::default(),
+        assistant: assistente::State::new(),
+        ia_hover: false,
         agenda: agenda::State::load(),
         note: blocco::State::new(),
         browser: BrowserState {
@@ -1217,6 +1230,16 @@ impl Gui {
         (x..x + ORB).contains(&self.mx) && (y..y + ORB).contains(&self.my)
     }
 
+    /// Il pulsante Wolmuti IA, accanto a Orbita: (x, y, larghezza, altezza).
+    fn ia(&self) -> (i32, i32, i32, i32) {
+        let (x, y) = self.orb();
+        (x + ORB + 10, y + 7, 46 + width(Font::Bold, "Wolmuti IA"), 38)
+    }
+    fn on_ia(&self) -> bool {
+        let (x, y, w, h) = self.ia();
+        self.login.is_none() && (x..x + w).contains(&self.mx) && (y..y + h).contains(&self.my)
+    }
+
     /// Le finestre da elencare in Orbita, dalla piu' recente.
     fn open_windows(&self) -> Vec<usize> {
         self.order
@@ -1259,6 +1282,7 @@ impl Gui {
             Kind::Scan => self.scan_opened(),
             Kind::Camera => self.camera.opened(),
             Kind::Trial => self.jobs.trial = true,
+            Kind::Assistant => self.jobs.assistant = true,
             _ => {}
         }
         if k == Kind::Calendar && !self.windows[i].visible {
@@ -2120,6 +2144,7 @@ impl Gui {
             Action::Scan(a) => self.scan_act(a),
             Action::Camera(a) => self.camera_act(a),
             Action::Report(a) => self.report_act(a),
+            Action::Assistant(a) => self.assistant_act(a),
             Action::Energy(a) => self.energy_act(a),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
@@ -2469,8 +2494,9 @@ impl Gui {
             return;
         }
         let hover = self.on_orb();
-        if hover != self.hover {
-            self.hover = hover;
+        let ia_hover = self.on_ia();
+        if (hover, ia_hover) != (self.hover, self.ia_hover) {
+            (self.hover, self.ia_hover) = (hover, ia_hover);
             DIRTY.store(true, Ordering::Release);
         }
 
@@ -2526,7 +2552,7 @@ impl Gui {
             self.drag = None;
         }
 
-        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover);
+        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover || self.ia_hover);
         let over = if bars && self.window_at(self.mx, self.my).map(|i| self.windows[i].flags & F_OVERRIDE == 0).unwrap_or(true) { None } else { self.window_at(self.mx, self.my) };
         let inside = over.filter(|&i| {
             let win = &self.windows[i];
@@ -2594,6 +2620,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Devices)) {
                 self.devices_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Assistant)) {
+                self.assistant_scroll(ev.wheel * 54);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Feedback)) {
                 self.feedback_scroll(-ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
@@ -2639,6 +2668,8 @@ impl Gui {
             }
             if self.hover {
                 self.toggle_orbita();
+            } else if self.ia_hover {
+                self.assistant_toggle();
             }
             return;
         }
@@ -2763,6 +2794,7 @@ impl Gui {
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Camera => fotocamera::draw(&mut self.windows[i].content, &mut hits, &self.camera),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
+                Kind::Assistant => assistente::draw(&mut self.windows[i].content, &mut hits, &mut self.assistant),
                 Kind::Trial => resoconto::draw(&mut self.windows[i].content, &mut hits, &self.trial),
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
@@ -2933,6 +2965,20 @@ impl Gui {
         ]
     }
 
+    fn draw_ia(&mut self, r: (i32, i32, i32, i32)) {
+        let (x, y, w, h) = self.ia();
+        if x - 8 >= r.2 || y - 8 >= r.3 || x + w + 8 <= r.0 || y + h + 11 <= r.1 {
+            return;
+        }
+        let open = self.windows[self.index_of(Kind::Assistant)].visible;
+        let edge = if open { 2 } else { 1 };
+        self.back.shadow(x, y + 3, w, h, 8, if settings::light() { 60 } else { 110 });
+        self.back.round_rect(x, y, w, h, 12, settings::accent());
+        self.back.round_rect(x + edge, y + edge, w - 2 * edge, h - 2 * edge, 12 - edge, if self.ia_hover { C_TITLE_ON() } else { C_TOP() });
+        self.back.icon(gfx::Icon::Spark, x + 9, y + 7, settings::accent());
+        self.back.write(Font::Bold, x + 36, y + 11, "Wolmuti IA", C_TEXT());
+    }
+
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
         let w = self.fb.w as i32;
         let acc = settings::accent();
@@ -2996,6 +3042,7 @@ impl Gui {
             let iw = text_width(&info);
             self.back.text((w / 2 - iw / 2).min(e - iw).max(x), 6, &info, col);
         }
+        self.draw_ia(r);
         let (x, y) = self.orb();
         if x - 8 >= r.2 || y - 8 >= r.3 || x + ORB + 8 <= r.0 || y + ORB + 8 <= r.1 {
             return;
@@ -3131,6 +3178,8 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 taken = g.desk_key(key) || g.top().is_some();
             } else if g.top() == Some(g.index_of(Kind::Feedback)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 g.feedback_key(key);
+            } else if g.top() == Some(g.index_of(Kind::Assistant)) && !g.windows[g.index_of(Kind::Orbita)].visible {
+                g.assistant_key(key);
             } else if g.top() == Some(g.index_of(Kind::Shop)) && !g.windows[g.index_of(Kind::Orbita)].visible {
                 taken = g.shop_key(key);
             } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
@@ -3300,6 +3349,11 @@ pub fn poll() {
             g.damage((x - 8, y - 8, x + ORB + 8, y + ORB + 8));
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
+        }
+        if g.assistant.waiting() && now > g.assistant.seen + 90 {
+            g.assistant.seen = now;
+            g.stale(Kind::Assistant);
+            g.damage_window(Kind::Assistant);
         }
         if g.scan_busy() && now > g.inst_seen + 90 {
             g.inst_seen = now;
@@ -3476,6 +3530,16 @@ fn run_jobs() {
         let mut r = crate::servizi::report();
         done(&mut |g| g.feedback_report(core::mem::take(&mut r)));
     }
+    if jobs.assistant {
+        let (here, missing) = (crate::ia::here(), crate::ia::missing());
+        done(&mut |g| g.assistant_state(here, missing));
+    }
+    if jobs.fetch {
+        if let Err(e) = crate::ia::fetch() {
+            let mut e = Some(Err(e));
+            done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
+        }
+    }
     if jobs.trial {
         let mut l = resoconto::look();
         done(&mut |g| g.trial_look(core::mem::take(&mut l)));
@@ -3548,6 +3612,35 @@ pub fn copies_changed() {
 pub fn feedback_result(r: Result<(), String>) {
     change(|g| g.feedback_done(r));
 }
+/// Periferiche: quante senza driver.
+pub fn devices() -> (String, usize) {
+    periferiche::inventory()
+}
+
+// Wolmuti IA: il lavoro si fa in ia.rs, diagnosi.rs e servizi.rs, qui arriva alla finestra.
+pub fn assistant_step(s: &str) {
+    change(|g| g.assistant_step(s));
+}
+pub fn assistant_answer(r: Result<crate::ia::Answer, String>) {
+    change(|g| g.assistant_answer(r));
+}
+pub fn assistant_found(f: crate::diagnosi::Found, tech: String) {
+    change(|g| g.assistant_found(f, tech));
+}
+pub fn assistant_fixed(r: Result<String, String>, f: crate::diagnosi::Found) {
+    change(|g| g.assistant_fixed(r, f));
+}
+pub fn assistant_ran(out: String) {
+    change(|g| g.assistant_ran(&out));
+}
+pub fn assistant_fetched(end: Option<Result<(), String>>, done: u64, total: u64) {
+    change(|g| g.assistant_fetched(end, done, total));
+}
+/// Dal Terminale: `ia` ha riconosciuto un problema.
+pub fn assistant_problem(words: &str, kind: usize) {
+    change(|g| g.assistant_problem(words, kind));
+}
+
 /// Apre un programma appena il desktop e' libero.
 pub fn run_later(cmd: Vec<String>) {
     change(|g| g.todo.push(cmd));
@@ -3630,6 +3723,7 @@ pub fn session_closed() {
         g.dialog = None;
         g.feed = dialogo::FeedState::new();
         g.calc = calcola::State::new();
+        g.assistant = assistente::State::new();
         g.agenda = agenda::State::new();
         g.note = blocco::State::new();
         g.panel.programs = None;

@@ -446,6 +446,15 @@ pub fn set_dns(list: &[Ipv4Addr]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Lascia l'indirizzo e ne chiede un altro al router; quello scritto a mano resta.
+pub fn renew() {
+    let mut g = NET.lock();
+    let Some(n) = g.as_mut().filter(|n| !n.fixed) else { return };
+    (n.ip, n.dns_chosen, n.dhcp_since) = (None, false, interrupts::uptime_ms());
+    let h = n.dhcp;
+    n.sockets.get_mut::<dhcpv4::Socket>(h).reset();
+}
+
 /// Aspetta l'indirizzo dal DHCP.
 pub fn ensure_up() -> Result<(), &'static str> {
     if !available() {

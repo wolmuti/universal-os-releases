@@ -20,6 +20,7 @@ mod cavo;
 mod cerca;
 mod comandi;
 mod console;
+mod diagnosi;
 mod conta;
 mod compat;
 mod copia;

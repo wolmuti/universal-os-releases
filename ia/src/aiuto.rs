@@ -18,6 +18,18 @@ include!(concat!(env!("OUT_DIR"), "/comandi.rs"));
 const MAI: &[&str] = &["rm", "linux", "admin", "permessi", "cambiaslot", "versioni", "installa", "esegui", "programmi", "pacchetti", "manuale", "aiuto", "impronta", "risolvi", "ia", "spiega"];
 /// Comandi che si propongono sempre da soli: aprono un elenco o chiedono loro come andare avanti.
 const SOLI: &[&str] = &["rete", "ripristina", "backup", "aggiorna", "appunti"];
+/// Problemi che il sistema sa controllare (kernel/src/diagnosi.rs, stesso ordine): il modello riconosce
+/// solo di quale si parla, controlli e soluzioni sono scritti da noi.
+const PROBLEMI: [([&str; 2], [&str; 2]); 8] = [
+    (["problema-internet", "problem-internet"], ["Internet, la rete o il Wi-Fi non funzionano", "Internet, the network or the Wi-Fi does not work"]),
+    (["problema-audio", "problem-sound"], ["non si sente niente, manca il suono", "no sound, nothing can be heard"]),
+    (["problema-spazio", "problem-space"], ["il disco è pieno, non c'è più posto per salvare", "the disk is full, no room left to save"]),
+    (["problema-lento", "problem-slow"], ["il computer è lento o si blocca", "the computer is slow or freezes"]),
+    (["problema-stampante", "problem-printer"], ["la stampante non stampa", "the printer does not print"]),
+    (["problema-programma", "problem-program"], ["un programma non si apre o si chiude da solo", "a program does not open or closes by itself"]),
+    (["problema-aggiornamento", "problem-update"], ["l'aggiornamento non riesce", "the update fails"]),
+    (["problema-altro", "problem-other"], ["qualcos'altro del computer non funziona", "something else in the computer does not work"]),
+];
 const NIENTE: [&str; 2] = ["nessuno", "none"];
 /// Quanti pezzi di parola al massimo in un comando e in una spiegazione.
 const LUNGO: usize = 48;
@@ -43,6 +55,17 @@ const ESEMPI: [&[(&str, &str)]; 2] = [
         ("dai a uno.txt il nome due.txt", "rinomina uno.txt due.txt"),
         ("il sito example.com funziona?", "ping example.com"),
         ("dov'è la foto del gatto?", "cerca gatto"),
+        ("le casse sono mute", "problema-audio"),
+        ("non riesco ad andare sui siti", "problema-internet"),
+        ("ogni finestra si apre dopo un minuto", "problema-lento"),
+        ("gimp non parte", "problema-programma"),
+        ("lo schermo sfarfalla", "problema-altro"),
+        ("niente rete stamattina", "problema-internet"),
+        ("la carta non esce dalla stampante", "problema-stampante"),
+        ("l'aggiornamento si ferma a metà", "problema-aggiornamento"),
+        ("il microfono è rotto", "problema-altro"),
+        ("non c'è posto per un altro file", "problema-spazio"),
+        ("che bella giornata", "nessuno"),
     ],
     &[
         ("how long has the pc been on?", "uptime"),
@@ -58,13 +81,24 @@ const ESEMPI: [&[(&str, &str)]; 2] = [
         ("give one.txt the name two.txt", "rename one.txt two.txt"),
         ("is the site example.com working?", "ping example.com"),
         ("where is the picture of the cat?", "find cat"),
+        ("the speakers are silent", "problem-sound"),
+        ("I can't open any website", "problem-internet"),
+        ("every window takes a minute to open", "problem-slow"),
+        ("gimp won't start", "problem-program"),
+        ("the screen flickers", "problem-other"),
+        ("no network this morning", "problem-internet"),
+        ("no paper comes out of the printer", "problem-printer"),
+        ("the update stops halfway", "problem-update"),
+        ("the microphone is broken", "problem-other"),
+        ("there is no room for another file", "problem-space"),
+        ("what a lovely day", "none"),
     ],
 ];
 
 fn regole(l: usize) -> String {
     let mut s = String::from([
-        "Sei Wolmuti IA, l'assistente di Universal OS. Trasforma la richiesta dell'utente in un comando di questo elenco. Scrivi i nomi dei file come li scrive l'utente. Rispondi solo con il comando.\n\n",
-        "You are Wolmuti IA, the assistant of Universal OS. Turn the user's request into one command from this list. Write file names as the user writes them. Reply with the command only.\n\n",
+        "Sei Wolmuti IA, l'assistente di Universal OS. Trasforma la richiesta dell'utente in un comando di questo elenco. Se l'utente racconta un guasto, scegli il problema adatto. Scrivi i nomi dei file come li scrive l'utente. Rispondi solo con il comando.\n\n",
+        "You are Wolmuti IA, the assistant of Universal OS. Turn the user's request into one command from this list. If the user describes something broken, choose the matching problem. Write file names as the user writes them. Reply with the command only.\n\n",
     ][l]);
     for c in elenco() {
         s += c.nome[l];
@@ -76,6 +110,9 @@ fn regole(l: usize) -> String {
         s += " = ";
         s += c.cosa[l].split(';').next().unwrap();
         s += "\n";
+    }
+    for (nome, cosa) in &PROBLEMI {
+        s += &format!("{} = {}\n", nome[l], cosa[l]);
     }
     s += ["nessuno = la richiesta non riguarda il computer", "none = the request is not about the computer"][l];
     s
@@ -145,7 +182,7 @@ pub fn comando(m: &Modello, base: &Memoria, l: usize, richiesta: &str) -> Result
     let mut d = Discorso { m, v: Vec::new() };
     d.dice("user", &conto(richiesta))?;
     d.tocca_a_lui()?;
-    let nomi: Vec<(&str, bool)> = elenco().map(|c| (c.nome[l], !c.uso[l].is_empty() && !SOLI.contains(&c.nome[0]))).chain([(NIENTE[l], false)]).collect();
+    let nomi: Vec<(&str, bool)> = elenco().map(|c| (c.nome[l], !c.uso[l].is_empty() && !SOLI.contains(&c.nome[0]))).chain(PROBLEMI.iter().map(|p| (p.0[l], false))).chain([(NIENTE[l], false)]).collect();
     let fine = m.parole.segno("<|im_end|>")? as usize;
     let mut mem = base.clone();
     let mut s = m.leggi(&mut mem, &d.v);

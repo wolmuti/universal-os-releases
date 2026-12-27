@@ -39,7 +39,7 @@ iso: limine/limine kernel
 	cp limine/limine-bios.sys limine/limine-bios-cd.bin limine/limine-uefi-cd.bin iso_root/boot/limine/
 	cp limine/BOOTX64.EFI limine/BOOTIA32.EFI iso_root/EFI/BOOT/
 	if [ -f $(APP) ]; then ln -f $(APP) iso_root/applicazioni.img 2>/dev/null || cp $(APP) iso_root/applicazioni.img; fi
-	if [ -n "$(IA)" ]; then mkdir -p iso_root/ia; for f in modello.gguf modello.stato LICENZA.txt; do cp -L $(IA)/$$f iso_root/ia/$$f || exit 1; done; fi
+	if [ -n "$(IA)" ]; then python3 tools/mkia.py --controlla $(IA) && mkdir -p iso_root/ia; for f in modello.gguf modello.stato LICENZA.txt; do cp -L $(IA)/$$f iso_root/ia/$$f || exit 1; done || exit 1; fi
 	xorriso -as mkisofs -R -r -J -iso-level 3 -b boot/limine/limine-bios-cd.bin \
 		-no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus \
 		-apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \
