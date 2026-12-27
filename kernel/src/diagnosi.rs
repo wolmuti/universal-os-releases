@@ -164,7 +164,7 @@ fn sound(f: &mut Found) {
 }
 
 fn trash() -> usize {
-    vfs::with(|v| v.list(vfs::TRASH)).map(|l| l.len()).unwrap_or(0)
+    vfs::with(|v| v.list(vfs::TRASH)).map(|l| l.iter().filter(|e| !vfs::ORIGINS.ends_with(e.name.as_str())).count()).unwrap_or(0)
 }
 
 /// (libero, totale) della partizione dei documenti e di quella del sistema.
@@ -176,7 +176,7 @@ fn room() -> [(u64, u64); 2] {
     })
 }
 fn tight((free, all): (u64, u64)) -> bool {
-    free < (all / 20).min(2 << 30)
+    free < (all / 8).min(5 << 30)
 }
 
 fn space(f: &mut Found) {
@@ -188,14 +188,14 @@ fn space(f: &mut Found) {
     let n = trash();
     if !vfs::with(|v| v.installed) {
         f.say = t("Sei in prova dalla ISO: i documenti stanno in memoria e il posto è poco. Installando il sistema usi tutto il disco.", "You are trying the system from the ISO: documents are kept in memory and room is small. Installing the system uses the whole disk.").into();
-    } else if n > 0 {
+    } else if n > 0 && tight(d) {
         f.say = tf!("Nel Cestino ci sono {} elementi che occupano posto. Svuotandolo spariscono per sempre: guardaci prima, se non sei sicuro.", "The Trash holds {} items that take up room. Emptying it deletes them forever: look inside first if you are not sure.", n);
         f.fix(Fix::EmptyTrash, t("Svuota il Cestino per sempre", "Empty the Trash forever"), t("svuotato il Cestino", "emptied the Trash"));
     } else if tight(s) {
         f.say = t("Il posto dei programmi è quasi finito: togli dallo Store quelli che non usi.", "Room for programs is almost gone: remove the ones you do not use from the Store.").into();
         f.fix(Fix::Open(Kind::Shop), t("Apri lo Store", "Open the Store"), "");
     } else if tight(d) {
-        f.say = t("Il Cestino è già vuoto. Sposta i file grandi su un altro disco: di solito stanno in Scaricati e Video.", "The Trash is already empty. Move large files to another disk: they are usually in Downloads and Videos.").into();
+        f.say = t("Il Cestino è vuoto. Sposta i file grandi su un altro disco: di solito stanno in Scaricati e Video.", "The Trash is empty. Move large files to another disk: they are usually in Downloads and Videos.").into();
         f.fix(Fix::Open(Kind::Files), t("Apri Esplora", "Open Files"), "");
     } else {
         f.say = t("C'è posto. Se il messaggio torna, guarda se stavi salvando su una chiavetta: potrebbe essere piena lei.", "There is room. If the message comes back, check whether you were saving to a USB stick: that may be the full one.").into();
@@ -242,7 +242,7 @@ fn slow(f: &mut Found) {
         }
     };
     if let Some(p) = pick {
-        f.say = tf!("È {}. Se lo chiudo, quello che non hai salvato lì dentro va perso: se risponde ancora, salva prima.", "It is {}. If I close it, anything not saved in it is lost: if it still responds, save first.", p.1);
+        f.say = tf!("Il programma è \"{}\". Se lo chiudo, quello che non hai salvato lì dentro va perso: se risponde ancora, salva prima.", "The program is \"{}\". If I close it, anything not saved in it is lost: if it still responds, save first.", p.1);
         f.fix(Fix::Close(p.0, p.1.clone()), tf!("Chiudi {}", "Close {}", p.1), t("chiuso il programma che pesava di più", "closed the heaviest program"));
     } else if tight(d) || tight(s) {
         f.say = t("Libera un po' di posto: scrivimi \"il disco è pieno\" e ti aiuto.", "Free some room: write \"the disk is full\" and I will help.").into();

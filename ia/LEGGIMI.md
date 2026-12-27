@@ -1,6 +1,8 @@
 # Wolmuti IA
 
-Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio. In inglese: `ai`.
+Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio. In inglese: `ai`. Dal desktop: il pulsante Wolmuti IA accanto a Orbita (`kernel/src/gui/assistente.rs`), dove il comando parte solo con Esegui.
+
+**Problemi**: dalla frase il modello riconosce solo di quale problema si parla, tra gli otto di `PROBLEMI` in `src/aiuto.rs` (stesso ordine di `NAMES` in `kernel/src/diagnosi.rs`). Controlli, rimedi e testi stanno in `diagnosi.rs`: ogni rimedio parte con un pulsante, poi si ricontrolla e si chiede se è risolto. Alla fine si apre il feedback già scritto (problema, controlli, soluzione, esito), da rileggere prima di Invia. I problemi si possono anche scegliere a mano: per quello il modello non serve.
 
 Il programma sa anche spiegare un messaggio (`wolmuti-ia spiega it <messaggio>`), ma nelle prove ha dato consigli sbagliati o rischiosi, come eliminare il documento che non si riesce a salvare: per questo il Terminale non lo offre.
 
@@ -14,8 +16,11 @@ rustup target add x86_64-unknown-linux-musl
 cargo build --release --target x86_64-unknown-linux-musl
 mkdir /tmp/ia   # con dentro modello.gguf e LICENZA.txt (testo della Apache 2.0)
 WOLMUTI_IA=/tmp/ia target/x86_64-unknown-linux-musl/release/wolmuti-ia prepara /tmp/ia/modello.stato
+python3 ../tools/mkia.py /tmp/ia   # misure e impronte nel kernel (kernel/src/ia.txt)
 make -C .. iso IA=/tmp/ia
 ```
+
+**Sul disco**: installazione e aggiornamento dalla ISO copiano i due file in `/sistema/ia` (se dopo resta almeno 1 GB). Chi aggiorna via Internet li scarica dalla finestra Wolmuti IA: `modello.gguf` e `modello.stato` vanno quindi pubblicati nella release indicata da `WEB` in `kernel/src/ia.rs`, identici a quelli usati per `mkia.py`. Per le prove vale `/sistema/config/indirizzo-aggiornamenti.txt`.
 
 `modello.stato` conserva i testi fissi già letti: va rifatto quando cambiano i comandi o `aiuto.rs`, altrimenti la prima domanda è più lenta.
 
@@ -25,5 +30,7 @@ Misure del 27 dicembre 2026, comando e file giusti sulle 66 richieste `finale-*`
 
 | Modello a 8 bit | File | Giuste | Secondi per richiesta |
 | --- | --- | --- | --- |
-| Qwen3.5 0,8 miliardi | 0,8 GB | 51 (25 it, 26 en) | 0,6-0,7 con 3 core |
+| Qwen3.5 0,8 miliardi | 0,8 GB | 53 (28 it, 25 en) | 0,6-0,7 con 3 core |
 | Qwen3.5 2 miliardi | 2,0 GB | 59 (29 it, 30 en) | 1,4-1,6 con 2 core |
+
+Problemi riconosciuti al primo colpo dal modello piccolo: 32 su 34 sulle frasi `problemi-finale-*`, mai usate per i testi; 45 su 52 su quelle `problemi-*`, usate per metterli a punto.

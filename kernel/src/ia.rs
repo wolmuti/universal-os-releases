@@ -115,6 +115,7 @@ fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
     let pid = crate::launch::start(&[PROGRAM, "comando", if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
     let mut answer: Option<Vec<u8>> = None;
     let mut live: Vec<u8> = Vec::new();
+    let mut halted = false;
     loop {
         let end = crate::launch::exit_code(pid);
         let new: Vec<u8> = with_bkl(|| {
@@ -141,11 +142,15 @@ fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
         }
         if let Some(c) = end {
             with_bkl(|| *p.readers.g() -= 1);
+            if halted {
+                return Err(t("Interrotto.", "Stopped.").into());
+            }
             return if c == 0 { Ok(String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string()) } else { Err(tf!("Wolmuti IA si è fermata (codice {}).", "Wolmuti IA stopped (code {}).", c >> 8)) };
         }
         if crate::shell::stopped() {
             show("^C\n");
             crate::process::kill_group(pid);
+            halted = true;
         }
         crate::shell::pulse();
     }
@@ -329,7 +334,7 @@ impl Fetch {
                     }
                     let r = match stream {
                         Some(s) => s.read(&mut b[..n]).and_then(|k| if k == n { Ok(true) } else { Err("il file e' piu' corto del previsto".into()) }),
-                        None => crate::http::Stream::open(&format!("{WEB}/{}", c.f.name), c.at).map(|s| {
+                        None => crate::http::Stream::open(&format!("{}/{}", crate::aggiorna::address().as_deref().unwrap_or(WEB), c.f.name), c.at).map(|s| {
                             *stream = Some(s);
                             false
                         }),

@@ -217,6 +217,9 @@ fn run(j: Job) {
             let r = crate::ia::understand(&text, "/dati", &mut |s| {
                 if let Some(l) = s.split(['\r', '\n']).map(|l| l.trim()).rfind(|l| !l.is_empty()) {
                     gui::assistant_step(l);
+                } else if s.contains('\r') {
+                    // Riga cancellata: il modello e' in memoria.
+                    gui::assistant_step(t("Leggo la richiesta…", "Reading the request…"));
                 }
             });
             match r {
