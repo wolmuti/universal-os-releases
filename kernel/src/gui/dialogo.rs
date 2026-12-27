@@ -28,6 +28,7 @@ pub enum What {
     CopyPassword,
     /// Rete senza fili, con il nome in esadecimale.
     Wifi(String),
+    BlueNumber,
     /// Un disco da cancellare o partizionare.
     Disk(usize, crate::dischi::Op),
     /// Cartella da condividere.
@@ -340,6 +341,12 @@ impl Gui {
                         return Err(t("La password di una rete ha da 8 a 63 caratteri.", "A network password has 8 to 63 characters.").into());
                     }
                     crate::schede::join(raw, p);
+                }
+                What::BlueNumber => {
+                    if d.value(0).trim().parse::<u32>().is_err() {
+                        return Err(t("Scrivi solo le cifre.", "Type digits only.").into());
+                    }
+                    crate::dente::legame::answer(true, d.value(0));
                 }
                 What::CopyPassword => {
                     twice(&d, 0)?;

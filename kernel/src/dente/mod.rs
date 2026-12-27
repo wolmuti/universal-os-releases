@@ -344,11 +344,27 @@ impl Stack {
 
     pub fn pair(&mut self, a: Addr) {
         self.rest();
+        let now = self.now;
         let Some(d) = self.dev(a) else { return };
         (d.busy, d.error) = (true, "");
+        // Entro quando deve finire.
+        d.call = Some(now + 70_000);
         self.question = None;
         self.cmd(0x19, &[&a.bytes()[..], &[1]].concat());
         self.change();
+    }
+    /// Lascia perdere un abbinamento o un collegamento in corso.
+    pub fn stop(&mut self, a: Addr, why: &'static str) {
+        self.question = None;
+        if self.dev(a).is_some_and(|d| !d.paired) {
+            self.cmd(0x1A, &a.bytes());
+        }
+        self.lost(a);
+        self.cmd(0x14, &a.bytes());
+        if let Some(d) = self.dev(a) {
+            d.call = None;
+        }
+        self.fail(a, why);
     }
     /// La risposta alla domanda: `yes`, e il numero quando serve.
     pub fn answer(&mut self, yes: bool, number: &str) {
@@ -934,6 +950,9 @@ impl Stack {
         let Some(a) = a else { return };
         // 0x13: gia' abbinato.
         if st != 0 && st != 0x13 {
+            if self.dev(a).is_some_and(|d| !d.busy) {
+                return;
+            }
             let why = match st {
                 5 | 0x0E => "abbinamento rifiutato",
                 4 | 8 => "il dispositivo non risponde: controlla che sia in modalita' abbinamento",
@@ -943,7 +962,7 @@ impl Stack {
             return self.fail(a, why);
         }
         if let Some(d) = self.dev(a) {
-            d.paired = true;
+            (d.paired, d.call) = (true, None);
         }
         self.cmd(0x33, &[&a.bytes()[..], &[if a.1 == 0 { 1 } else { 2 }]].concat());
         self.events.push(Event::Save);
@@ -957,6 +976,9 @@ impl Stack {
         if self.pending.is_some_and(|p| now > p.1 + 15_000) {
             self.pending = None;
             self.next();
+        }
+        if let Some(a) = self.devices.iter().find(|d| !d.paired && d.busy && d.call.is_some_and(|t| now >= t)).map(|d| d.addr) {
+            self.stop(a, "il dispositivo non risponde: controlla che sia in modalita' abbinamento");
         }
         if self.on {
             let due: Vec<Addr> = self.devices.iter().filter(|d| d.paired && d.call.is_some_and(|t| now >= t)).map(|d| d.addr).collect();

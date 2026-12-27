@@ -1344,6 +1344,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Input(k)) => Some(FileKind::Input(crate::android::open(*k))),
             Kind::Dev(Dev::Scheda) => crate::schede::open().map(|_| Some(FileKind::Scheda))?,
             Kind::Dev(Dev::Rete) => crate::schede::open().map(|_| Some(FileKind::Rete))?,
+            Kind::Dev(Dev::Radio) => crate::schede::open().map(|_| Some(FileKind::Radio))?,
             Kind::Dev(Dev::Energia) => crate::energia::open().map(|_| Some(FileKind::Energia))?,
             Kind::Dev(Dev::Binder(c)) => Some(FileKind::Binder(crate::binder::open(*c))),
             // Un programma qualsiasi non deve poter imitare le domande del sistema.

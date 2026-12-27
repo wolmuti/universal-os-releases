@@ -35,6 +35,8 @@ enum Card {
     Hda { base: u64, sd: u64 },
     Ac97 { bm: u16 },
     Es { io: u16 },
+    /// Cuffie Bluetooth: il tempo lo da' `dente`.
+    Air,
 }
 
 static DEV: Bkl<Option<Dev>> = Bkl::new(None);
@@ -463,6 +465,7 @@ impl Dev {
                 outl(io + 0x0C, 0xC);
                 (inl(io + 0x3C) >> 16) as usize * 4
             }
+            Card::Air => AIR.load(Ordering::Relaxed),
         }) % RING
             & !3
     }
@@ -483,6 +486,7 @@ impl Dev {
                 }
                 outl(io, if on { c | 1 << 5 } else { c });
             }
+            Card::Air => {}
         }
         self.running = on;
     }
@@ -558,6 +562,73 @@ impl Dev {
         }
         Ok(k)
     }
+}
+
+/// Dove sono arrivate le cuffie nel cerchio.
+static AIR: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// La scheda vera mentre suonano le cuffie, e il cerchio delle cuffie.
+static SPARE: Bkl<Option<Dev>> = Bkl::new(None);
+static AIR_BUF: Bkl<Option<u64>> = Bkl::new(None);
+
+/// Il suono va alle cuffie con questo nome, o torna alla scheda.
+pub fn air(name: Option<&str>) {
+    static NOW: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    if NOW.load(Ordering::Relaxed) == name.is_some() {
+        return;
+    }
+    crate::smp::with_bkl(|| {
+        match name {
+            Some(n) => {
+                let b = AIR_BUF.g();
+                if b.is_none() {
+                    *b = low(4);
+                }
+                let Some(b) = *b else { return };
+                if let Some(d) = DEV.g().as_mut().filter(|d| d.running) {
+                    d.run(false);
+                }
+                *SPARE.g() = DEV.g().take();
+                AIR.store(0, Ordering::Relaxed);
+                *DEV.g() = Some(Dev { card: Card::Air, buf: phys_to_virt(b), played: 0, written: 0, voices: [(0, 0); 16], pos: 0, running: false, name: String::from(n) });
+            }
+            None => {
+                *DEV.g() = SPARE.g().take().map(|mut d| {
+                    // Cio' che era rimasto a meta' non si riprende.
+                    unsafe { core::ptr::write_bytes(d.buf, 0, RING) };
+                    (d.played, d.written, d.voices) = (0, 0, [(0, 0); 16]);
+                    d.pos = d.hw();
+                    d
+                });
+            }
+        }
+        NOW.store(name.is_some(), Ordering::Relaxed);
+        WQ.wake_all();
+    });
+}
+pub fn air_running() -> bool {
+    crate::smp::with_bkl(|| DEV.g().as_ref().is_some_and(|d| matches!(d.card, Card::Air) && d.running))
+}
+/// I prossimi campioni per le cuffie, al massimo `n` coppie: solo quelli gia' scritti.
+pub fn air_take(n: usize) -> Vec<i16> {
+    crate::smp::with_bkl(|| {
+        let Some(d) = DEV.g().as_mut().filter(|d| matches!(d.card, Card::Air)) else { return Vec::new() };
+        d.update();
+        let mut left = (d.written - d.played).min(n as u64 * 4) as usize & !3;
+        let mut out = Vec::with_capacity(left / 2);
+        let mut at = AIR.load(Ordering::Relaxed);
+        while left > 0 {
+            let k = left.min(RING - at);
+            out.extend_from_slice(unsafe { core::slice::from_raw_parts(d.buf.add(at) as *const i16, k / 2) });
+            at = (at + k) % RING;
+            left -= k;
+        }
+        AIR.store(at, Ordering::Relaxed);
+        d.update();
+        if d.room() >= 2048 {
+            WQ.wake_all();
+        }
+        out
+    })
 }
 
 /// Suono di prova: campioni che mancano. Si chiede da dove il blocco del nucleo non si puo' prendere.
