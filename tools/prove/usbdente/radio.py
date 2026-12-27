@@ -33,10 +33,10 @@ class Radio:
             while True:
                 if b[:1] == b'\4' and len(b) >= 3 and len(b) >= 3 + b[2]:
                     n = 3 + b[2]
-                    self.eventi += b[1:n]
+                    with self.lock: self.eventi += b[1:n]
                 elif b[:1] == b'\2' and len(b) >= 5 and len(b) >= 5 + struct.unpack('<H', b[3:5])[0]:
                     n = 5 + struct.unpack('<H', b[3:5])[0]
-                    self.dati += b[1:n]
+                    with self.lock: self.dati += b[1:n]
                 else:
                     break
                 b = b[n:]
@@ -63,13 +63,13 @@ class Radio:
 
     def prendi(self, ep, n):
         """Al massimo n byte da un canale in arrivo, fino alla fine di un pacchetto; None: niente."""
-        q = self.eventi if ep == 0x81 else self.dati
-        if not q:
-            return None
-        intero = 2 + q[1] if ep == 0x81 else 4 + struct.unpack('<H', q[2:4])[0]
-        resto = getattr(self, 'resto%x' % ep, 0) or intero
-        k = q[:min(n, resto)]
-        setattr(self, 'resto%x' % ep, resto - len(k))
-        if ep == 0x81: self.eventi = q[len(k):]
-        else: self.dati = q[len(k):]
-        return k
+        with self.lock:
+            q = self.eventi if ep == 0x81 else self.dati
+            if not q:
+                return None
+            resto = getattr(self, 'resto%x' % ep, 0) or (2 + q[1] if ep == 0x81 else 4 + struct.unpack('<H', q[2:4])[0])
+            k = q[:min(n, resto)]
+            setattr(self, 'resto%x' % ep, resto - len(k))
+            if ep == 0x81: self.eventi = q[len(k):]
+            else: self.dati = q[len(k):]
+            return k

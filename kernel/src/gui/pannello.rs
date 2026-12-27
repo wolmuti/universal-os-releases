@@ -11,6 +11,7 @@ use crate::utenti;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pa {
+    Chime,
     Section(usize),
     NewUser,
     Password(u32),
@@ -598,9 +599,11 @@ fn sound(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     c.text(x + bw + 96, y + 5, &format!("{v}%"), C_TEXT());
     y += 50;
     let card = &st.card;
-    y = fact(c, x, y, maxw, t("Scheda audio", "Sound card"), card.as_deref().unwrap_or(t("nessuna riconosciuta", "none recognised")));
+    y = fact(c, x, y, maxw, t("Si sente da", "Playing through"), card.as_deref().unwrap_or(t("nessuna riconosciuta", "none recognised")));
     if card.is_none() {
         sentence(c, hits, x, y, maxw, &[(t("Nella macchina virtuale scegli una scheda Intel HD Audio.", "In the virtual machine choose an Intel HD Audio card."), None)], C_WARN());
+    } else {
+        button(c, hits, x, y + 6, t("Prova il suono", "Test the sound"), Action::Panel(Pa::Chime), false);
     }
 }
 
@@ -1140,6 +1143,7 @@ impl Gui {
             }
             Pa::Prefer(i) => self.panel_say(crate::stampa::prefer(i), t("Ora è la predefinita.", "It is now the default.")),
             Pa::NoPrinter(i) => self.panel_say(crate::stampa::remove(i), t("Tolta.", "Removed.")),
+            Pa::Chime => crate::audio::chime(),
             Pa::NetTab(i) => {
                 self.panel.net_tab = i;
                 if i == 2 {

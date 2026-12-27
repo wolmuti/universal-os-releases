@@ -47,9 +47,9 @@ fn state(d: &Device) -> (String, u32) {
     } else if d.busy {
         t("Mi collego…", "Connecting…")
     } else if d.works {
-        return (tf!("{k}, collegato", "{k}, connected"), C_OK());
+        return (tf!("{k}, in uso", "{k}, in use"), C_OK());
     } else if d.paired {
-        return (tf!("{k}, abbinato ma non collegato", "{k}, paired but not connected"), C_DIM());
+        return (tf!("{k}, adesso non in uso", "{k}, not in use now"), C_DIM());
     } else {
         k
     };

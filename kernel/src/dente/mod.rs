@@ -330,6 +330,9 @@ impl Stack {
     /// Cerca per mezzo minuto; si richiama finche' la finestra e' aperta.
     pub fn seek(&mut self) {
         self.seek_until = self.now + 30_000;
+        self.look();
+    }
+    fn look(&mut self) {
         if !self.seeking && self.on {
             self.seeking = true;
             self.cmd(0x23, &[7]);
@@ -866,7 +869,7 @@ impl Stack {
             (0x13, _) => {
                 self.seeking = d.get(1) == Some(&1);
                 if !self.seeking && self.seek_until > self.now {
-                    self.seek();
+                    self.look();
                 }
                 self.change();
             }
@@ -881,7 +884,7 @@ impl Stack {
             let now = self.now;
             self.devices.iter_mut().filter(|d| d.paired && d.addr.1 == 0).enumerate().for_each(|(i, d)| d.call = Some(now + 1500 + 6000 * i as u64));
             if self.seek_until > now {
-                self.seek();
+                self.look();
             }
         }
         if !self.on {

@@ -215,6 +215,11 @@ fn pipe(s: &mut Slot, addr: u8) -> Option<&mut Pipe> {
     s.pipes.last_mut()
 }
 
+/// Ci sono dati in partenza.
+pub fn lively() -> bool {
+    locked(|s| s.iter().flatten().flat_map(|s| &s.pipes).any(|p| p.end.addr & 0x80 == 0 && (p.running.is_some() || !p.queue.is_empty())))
+}
+
 /// Dal ciclo principale: raccoglie gli esiti e fa partire cio' che aspetta.
 pub fn tick() {
     let mut out = Vec::new();

@@ -3527,6 +3527,13 @@ pub fn panel_result(r: Result<String, String>) {
 pub fn points_changed() {
     change(|g| g.panel_reload());
 }
+/// Il suono ora esce da un'altra parte.
+pub fn sound_changed(name: Option<String>) {
+    change(|g| {
+        g.panel.card = name;
+        g.stale(Kind::Panel);
+    });
+}
 pub fn panel_changed() {
     change(|g| g.stale(Kind::Panel));
 }

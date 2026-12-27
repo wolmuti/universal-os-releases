@@ -37,6 +37,10 @@ struct Hand {
     keys: Option<hid::Keys>,
 }
 
+/// Un messaggio che riguarda la porta USB e non il Bluetooth.
+fn usb(m: &[u8]) -> bool {
+    matches!(m.first(), Some(b'P' | b'C' | b'T' | b'X'))
+}
 /// Un messaggio del programma dei driver.
 pub fn message(m: Vec<u8>) {
     without_interrupts(|| {
@@ -62,11 +66,39 @@ fn load() {
         s.named("Universal OS", key);
     });
 }
-/// Dal ciclo principale, senza altri blocchi: ridisegna il Pannello e salva le chiavi.
-pub fn save() {
-    if CHANGED.swap(false, Ordering::AcqRel) {
-        crate::gui::panel_changed();
+/// Dal ciclo principale, senza altri blocchi: il suono e il disegno del Pannello.
+pub fn settle() {
+    if READY.load(Ordering::Relaxed) && sound() {
+        // Un pacchetto di musica passa dal programma e torna qui a pezzi: a un passo per giro non
+        // basterebbe il tempo. Si aspetta dormendo, per poco.
+        let from = crate::time::mono_ns();
+        let mut last = from;
+        loop {
+            let ours = without_interrupts(|| {
+                let mut q = INBOX.lock();
+                let (ours, rest): (VecDeque<Vec<u8>>, _) = core::mem::take(&mut *q).into_iter().partition(|m| usb(m));
+                *q = rest;
+                ours
+            });
+            ours.iter().for_each(|m| radio::message(m));
+            radio::tick();
+            crate::smp::with_bkl(crate::schede::wake);
+            let now = crate::time::mono_ns();
+            if !ours.is_empty() || radio::lively() {
+                last = now;
+            }
+            if now > last + 4_000_000 || now > from + 12_000_000 {
+                break;
+            }
+            crate::process::relax();
+        }
     }
+    if CHANGED.swap(false, Ordering::AcqRel) {
+        crate::gui::sound_changed(crate::smp::with_bkl(audio::name));
+    }
+}
+/// Salva le chiavi. Dal ciclo principale, senza altri blocchi.
+pub fn save() {
     if !SAVE.swap(false, Ordering::AcqRel) {
         return;
     }
@@ -105,7 +137,7 @@ fn turn(out: &mut Vec<Pointer>) {
         stack(|s| s.down());
     }
     for m in mail {
-        if matches!(m.first(), Some(b'P' | b'C' | b'T' | b'X')) {
+        if usb(&m) {
             radio::message(&m);
             continue;
         }
@@ -120,7 +152,6 @@ fn turn(out: &mut Vec<Pointer>) {
     }
     let (mail, events) = stack(|s| {
         s.tick(now);
-        sound(s);
         (core::mem::take(&mut s.out), core::mem::take(&mut s.events))
     });
     mail.into_iter().for_each(crate::schede::usb_send);
@@ -167,41 +198,47 @@ fn turn(out: &mut Vec<Pointer>) {
     }
 }
 
-/// Le cuffie collegate prendono il posto della scheda audio; il tempo lo diamo noi.
-fn sound(s: &mut Stack) {
+/// Vero se e' partita della musica. Le cuffie collegate prendono il posto della scheda audio; il tempo lo diamo noi.
+fn sound() -> bool {
     /// Da quando si suona e quante coppie di campioni sono gia' partite.
     static CLOCK: Mutex<Option<(u64, u64)>> = Mutex::new(None);
     /// Un po' d'anticipo, per i momenti in cui il computer e' occupato.
     const EARLY: u64 = 2400;
     let mut clock = CLOCK.lock();
-    let name = s.speaker();
+    let name = stack(|s| s.speaker());
     audio::air(name.as_deref());
     if name.is_none() || !audio::air_running() {
         *clock = None;
-        s.idle();
-        return;
+        stack(|s| s.idle());
+        return false;
     }
-    if !s.wake() {
-        return;
+    if !stack(|s| s.wake()) {
+        return false;
     }
     let now = crate::time::mono_ns();
     let (from, sent) = clock.get_or_insert((now, 0));
     let due = (now - *from) * 48 / 1_000_000 + EARLY;
     let n = due.saturating_sub(*sent).min(4800) as usize;
     if n < 128 {
-        return;
+        return false;
     }
     let pcm = audio::air_take(n);
     if pcm.is_empty() {
         // Il programma e' rimasto indietro: si riparte da adesso.
         *clock = None;
-        return;
+        return false;
     }
     *sent += pcm.len() as u64 / 2;
     if due > *sent + 9600 {
         *clock = None;
     }
-    s.feed(&pcm);
+    let mail = stack(|s| {
+        s.feed(&pcm);
+        core::mem::take(&mut s.out)
+    });
+    let any = !mail.is_empty();
+    mail.into_iter().for_each(crate::schede::usb_send);
+    any
 }
 
 // ---------------- per il desktop ----------------
