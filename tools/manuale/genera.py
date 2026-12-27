@@ -151,7 +151,7 @@ def componi(lingua):
                    "<p>L'avviso legale completo e le licenze open source sono nel sistema: Pannello di controllo, Informazioni.</p>", corpo, flags=re.S)
     corpo = re.sub(r"<h1>.*?</h1>", "", corpo, count=1, flags=re.S)
     # i capitoli lunghi cominciano in una pagina nuova, quelli brevi si seguono
-    for c in ("avvio", "desktop", "file", "recupero", "store", "programmi", "pannello", "utenti", "sicurezza", "problemi"):
+    for c in ("avvio", "desktop", "file", "recupero", "store", "programmi", "pannello", "utenti", "sicurezza"):
         corpo = corpo.replace(f'<h2 id="{c}">', f'<h2 class="capo" id="{c}">')
     i, f = corpo.index("<h2>"), corpo.index('<h2 class="capo" id="avvio">')
     corpo = f'<div class="indice">{corpo[i:f]}{corpo[:i]}</div>{corpo[f:]}'
