@@ -48,9 +48,11 @@
 <ol>
 <li>Write the ISO file to a USB stick with a program such as balenaEtcher or Rufus (in Rufus choose "DD" mode). The stick is erased.</li>
 <li>In the BIOS or UEFI settings turn off <b>Secure Boot</b>. If the disks are in <b>RAID, RST or VMD</b> mode the system does not see them: <b>AHCI</b> is needed. With Windows on the same computer, changing this setting can stop it from starting.</li>
-<li>Start from the stick and first try mouse, keyboard, screen and network. If something is wrong, remove the stick and restart: the disk has not been touched.</li>
+<li>Start from the stick and from Orbit open <b>Computer check</b>: it checks screen, keyboard, sound, network, battery and sleep, and prepares a report. You read it before sending it, and you may choose not to send it. If something is wrong, remove the stick and restart: the disk has not been touched.</li>
 </ol>
-<p>USB keyboards and mice, SATA and NVMe disks and many Intel and Realtek wired network cards work. Without a wired network you can connect an <b>Android phone</b> with the USB cable and turn on <b>USB tethering</b>.</p>
+<p>USB keyboards and mice, many laptop touchpads, SATA and NVMe disks and many Intel and Realtek wired network cards work. Without a wired network you can connect an <b>Android phone</b> with the USB cable and turn on <b>USB tethering</b>.</p>
+<h3>On a laptop</h3>
+<p>The <b>battery</b> appears at the top: a click opens the charge, the time left, the <b>brightness</b> and <b>Sleep when I close the lid</b>. Sleep is light: it turns off the screen and stops the processors, but uses more power than in Windows. For many hours it is better to shut down.</p>
 <h3>On a Mac with an Intel processor</h3>
 <ul>
 <li>Hold <b>Alt (Option)</b> while switching on and choose the stick, usually called "EFI Boot".</li>
@@ -76,6 +78,7 @@
 <ul>
 <li><b>Orbit</b> is the main menu: open it with the button <b>at the bottom left</b>, the only one on the desktop, or with the Windows key. In the middle are the main programs, on the left the open windows and your folders, on the right all programs with the system they come from.</li>
 <li>Just type to search for a program, a file or a command.</li>
+<li><b>Right-click</b> on the desktop: New, Paste, Arrange icons, Change wallpaper, Display settings and Open the Terminal. On a file: Open, Cut, Copy, Rename, Compress, Move to trash, Properties. The same commands are in Files.</li>
 <li>At the bottom you find Update now, Personalize, Control panel, Feedback, Sign out, Restart and Shut down.</li>
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
 <li><b>Ctrl+C</b> and <b>Ctrl+V</b> copy and paste text between Windows programs, Linux programs and the desktop. In the Terminal Ctrl+V pastes the first line and does not press Enter for you; <code>clipboard</code> shows the copied text.</li>
@@ -85,10 +88,19 @@
 <li><b>Personalize</b> changes light or dark theme, colour and wallpaper. There are nine included wallpapers, with embossed lettering that you can shrink or remove. In Files, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
 </ul>
 
+<h3>Wolmuti IA</h3>
+<p>The <b>Wolmuti IA</b> button, next to Orbit, opens a window where you type a request, for example <i>create a folder called Holidays</i>, or describe a problem, for example <i>the internet is not working</i>.</p>
+<ul>
+<li>It works entirely on your computer: what you type does not go to the Internet.</li>
+<li>For a request it shows you the right command. <b>Nothing starts until you press Run</b>: it is a small model and can be wrong.</li>
+<li>For a problem it checks the system and suggests a remedy, which starts only with your button. At the end it prepares a <b>feedback</b> with the problem and the solution: you read it and send it, if you want.</li>
+<li>It takes about 1 GB on disk and as much memory while in use: the machine needs at least 4 GB. If you install from the ISO you already have it; if you update from the Internet you download it from its window.</li>
+</ul>
 <h3>The included programs</h3>
 <ul>
 <li><b>Notepad</b>: for texts. <b>Ctrl+S</b> saves, <b>Ctrl+Z</b> undoes, <b>Ctrl+P</b> prints. At shutdown it warns you about unsaved text.</li>
-<li><b>Camera</b>: shows the picture of a USB webcam and takes photos, which you find in <b>Pictures</b>. The webcam is on only while the window can be seen. For now other programs cannot use it, so no video calls.</li>
+<li><b>Camera</b>: shows the picture of a USB webcam and takes photos, which you find in <b>Pictures</b>. Common USB webcams (UVC) work, including many of those inside laptops. The webcam is on only while the window can be seen. For now other programs cannot use it, so no video calls.</li>
+<li><b>Scan</b>: takes sheets from a USB or network scanner (eSCL, AirScan) and saves them as a PDF with several pages or as pictures.</li>
 <li><b>Calculator</b>: you can type whole expressions, for example <code>(12+3)*4</code>.</li>
 <li><b>Calendar</b>: choose the day and type the appointment. If it starts with the time, for example <code>15:30 dentist</code>, a reminder appears in the top bar at that time.</li>
 </ul>
@@ -112,7 +124,7 @@
 <h3>Disk utility</h3>
 <p>From Orbit open <b>Disk utility</b> to prepare sticks and disks: <b>Create partition</b>, <b>Format</b>, <b>Rename</b>, <b>Delete partition</b> and <b>Erase and format</b> the whole disk. You can format as <b>exFAT</b>, good for almost everything, or <b>FAT32</b>, for car radios and old TVs. The system disk is protected. What you erase here cannot be recovered.</p>
 <h3>Printing</h3>
-<p>In Files choose a text, a picture or a PDF and press <b>Print</b>. The printer is added only once, in the <b>Control panel</b>, <b>Printers</b> section: press <b>Search the network</b> or type its address. Network printers with AirPrint, IPP Everywhere or Mopria work; those connected only by USB cable do not. From other programs save as PDF and print that.</p>
+<p>In Files choose a text, a picture or a PDF and press <b>Print</b>. The printer is added only once, in the <b>Control panel</b>, <b>Printers</b> section: press <b>Search the network</b> or type its address. Printers with AirPrint, IPP Everywhere or Mopria work, on the network or with a <b>USB</b> cable, and over USB also those that speak PCL. From other programs save as PDF and print that.</p>
 
 <h2 id="recupero">4. Getting back a deleted or damaged file</h2>
 <h3>I deleted it</h3>
@@ -194,9 +206,9 @@
 <li><b>Programs</b>: list, uninstall, automatic start.</li>
 <li><b>Permissions</b>: what each program may see.</li>
 <li><b>Protection</b>: warning about unsigned programs, ransomware defence, document copies.</li>
-<li><b>Network and Wi-Fi</b>: cable, IP address, Wi-Fi.</li>
+<li><b>Network and Wi-Fi</b>: cable, IP address, Wi-Fi, Bluetooth.</li>
 <li><b>Sharing</b>: folders open to other computers, and network passwords.</li>
-<li><b>Screen</b>: resolution and look. <b>Sound</b>: volume and card.</li>
+<li><b>Screen</b>: resolution and look. <b>Sound</b>: volume, where it comes out and a test.</li>
 <li><b>Disks</b>: space, connected disks, installation.</li>
 <li><b>Date and time</b>: time zone and exact time from the Internet.</li>
 <li><b>Updates</b>: daily check and Update now.</li>
@@ -213,17 +225,33 @@
 <ul>
 <li>The <b>administrator</b> creates and deletes users and changes system settings. For system files press <b>Work as administrator</b>, then go back to being a normal user.</li>
 <li><b>Lock</b> covers the screen and asks for the password. <b>Sign out</b> closes the programs and returns to the choice of user.</li>
-<li>The password protects entry to the system, not the disk: whoever connects the disk to another computer can read the Data partition.</li>
+<li>The password protects entry to the system, not the disk: whoever connects the disk to another computer can read the Data partition, unless you encrypt the documents.</li>
+</ul>
+<h3>Encrypting the documents</h3>
+<p>In <b>Users</b> press <b>Encrypt documents</b>. Your documents and your programs' data open only with your password. First make a copy of what matters.</p>
+<ul>
+<li>The system gives you a <b>recovery code</b>: write it on paper and keep it away from the computer. <b>Without password and code the documents are lost</b>, and not even we can recover them.</li>
+<li>They can no longer be read from Windows, macOS, or from Universal OS 1.1 if you go back to the previous version.</li>
+<li>Not encrypted: settings, network passwords, the internal data of Android and the <b>names</b> of program files. What you had deleted before, and SSD disks, may keep old traces.</li>
+<li>While you are signed in, the shared folders of other users cannot be reached from the network.</li>
+<li><b>Remove encryption</b> puts everything back as it was.</li>
 </ul>
 
 <h2 id="rete">9. Network, Wi-Fi and Bluetooth</h2>
 <p>Control panel, <b>Network and Wi-Fi</b> section, or a click on the network at the top right.</p>
 <ul>
 <li><b>Cable</b>: usually the address arrives by itself. To choose it press <b>Static address</b> and enter IP address, mask, gateway and DNS, for example 192.168.1.50, 255.255.255.0, 192.168.1.1 and 1.1.1.1. <b>Automatic address</b> goes back.</li>
-<li><b>Wi-Fi</b>: open the network menu at the top right, choose the network and type the password. It uses the original Linux drivers for the most common built-in cards from Intel, Realtek, Atheros, Broadcom, MediaTek and others. <b>We have not tested them on real cards yet</b>: if yours does not work, tell us which card it is. WPA3-only networks, company networks with a user name and USB Wi-Fi adapters are missing.</li>
+<li><b>Wi-Fi</b>: open the network menu at the top right, choose the network and type the password. It uses the original Linux drivers for the most common built-in cards from Intel, Realtek, Atheros, Broadcom, MediaTek and others. <b>We have not tested them on real cards yet</b>: if yours does not work, tell us which card it is. WPA2 and WPA3 work. Company networks with a user name and USB Wi-Fi adapters are missing.</li>
 <li>In a virtual machine the Wi-Fi of the host computer appears as a cable network, so the Internet works anyway.</li>
-<li><b>Bluetooth</b>: not available yet.</li>
 </ul>
+<h3>Bluetooth mice, keyboards and headphones</h3>
+<ol>
+<li>Put the device in pairing mode, usually by holding its button until it blinks.</li>
+<li>Open <b>Network and Wi-Fi</b>, <b>Bluetooth</b>. The search starts by itself: it can take half a minute.</li>
+<li>Press <b>Pair</b>. For a keyboard a number appears: type it on the new keyboard and press Enter there.</li>
+</ol>
+<p>From then on it reconnects by itself. Headphones take the place of the speakers while they are connected. Pairing is shared by all users of the computer, because the keyboard must also be able to type the sign-in password.</p>
+<p>Headset microphones, calls, phones, file exchange and LE Audio only headphones are not there yet. It uses the original Linux drivers for USB radios, including those built into laptops. <b>We tested them only with simulated devices</b>: if your radio or headphones do not work, write to us.</p>
 <h3>Opening the folders of another computer</h3>
 <p>In Files, <b>Network</b>, press <b>Find computers</b> or <b>Add computer</b>. User name and password are those of the computer you open.</p>
 <h3>Sharing one of your folders</h3>
@@ -294,9 +322,9 @@
 
 <h2 id="limiti">15. What is missing</h2>
 <ul>
-<li>Bluetooth, USB audio and microphone. The webcam only works in Camera.</li>
-<li>Wi-Fi: the drivers are there but were not tested on real cards.</li>
-<li>The built-in touchpads and keyboards of many recent laptops, and many other parts of real computers.</li>
+<li>USB audio and microphone, including that of Bluetooth headsets. The webcam only works in Camera: no video calls.</li>
+<li>Wi-Fi, Bluetooth, USB printers and scanners, webcam, battery and touchpad: the drivers are there, but we tested them only with simulated devices.</li>
+<li>The built-in keyboards of some recent laptops, and many other parts of real computers.</li>
 <li>3D graphics: the processor computes them, so 3D games and programs are slow or do not work.</li>
 <li>Many Windows and Mac programs, and Android apps tied to Google.</li>
 <li>Secure Boot, and disks in the BIOS RAID, RST or VMD mode.</li>

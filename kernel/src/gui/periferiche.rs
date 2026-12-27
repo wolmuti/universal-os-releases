@@ -18,6 +18,8 @@ pub enum Pe {
     Refresh,
     /// Una pagina del Pannello di controllo.
     Panel(usize),
+    /// La pagina Bluetooth del Pannello.
+    Blue,
     Save,
 }
 
@@ -168,7 +170,7 @@ fn pci_item(d: &Device) -> Item {
         Some(x) if x.is_empty() => Plain,
         _ => Good,
     };
-    let radio = t("Il Bluetooth non è ancora disponibile in questa versione.", "Bluetooth is not available yet in this version.");
+    let radio = t("Queste radio non hanno ancora un driver: funzionano quelle collegate in USB, che sono quasi tutte.", "These radios have no driver yet: the ones connected over USB work, and almost all are.");
     Item {
         group,
         name: if m.is_empty() { what } else { format!("{m}, {}", lower(&what)) },
@@ -227,6 +229,13 @@ fn usb_item(d: &usb::Info) -> Item {
     } else if has(1) {
         note = t("Le schede audio e le cuffie USB non sono ancora gestite.", "USB sound cards and headsets are not supported yet.");
         (AUDIO, None)
+    } else if usb::radio::ours(d.handle) {
+        let ready = crate::dente::legame::view().is_some();
+        if !ready {
+            note = t("La radio non ha ancora risposto ai driver.", "The radio has not answered the drivers yet.");
+        }
+        open = Some((t("Apri il Bluetooth", "Open Bluetooth"), Action::Devices(Pe::Blue)));
+        (RADIO, ready.then_some("Bluetooth"))
     } else if has(0xE0) {
         (RADIO, None)
     } else if has(3) {
@@ -443,6 +452,11 @@ impl Gui {
         match a {
             Pe::Panel(k) => {
                 self.panel_section(k);
+                return self.show(Kind::Panel);
+            }
+            Pe::Blue => {
+                self.panel_section(pannello::NETWORK);
+                self.panel.net_tab = 2;
                 return self.show(Kind::Panel);
             }
             Pe::Pick(i) => s.sel = Some(i),

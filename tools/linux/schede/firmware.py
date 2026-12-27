@@ -29,7 +29,7 @@ def add(n):
     return bool(r)
 for v in vol:
     if '*' in v:
-        l=fnmatch.filter(names,v)
+        l=[n for n in fnmatch.filter(names,v) if not re.match(r'intel/ibt-.*-pci\.',n)]   # le radio Intel su PCI Express non hanno driver qui
         for n in l:add(n)
         if not l:manca.append(v)
         continue
@@ -65,6 +65,7 @@ else:                                     # copia compressa: <linux-firmware> <d
     for n,r in scelti.items():
         if n!=r:p=dove(n);os.path.lexists(p) or os.symlink(os.path.relpath(dove(r),os.path.dirname(p)),p)
     os.makedirs(f'{dst}/licenze',exist_ok=True)
+    if any('qca' in t.lower() or 'Atheros' in t for t in testi):testi.add('NOTICE.qca')
     for t in testi:open(f'{dst}/licenze/{t}','wb').write(open(f'{src}/LICENSES/{t}','rb').read())
     open(f'{dst}/licenze/ELENCO','w').write(''.join(f'{r}\t{lic[r][1]}\n' for r in sorted(set(scelti.values()))))
 print(len(scelti),'nomi',len(set(scelti.values())),'file; mancano',len(manca),' '.join(manca))

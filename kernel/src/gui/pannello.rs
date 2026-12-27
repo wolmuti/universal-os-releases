@@ -107,7 +107,7 @@ pub struct PanelState {
     /// Righe dell'elenco della sezione e quante ne stanno nella finestra.
     pub rows: core::cell::Cell<(usize, usize)>,
     pub confirm: bool,
-    net_tab: usize,
+    pub net_tab: usize,
     copy_tab: usize,
     /// Copie dell'intero computer trovate.
     points: Vec<crate::intera::Point>,

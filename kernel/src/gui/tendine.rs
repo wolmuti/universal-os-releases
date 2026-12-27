@@ -131,6 +131,21 @@ pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, cards: (&[String], &[String
         line(c, y);
         c.icon(icon, 18, y + 16, if cards.is_empty() { C_DIM() } else { settings::accent() });
         c.write(Font::Bold, 54, y + 10, name, C_TEXT());
+        let blue = (icon == Icon::Bluetooth).then(crate::dente::legame::view).flatten();
+        if let Some(v) = blue {
+            let used: Vec<&str> = v.devices.iter().filter(|d| d.works).map(|d| d.name.as_str()).collect();
+            let s = match (v.on, used.is_empty()) {
+                (false, _) => t("Spento", "Off").into(),
+                (_, true) => t("Acceso, nessun dispositivo in uso", "On, no device in use").into(),
+                _ => used.join(", "),
+            };
+            c.icon(icon, 18, y + 16, if v.on { settings::accent() } else { C_DIM() });
+            let b = t("Apri", "Open");
+            c.text(54, y + 30, &gfx::fit(Font::Ui, &s, w - 92 - text_width(b)), C_DIM());
+            button(c, hits, w - 38 - text_width(b), y + 16, b, Action::Devices(periferiche::Pe::Blue), false);
+            y += 62;
+            continue;
+        }
         let s = cards.first().map(|n| tf!("{} senza driver", "{} has no driver", n)).unwrap_or_else(|| none.into());
         c.text(54, y + 30, &gfx::fit(Font::Ui, &s, w - 72), C_DIM());
         y += 62;
