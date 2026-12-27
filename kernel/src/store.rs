@@ -39,13 +39,25 @@ fn first(id: u32) -> u64 {
 }
 
 fn new_id(hide: bool) -> u32 {
-    fs::NodeIn::new_store_id() | if hide { HIDDEN } else { 0 }
+    let id = fs::NodeIn::new_store_id();
+    if !hide {
+        return id;
+    }
+    ST.g().marks.insert(id | HIDDEN, crate::cassaforte::home_mark());
+    id | HIDDEN
+}
+
+/// Un file cifrato di un altro utente: con la chiave aperta adesso si leggerebbe, e si riscriverebbe, roba senza senso.
+fn foreign(id: u32) -> bool {
+    let k = crate::cassaforte::home_mark();
+    id & HIDDEN != 0 && (k == 0 || ST.g().marks.get(&id) != Some(&k))
 }
 
 /// Va salvato di nuovo solo perche' deve diventare cifrato, o smettere di esserlo?
 fn turned(id: u32, p: &str) -> bool {
     match crate::cassaforte::want(p) {
         Want::Leave => false,
+        _ if foreign(id) => false,
         w => id != 0 && (w == Want::Hidden) != (id & HIDDEN != 0),
     }
 }
@@ -72,6 +84,8 @@ struct State {
     tree: bool,
     last: u64,
     ids: BTreeSet<u32>,
+    /// Il segno della chiave di ogni file cifrato: sta nel suo nome.
+    marks: BTreeMap<u32, u32>,
     /// Copie in chiaro di file che ora sono cifrati: prima di toglierle si coprono di zeri.
     wipe: BTreeSet<u32>,
     /// Impronta dell'ultimo contenuto salvato, per i file che i programmi tengono in memoria.
@@ -79,7 +93,7 @@ struct State {
     error: bool,
 }
 
-static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), wipe: BTreeSet::new(), sums: BTreeMap::new(), error: false });
+static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), marks: BTreeMap::new(), wipe: BTreeSet::new(), sums: BTreeMap::new(), error: false });
 
 fn sum(d: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ d.len() as u64;
@@ -100,7 +114,10 @@ fn sys_read(p: &str) -> Option<Vec<u8>> {
     vfs::with(|v| v.system.as_ref()?.read(p, ROOT_CRED).ok())
 }
 pub fn file_path(id: u32) -> String {
-    format!("/linux/f/{:02x}/{}", id & 0xFF, id)
+    match ST.g().marks.get(&id) {
+        Some(m) => format!("/linux/f/{:02x}/{}.{:08x}", id & 0xFF, id, m),
+        None => format!("/linux/f/{:02x}/{}", id & 0xFF, id),
+    }
 }
 
 fn installed() -> bool {
@@ -216,8 +233,12 @@ pub fn load() {
         if let Some(s) = v.system.as_ref() {
             for (d, _) in s.list("/linux/f", ROOT_CRED).unwrap_or_default() {
                 for (e, n) in s.list(&format!("/linux/f/{}", d.name), ROOT_CRED).unwrap_or_default() {
-                    if let Ok(id) = e.name.parse() {
+                    let (id, mark) = e.name.split_once('.').unwrap_or((&e.name, ""));
+                    if let Ok(id) = id.parse() {
                         sizes.insert(id, n.size);
+                        if let Ok(m) = u32::from_str_radix(mark, 16) {
+                            st.marks.insert(id, m);
+                        }
                     }
                 }
             }
@@ -321,6 +342,10 @@ fn save(n: &Arc<Node>) -> Result<(), &'static str> {
     if i.nlink == 0 {
         return Ok(());
     }
+    // Senza la sua chiave il contenuto non si legge: resta com'e' finche' non torna l'utente.
+    if foreign(i.store_id) {
+        return Ok(());
+    }
     let path = n.path();
     let hide = match crate::cassaforte::want(&path) {
         Want::Leave => i.store_id & HIDDEN != 0,
@@ -328,7 +353,6 @@ fn save(n: &Arc<Node>) -> Result<(), &'static str> {
     };
     let key = if hide { crate::cassaforte::home_key() } else { None };
     if hide && key.is_none() {
-        // La cartella e' chiusa: senza chiave si aspetta che torni l'utente.
         return Ok(());
     }
     let old = i.store_id;
@@ -435,6 +459,9 @@ fn piece(l: &mut Long) -> Result<bool, &'static str> {
 
 /// Dove sta il file salvato.
 pub fn place(id: u32) -> Option<(u64, Arc<dyn BlockDev>)> {
+    if foreign(id) {
+        return None;
+    }
     let (len, dev) = vfs::with(|v| {
         let s = v.system.as_ref()?;
         let (len, x) = s.extents(&file_path(id), ROOT_CRED).ok()?;
@@ -459,11 +486,14 @@ fn renumber(i: &mut fs::NodeIn, id: u32) {
     }
 }
 
-/// Resta qualche file cifrato?
+/// Resta qualche file cifrato con la chiave aperta adesso?
 pub fn any_hidden() -> bool {
     crate::smp::with_bkl(|| {
         let mut any = false;
-        walk(&fs::root(), "", &mut |n, _| any |= n.i.g().store_id & HIDDEN != 0);
+        walk(&fs::root(), "", &mut |n, _| {
+            let id = n.i.g().store_id;
+            any |= id & HIDDEN != 0 && !foreign(id);
+        });
         any
     })
 }
@@ -501,6 +531,7 @@ fn finish() -> Result<(), &'static str> {
         let _ = vfs::with(|v| v.system.as_mut().map(|s| s.remove(&file_path(id), ROOT_CRED)));
         st.ids.remove(&id);
         st.sums.remove(&id);
+        st.marks.remove(&id);
     }
     Ok(())
 }

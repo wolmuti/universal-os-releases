@@ -357,6 +357,7 @@ struct Open {
     master: [u8; 64],
     vault: Arc<Vault>,
     home: Arc<Xts>,
+    mark: u32,
     phase: Phase,
 }
 
@@ -388,7 +389,10 @@ pub fn used_map() -> Option<Vec<u8>> {
 
 /// Questo utente ha la cartella cifrata?
 pub fn has(u: &User) -> bool {
-    outer(|d| Ok(Header::read(d, &u.dir).is_some())).unwrap_or(false)
+    has_dir(&u.dir)
+}
+pub fn has_dir(dir: &str) -> bool {
+    outer(|d| Ok(Header::read(d, dir).is_some())).unwrap_or(false)
 }
 /// La cartella di chi sta usando il computer e' cifrata e aperta?
 pub fn active() -> bool {
@@ -414,6 +418,11 @@ pub fn want(path: &str) -> Want {
 }
 pub fn home_key() -> Option<Arc<Xts>> {
     with(|o| o.as_ref().map(|o| o.home.clone()))
+}
+
+/// Il segno della chiave dei programmi: distingue i file cifrati dei vari utenti. Zero: nessuna chiave aperta.
+pub fn home_mark() -> u32 {
+    with(|o| o.as_ref().map_or(0, |o| o.mark))
 }
 
 fn derive(master: &[u8; 64], what: &str) -> [u8; 64] {
@@ -444,7 +453,9 @@ fn mount(u: &User, h: &Header, master: [u8; 64], fresh: bool) -> R<()> {
         Ok(d) => {
             vfs::with(|v| v.data = Some(d));
             let home = Arc::new(Xts::new(&derive(&master, "programmi")));
-            with(|o| *o = Some(Open { uid: u.uid, dir: u.dir.clone(), master, vault, home, phase: h.phase }));
+            let k = derive(&master, "segno");
+            let mark = u32::from_le_bytes([k[0], k[1], k[2], k[3]]).max(1);
+            with(|o| *o = Some(Open { mark, uid: u.uid, dir: u.dir.clone(), master, vault, home, phase: h.phase }));
             Ok(())
         }
         Err(e) => {
