@@ -20,3 +20,10 @@ make -C .. iso IA=/tmp/ia
 `modello.stato` conserva i testi fissi già letti: va rifatto quando cambiano i comandi o `aiuto.rs`, altrimenti la prima domanda è più lenta.
 
 Prove: `WOLMUTI_IA=/tmp/ia wolmuti-ia prova it prove/finale-it.txt`. Le richieste `sviluppo-*` sono servite a mettere a punto i testi, le `finale-*` no: per misurare dopo altre modifiche ne servono di nuove. Registri AVX fra processi: `tools/prove/avx/prova.c`.
+
+Misure del 27 dicembre 2026, comando e file giusti sulle 66 richieste `finale-*`, quattro core a 2,1 GHz con AVX2, su Linux:
+
+| Modello a 8 bit | File | Giuste | Secondi per richiesta |
+| --- | --- | --- | --- |
+| Qwen3.5 0,8 miliardi | 0,8 GB | 51 (25 it, 26 en) | 0,6-0,7 con 3 core |
+| Qwen3.5 2 miliardi | 2,0 GB | 59 (29 it, 30 en) | 1,4-1,6 con 2 core |
