@@ -17,6 +17,7 @@ mod personalizza;
 mod progresso;
 mod energia;
 mod resoconto;
+mod fotocamera;
 mod scanner;
 mod scrivania;
 mod tasto;
@@ -115,6 +116,7 @@ pub enum Kind {
     Install,
     /// Scansione di fogli.
     Scan,
+    Camera,
     /// Prova sul computer, con il resoconto.
     Trial,
     /// Menu della batteria.
@@ -193,6 +195,7 @@ enum Action {
     FileShare,
     Calc(usize),
     Scan(scanner::Sa),
+    Camera(fotocamera::Fo),
     Report(resoconto::Re),
     Energy(energia::En),
     Cal(agenda::Ca),
@@ -488,6 +491,7 @@ pub struct Gui {
     clock_at: i32,
     calc: calcola::State,
     scan: scanner::State,
+    camera: fotocamera::State,
     trial: resoconto::State,
     agenda: agenda::State,
     note: blocco::State,
@@ -592,6 +596,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Devices, (wi - periferiche::SIZE.0.min(wi - 20)) / 2 - bar_x + 20, TOPBAR + 34, periferiche::SIZE.0.min(wi - 20), avail_h.min(periferiche::SIZE.1), false),
         mk(Kind::Install, (wi - progresso::SIZE.0) / 2 - bar_x, TOPBAR + 110, progresso::SIZE.0, progresso::SIZE.1, false),
         mk(Kind::Scan, (wi - scanner::SIZE.0) / 2 - bar_x, TOPBAR + 44, scanner::SIZE.0, scanner::SIZE.1, false),
+        mk(Kind::Camera, (wi - fotocamera::SIZE.0) / 2 - bar_x, TOPBAR + 34, fotocamera::SIZE.0, avail_h.min(fotocamera::SIZE.1), false),
         mk(Kind::Trial, (wi - resoconto::SIZE.0) / 2 - bar_x, TOPBAR + 34, resoconto::SIZE.0, avail_h.min(resoconto::SIZE.1), false),
     ];
     let mut g = Gui {
@@ -651,6 +656,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         clock_at: i32::MAX,
         calc: calcola::State::new(),
         scan: scanner::State::new(),
+        camera: fotocamera::State::new(),
         trial: Default::default(),
         agenda: agenda::State::load(),
         note: blocco::State::new(),
@@ -1251,6 +1257,7 @@ impl Gui {
             Kind::Devices => self.devices_open(),
             Kind::Feedback => self.feedback_open(),
             Kind::Scan => self.scan_opened(),
+            Kind::Camera => self.camera.opened(),
             Kind::Trial => self.jobs.trial = true,
             _ => {}
         }
@@ -2111,6 +2118,7 @@ impl Gui {
             }
             Action::Calc(i) => self.calc_button(i),
             Action::Scan(a) => self.scan_act(a),
+            Action::Camera(a) => self.camera_act(a),
             Action::Report(a) => self.report_act(a),
             Action::Energy(a) => self.energy_act(a),
             Action::Cal(a) => self.cal_act(a),
@@ -2753,6 +2761,7 @@ impl Gui {
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
+                Kind::Camera => fotocamera::draw(&mut self.windows[i].content, &mut hits, &self.camera),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Trial => resoconto::draw(&mut self.windows[i].content, &mut hits, &self.trial),
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
@@ -3333,6 +3342,7 @@ pub fn poll() {
         progresso::stop(l);
     }
     run_jobs();
+    fotocamera::tick();
     // Avvio delle applicazioni, fuori dal blocco del desktop.
     let todo = without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.todo)).unwrap_or_default());
     match without_interrupts(|| GUI.lock().as_mut().map(|g| core::mem::take(&mut g.power)).unwrap_or(0)) {

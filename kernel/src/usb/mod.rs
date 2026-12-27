@@ -6,6 +6,7 @@ pub mod carta;
 mod ehci;
 pub mod hid;
 mod massa;
+pub mod occhio;
 mod ohci;
 mod rete;
 mod uhci;
@@ -49,11 +50,21 @@ pub struct Place {
 pub struct Endpoint {
     /// Bit 7: in arrivo.
     pub addr: u8,
-    /// 2 a blocchi, 3 periodico.
+    /// 1 a tempo (video), 2 a blocchi, 3 periodico.
     pub kind: u8,
     pub size: u16,
     pub interval: u8,
+    /// Pacchetti in piu' a ogni turno.
     pub burst: u8,
+    /// Gruppi di pacchetti in piu' a ogni turno (solo USB 3).
+    pub mult: u8,
+}
+
+impl Endpoint {
+    /// I byte che passano al massimo a ogni turno.
+    pub fn turn(&self) -> usize {
+        self.size as usize * (self.burst as usize + 1) * (self.mult as usize + 1)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +104,14 @@ trait Host: Send {
     fn cancel(&mut self, pipe: usize);
     /// Dopo uno stallo: il canale riparte da capo.
     fn unhalt(&mut self, pipe: usize);
+    /// Apre un canale a tempo in arrivo e lo fa partire: i dati si raccolgono con `pour`.
+    fn flow(&mut self, _dev: usize, _e: &Endpoint) -> Option<usize> {
+        None
+    }
+    /// Consegna i pacchetti arrivati, in ordine; i buchi non si vedono.
+    fn pour(&mut self, _pipe: usize, _sink: &mut dyn FnMut(&[u8])) {}
+    /// Chiude un canale aperto con `flow`.
+    fn shut(&mut self, _pipe: usize) {}
 }
 
 struct Dev {
@@ -176,6 +195,7 @@ enum Found {
     Disk(Handle, massa::Spec),
     Net(Handle, rete::Spec),
     Paper(carta::Paper),
+    Eye(occhio::Eye),
     Gone(Handle),
 }
 
@@ -265,9 +285,11 @@ fn look() -> bool {
                 None => crate::serial_log(format_args!("[usb] rete non avviata: {}", h.name())),
             },
             Found::Paper(p) => carta::add(p),
+            Found::Eye(e) => occhio::add(e),
             Found::Gone(h) => {
                 massa::gone(h);
                 carta::gone(h);
+                occhio::gone(h);
             }
         }
     }
@@ -450,7 +472,7 @@ impl Bus {
         for i in 0..d[17].clamp(1, 4) {
             let Some(c) = self.config(id, i) else { continue };
             let f = faces(&c);
-            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 7 | 8, _) | (2, 6 | 0x0D)));
+            let good = d[4] == 9 || asix(&d) || f.iter().any(|f| matches!((f.class, f.sub), (3 | 7 | 8 | 14, _) | (2, 6 | 0x0D)));
             let fair = f.iter().any(Face::rndis);
             if good || conf.is_empty() || fair && !faces(&conf).iter().any(Face::rndis) {
                 conf = c;
@@ -488,6 +510,7 @@ impl Bus {
             }
         }
         found.extend(self.open_paper(id, me, &all, &dev));
+        found.extend(occhio::know(me, &dev.name, &all).map(Found::Eye));
         Some(dev)
     }
 
@@ -609,6 +632,8 @@ struct Face {
     /// Testo con l'indirizzo della scheda di rete.
     mac: u8,
     eps: Vec<Endpoint>,
+    /// Le descrizioni proprie della classe, una dopo l'altra (webcam).
+    own: Vec<u8>,
 }
 
 impl Face {
@@ -628,13 +653,15 @@ fn faces(conf: &[u8]) -> Vec<Face> {
         let e = &conf[at..at + len];
         at += len;
         match (e[1], out.last_mut()) {
-            (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, mac: 0, eps: Vec::new() }),
+            (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, mac: 0, eps: Vec::new(), own: Vec::new() }),
             (0x21, Some(f)) if len >= 9 && f.class == 3 => f.report = u16::from_le_bytes([e[7], e[8]]),
+            (0x24, Some(f)) if f.class == 14 => f.own.extend_from_slice(e),
             (0x24, Some(f)) if len >= 13 && e[2] == 0x0F => f.mac = e[3],
-            (5, Some(f)) if len >= 7 => f.eps.push(Endpoint { addr: e[2], kind: e[3] & 3, size: u16::from_le_bytes([e[4], e[5]]) & 0x7FF, interval: e[6], burst: 0 }),
+            (5, Some(f)) if len >= 7 => f.eps.push(Endpoint { addr: e[2], kind: e[3] & 3, size: u16::from_le_bytes([e[4], e[5]]) & 0x7FF, interval: e[6], burst: e[5] >> 3 & 3, mult: 0 }),
             (0x30, Some(f)) if len >= 6 => {
                 if let Some(p) = f.eps.last_mut() {
                     p.burst = e[2].min(15);
+                    p.mult = if p.kind == 1 { e[3] & 3 } else { 0 };
                 }
             }
             _ => {}
@@ -703,6 +730,15 @@ impl Handle {
     }
     pub fn cancel(&self, pipe: usize) {
         self.with(|h, _| h.cancel(pipe));
+    }
+    pub fn open(&self, e: &Endpoint) -> Option<usize> {
+        self.with(|h, id| if e.kind == 1 { h.flow(id, e) } else { h.open(id, e) }).flatten()
+    }
+    pub fn pour(&self, pipe: usize, sink: &mut dyn FnMut(&[u8])) -> bool {
+        self.with(|h, _| h.pour(pipe, sink)).is_some()
+    }
+    pub fn shut(&self, pipe: usize) {
+        self.with(|h, _| h.shut(pipe));
     }
     pub fn unhalt(&self, pipe: usize, addr: u8) {
         self.with(|h, id| {

@@ -58,6 +58,10 @@ pub fn err(e: &str) -> String {
 }
 
 const ERRORS: &[(&str, &str)] = &[
+    ("la webcam non accetta questa misura", "the webcam does not accept this size"),
+    ("la webcam non e' piu' collegata", "the webcam is no longer connected"),
+    ("la webcam e' attaccata a una porta che non regge le immagini: prova una porta USB 3", "the webcam is plugged into a port that cannot carry pictures: try a USB 3 port"),
+    ("la webcam non manda immagini", "the webcam does not send pictures"),
     ("c'e' gia' un archivio in preparazione", "an archive is already being made"),
     ("troppo grande per l'archivio: comprimi meno file per volta", "too large for the archive: compress fewer files at a time"),
     ("errore nella compressione", "compression error"),

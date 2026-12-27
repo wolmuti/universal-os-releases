@@ -36,6 +36,7 @@ const icone = [
   'M4 14h16v6H4zM5 13.500L18 4.500M8 17h.01M12 17h4', // Scanner
   'M3 8h15v8H3zM21 11v2', // Batteria
   'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', // Luminosita'
+  'M3 7.500h4l2-3h6l2 3h4v12H3zM12 9.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 1 0 0-7', // Fotocamera
 ];
 (async () => {
   const b = await chromium.launch();
