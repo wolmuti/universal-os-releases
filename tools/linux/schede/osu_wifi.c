@@ -1212,6 +1212,13 @@ again:
 }
 
 void osu_pci_start(void);
+#ifdef CONFIG_BT_HCIBTUSB
+void osu_bt_start(void);
+void osu_usb_start(void);
+#else
+static void osu_bt_start(void) { }
+static void osu_usb_start(void) { }
+#endif
 
 static int osu_main(void *unused)
 {
@@ -1228,6 +1235,8 @@ static int osu_main(void *unused)
 		pr_err("osu: no interrupt: %d\n", err);
 	tell("pronto\t1");
 	osu_pci_start();
+	osu_bt_start();
+	osu_usb_start();
 	tasklet_schedule(&host_tasklet);
 	while (!off) {
 		wait_event_timeout(wq, atomic_read(&kick), HZ / 10);
