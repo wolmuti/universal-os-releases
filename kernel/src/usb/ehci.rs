@@ -19,6 +19,54 @@ pub struct Ehci {
     every: u64,
     devs: Vec<EDev>,
     pipes: Vec<EPipe>,
+    flows: Vec<EFlow>,
+    frames: u64,
+}
+
+/// I millisecondi di un canale a tempo: una descrizione ciascuno, che torna ogni TURNS.
+const TURNS: usize = 128;
+
+/// Un canale a tempo (webcam veloci).
+struct EFlow {
+    dev: usize,
+    /// Le descrizioni, 128 byte l'una (i controller a 64 bit ne leggono 92).
+    mem: u64,
+    /// 32 KiB per millisecondo.
+    bufs: Vec<u64>,
+    addr: u32,
+    ask: usize,
+    /// Uno ogni quanti ottavi di millisecondo.
+    every: usize,
+    read: usize,
+    live: bool,
+}
+
+impl EFlow {
+    fn td(&self, i: usize) -> u64 {
+        self.mem + (i * 128) as u64
+    }
+    fn buf(&self, i: usize) -> u64 {
+        self.bufs[i / 2] + (i % 2 * 32768) as u64
+    }
+    /// Prepara un millisecondo.
+    fn arm(&self, i: usize, e_size: u32) {
+        let (t, b) = (self.td(i), self.buf(i));
+        for k in 0..7 {
+            let extra = match k {
+                0 => self.addr,
+                1 => 1 << 11 | e_size,
+                2 => (self.ask as u32).div_ceil(e_size.max(1)).clamp(1, 3),
+                _ => 0,
+            };
+            put(t, 9 + k, (b as u32 + k as u32 * 4096) | extra);
+            put(t, 16 + k, 0);
+        }
+        fence(Ordering::SeqCst);
+        for k in 0..8 {
+            let at = k * self.ask;
+            put(t, 1 + k, if k % self.every == 0 { ACTIVE << 24 | (self.ask as u32) << 16 | ((at >> 12) as u32) << 12 | (at & 0xFFF) as u32 } else { 0 });
+        }
+    }
 }
 
 struct EDev {
@@ -107,7 +155,7 @@ impl Ehci {
                 wr(r, rd(r) & !0x2A | 1 << 12);
             }
         }
-        Some(Ehci { op, ports, head, every, devs: Vec::new(), pipes: Vec::new() })
+        Some(Ehci { op, ports, head, every, devs: Vec::new(), pipes: Vec::new(), flows: Vec::new(), frames })
     }
 
     fn port(&self, p: u8) -> u64 {
@@ -221,6 +269,11 @@ impl Host for Ehci {
     }
 
     fn detach(&mut self, dev: usize) {
+        for i in 0..self.flows.len() {
+            if self.flows[i].live && self.flows[i].dev == dev {
+                self.shut(i);
+            }
+        }
         let mine: Vec<usize> = (0..self.pipes.len()).filter(|i| self.pipes[*i].live && self.pipes[*i].dev == dev).collect();
         mine.iter().for_each(|i| self.pipes[*i].live = false);
         self.devs[dev].live = false;
@@ -363,5 +416,69 @@ impl Host for Ehci {
         let m = self.pipes[pipe].mem;
         put(m, 4, 1);
         put(m, 6, HALTED); // il primo pacchetto riparte da zero
+    }
+
+    fn flow(&mut self, dev: usize, e: &Endpoint) -> Option<usize> {
+        let d = &self.devs[dev];
+        let ask = e.turn();
+        // Un canale per volta, e solo per i dispositivi veloci: la lista dei tempi e' tutta sua.
+        if d.speed != Speed::High || e.addr & 0x80 == 0 || ask == 0 || ask > 3072 || self.flows.iter().any(|f| f.live) {
+            return None;
+        }
+        let mem = low(2)?;
+        let mut bufs = Vec::new();
+        for _ in 0..TURNS / 2 {
+            match low(4) {
+                Some(b) => bufs.push(b),
+                None => {
+                    bufs.into_iter().for_each(|b| free_order(b, 4));
+                    free_order(mem, 2);
+                    return None;
+                }
+            }
+        }
+        let every = 1usize << (e.interval.clamp(1, 4) - 1);
+        let f = EFlow { dev, mem, bufs, addr: d.addr | (e.addr as u32 & 15) << 8, ask, every, read: 0, live: true };
+        let now = (rd(self.op + 12) >> 3) as usize;
+        (0..TURNS).for_each(|i| f.arm(i, e.size as u32));
+        for i in 0..TURNS {
+            put(f.td(i), 0, self.every as u32 | 2);
+        }
+        fence(Ordering::SeqCst);
+        (0..1024).for_each(|i| put(self.frames, i, f.td(i % TURNS) as u32));
+        let f = EFlow { read: (now + 2) % TURNS, ..f };
+        self.flows.push(f);
+        Some(self.flows.len() - 1)
+    }
+
+    fn pour(&mut self, pipe: usize, sink: &mut dyn FnMut(&[u8])) {
+        let now = (rd(self.op + 12) >> 3) as usize % TURNS;
+        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live) else { return };
+        // Il millisecondo in corso e quello appena finito si lasciano al controller.
+        while (now + TURNS - f.read) % TURNS > 1 {
+            let (t, b) = (f.td(f.read), f.buf(f.read));
+            for k in (0..8).step_by(f.every) {
+                let v = get(t, 1 + k);
+                let n = (v >> 16 & 0xFFF) as usize;
+                if v >> 28 == 0 && n > 0 && n <= f.ask {
+                    sink(unsafe { core::slice::from_raw_parts(mem8(b, k * f.ask), n) });
+                }
+            }
+            let size = get(t, 10) & 0x7FF;
+            f.arm(f.read, size);
+            f.read = (f.read + 1) % TURNS;
+        }
+    }
+
+    fn shut(&mut self, pipe: usize) {
+        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live) else { return };
+        f.live = false;
+        (0..1024).for_each(|i| put(self.frames, i, self.every as u32 | 2));
+        fence(Ordering::SeqCst);
+        // Il controller puo' avere ancora in mano due millisecondi.
+        wait(3);
+        let f = &mut self.flows[pipe];
+        core::mem::take(&mut f.bufs).into_iter().for_each(|b| free_order(b, 4));
+        free_order(f.mem, 2);
     }
 }

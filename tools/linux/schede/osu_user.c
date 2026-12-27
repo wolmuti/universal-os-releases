@@ -18,7 +18,7 @@ int osu_fd = -1;
 int osu_on;
 struct osu_info osu_info;
 char osu_firmware[128] = "/usr/share/osu/firmware";
-static char osu_net[64];
+static char osu_net[64], osu_usb[64];
 
 /* The memory the cards can reach: contiguous and below 4 GB. */
 int osu_open_memory(unsigned long long len)
@@ -53,16 +53,26 @@ void *osu_map_bar(int card, int bar, unsigned long long len)
 	return p == MAP_FAILED ? NULL : p;
 }
 
-int osu_open_net(void)
+static int door(const char *name)
 {
 	int fd;
 
-	if (!strncmp(osu_net, "fd:", 3))
-		return atoi(osu_net + 3);
-	if (!osu_net[0])
+	if (!strncmp(name, "fd:", 3))
+		return atoi(name + 3);
+	if (!name[0])
 		return -ENODEV;
-	fd = open(osu_net, O_RDWR | O_CLOEXEC | O_NONBLOCK);
+	fd = open(name, O_RDWR | O_CLOEXEC | O_NONBLOCK);
 	return fd < 0 ? -errno : fd;
+}
+
+int osu_open_net(void)
+{
+	return door(osu_net);
+}
+
+int osu_open_usb(void)
+{
+	return door(osu_usb);
 }
 
 static int __init osu_card_setup(char *line, int *add)
@@ -91,6 +101,17 @@ static int __init osu_net_setup(char *line, int *add)
 __uml_setup("osu_rete=", osu_net_setup,
 "osu_rete=<device or fd:number>\n"
 "    Where packets and commands are exchanged.\n\n"
+);
+
+static int __init osu_usb_setup(char *line, int *add)
+{
+	*add = 0;
+	strncpy(osu_usb, line, sizeof(osu_usb) - 1);
+	return 0;
+}
+__uml_setup("osu_usb=", osu_usb_setup,
+"osu_usb=<device or fd:number>\n"
+"    Where USB devices and Bluetooth channels are handed over.\n\n"
 );
 
 static int __init osu_fw_setup(char *line, int *add)

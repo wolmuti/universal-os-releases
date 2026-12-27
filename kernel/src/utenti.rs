@@ -174,7 +174,8 @@ pub fn add(name: &str, password: &str, admin: bool) -> Result<(), &'static str> 
     }
     let id = l.iter().map(|u| u.uid).max().unwrap_or(FIRST) + 1;
     let plain: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let dir = if plain.trim_matches('-').is_empty() || l.iter().any(|u| u.dir == plain) || plain == "utente" { format!("{plain}{id}") } else { plain };
+    // Un utente tolto puo' aver lasciato la sua cartella cifrata: il nome non si riusa.
+    let dir = if plain.trim_matches('-').is_empty() || l.iter().any(|u| u.dir == plain) || plain == "utente" || crate::cassaforte::has_dir(&plain) { format!("{plain}{id}") } else { plain };
     with(|l| l.push(User { uid: id, name, dir: dir.clone(), admin, salt: String::new(), hash: String::new() }));
     if !password.is_empty() {
         set_hash(id, password);

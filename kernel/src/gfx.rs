@@ -395,6 +395,7 @@ pub enum Icon {
     Scanner,
     Battery,
     Sun,
+    Camera,
 }
 
 fn table(f: Font) -> Table {

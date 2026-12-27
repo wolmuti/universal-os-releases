@@ -45,6 +45,7 @@ pub fn key(i: &Item) -> String {
             Kind::Devices => "periferiche",
             Kind::Disks => "dischi",
             Kind::Scan => "scansione",
+            Kind::Camera => "fotocamera",
             Kind::Trial => "prova",
             _ => "",
         }),
@@ -74,7 +75,7 @@ impl State {
 
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
-        let native: [(&str, u32, Icon, Kind); 16] = [
+        let native: [(&str, u32, Icon, Kind); 17] = [
             ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
@@ -90,6 +91,7 @@ impl State {
             (t("Gestione periferiche", "Device manager"), 0x7CB8FF, Icon::Cable, Kind::Devices),
             (t("Utilità disco", "Disk utility"), 0x4CD18C, Icon::Disk, Kind::Disks),
             (t("Scansione", "Scan"), 0x7CB8FF, Icon::Scanner, Kind::Scan),
+            (t("Fotocamera", "Camera"), 0xFF7AB6, Icon::Camera, Kind::Camera),
             (t("Prova sul computer", "Computer check"), 0x4CD18C, Icon::Pulse, Kind::Trial),
         ];
         let system = t("Sistema", "System");
@@ -481,6 +483,7 @@ pub fn title(k: Kind) -> String {
         Kind::Devices => t("Gestione periferiche", "Device manager"),
         Kind::Disks => t("Utilità disco", "Disk utility"),
         Kind::Scan => t("Scansione", "Scan"),
+        Kind::Camera => t("Fotocamera", "Camera"),
         Kind::Trial => t("Prova sul computer", "Computer check"),
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::Feedback => t("Invia feedback", "Send feedback"),

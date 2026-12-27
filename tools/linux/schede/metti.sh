@@ -3,6 +3,7 @@ set -e
 q=$(cd $(dirname $0); pwd); cd $1
 cp $q/osu.h arch/um/include/shared/osu.h
 cp $q/osu_pci.c $q/osu_user.c arch/um/drivers/
+cp $q/osu_hcd.c drivers/usb/core/; cp $q/osu_bt.c net/bluetooth/
 cp $q/osu_wifi.c $q/osu_sae.c $q/osu_sae.h net/wireless/
 python3 - <<'P'
 import re
@@ -16,6 +17,8 @@ cambia('arch/um/drivers/Makefile',
  ("obj-$(CONFIG_UML_PCI) += virt-pci.o\n","obj-$(CONFIG_UML_PCI) += virt-pci.o osu_pci.o osu_user.o\n"),
  ("USER_OBJS := fd.o","USER_OBJS := osu_user.o fd.o"))
 cambia('net/wireless/Makefile',("obj-$(CONFIG_CFG80211) += cfg80211.o\n","obj-$(CONFIG_CFG80211) += cfg80211.o osu_wifi.o osu_sae.o\n"))
+cambia('drivers/usb/core/Makefile',("obj-$(CONFIG_USB)		+= usbcore.o\n","obj-$(CONFIG_USB)		+= usbcore.o osu_hcd.o\n"))
+cambia('net/bluetooth/Makefile',("obj-$(CONFIG_BT)	+= bluetooth.o\n","obj-$(CONFIG_BT)	+= bluetooth.o osu_bt.o\n"))
 # le risposte dei punti di accesso, per WPA3
 cambia('net/wireless/mlme.c',
  ("	if (ieee80211_is_auth(fc))\n		cfg80211_process_auth(wdev, buf, len);","	if (ieee80211_is_auth(fc)) {\n		void osu_auth(struct net_device *dev, const u8 *buf, size_t len);\n\n		osu_auth(dev, buf, len);\n		cfg80211_process_auth(wdev, buf, len);\n	}"))

@@ -24,5 +24,6 @@ int osu_open_memory(unsigned long long len);
 long long osu_cfg(int card, unsigned int off, int size, int write, unsigned int val);
 void *osu_map_bar(int card, int bar, unsigned long long len);
 int osu_open_net(void);
+int osu_open_usb(void);
 void osu_thread_name(const char *name);
 #endif

@@ -217,8 +217,13 @@ fn usb_item(d: &usb::Info) -> Item {
         open = Some((t("Apri le stampanti", "Open printers"), Action::Devices(Pe::Panel(pannello::PRINTERS))));
         (PRINT, Some(t("Stampante USB", "USB printer")))
     } else if has(0x0E) {
-        note = t("Le webcam non sono ancora gestite.", "Webcams are not supported yet.");
-        (USB, None)
+        let known = usb::occhio::list().iter().any(|e| e.dev == d.handle);
+        if known {
+            open = Some((t("Apri Fotocamera", "Open Camera"), Action::Open(Kind::Camera)));
+        } else {
+            note = t("Questa webcam non usa il collegamento comune a quasi tutte (UVC).", "This webcam does not use the connection common to almost all of them (UVC).");
+        }
+        (USB, known.then_some(t("Webcam USB", "USB webcam")))
     } else if has(1) {
         note = t("Le schede audio e le cuffie USB non sono ancora gestite.", "USB sound cards and headsets are not supported yet.");
         (AUDIO, None)

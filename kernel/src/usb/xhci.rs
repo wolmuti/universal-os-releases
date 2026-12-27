@@ -42,6 +42,59 @@ impl Ring {
     }
 }
 
+/// Posti dell'anello degli eventi: una webcam ne riempie ottomila al secondo.
+const EVENTS: usize = 4096;
+/// Posti di un canale a tempo, senza il rimando.
+const SLOTS: usize = 960;
+
+/// Un canale a tempo: ogni posto ha il suo pezzo di memoria.
+struct Flow {
+    dev: usize,
+    slot: u8,
+    dci: u8,
+    ring: u64,
+    /// Posti usati, byte per posto e byte chiesti.
+    n: usize,
+    step: usize,
+    ask: usize,
+    /// Pezzi da 64 KiB.
+    bufs: Vec<u64>,
+    got: Vec<u16>,
+    /// Letti e arrivati fin qui (numeri che crescono sempre).
+    read: usize,
+    seen: usize,
+    /// Il prossimo da ridare al controller.
+    next: usize,
+    word: u32,
+    live: bool,
+}
+
+impl Flow {
+    fn place(&self, i: usize) -> u64 {
+        let k = i % self.n * self.step;
+        self.bufs[k >> 16] + (k & 0xFFFF) as u64
+    }
+    fn give(&mut self) {
+        let (i, at) = (self.next % self.n, self.place(self.next));
+        // Il segno cambia a ogni giro dell'anello.
+        let cycle = (self.next / self.n) as u32 & 1 ^ 1;
+        let w = |k: usize, v: u32| put(self.ring, i * 4 + k, v);
+        w(0, at as u32);
+        w(1, 0);
+        w(2, self.ask as u32);
+        fence(Ordering::SeqCst);
+        w(3, self.word | cycle);
+        if i == self.n - 1 {
+            put(self.ring, self.n * 4, self.ring as u32);
+            put(self.ring, self.n * 4 + 1, 0);
+            put(self.ring, self.n * 4 + 2, 0);
+            fence(Ordering::SeqCst);
+            put(self.ring, self.n * 4 + 3, 6 << 10 | 2 | cycle);
+        }
+        self.next += 1;
+    }
+}
+
 pub struct Xhci {
     op: u64,
     run: u64,
@@ -56,6 +109,7 @@ pub struct Xhci {
     cycle: u32,
     devs: Vec<XDev>,
     pipes: Vec<XPipe>,
+    flows: Vec<Flow>,
     /// Risposte ai trasferimenti non ancora lette: (posto, canale, codice, byte mancanti).
     done: Vec<(u8, u8, u8, usize)>,
 }
@@ -142,9 +196,9 @@ impl Xhci {
         wr64(op + 0x30, table);
         let cmd = Ring::new()?;
         wr64(op + 0x18, cmd.mem | 1);
-        let (events, seg) = (low(0)?, low(0)?);
+        let (events, seg) = (low(4)?, low(0)?);
         put(seg, 0, events as u32);
-        put(seg, 2, 256);
+        put(seg, 2, EVENTS as u32);
         let run = base + (rd(base + 0x18) & !31) as u64;
         wr(run + 0x28, 1);
         wr64(run + 0x38, events);
@@ -161,7 +215,7 @@ impl Xhci {
         }
         let bells = base + (rd(base + 0x14) & !3) as u64;
         let ctx = if caps & 4 != 0 { 16 } else { 8 };
-        Some(Xhci { op, run, bells, table, ports, ctx, cmd, events, at: 0, cycle: 1, devs: Vec::new(), pipes: Vec::new(), done: Vec::new() })
+        Some(Xhci { op, run, bells, table, ports, ctx, cmd, events, at: 0, cycle: 1, devs: Vec::new(), pipes: Vec::new(), flows: Vec::new(), done: Vec::new() })
     }
 
     fn port(&self, p: u8) -> u64 {
@@ -180,20 +234,33 @@ impl Xhci {
     /// Legge gli eventi arrivati. Restituisce l'esito di un comando, se c'era.
     fn events(&mut self) -> Option<(u8, u8)> {
         let mut r = None;
+        let first = (self.at, self.cycle);
         while r.is_none() && get(self.events, self.at * 4 + 3) & 1 == self.cycle {
             fence(Ordering::SeqCst);
             let e: [u32; 4] = core::array::from_fn(|i| get(self.events, self.at * 4 + i));
             let (code, slot) = ((e[2] >> 24) as u8, (e[3] >> 24) as u8);
+            let dci = (e[3] >> 16 & 31) as u8;
             match e[3] >> 10 & 63 {
-                32 if self.done.len() < 256 => self.done.push((slot, (e[3] >> 16 & 31) as u8, code, (e[2] & 0xFF_FFFF) as usize)),
+                32 if self.flows.iter().any(|f| f.live && (f.slot, f.dci) == (slot, dci)) => {
+                    let f = self.flows.iter_mut().find(|f| f.live && (f.slot, f.dci) == (slot, dci)).unwrap();
+                    let i = (e[0] as u64).wrapping_sub(f.ring) as usize / 16;
+                    // Anello vuoto e turni saltati non indicano un posto.
+                    if i < f.n && !matches!(code, 14 | 15) {
+                        f.got[i] = if matches!(code, 1 | 13) { f.ask.saturating_sub((e[2] & 0xFF_FFFF) as usize) as u16 } else { 0 };
+                        f.seen = f.seen.max(f.read + (i + f.n - f.read % f.n) % f.n + 1);
+                    }
+                }
+                32 if self.done.len() < 256 => self.done.push((slot, dci, code, (e[2] & 0xFF_FFFF) as usize)),
                 33 => r = Some((code, slot)),
                 _ => {}
             }
             self.at += 1;
-            if self.at == 256 {
+            if self.at == EVENTS {
                 self.at = 0;
                 self.cycle ^= 1;
             }
+        }
+        if first != (self.at, self.cycle) {
             let p = self.events + self.at as u64 * 16;
             wr(self.run + 0x38, p as u32 | 8);
             wr(self.run + 0x3C, (p >> 32) as u32);
@@ -328,6 +395,11 @@ impl Host for Xhci {
 
     fn detach(&mut self, dev: usize) {
         let slot = self.devs[dev].slot;
+        for i in 0..self.flows.len() {
+            if self.flows[i].live && self.flows[i].dev == dev {
+                self.shut(i);
+            }
+        }
         self.command([0, 0, 0, 10 << 10 | (slot as u32) << 24]);
         self.events();
         self.done.retain(|d| d.0 != slot);
@@ -497,5 +569,107 @@ impl Host for Xhci {
             let (slot, dci, at) = (p.slot, p.dci, p.ring.here());
             self.resume(slot, dci, at, true);
         }
+    }
+
+    fn flow(&mut self, dev: usize, e: &Endpoint) -> Option<usize> {
+        let d = &self.devs[dev];
+        let (slot, speed, top0) = (d.slot, d.speed, d.top);
+        if e.addr & 0x80 == 0 {
+            return None;
+        }
+        let dci = (e.addr as u32 & 15) * 2 + 1;
+        let ask = e.turn();
+        let step = ask.next_power_of_two().max(1024);
+        if ask == 0 || step > 65536 {
+            return None;
+        }
+        // Un decimo di secondo di riserva, senza passare i 4 MiB.
+        let slow = matches!(speed, Speed::Full | Speed::Low);
+        let n = if slow { 240 } else { SLOTS }.min((4 << 20) / step).max(64);
+        let ring = low(2)?;
+        unsafe { core::ptr::write_bytes(mem8(ring, 0), 0, 16384) };
+        let mut bufs = Vec::new();
+        for _ in 0..(n * step).div_ceil(65536) {
+            match low(4) {
+                Some(b) => bufs.push(b),
+                None => {
+                    bufs.into_iter().for_each(|b| free_order(b, 4));
+                    free_order(ring, 2);
+                    return None;
+                }
+            }
+        }
+        let c = self.ctx;
+        let top = top0.max(dci);
+        let every = if slow { e.interval.clamp(1, 8) as u32 + 2 } else { e.interval.clamp(1, 16) as u32 - 1 };
+        let d = &self.devs[dev];
+        put(d.input, 0, 0);
+        put(d.input, 1, 1 | 1 << dci);
+        put(d.input, c, top << 27 | d.head[0]);
+        put(d.input, c + 1, d.head[1]);
+        put(d.input, c + 2, d.head[2]);
+        put(d.input, c + 3, 0);
+        let i = c * (dci as usize + 1);
+        put(d.input, i, every << 16 | (e.mult as u32) << 8);
+        put(d.input, i + 1, (e.size as u32) << 16 | (e.burst as u32) << 8 | 5 << 3);
+        put(d.input, i + 2, ring as u32 | 1);
+        put(d.input, i + 3, 0);
+        put(d.input, i + 4, (ask as u32) << 16 | ask as u32);
+        let block = d.input as u32;
+        // Appena si puo', con l'esito di ogni posto; l'ultimo gruppo ha `burst`+1 pacchetti.
+        let word = 1 << 31 | 5 << 10 | 1 << 5 | 1 << 2 | (e.mult as u32) << 7 | (e.burst as u32) << 16;
+        let mut f = Flow { dev, slot, dci: dci as u8, ring, n, step, ask, bufs, got: alloc::vec![0; n], read: 0, seen: 0, next: 0, word, live: true };
+        if self.command([block, 0, 0, 12 << 10 | (slot as u32) << 24]).is_none() {
+            f.bufs.into_iter().for_each(|b| free_order(b, 4));
+            free_order(ring, 2);
+            return None;
+        }
+        self.devs[dev].top = top;
+        for _ in 0..n - 8 {
+            f.give();
+        }
+        self.flows.push(f);
+        self.bell(slot, dci as u8);
+        Some(self.flows.len() - 1)
+    }
+
+    fn pour(&mut self, pipe: usize, sink: &mut dyn FnMut(&[u8])) {
+        self.events();
+        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live) else { return };
+        if f.read == f.seen {
+            return;
+        }
+        while f.read < f.seen {
+            let i = f.read % f.n;
+            let k = core::mem::take(&mut f.got[i]) as usize;
+            if k > 0 {
+                sink(unsafe { core::slice::from_raw_parts(mem8(f.place(i), 0), k) });
+            }
+            f.read += 1;
+            f.give();
+        }
+        let (slot, dci) = (f.slot, f.dci);
+        self.bell(slot, dci);
+    }
+
+    fn shut(&mut self, pipe: usize) {
+        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live) else { return };
+        let (dev, slot, dci) = (f.dev, f.slot, f.dci as u32);
+        self.command([0, 0, 0, 15 << 10 | dci << 16 | (slot as u32) << 24]);
+        let c = self.ctx;
+        let d = &self.devs[dev];
+        put(d.input, 0, 1 << dci);
+        put(d.input, 1, 1);
+        put(d.input, c, d.top << 27 | d.head[0]);
+        put(d.input, c + 1, d.head[1]);
+        put(d.input, c + 2, d.head[2]);
+        put(d.input, c + 3, 0);
+        let block = d.input as u32;
+        self.command([block, 0, 0, 12 << 10 | (slot as u32) << 24]);
+        self.events();
+        let f = &mut self.flows[pipe];
+        f.live = false;
+        core::mem::take(&mut f.bufs).into_iter().for_each(|b| free_order(b, 4));
+        free_order(f.ring, 2);
     }
 }
