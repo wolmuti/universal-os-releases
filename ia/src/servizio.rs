@@ -113,7 +113,11 @@ pub fn servi() -> Result<()> {
                 }
             });
             match r {
-                Ok(x) => pronto = Some(x),
+                Ok(x) => {
+                    pronto = Some(x);
+                    // Avanzamento vuoto: caricato, da qui si legge la richiesta.
+                    let _ = manda(&mut s, b'p', "");
+                }
                 Err(e) => {
                     let _ = manda(&mut s, b'e', &e.to_string());
                     break;
@@ -179,11 +183,12 @@ pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
         let mut b = vec![0; u32::from_le_bytes(h[1..].try_into().unwrap()).min(1 << 16) as usize];
         s.read_exact(&mut b)?;
         let t = String::from_utf8_lossy(&b);
-        if h[0] != b'p' && avanza {
+        if (h[0] != b'p' || t.is_empty()) && avanza {
             eprint!("\r{:44}\r", "");
             avanza = false;
         }
         match h[0] {
+            b'p' if t.is_empty() => {}
             b'p' => {
                 avanza = true;
                 eprint!("\r{} {t} MB", ["Accendo Wolmuti IA...", "Starting Wolmuti IA..."][l]);
