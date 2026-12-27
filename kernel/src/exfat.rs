@@ -782,6 +782,7 @@ impl ExFat {
         self.turn += 1;
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
+        self.resolve_dir(&parent)?;
         if let Ok(old) = self.stat(path) {
             if old.is_dir {
                 return Err("esiste gia' una cartella con questo nome");
@@ -802,7 +803,19 @@ impl ExFat {
         }
         self.flush_bitmap()?;
         let set = self.entry_set(&uname, 0x20, first, len, true);
-        self.insert_set(&parent, &set)
+        self.enlist(&parent, &set, first, len)
+    }
+
+    /// Mette la voce nella cartella; se non riesce, lo spazio gia' preso torna libero.
+    fn enlist(&mut self, parent: &str, set: &[u8], first: u32, len: u64) -> Result<(), &'static str> {
+        let r = self.insert_set(parent, set);
+        if r.is_err() && len > 0 {
+            for c in first..first + len.div_ceil(self.cbytes() as u64) as u32 {
+                self.mark(c, false);
+            }
+            self.flush_bitmap()?;
+        }
+        r
     }
 
     pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
@@ -812,11 +825,12 @@ impl ExFat {
         if self.stat(path).is_ok() {
             return Err("esiste gia'");
         }
+        self.resolve_dir(&parent)?;
         let first = self.alloc_contiguous(1)?;
         self.dev.write(self.cl_lba(first), &vec![0u8; self.cbytes()])?;
         self.flush_bitmap()?;
         let set = self.entry_set(&uname, ATTR_DIR, first, self.cbytes() as u64, true);
-        self.insert_set(&parent, &set)
+        self.enlist(&parent, &set, first, self.cbytes() as u64)
     }
 
     /// Elimina un file o una cartella (con tutto il contenuto).
