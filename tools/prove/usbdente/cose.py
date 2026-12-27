@@ -101,7 +101,7 @@ async def main():
             elif l == 'clic': await manda(2, b'\1\0\0\0'); await asyncio.sleep(.05); await manda(2, b'\0\0\0\0')
             elif l.startswith('scrivi '):
                 for x in l[7:]:
-                    k = 0x2C if x == ' ' else ord(x) - 97 + 4
+                    k = 0x2C if x == ' ' else 0x28 if x == '!' else 0x27 if x == '0' else ord(x) - 49 + 0x1E if x.isdigit() else ord(x) - 97 + 4
                     await manda(1, bytes([0, 0, k, 0, 0, 0, 0, 0])); await asyncio.sleep(.03); await manda(1, bytes(8)); await asyncio.sleep(.03)
             elif l == 'staccati': await con['k'].disconnect()
             elif l == 'chiama':

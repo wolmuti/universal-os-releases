@@ -8,7 +8,7 @@ use crate::usb::{hid, radio};
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use spin::Mutex;
 use x86_64::instructions::interrupts::without_interrupts;
 
@@ -66,8 +66,27 @@ fn load() {
         s.named("Universal OS", key);
     });
 }
+/// Una radio che da un pezzo non risponde si riprova, poche volte.
+fn revive() {
+    static SINCE: AtomicU64 = AtomicU64::new(0);
+    static TRIES: AtomicU64 = AtomicU64::new(0);
+    let now = crate::interrupts::uptime_ms();
+    if !radio::present() || !crate::schede::running() {
+        SINCE.store(now, Ordering::Relaxed);
+        TRIES.store(0, Ordering::Relaxed);
+    } else if stack(|s| s.present()) {
+        SINCE.store(now, Ordering::Relaxed);
+    } else if TRIES.load(Ordering::Relaxed) < 3 && now > SINCE.load(Ordering::Relaxed) + 10_000 {
+        SINCE.store(now, Ordering::Relaxed);
+        TRIES.fetch_add(1, Ordering::Relaxed);
+        crate::serial_log(format_args!("[bluetooth] la radio non risponde, riprovo"));
+        radio::again();
+    }
+}
+
 /// Dal ciclo principale, senza altri blocchi: il suono e il disegno del Pannello.
 pub fn settle() {
+    revive();
     if READY.load(Ordering::Relaxed) && sound() {
         // Un pacchetto di musica passa dal programma e torna qui a pezzi: a un passo per giro non
         // basterebbe il tempo. Si aspetta dormendo, per poco.

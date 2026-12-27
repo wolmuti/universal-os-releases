@@ -201,6 +201,33 @@ pub fn free_order(p: u64, order: usize) {
     without_interrupts(|| BUDDY.lock().free(p, order));
 }
 
+/// Come `alloc_order`, ma sotto i 4 GiB: dove arrivano le schede.
+pub fn alloc_order_low(order: usize) -> Option<u64> {
+    without_interrupts(|| {
+        let mut b = BUDDY.lock();
+        for o in order..=MAX_ORDER {
+            // I blocchi piccoli possono essere tantissimi: se tra i primi non c'e', si spezza uno grande.
+            let mut left = if o == MAX_ORDER { usize::MAX } else { 1024 };
+            let mut p = b.lists[o];
+            while p != NIL && left > 0 && p + (PAGE << o) > 1 << 32 {
+                p = b.link(p).next;
+                left -= 1;
+            }
+            if p == NIL || left == 0 {
+                continue;
+            }
+            b.unlink(p, o);
+            for k in (order..o).rev() {
+                b.push(p + (PAGE << k), k);
+            }
+            FREE_PAGES.fetch_sub(1 << order, Ordering::Relaxed);
+            b.m((p / PAGE) as usize).refs = AtomicU32::new(1);
+            return Some(p);
+        }
+        None
+    })
+}
+
 /// Un blocco contiguo grande (multiplo di 8 MiB) sotto i 4 GiB, che non si restituisce piu'.
 pub fn alloc_low(bytes: u64) -> Option<u64> {
     let block = PAGE << MAX_ORDER;

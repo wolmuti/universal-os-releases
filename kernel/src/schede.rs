@@ -161,6 +161,10 @@ fn launch() {
     }
 }
 
+pub fn running() -> bool {
+    DRIVER.load(Ordering::Relaxed) != 0
+}
+
 /// E' il programma dei driver (o qualcosa avviato da lui).
 pub fn ours(pid: u32) -> bool {
     pid != 0 && pid == DRIVER.load(Ordering::Relaxed)

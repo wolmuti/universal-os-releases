@@ -98,6 +98,17 @@ fn free(p: Vec<Pipe>) {
     p.iter().for_each(|p| crate::memory::free_order(p.page, 0));
 }
 
+/// Per il programma le radio si staccano e si riattaccano: capita che una non risponda al primo colpo,
+/// per esempio se il computer era occupato ad avviarsi.
+pub fn again() {
+    let l: Vec<(usize, Speed)> = locked(|s| s.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s.r.speed))).collect());
+    down();
+    for (n, s) in l {
+        crate::schede::usb_send(alloc::vec![b'D', n as u8, 0, 0]);
+        plug(n, s);
+    }
+}
+
 /// Il programma si e' chiuso: cio' che aspettava non interessa piu'.
 pub fn down() {
     locked(|s| {

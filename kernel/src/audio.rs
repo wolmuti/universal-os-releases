@@ -96,23 +96,9 @@ fn until(ms: u64, mut f: impl FnMut() -> bool) -> bool {
 
 /// Memoria contigua sotto i 4 GiB (le schede vecchie non arrivano oltre).
 pub fn low(order: usize) -> Option<u64> {
-    let mut high = Vec::new();
-    let r = loop {
-        match memory::alloc_order(order) {
-            Some(p) if p + (4096 << order) <= 1 << 32 => break Some(p),
-            Some(p) if high.len() < 4096 => high.push(p),
-            Some(p) => {
-                memory::free_order(p, order);
-                break None;
-            }
-            None => break None,
-        }
-    };
-    high.into_iter().for_each(|p| memory::free_order(p, order));
-    if let Some(p) = r {
-        unsafe { core::ptr::write_bytes(phys_to_virt(p), 0, 4096 << order) };
-    }
-    r
+    let p = memory::alloc_order_low(order)?;
+    unsafe { core::ptr::write_bytes(phys_to_virt(p), 0, 4096 << order) };
+    Some(p)
 }
 
 pub fn init() {
