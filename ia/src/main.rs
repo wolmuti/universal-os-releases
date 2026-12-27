@@ -1,0 +1,125 @@
+//! Wolmuti IA: un modello linguistico piccolo che gira tutto su questo computer, senza rete.
+//!
+//! wolmuti-ia comando <it|en> <richiesta>   scrive il comando adatto, o niente
+//! wolmuti-ia spiega <it|en> <messaggio>    spiega un errore
+//! wolmuti-ia prepara <file>                legge una volta i testi fissi e conserva lo stato
+//! wolmuti-ia prova <it|en> <file>          prova le richieste di un file `richiesta<TAB>comandi giusti` (`|` = oppure, `*` = qualunque seguito)
+
+mod aiuto;
+mod calcolo;
+mod gguf;
+mod modello;
+mod parole;
+mod riuso;
+mod servizio;
+
+use modello::{Memoria, Modello};
+use std::io::{BufReader, BufWriter, Read, Result, Write};
+use std::time::Instant;
+
+#[global_allocator]
+static MEMORIA: riuso::Riuso = riuso::Riuso::nuovo();
+
+/// Posti in cui puo' stare il modello: sul disco dopo l'installazione, oppure sul CD.
+const CARTELLE: [&str; 3] = ["/sistema/ia", "/cd/ia", "/usr/share/osu/ia"];
+const MODELLO: &str = "modello.gguf";
+const STATO: &str = "modello.stato";
+
+fn cerca(nome: &str) -> Option<String> {
+    let mia = std::env::var("WOLMUTI_IA").ok();
+    let r = mia.iter().map(|s| s.as_str()).chain(CARTELLE).map(|c| format!("{c}/{nome}")).find(|p| std::path::Path::new(p).exists());
+    r
+}
+
+pub struct Pronto {
+    m: Modello,
+    base: [Option<Memoria>; 2],
+}
+
+impl Pronto {
+    fn carica(avanti: &mut dyn FnMut(usize)) -> Result<Pronto> {
+        let p = cerca(MODELLO).ok_or_else(|| gguf::rotto("manca il modello"))?;
+        calcolo::scegli(std::env::var("WOLMUTI_IA_LENTO").is_ok());
+        let core = std::env::var("WOLMUTI_IA_CORE").ok().and_then(|x| x.parse().ok());
+        // Un core resta al desktop.
+        let core = core.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1)).clamp(1, 8);
+        let m = Modello::carica(&p, core, avanti)?;
+        let base = cerca(STATO).and_then(|s| Self::stato(&m, &s).ok()).unwrap_or([None, None]);
+        Ok(Pronto { m, base })
+    }
+    fn stato(m: &Modello, p: &str) -> Result<[Option<Memoria>; 2]> {
+        let mut f = BufReader::with_capacity(1 << 20, std::fs::File::open(p)?);
+        let mut h = [0; 8];
+        f.read_exact(&mut h)?;
+        if u64::from_le_bytes(h) != aiuto::impronta() {
+            return Err(gguf::rotto("stato di un'altra versione"));
+        }
+        Ok([Some(Memoria::riprendi(m, &mut f)?), Some(Memoria::riprendi(m, &mut f)?)])
+    }
+    fn base(&mut self, l: usize) -> Result<()> {
+        if self.base[l].is_none() {
+            let mut b = self.m.vuota();
+            self.m.leggi(&mut b, &aiuto::inizio(&self.m, l)?);
+            self.base[l] = Some(b);
+        }
+        Ok(())
+    }
+    pub fn comando(&mut self, l: usize, r: &str) -> Result<Option<String>> {
+        self.base(l)?;
+        aiuto::comando(&self.m, self.base[l].as_ref().unwrap(), l, r)
+    }
+    pub fn spiega(&self, l: usize, r: &str, scrivi: &mut dyn FnMut(&str) -> bool) -> Result<()> {
+        aiuto::spiega(&self.m, l, r, scrivi)
+    }
+}
+
+fn prepara(uscita: &str) -> Result<()> {
+    let mut p = Pronto::carica(&mut |_| {})?;
+    p.base = [None, None];
+    let mut f = BufWriter::new(std::fs::File::create(uscita)?);
+    f.write_all(&aiuto::impronta().to_le_bytes())?;
+    for l in 0..2 {
+        p.base(l)?;
+        p.base[l].as_ref().unwrap().salva(&mut f)?;
+        eprintln!("testo fisso {l}: {} pezzi", p.base[l].as_ref().unwrap().letti);
+    }
+    f.flush()
+}
+
+fn prova(l: usize, file: &str) -> Result<()> {
+    let t = Instant::now();
+    let mut p = Pronto::carica(&mut |_| {})?;
+    p.base(l)?;
+    println!("pronto in {:.1} s", t.elapsed().as_secs_f32());
+    let (mut ok, mut n, t) = (0, 0, Instant::now());
+    for r in std::fs::read_to_string(file)?.lines().filter(|r| !r.is_empty()) {
+        let (r, attesi) = r.split_once('\t').ok_or_else(|| gguf::rotto("manca il comando atteso"))?;
+        let c = p.comando(l, r)?.unwrap_or_else(|| "-".into());
+        let giusto = attesi.split('|').any(|a| a.strip_suffix('*').map_or(c.eq_ignore_ascii_case(a), |a| c.to_lowercase().starts_with(&a.to_lowercase())));
+        ok += giusto as usize;
+        n += 1;
+        println!("{} {r} -> {c}", if giusto { "ok" } else { "NO" });
+    }
+    println!("{ok} su {n}, {:.2} s per richiesta", t.elapsed().as_secs_f32() / n as f32);
+    Ok(())
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let v: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+    let l = |s: &str| (s == "en") as usize;
+    let r = match v.as_slice() {
+        ["comando" | "spiega", lingua, resto @ ..] if !resto.is_empty() => servizio::chiedi(v[0], l(lingua), &resto.join(" ")),
+        ["servizio"] => servizio::servi(),
+        ["prepara", f] => prepara(f),
+        ["prova", lingua, f] => prova(l(lingua), f),
+        _ => {
+            eprintln!("uso: wolmuti-ia comando|spiega it|en <testo>");
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = r {
+        eprintln!("Wolmuti IA: {e}");
+        std::process::exit(1);
+    }
+}

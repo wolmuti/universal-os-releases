@@ -1,0 +1,27 @@
+mostrami i programmi che stanno girando	ps
+quanta memoria sto usando?	mem
+spegni il computer	spegni
+fai ripartire il pc	riavvia
+che file ci sono nella cartella Documenti?	ls Documenti|ls /dati/Documenti
+butta nel cestino il file vecchio.txt	cestina vecchio.txt
+crea una cartella che si chiama Vacanze	mkdir Vacanze
+cambia il nome di foto.jpg in mare.jpg	rinomina foto.jpg mare.jpg
+quanto fa 128 per 46?	calcola 128 * 46|calcola 128*46
+che processore ho?	cpu
+installa firefox	store installa firefox
+il computer è collegato a internet?	rete
+fammi vedere cosa c'è scritto in nota.txt	cat nota.txt
+copia relazione.odt sulla chiavetta	copia relazione.odt *
+il programma numero 42 è bloccato, chiudilo	uccidi 42
+fai una foto dello schermo	schermata
+stampa lettera.pdf	stampa lettera.pdf
+ho cancellato per sbaglio un documento, rivoglio la versione di prima	ripristina
+ci sono aggiornamenti?	aggiorna
+devo staccare la chiavetta CHIAVETTA	espelli CHIAVETTA
+trova il file della bolletta	cerca bolletta*|cerca file bolletta
+vorrei fare una copia di sicurezza dei miei documenti	backup
+con che utente sono entrato?	chi
+quali dischi ho nel computer?	dischi
+controlla se google.com risponde	ping google.com
+chi ha vinto i mondiali del 1982?	-
+scrivimi una poesia sul mare	-

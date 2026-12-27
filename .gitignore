@@ -10,3 +10,4 @@
 __pycache__/
 tools/firma/*.exe
 tools/firma/*.res
+ia/target

@@ -31,6 +31,7 @@ mod file;
 mod fs;
 mod futex;
 mod image;
+mod ia;
 mod inet;
 mod keyboard;
 mod launch;

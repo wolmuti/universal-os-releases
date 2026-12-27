@@ -69,6 +69,7 @@ cmds! {
     2 "risolvi" "resolve", "<nome>" "<name>", "trova l'indirizzo IP di un nome" "find the IP address of a name", "example.com" "example.com", "dns nslookup";
     2 "scarica" "download", "<indirizzo> <file>" "<address> <file>", "scarica un file da Internet" "download a file from the Internet", "https://example.com/ /dati/Scaricati/pagina.html" "https://example.com/ /dati/Scaricati/page.html", "download wget curl";
     2 "naviga" "browse", "<indirizzo>" "<address>", "apre una pagina nel Navigatore" "open a page in the Navigator", "example.com" "example.com", "sito web browser internet website";
+    3 "ia" "ai", "<richiesta>|spiega <messaggio>" "<request>|explain <message>", "chiede a Wolmuti IA, che funziona senza Internet, il comando adatto; lo scrive e aspetta il tuo Invio" "ask Wolmuti IA, which works without the Internet, for the right command; it writes it and waits for your Enter", "crea una cartella Vacanze|spiega disco pieno" "make a folder called Holidays|explain disk full", "intelligenza artificiale assistente wolmuti chiedere assistant ask";
     3 "calcola" "calc", "<conto>" "<sum>", "fa un conto, con + - * / ^ % e parentesi" "do a sum, with + - * / ^ % and brackets", "(12,5 + 3) * 4|200 + 10%" "(12.5 + 3) * 4|200 + 10%", "calcolatrice matematica calculator math";
     3 "schermata" "screenshot", "" "", "salva un'immagine dello schermo nella cartella Immagini (come il tasto Stamp)" "save a picture of the screen in the Pictures folder (like the Print Screen key)", "" "", "cattura foto schermo capture screen";
     3 "info" "info", "" "", "versione e informazioni sul sistema" "system version and information", "" "", "versione version about";
@@ -108,6 +109,12 @@ impl Cmd {
 /// Il nome che la shell riconosce per una parola scritta in una delle due lingue.
 pub fn canonical(word: &str) -> Option<&'static str> {
     ALL.iter().find(|c| c.name.0 == word).or_else(|| ALL.iter().find(|c| c.name.1 == word)).map(|c| c.name.0)
+}
+
+/// La spiegazione breve di un comando, se si puo' proporre (quelli tecnici no).
+pub fn summary(name: &str) -> Option<&'static str> {
+    let c = ALL.iter().find(|c| c.name.0 == name && c.group != 5)?;
+    t(c.what.0, c.what.1).split(';').next()
 }
 
 fn line(c: &Cmd) {

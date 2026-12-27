@@ -4,6 +4,8 @@ LIMINE_BRANCH := v11.x-binary
 ISO := universal-os.iso
 # Immagine delle applicazioni (vedi tools/linux/LEGGIMI.md); senza, la ISO contiene solo il sistema.
 APP ?= applicazioni.img
+# Cartella con modello.gguf e modello.stato di Wolmuti IA (vedi ia/LEGGIMI.md); senza, la ISO non ha l'AI.
+IA ?=
 KERNEL := kernel/target/x86_64-unknown-none/release/kernel
 
 .PHONY: all user kernel iso run run-uefi clean distclean
@@ -37,6 +39,7 @@ iso: limine/limine kernel
 	cp limine/limine-bios.sys limine/limine-bios-cd.bin limine/limine-uefi-cd.bin iso_root/boot/limine/
 	cp limine/BOOTX64.EFI limine/BOOTIA32.EFI iso_root/EFI/BOOT/
 	if [ -f $(APP) ]; then ln -f $(APP) iso_root/applicazioni.img 2>/dev/null || cp $(APP) iso_root/applicazioni.img; fi
+	if [ -n "$(IA)" ]; then mkdir -p iso_root/ia; for f in modello.gguf modello.stato LICENZA.txt; do cp -L $(IA)/$$f iso_root/ia/$$f || exit 1; done; fi
 	xorriso -as mkisofs -R -r -J -iso-level 3 -b boot/limine/limine-bios-cd.bin \
 		-no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus \
 		-apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \

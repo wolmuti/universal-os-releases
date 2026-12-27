@@ -108,6 +108,11 @@ pub fn pump_keys() -> bool {
     got
 }
 
+/// Ctrl+C premuto mentre lavorava un comando?
+pub fn stopped() -> bool {
+    STOP.swap(false, Relaxed)
+}
+
 /// Scrive ed esegue un comando come se fosse stato battuto (dal menu Orbita).
 pub fn type_command(c: &str) {
     TYPED.lock().extend(c.chars().chain(['\n']));
@@ -527,11 +532,19 @@ fn execute(cmd: &str, info: &BootInfo) {
             Ok(()) => say!("Ora si può staccare.", "It is now safe to unplug it."),
             Err(e) => err(e),
         },
-        "calcola" | "cerca" | "modifica" | "stampa" if arg.is_empty() => crate::comandi::help(name),
+        "ia" | "calcola" | "cerca" | "modifica" | "stampa" if arg.is_empty() => crate::comandi::help(name),
         "calcola" => match crate::gui::calcola::compute(&arg.replace("sqrt", "√")) {
             Ok(s) => kprintln!("{}", s),
             Err(e) => err(e),
         },
+        "ia" => {
+            STOP.store(false, Relaxed);
+            let cwd = CWD.lock().clone();
+            if let Some(c) = crate::ia::ask(arg, &cwd) {
+                // Senza Invio: chi legge decide.
+                TYPED.lock().extend(c.chars());
+            }
+        }
         "schermata" => crate::gui::take_shot(),
         "modifica" => crate::gui::open_note(&path(unquoted(arg))),
         "stampa" if matches!(arg.split(' ').next(), Some("aggiungi" | "add")) => match crate::stampa::add(arg.split_once(' ').map(|a| a.1).unwrap_or("")) {

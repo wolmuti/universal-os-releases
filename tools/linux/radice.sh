@@ -13,6 +13,8 @@ gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete,a
 [ ! -d /opt/mac ] || bash $O/tools/mac/componenti.sh $R      # GNUstep compilato con tools/mac/gnustep
 gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c
 install -m755 $QUI/osu-* $R/usr/local/bin/
+# Wolmuti IA (ia/LEGGIMI.md). Prima: cd ia && cargo build --release --target x86_64-unknown-linux-musl
+IA=$O/ia/target/x86_64-unknown-linux-musl/release/wolmuti-ia; [ ! -f $IA ] || install -m755 $IA $R/usr/local/bin/
 # Android completo: i nostri pezzi, da mettere nelle immagini che scarica lo Store. ANDROID = uscita di tools/android/compila.sh
 if [ -n "$ANDROID" ]; then
   mkdir -p $R/usr/share/osu/android; install -m755 $ANDROID/osu-cornice $R/usr/local/bin/
