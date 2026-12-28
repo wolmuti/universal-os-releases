@@ -77,7 +77,8 @@ static void *ris_fa(const char *n, int parole, int tipo) {
     Ris *r = &z->r; u8 *q = z->c, *c = q; z++; left--; unlock(&l); r->n = n; r->tipo = tipo; ULONG_PTR v;
 #define M(...) do { static const u8 c_[] = { __VA_ARGS__ }; memcpy(q, c_, sizeof c_); q += sizeof c_; } while (0)
 #define PTR(x) do { v = (ULONG_PTR)(x); memcpy(q, &v, sizeof v); q += sizeof v; } while (0)
-    if (RVA64) { M(0x48, 0xB9); PTR(r); M(0x48, 0xB8); PTR(ris_chiama); M(0xFF, 0xE0); }
+    if (ARM) { M(0x60,0,0,0x58, 0x89,0,0,0x58, 0x20,1,0x1F,0xD6); while (((ULONG_PTR)q ^ (ULONG_PTR)c) & 7) q += 4; PTR(r); PTR(ris_chiama); u32 *k = (u32 *)c; int v0 = (int)(q - c) - 16; k[0] = 0x58000000 | (v0 / 4) << 5; k[1] = 0x58000009 | ((v0 + 4) / 4) << 5; } // ldr x0,r; ldr x9,ris_chiama; br x9
+    else if (RVA64) { M(0x48, 0xB9); PTR(r); M(0x48, 0xB8); PTR(ris_chiama); M(0xFF, 0xE0); }
     else { M(0x68); PTR(r); M(0xB8); PTR(ris_chiama); M(0xFF, 0xD0, 0x59, 0xC2); u16 k = (u16)(parole * 4); memcpy(q, &k, 2); }
 #undef M
 #undef PTR
@@ -160,7 +161,7 @@ static Mod *map_image(const char *up, const WCHAR *wp, int exe) {
     u8 hd[4096]; memset(hd, 0, sizeof hd); sys4(S_PREAD, fd, P(hd), sizeof hd, 0);
     IMAGE_DOS_HEADER *dz = (void *)hd; IMAGE_NT_HEADERS *h = 0;
     if (dz->e_magic == 0x5A4D && dz->e_lfanew < 3000) h = (void *)(hd + dz->e_lfanew);
-    if (!h || h->Signature != 0x4550 || h->OptionalHeader.Magic != (RVA64 ? 0x20B : 0x10B) || h->FileHeader.Machine != (RVA64 ? 0x8664 : 0x14C)) { sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
+    if (!h || h->Signature != 0x4550 || h->OptionalHeader.Magic != (RVA64 ? 0x20B : 0x10B) || h->FileHeader.Machine != (ARM ? 0xAA64 : RVA64 ? 0x8664 : 0x14C)) { sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
     u32 size = (h->OptionalHeader.SizeOfImage + 4095) & ~4095u; u8 *want = (u8 *)(ULONG_PTR)h->OptionalHeader.ImageBase;
     int reloc = !(h->FileHeader.Characteristics & IMAGE_FILE_RELOCS_STRIPPED);
     i64 r = sc(S_MMAP, P(want), size, 3, 0x100022, ~0ull, 0); // MAP_FIXED_NOREPLACE

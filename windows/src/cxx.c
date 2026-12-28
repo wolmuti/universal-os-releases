@@ -53,6 +53,7 @@ static void putobj(void *o, u8 *frame, Cat *c, Cty *y, u8 *tb) {
 static void destroy(void *o, Thr *t, u8 *tb) { if (o && t && t->dtor) osu_this1(R(tb, t->dtor), o, 0, 0); }
 #ifdef _WIN64
 void osu_consol(CONTEXT *c, void *cb, EXCEPTION_RECORD *r) __attribute__((noreturn));
+#if !ARM
 // Chiama il blocco catch come se partisse dalla funzione che lo contiene (la pila di chi ha lanciato resta sotto).
 asm(".text\n.globl osu_consol\n.def osu_consol; .scl 2; .type 32; .endef\n.seh_proc osu_consol\nosu_consol:\n and $-16,%rsp\n sub $40,%rsp\n .seh_pushframe\n sub $0x108,%rsp\n .seh_stackalloc 0x108\n"
     " mov %rbx,0x20(%rsp)\n .seh_savereg %rbx,0x20\n mov %rbp,0x28(%rsp)\n .seh_savereg %rbp,0x28\n mov %rsi,0x30(%rsp)\n .seh_savereg %rsi,0x30\n mov %rdi,0x38(%rsp)\n .seh_savereg %rdi,0x38\n mov %r12,0x40(%rsp)\n .seh_savereg %r12,0x40\n mov %r13,0x48(%rsp)\n .seh_savereg %r13,0x48\n mov %r14,0x50(%rsp)\n .seh_savereg %r14,0x50\n mov %r15,0x58(%rsp)\n .seh_savereg %r15,0x58\n"
@@ -61,9 +62,14 @@ asm(".text\n.globl osu_consol\n.def osu_consol; .scl 2; .type 32; .endef\n.seh_p
     " movups 0x200(%rcx),%xmm0\n movaps %xmm0,0x60(%rsp)\n movups 0x210(%rcx),%xmm0\n movaps %xmm0,0x70(%rsp)\n movups 0x220(%rcx),%xmm0\n movaps %xmm0,0x80(%rsp)\n movups 0x230(%rcx),%xmm0\n movaps %xmm0,0x90(%rsp)\n movups 0x240(%rcx),%xmm0\n movaps %xmm0,0xa0(%rsp)\n movups 0x250(%rcx),%xmm0\n movaps %xmm0,0xb0(%rsp)\n movups 0x260(%rcx),%xmm0\n movaps %xmm0,0xc0(%rsp)\n movups 0x270(%rcx),%xmm0\n movaps %xmm0,0xd0(%rsp)\n movups 0x280(%rcx),%xmm0\n movaps %xmm0,0xe0(%rsp)\n movups 0x290(%rcx),%xmm0\n movaps %xmm0,0xf0(%rsp)\n"
     " mov 0x90(%rcx),%rax\n mov %rax,0x20(%rsp)\n mov 0xa0(%rcx),%rax\n mov %rax,0x28(%rsp)\n mov 0xa8(%rcx),%rax\n mov %rax,0x30(%rsp)\n mov 0xb0(%rcx),%rax\n mov %rax,0x38(%rsp)\n mov 0xd8(%rcx),%rax\n mov %rax,0x40(%rsp)\n mov 0xe0(%rcx),%rax\n mov %rax,0x48(%rsp)\n mov 0xe8(%rcx),%rax\n mov %rax,0x50(%rsp)\n mov 0xf0(%rcx),%rax\n mov %rax,0x58(%rsp)\n"
     " mov %rcx,%rbx\n mov %r8,%rcx\n call *%rdx\n mov %rax,0xf8(%rbx)\n mov %rbx,%rcx\n call osu_restore\n ud2\n.seh_endproc\n");
+#define BLOCCO(nv, f, a, b) ((ULONG_PTR (*)(u64, u64))(f))(a, b)
+#else
+u64 osu_blocco(void *f, u64 a, u64 b, u64 *nv); // i pezzi di funzione vogliono i registri di chi li contiene (arm_seh.h)
+#define BLOCCO(nv, f, a, b) osu_blocco(f, a, b, nv)
+#endif
 // Tabelle di una funzione, nella forma di sempre (__CxxFrameHandler3) o in quella compressa (__CxxFrameHandler4,
 // Visual Studio dal 2019 per i programmi a 64 bit): numeri a lunghezza variabile, letti uno dopo l'altro.
-typedef struct { u8 *b; Fi_ *f; u32 inizio; int v4, presa, scarto; u8 *uw, *tr, *ip; } Tab;
+typedef struct { u8 *b; Fi_ *f; u32 inizio; int v4, presa, scarto; u8 *uw, *tr, *ip; u64 *nv; } Tab;
 typedef struct { int lo, hi, chi; u32 n; u8 *c; } Tent;
 static u32 num4(u8 **p) {
     static const u8 lun[16] = { 1, 2, 1, 3, 1, 2, 1, 4, 1, 2, 1, 3, 1, 2, 1, 5 }, giu[6] = { 0, 25, 18, 11, 4, 0 };
@@ -94,7 +100,7 @@ static void preso(Tab *t, Tent *y, u32 j, Cat *c, ULONG_PTR *poi) {
         for (int k = 0; k < (h >> 4 & 3) && k < 2; k++) poi[k] = P(t->b) + (h & 8 ? rva4(&p) : t->inizio + num4(&p)); } while (j--);
 }
 // Il catch che si sta eseguendo in una funzione: finche' dura, lo stato della funzione e' quello di prima del try.
-typedef struct { u64 frame; int st; Cur prima; EXCEPTION_RECORD *vx; } Presa;
+typedef struct { u64 frame; int st; Cur prima; EXCEPTION_RECORD *vx; u64 blocco, fr; } Presa;
 typedef struct { int n; Presa p[250]; } Prese;
 static Prese *prese(void) { Tdata *t = td(); if (!t->excinfo[3]) t->excinfo[3] = xalloc(sizeof(Prese)); return t->excinfo[3]; }
 static int stato(Tab *t, u64 frame, u64 pc) { Prese *q = prese(); for (int i = q->n; i-- > 0;) if (q->p[i].frame == frame) return q->p[i].st; return stato_ip(t, pc); }
@@ -105,12 +111,12 @@ static void lascia(u64 frame, void *esce) {
 }
 // Distrugge gli oggetti della funzione dallo stato `s` fino a `to`. `fr` e' il quadro della funzione, anche dentro un suo catch.
 static void lunw(Tab *t, u64 fr, int s, int to) {
-    if (!t->v4) { Fi_ *f = t->f; Uw *u = R(t->b, f->uw); while (s > to && s >= 0 && s < f->nst) { int k = s; s = u[k].to; if (u[k].act) ((void (*)(u64, u64))R(t->b, u[k].act))(0, fr); } return; }
+    if (!t->v4) { Fi_ *f = t->f; Uw *u = R(t->b, f->uw); while (s > to && s >= 0 && s < f->nst) { int k = s; s = u[k].to; if (u[k].act) BLOCCO(t->nv, R(t->b, u[k].act), 0, fr); } return; }
     if (!t->uw || s < 0) return; u8 *p = t->uw; int n = (int)num4(&p); u8 *prima = p, *ora = 0, *fino = 0;
     for (int i = 0; i < n && i <= s; i++) { if (i == s) ora = p; if (i == to) fino = p; u32 v = num4(&p); if (v & 3) rva4(&p); if ((v & 3) == 1 || (v & 3) == 2) num4(&p); }
     while (ora && ora >= prima && ora > fino) {
         u8 *q = ora; u32 v = num4(&q), tipo = v & 3; void *f = tipo ? R(t->b, rva4(&q)) : 0; ora = v >> 2 ? ora - (v >> 2) : 0;
-        if (tipo == 3) ((void (*)(u64, u64))f)(0, fr); else if (tipo) { void *o = (void *)(fr + num4(&q)); ((void (*)(void *))f)(tipo == 2 ? *(void **)o : o); }
+        if (tipo == 3) BLOCCO(t->nv, f, 0, fr); else if (tipo) { void *o = (void *)(fr + num4(&q)); ((void (*)(void *))f)(tipo == 2 ? *(void **)o : o); }
     }
 }
 static int prima_di(Tab *t, int s) { // lo stato che contiene `s`
@@ -121,22 +127,28 @@ static int prima_di(Tab *t, int s) { // lo stato che contiene `s`
 }
 static void *catchcb(EXCEPTION_RECORD *r) {
     ULONG_PTR *a = r->ExceptionInformation; u64 frame = a[6]; lascia(frame, 0); Cur *c = cur(), old = *c; c->obj = (void *)a[3]; c->t = (Thr *)a[4]; c->base = (u8 *)a[5]; c->busy = 1; EXCEPTION_RECORD x, *vx = incorso(&x, c->obj, c->t, c->base);
-    Prese *q = prese(); if (q->n < LEN(q->p)) q->p[q->n++] = (Presa){ frame, (int)a[7], old, vx };
-    ULONG_PTR ret = ((ULONG_PTR (*)(u64, u64))a[2])(0, a[1]); if (ret < 2 && a[8]) ret = a[8 + ret];
+    Prese *q = prese(); if (q->n < LEN(q->p)) q->p[q->n++] = (Presa){ frame, (int)a[7], old, vx, a[2], a[1] };
+    ULONG_PTR ret = BLOCCO((u64 *)a[10], (void *)a[2], 0, a[1]); if (ret < 2 && a[8]) ret = a[8 + ret];
     void *o = c->obj; Thr *t = c->t; u8 *b = c->base; lascia(frame, 0); *c = old; td()->excinfo[1] = vx; destroy(o, t, b); return (void *)ret;
 }
+// Il quadro della funzione che contiene il catch in corso: su x86-64 il blocco lo salva nella pila, su ARM lo si ricorda qui.
+static u64 padre(u64 frame, u64 blocco, u32 dove) { if (!ARM) return *(u64 *)(frame + dove); Prese *q = prese(); for (int i = q->n; i-- > 0;) if (q->p[i].blocco == blocco) return q->p[i].fr; return frame; }
 static EXCEPTION_DISPOSITION gestisci(Tab *t, EXCEPTION_RECORD *r, u64 frame, DISPATCHER_CONTEXT *d) {
-    u8 *b = t->b; u32 nt = ntent(t); u64 fr = frame; int fino = -1, da = -1, a_ = 0x7FFFFFFF; Tent y; Cat c; ULONG_PTR poi[2];
+    u8 *b = t->b; u32 nt = ntent(t); u64 fr = frame, pc = d->ControlPc;
+#if ARM
+    t->nv = (u64 *)d->NonVolatileRegisters; if (d->ControlPcIsUnwound) pc -= 4;
+#endif
+    int fino = -1, da = -1, a_ = 0x7FFFFFFF; Tent y; Cat c; ULONG_PTR poi[2];
     // Siamo in un blocco catch: il quadro e' quello della funzione che lo contiene, e contano solo i try scritti nel blocco.
-    for (u32 i = nt; i-- > 0;) { tent(t, i, &y); for (u32 j = 0; j < y.n; j++) { preso(t, &y, j, &c, poi); if (c.h == d->FunctionEntry->BeginAddress) { fino = da = y.hi; a_ = y.chi; fr = *(u64 *)(frame + c.frame); } } }
-    if (t->presa && fr == frame) fr = *(u64 *)(frame + t->scarto);
-    int st = stato(t, frame, d->ControlPc);
+    for (u32 i = nt; i-- > 0;) { tent(t, i, &y); for (u32 j = 0; j < y.n; j++) { preso(t, &y, j, &c, poi); if (c.h == d->FunctionEntry->BeginAddress) { fino = da = y.hi; a_ = y.chi; fr = padre(frame, P(R(b, c.h)), c.frame); } } }
+    if (!ARM && t->presa && fr == frame) fr = *(u64 *)(frame + t->scarto);
+    int st = stato(t, frame, pc);
     if (r->ExceptionFlags & 6) { if (r->ExceptionFlags & 0x20 && r->ExceptionCode == 0x80000029 && r->NumberParameters >= 10 && r->ExceptionInformation[6] == frame) fino = (int)r->ExceptionInformation[7]; lunw(t, fr, st, fino); lascia(frame, r->ExceptionCode == 0x80000029 && r->NumberParameters >= 10 ? (void *)r->ExceptionInformation[3] : 0); return 1; }
     if (!nt || r->ExceptionCode != CXX) return 1; void *o = (void *)r->ExceptionInformation[1]; Thr *w = (Thr *)r->ExceptionInformation[2]; u8 *tb = (u8 *)r->ExceptionInformation[3]; if (!o && !w) { Cur *k = cur(); o = k->obj; w = k->t; tb = k->base; if (!w) return 1; }
     for (u32 i = 0; i < nt; i++) { tent(t, i, &y); if (st < y.lo || st > y.hi || y.lo <= da || y.hi > a_) continue;
         for (u32 j = 0; j < y.n; j++) { preso(t, &y, j, &c, poi); Cty *q = match(w, tb, &c, b); if (!q) continue; if (c.ti) putobj(o, (u8 *)fr, &c, q, tb);
-            EXCEPTION_RECORD x; memset(&x, 0, sizeof x); x.ExceptionCode = 0x80000029; x.ExceptionFlags = 1; x.NumberParameters = 10; ULONG_PTR *a = x.ExceptionInformation; a[0] = P(catchcb); a[1] = fr; a[2] = P(R(b, c.h)); a[3] = P(o); a[4] = P(w); a[5] = P(tb); a[6] = frame; a[7] = (ULONG_PTR)(i64)prima_di(t, y.lo); a[8] = poi[0]; a[9] = poi[1];
-            CONTEXT cx; RtlUnwindEx((void *)frame, (void *)d->ControlPc, &x, 0, &cx, 0); } }
+            EXCEPTION_RECORD x; memset(&x, 0, sizeof x); x.ExceptionCode = 0x80000029; x.ExceptionFlags = 1; x.NumberParameters = ARM ? 11 : 10; ULONG_PTR *a = x.ExceptionInformation; a[0] = P(catchcb); a[1] = fr; a[2] = P(R(b, c.h)); a[3] = P(o); a[4] = P(w); a[5] = P(tb); a[6] = frame; a[7] = (ULONG_PTR)(i64)prima_di(t, y.lo); a[8] = poi[0]; a[9] = poi[1]; if (ARM) a[10] = ~(ULONG_PTR)0;
+            CONTEXT cx; RtlUnwindEx((void *)frame, (void *)pc, &x, 0, &cx, 0); } }
     return 1;
 }
 EXCEPTION_DISPOSITION __CxxFrameHandler3(PEXCEPTION_RECORD r, u64 frame, PCONTEXT ctx, PDISPATCHER_CONTEXT d) {

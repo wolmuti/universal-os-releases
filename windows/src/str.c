@@ -1,8 +1,13 @@
 // Testo: funzioni di base, conversioni, maiuscole, pagine codici.
 #include "osu.h"
 #pragma GCC optimize("no-tree-loop-distribute-patterns")
+#if ARM
+void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; for (; n >= 16; n -= 16, a += 16, b += 16) { u64 x = *(const u64 *)b, y = *(const u64 *)(b + 8); *(volatile u64 *)a = x; *(volatile u64 *)(a + 8) = y; } while (n--) *(volatile u8 *)a++ = *b++; return d; }
+void *memset(void *d, int c, size_t n) { u8 *a = d; u64 v = (u8)c * 0x0101010101010101ull; for (; n >= 8; n -= 8, a += 8) *(volatile u64 *)a = v; while (n--) *(volatile u8 *)a++ = (u8)c; return d; }
+#else
 void *memcpy(void *d, const void *s, size_t n) { void *r = d; asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory"); return r; }
 void *memset(void *d, int c, size_t n) { void *r = d; asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory"); return r; }
+#endif
 void *memmove(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (a <= b || a >= b + n) return memcpy(d, s, n); while (n && ((uintptr_t)n & 7)) { n--; a[n] = b[n]; } while (n) { n -= 8; u64 t = *(u64 *)(b + n); *(u64 *)(a + n) = t; } return d; }
 int memcmp(const void *a, const void *b, size_t n) { const u8 *x = a, *y = b; for (; n--; x++, y++) if (*x != *y) return *x < *y ? -1 : 1; return 0; }
 void *memchr(const void *a, int c, size_t n) { const u8 *x = a; for (; n--; x++) if (*x == (u8)c) return (void *)x; return 0; }

@@ -44,6 +44,13 @@ typedef int64_t i64; typedef int32_t i32;
 #else
 #define RVA64 0
 #endif
+#ifdef __aarch64__
+#define ARM 1
+static inline void fp_iniziale(void) { asm volatile("msr fpcr,xzr"); }
+#else
+#define ARM 0
+static inline void fp_iniziale(void) { asm("fninit"); u32 mx = 0x1F80; asm("ldmxcsr %0" : : "m"(mx)); }
+#endif
 #define LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define MINI(a, b) ((a) < (b) ? (a) : (b))
 #define MAXI(a, b) ((a) > (b) ? (a) : (b))

@@ -2,7 +2,9 @@
 #include "osu.h"
 
 // ---------------- chiamate al kernel ----------------
-#ifdef _WIN64
+#if ARM
+#include "arm_sys.h"
+#elif RVA64
 i64 sc(int n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     register u64 r10 asm("r10") = d; register u64 r8 asm("r8") = e; register u64 r9 asm("r9") = f; i64 r;
     asm volatile("syscall" : "=a"(r) : "a"((u64)n), "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8), "r"(r9) : "rcx", "r11", "memory");
@@ -251,7 +253,9 @@ BOOL WINAPI ReadProcessMemory(HANDLE h, LPCVOID a, LPVOID b, SIZE_T n, SIZE_T *r
 BOOL WINAPI WriteProcessMemory(HANDLE h, LPVOID a, LPCVOID b, SIZE_T n, SIZE_T *r) { if (h != GetCurrentProcess()) FAIL(ERROR_ACCESS_DENIED, FALSE); DWORD o; VirtualProtect(a, n, PAGE_EXECUTE_READWRITE, &o); memcpy(a, b, n); if (r) *r = n; return TRUE; }
 
 // ---------------- TEB e PEB ----------------
-#ifdef _WIN64
+#if ARM
+u8 *teb(void) { u8 *t; asm("mov %0,x18" : "=r"(t)); return t; }
+#elif RVA64
 u8 *teb(void) { u8 *t; asm("mov %%gs:0x30,%0" : "=r"(t)); return t; }
 #else
 u8 *teb(void) { u8 *t; asm("mov %%fs:0x18,%0" : "=r"(t)); return t; }
@@ -289,7 +293,9 @@ static u8 *new_teb(u8 *lo, u8 *hi) {
     return t;
 }
 static void set_teb(u8 *t) {
-#ifdef _WIN64
+#if ARM
+    asm volatile("mov x18,%0" : : "r"(t));
+#elif RVA64
     sys2(S_ARCH_PRCTL, 0x1001, P(t));
 #else
     static u32 posto = ~0u; // un filo nuovo eredita i posti di chi lo crea: si riusa sempre lo stesso
@@ -576,7 +582,7 @@ LONG run_guarded(LPTHREAD_START_ROUTINE f, void *arg);
 static void thread_main(void *p) {
     Start s = *(Start *)p; xfree(p);
     set_teb(s.teb); *(Obj **)(s.teb + 0x3F08) = s.o; s.o->id = GetCurrentThreadId(); InterlockedExchange((LONG *)&s.o->max, 1); fwake((LONG *)&s.o->max, 1);
-    asm("fninit"); u32 mx = 0x1F80; asm("ldmxcsr %0" : : "m"(mx));
+    fp_iniziale();
     while (s.o->count > 0) fwait((LONG *)&s.o->count, s.o->count, 100000000);
     tls_thread(DLL_THREAD_ATTACH);
     thread_end(run_guarded(s.f, s.arg));
@@ -661,7 +667,10 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     g_uargv = xalloc((argc + 1) * sizeof(char *)); for (int i = 0; i < argc; i++) g_uargv[i] = (char *)(uintptr_t)av[i];
     g_uenvp = xalloc((ne + 1) * sizeof(char *)); for (int i = 0; i < ne; i++) g_uenvp[i] = (char *)(uintptr_t)ev[i];
     const char *exe = argc ? g_uargv[0] : ""; char *raw = uenv("OSU_RIGA");
-    { u64 *aux = ev + ne + 1; for (; aux[0]; aux += 2) if (aux[0] == 31) exe = (char *)(uintptr_t)aux[1]; }
+    { u64 *aux = ev + ne + 1; for (; aux[0]; aux += 2) if (aux[0] == 31 && !ARM) exe = (char *)(uintptr_t)aux[1]; }
+#if RVA64 // la pagina che Windows tiene in vista di tutti: versione, cartella, capacita' del processore (chi la legge non ci chiama)
+    { u8 *k = (u8 *)0x7FFE0000ull; if (sc(S_MMAP, P(k), 4096, 3, 0x100022, ~0ull, 0) == (i64)P(k)) { memcpy(k + 0x30, L"C:\\Windows", 22); *(u32 *)(k + 0x260) = 19045; *(u32 *)(k + 0x264) = 1; k[0x268] = 1; *(u32 *)(k + 0x26C) = 10; for (int i = 0; i < 64; i++) k[0x274 + i] = IsProcessorFeaturePresent(i); *(u16 *)(k + 0x2C) = *(u16 *)(k + 0x2E) = ARM ? 0xAA64 : 0x8664; sys3(S_MPROTECT, P(k), 4096, 1); } }
+#endif
     seh_init(); paths_init(); env_init(g_uenvp); file_init();
     // Riga di comando: percorso Windows del programma e argomenti.
     WCHAR *wexe = wpath(exe);
@@ -683,7 +692,9 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     DWORD c = run_guarded((LPTHREAD_START_ROUTINE)(g_exe + ep), (void *)peb());
     thread_end(c);
 }
-#ifdef _WIN64
+#if ARM
+asm(".globl osu_entry\nosu_entry:\n mov x29,xzr\n mov x30,xzr\n bl osu_start\n brk #1\n");
+#elif RVA64
 asm(".globl osu_entry\nosu_entry:\n mov %rsp,%rcx\n and $-16,%rsp\n sub $32,%rsp\n xor %ebp,%ebp\n call osu_start\n ud2\n");
 #else
 asm(".globl _osu_entry\n_osu_entry:\n mov $0x2b,%eax\n mov %eax,%ds\n mov %eax,%es\n mov %esp,%eax\n and $-16,%esp\n sub $12,%esp\n push %eax\n xor %ebp,%ebp\n call _osu_start\n ud2\n");

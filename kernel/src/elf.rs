@@ -234,14 +234,25 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         l.program = n;
         return Ok(l);
     }
-    if k > 64 && &first[..5] == b"\x7fELF\x02" && u16_at(&first, 18) == EM_AARCH64 {
+    // Il tipo di processore di un programma Windows sta nella testata PE, di solito oltre i primi 256 byte.
+    let pe_arm = windows && {
+        let mut m = [0u8; 6];
+        n.read_at(u32_at(&first, 60) as u64, &mut m)? == 6 && &m[..4] == b"PE\0\0" && u16_at(&m, 4) == 0xAA64
+    };
+    if pe_arm || (k > 64 && &first[..5] == b"\x7fELF\x02" && u16_at(&first, 18) == EM_AARCH64) {
         // Programma per processori ARM: lo esegue il traduttore, che riceve lo stesso percorso e gli stessi argomenti.
         if depth > 4 {
             return Err(ELOOP);
         }
         let zero = if argv.is_empty() { path.as_bytes().to_vec() } else { argv.remove(0) };
         let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd.path().trim_end_matches('/'), path) };
-        let mut v = alloc::vec![ARM.as_bytes().to_vec(), b"-0".to_vec(), zero, full.into_bytes()];
+        let mut v = alloc::vec![ARM.as_bytes().to_vec()];
+        if pe_arm {
+            v.push(alloc::format!("{WINDOWS}/avvia_arm").into_bytes());
+        } else {
+            v.extend([b"-0".to_vec(), zero]);
+        }
+        v.push(full.into_bytes());
         v.append(&mut argv);
         let mut l = load(cwd, ARM, None, v, envp, uid, depth + 1)?;
         l.name = path.rsplit('/').next().unwrap_or(path).to_string();

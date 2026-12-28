@@ -12,7 +12,11 @@ SRC = $(notdir $(wildcard src/*.c))
 O64 = $(SRC:%.c=out/o64/%.o)
 O32 = $(SRC:%.c=out/o32/%.o)
 
-all: out/osu64.dll out/osu32.dll out/bloccnote.exe
+# Programmi per ARM a 64 bit (girano nel traduttore qemu): la stessa libreria, compilata con clang.
+CCA = clang --target=aarch64-w64-windows-gnu -isystem /usr/share/mingw-w64/include
+OA = $(SRC:%.c=out/oa/%.o)
+
+all: out/osu64.dll out/osu32.dll out/bloccnote.exe out/osuarm.dll out/avvia_arm
 out/o64/dw.o out/o32/dw.o: src/dw_vuoti.h
 out/o64/load.o out/o32/load.o: src/riserva.h
 out/o64/%.o: src/%.c src/osu.h src/gui.h | out/o64
@@ -23,11 +27,20 @@ out/osu64.dll: $(O64)
 	$(CC64) $(LDFLAGS) -Wl,--image-base,0x6fff00000000 -Wl,-e,osu_entry -Wl,-Map,out/osu64.map -o $@ $^ -lgcc
 out/osu32.dll: $(O32)
 	$(CC32) $(LDFLAGS) -Wl,--image-base,0x7a000000 -Wl,-e,_osu_entry -Wl,-Map,out/osu32.map -o $@ $^ -lgcc
+out/oa/dw.o: src/dw_vuoti.h
+out/oa/load.o: src/riserva.h
+out/oa/%.o: src/%.c src/osu.h src/gui.h src/arm_sys.h src/arm_seh.h src/arm_mat.h | out/oa
+	$(CCA) $(filter-out -mno-stack-arg-probe -Wno-%,$(CFLAGS)) -w -c $< -o $@
+out/osuarm.dll: $(OA)
+	$(CCA) -fuse-ld=lld -nostdlib -shared -s -Wl,--export-all-symbols -Wl,--kill-at -Wl,--file-alignment=4096 -Wl,--section-alignment=4096 -Wl,--no-insert-timestamp -Wl,--disable-dynamicbase -Wl,--image-base=0x6fff00000000 -Wl,-e,osu_entry -Wl,-Map=out/osuarm.map -o $@ $^ 2>&1 | grep -v "/align specified" || true
+	test -s $@
+out/avvia_arm: avvia_arm.c | out/oa
+	aarch64-linux-gnu-gcc -O2 -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -static -s -Wl,--build-id=none -o $@ $<
 # Programmi Windows nostri, compilati come qualunque programma Windows.
 out/bloccnote.exe: programmi/bloccnote.c ../tools/firma/firma.rc | out/o64
 	x86_64-w64-mingw32-windres -I../tools/firma ../tools/firma/firma.rc -O coff -o out/o64/bloccnote.res
 	$(CC64) -O2 -Wall -finput-charset=UTF-8 -municode -static -s -mwindows -Wl,--no-insert-timestamp -o $@ $< out/o64/bloccnote.res -lcomdlg32 -lgdi32
-out/o64 out/o32:
+out/o64 out/o32 out/oa:
 	mkdir -p $@
 clean:
 	rm -rf out

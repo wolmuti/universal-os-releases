@@ -1,5 +1,6 @@
 // Eccezioni: segnali del kernel, SEH a 64 bit (tabelle) e a 32 bit (catena), setjmp.
 #include "osu.h"
+#if !ARM
 typedef struct { u64 r8, r9, r10, r11, r12, r13, r14, r15, di, si, bp, bx, dx, ax, cx, sp, ip, fl, cs, err, trap, mask, cr2; u64 sig; } Saved;
 
 // Il gestore dei segnali copia i registri sulla pila del programma e fa ripartire da exc_main.
@@ -34,6 +35,8 @@ void seh_init(void) {
     u64 via[4] = { P(osu_via), 0x04000000, P(osu_rest), 0 }; sys4(S_SIGACTION, 12, P(via), 0, 8);  // TerminateThread: il thread esce senza eseguire altro
     u64 ign[4] = { 1, 0x04000000, P(osu_rest), 0 }; sys4(S_SIGACTION, 13, P(ign), 0, 8);
 }
+#endif
+void seh_init(void);
 static PVECTORED_EXCEPTION_HANDLER veh[16]; static int nveh; static LPTOP_LEVEL_EXCEPTION_FILTER topf;
 PVOID WINAPI AddVectoredExceptionHandler(ULONG f, PVECTORED_EXCEPTION_HANDLER h) { if (nveh < 16) { if (f) { memmove(veh + 1, veh, nveh * sizeof *veh); veh[0] = h; } else veh[nveh] = h; nveh++; } return h; }
 ULONG WINAPI RemoveVectoredExceptionHandler(PVOID h) { for (int i = 0; i < nveh; i++) if (veh[i] == h) { memmove(veh + i, veh + i + 1, (nveh - i - 1) * sizeof *veh); nveh--; return 1; } return 0; }
@@ -46,6 +49,9 @@ static void __attribute__((noreturn)) die(EXCEPTION_RECORD *r, CONTEXT *c) {
     Mod *m = mod_of(r->ExceptionAddress); u8 *b = m ? m->base : (u8 *)r->ExceptionAddress >= g_self && (u8 *)r->ExceptionAddress < g_self + 0x400000 ? g_self : 0;
     LOG("[osu] il programma si e' fermato: errore %08X a %p (%S+%x)%s", r->ExceptionCode, r->ExceptionAddress, m ? m->name : b ? L"sistema" : L"?", b ? (u32)((u8 *)r->ExceptionAddress - b) : 0, r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION ? "" : "");
     if (r->NumberParameters > 1) LOG("[osu] dato: %p %p", (void *)r->ExceptionInformation[0], (void *)r->ExceptionInformation[1]);
+#if ARM
+#define Rsp Sp
+#endif
 #ifdef _WIN64
     if (uenv("OSU_PILA")) for (u64 *s = (u64 *)c->Rsp, n = 0, k = 0; n < 200 && k < 24; n++) { Mod *q = mod_of((void *)s[n]); if (q || (s[n] >= P(g_self) && s[n] < P(g_self) + 0x400000)) { LOG("   %S+%x", q ? q->name : L"sistema", (u32)(s[n] - (q ? P(q->base) : P(g_self)))); k++; } }
 #else
@@ -56,6 +62,7 @@ static void __attribute__((noreturn)) die(EXCEPTION_RECORD *r, CONTEXT *c) {
 }
 static int vectored(EXCEPTION_RECORD *r, CONTEXT *c) { EXCEPTION_POINTERS p = { r, c }; for (int i = 0; i < nveh; i++) if (veh[i](&p) == EXCEPTION_CONTINUE_EXECUTION) return 1; return 0; }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c);
+#if !ARM
 static void fill(Saved *s, EXCEPTION_RECORD *r) {
     memset(r, 0, sizeof *r); r->ExceptionAddress = (void *)(uintptr_t)s->ip; DWORD c = EXCEPTION_ACCESS_VIOLATION;
     switch (s->trap) {
@@ -63,9 +70,13 @@ static void fill(Saved *s, EXCEPTION_RECORD *r) {
     case 14: r->NumberParameters = 2; r->ExceptionInformation[0] = s->err & 16 ? 8 : s->err >> 1 & 1; r->ExceptionInformation[1] = (ULONG_PTR)s->cr2; break; case 13: r->NumberParameters = 2; r->ExceptionInformation[1] = (ULONG_PTR)-1; break; }
     r->ExceptionCode = c;
 }
+#endif
 void WINAPI RaiseException(DWORD c, DWORD f, DWORD n, const ULONG_PTR *a) { EXCEPTION_RECORD r; memset(&r, 0, sizeof r); r.ExceptionCode = c; r.ExceptionFlags = f & 1; r.NumberParameters = n > 15 ? 15 : a ? n : 0; if (a) memcpy(r.ExceptionInformation, a, r.NumberParameters * sizeof *a); r.ExceptionAddress = __builtin_return_address(0); RtlRaiseException(&r); }
 
-#ifdef _WIN64
+#if ARM
+#undef Rsp
+#include "arm_seh.h"
+#elif RVA64
 asm(".globl RtlCaptureContext\nRtlCaptureContext:\n mov %rax,0x78(%rcx)\n mov %rcx,0x80(%rcx)\n mov %rdx,0x88(%rcx)\n mov %rbx,0x90(%rcx)\n mov %rbp,0xa0(%rcx)\n mov %rsi,0xa8(%rcx)\n mov %rdi,0xb0(%rcx)\n mov %r8,0xb8(%rcx)\n mov %r9,0xc0(%rcx)\n mov %r10,0xc8(%rcx)\n mov %r11,0xd0(%rcx)\n mov %r12,0xd8(%rcx)\n mov %r13,0xe0(%rcx)\n mov %r14,0xe8(%rcx)\n mov %r15,0xf0(%rcx)\n lea 8(%rsp),%rax\n mov %rax,0x98(%rcx)\n mov (%rsp),%rax\n mov %rax,0xf8(%rcx)\n pushf\n pop %rax\n mov %eax,0x44(%rcx)\n movl $0x10000b,0x30(%rcx)\n stmxcsr 0x34(%rcx)\n movw $0x33,0x38(%rcx)\n movw $0x2b,0x42(%rcx)\n fxsave 0x100(%rcx)\n mov 0x78(%rcx),%rax\n ret\n"
     ".globl osu_restore\nosu_restore:\n fxrstor 0x100(%rcx)\n mov 0x98(%rcx),%rax\n sub $24,%rax\n mov 0xf8(%rcx),%rdx\n mov %rdx,16(%rax)\n mov 0x44(%rcx),%edx\n mov %rdx,8(%rax)\n mov 0x80(%rcx),%rdx\n mov %rdx,(%rax)\n mov 0x88(%rcx),%rdx\n mov 0x90(%rcx),%rbx\n mov 0xa0(%rcx),%rbp\n mov 0xa8(%rcx),%rsi\n mov 0xb0(%rcx),%rdi\n mov 0xb8(%rcx),%r8\n mov 0xc0(%rcx),%r9\n mov 0xc8(%rcx),%r10\n mov 0xd0(%rcx),%r11\n mov 0xd8(%rcx),%r12\n mov 0xe0(%rcx),%r13\n mov 0xe8(%rcx),%r14\n mov 0xf0(%rcx),%r15\n mov %rax,%rsp\n mov 0x78(%rcx),%rax\n pop %rcx\n popfq\n ret\n"
     ".globl _setjmp\n_setjmp:\n.globl _setjmpex\n_setjmpex:\n mov %rdx,(%rcx)\n mov %rbx,8(%rcx)\n lea 8(%rsp),%rax\n mov %rax,16(%rcx)\n mov %rbp,24(%rcx)\n mov %rsi,32(%rcx)\n mov %rdi,40(%rcx)\n mov %r12,48(%rcx)\n mov %r13,56(%rcx)\n mov %r14,64(%rcx)\n mov %r15,72(%rcx)\n mov (%rsp),%rax\n mov %rax,80(%rcx)\n stmxcsr 88(%rcx)\n movups %xmm6,96(%rcx)\n movups %xmm7,112(%rcx)\n movups %xmm8,128(%rcx)\n movups %xmm9,144(%rcx)\n movups %xmm10,160(%rcx)\n movups %xmm11,176(%rcx)\n movups %xmm12,192(%rcx)\n movups %xmm13,208(%rcx)\n movups %xmm14,224(%rcx)\n movups %xmm15,240(%rcx)\n xor %eax,%eax\n ret\n"
@@ -222,6 +233,10 @@ BOOL WINAPI GetThreadContext(HANDLE h, LPCONTEXT c) { FAIL(ERROR_NOT_SUPPORTED, 
 BOOL WINAPI SetThreadContext(HANDLE h, const CONTEXT *c) { FAIL(ERROR_NOT_SUPPORTED, FALSE); }
 BOOL WINAPI IsDebuggerPresent(void) { return FALSE; }
 BOOL WINAPI CheckRemoteDebuggerPresent(HANDLE h, PBOOL p) { *p = FALSE; return TRUE; }
+#if ARM
+void WINAPI DebugBreak(void) { asm("brk #0xF000"); }
+#else
 void WINAPI DebugBreak(void) { asm("int3"); }
+#endif
 void WINAPI OutputDebugStringA(LPCSTR s) { if (uenv("OSU_DEBUG")) LOG("[debug] %s", s); }
 void WINAPI OutputDebugStringW(LPCWSTR s) { if (uenv("OSU_DEBUG")) LOG("[debug] %S", s); }

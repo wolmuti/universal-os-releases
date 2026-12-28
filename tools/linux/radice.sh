@@ -23,7 +23,7 @@ if [ -n "$ANDROID" ]; then
   install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
 fi
 mkdir -p $R/usr/lib/osu-arm; install -m755 /usr/bin/qemu-aarch64-static $R/usr/lib/osu-arm/qemu-aarch64   # programmi ARM64 (pacchetto qemu-user-static, GPL 2)
-install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
+install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/osuarm.dll $O/windows/out/avvia_arm $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
 # Le famiglie che i programmi Windows si aspettano (Arial, Times New Roman, Courier New e i simboli)
 for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install -m644 $O/fonts/$f/* $R/usr/share/fonts/truetype/$f/; done

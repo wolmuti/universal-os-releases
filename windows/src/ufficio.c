@@ -13,12 +13,18 @@ typedef struct { void *param; void *sp; void *seh; u8 *hi, *lo, *mem; LPFIBER_ST
 #define TEB(o) (*(void **)(teb() + (o)))
 enum { T_SEH = 0, T_HI = 8, T_LO = 16, T_FIB = 0x20 };
 void osu_cambia(void **vecchia, void *nuova);
+#if ARM
+asm(".text\n.globl osu_cambia\nosu_cambia:\n sub sp,sp,#160\n stp x19,x20,[sp]\n stp x21,x22,[sp,#16]\n stp x23,x24,[sp,#32]\n stp x25,x26,[sp,#48]\n stp x27,x28,[sp,#64]\n stp x29,x30,[sp,#80]\n stp d8,d9,[sp,#96]\n stp d10,d11,[sp,#112]\n stp d12,d13,[sp,#128]\n stp d14,d15,[sp,#144]\n"
+    " mov x9,sp\n str x9,[x0]\n mov sp,x1\n ldp x19,x20,[sp]\n ldp x21,x22,[sp,#16]\n ldp x23,x24,[sp,#32]\n ldp x25,x26,[sp,#48]\n ldp x27,x28,[sp,#64]\n ldp x29,x30,[sp,#80]\n ldp d8,d9,[sp,#96]\n ldp d10,d11,[sp,#112]\n ldp d12,d13,[sp,#128]\n ldp d14,d15,[sp,#144]\n add sp,sp,#160\n ret\n");
+enum { SALVATI = 20 };
+#else
 asm(".text\n.globl osu_cambia\nosu_cambia:\n push %rbx\n push %rbp\n push %rdi\n push %rsi\n push %r12\n push %r13\n push %r14\n push %r15\n sub $168,%rsp\n"
     " movups %xmm6,(%rsp)\n movups %xmm7,16(%rsp)\n movups %xmm8,32(%rsp)\n movups %xmm9,48(%rsp)\n movups %xmm10,64(%rsp)\n movups %xmm11,80(%rsp)\n movups %xmm12,96(%rsp)\n movups %xmm13,112(%rsp)\n movups %xmm14,128(%rsp)\n movups %xmm15,144(%rsp)\n"
     " mov %rsp,(%rcx)\n mov %rdx,%rsp\n"
     " movups (%rsp),%xmm6\n movups 16(%rsp),%xmm7\n movups 32(%rsp),%xmm8\n movups 48(%rsp),%xmm9\n movups 64(%rsp),%xmm10\n movups 80(%rsp),%xmm11\n movups 96(%rsp),%xmm12\n movups 112(%rsp),%xmm13\n movups 128(%rsp),%xmm14\n movups 144(%rsp),%xmm15\n"
     " add $168,%rsp\n pop %r15\n pop %r14\n pop %r13\n pop %r12\n pop %rsi\n pop %rdi\n pop %rbp\n pop %rbx\n ret\n");
 enum { SALVATI = 168 / 8 + 8 };
+#endif
 #else
 #define TEB(o) (*(void **)(teb() + (o)))
 enum { T_SEH = 0, T_HI = 4, T_LO = 8, T_FIB = 0x10 };
@@ -38,7 +44,7 @@ LPVOID WINAPI CreateFiberEx(SIZE_T c, SIZE_T r, DWORD fl, LPFIBER_START_ROUTINE 
     SIZE_T n = MAXI(MAXI(c, r), (SIZE_T)1 << 20); Fibra *f = xalloc(sizeof *f); f->mem = VirtualAlloc(0, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!f->mem) { xfree(f); FAIL(ERROR_NOT_ENOUGH_MEMORY, 0); }
     f->param = p; f->f = s; f->lo = f->mem; f->hi = f->mem + n; f->seh = RVA64 ? 0 : (void *)-1;
-    void **q = (void **)(f->hi - 64); *--q = 0; *--q = (void *)nella_fibra; q -= SALVATI; f->sp = q; return f; // SALVATI + indirizzo di ritorno
+    void **q = (void **)(f->hi - 64); *--q = 0; *--q = (void *)nella_fibra; q -= SALVATI; if (ARM) q[11] = (void *)nella_fibra; f->sp = q; return f; // SALVATI + indirizzo di ritorno
 }
 LPVOID WINAPI CreateFiber(SIZE_T n, LPFIBER_START_ROUTINE s, LPVOID p) { return CreateFiberEx(n, 0, 0, s, p); }
 void WINAPI SwitchToFiber(LPVOID x) {

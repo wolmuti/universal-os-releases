@@ -8,7 +8,11 @@
 
 // ---------------- salti lunghi: il compilatore passa anche il quadro della funzione, in rdx ----------------
 #if RVA64
+#if ARM
+asm(".globl __intrinsic_setjmp\n__intrinsic_setjmp:\n.globl __intrinsic_setjmpex\n__intrinsic_setjmpex:\n b _setjmpex\n");
+#else
 asm(".globl __intrinsic_setjmp\n__intrinsic_setjmp:\n.globl __intrinsic_setjmpex\n__intrinsic_setjmpex:\n jmp _setjmpex\n");
+#endif
 BOOLEAN WINAPI RtlIsEcCode(ULONG_PTR p) { return FALSE; }
 #endif
 int __FrameUnwindFilter(void *p) { return 0; }
