@@ -1,0 +1,15 @@
+UniversalOS aggiornamento 1
+numero=4
+data=2026-12-28
+tag=v1.2.1
+critico=0
+sistema=1.2.1
+sistema.file=kernel
+sistema.byte=7843352
+sistema.sha256=6718e5a013a4ed8c17b579aeef7c9b85622ed4d15fb2252abecfb0efba4a825b
+app=1.2.1
+app.file=applicazioni.img
+app.byte=86812672
+app.sha256=77ad2236c2a60830d6b61a7dafdef5c580ea4de7ea906237e293f3c25630fc0b
+note.it=LibreOffice per Windows a 64 bit si installa dal file .msi e si apre: se lo avevi già installato, apri di nuovo il .msi. Domande del sistema sempre in primo piano. Wolmuti IA ora si chiama Wolmuti AI.
+note.en=64-bit LibreOffice for Windows installs from its .msi file and opens: if you had already installed it, open the .msi again. System questions always stay in front. Wolmuti IA is now called Wolmuti AI.
