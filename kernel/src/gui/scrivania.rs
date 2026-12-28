@@ -582,13 +582,13 @@ impl Gui {
         st.sel.retain(|n| names.contains(&n.as_str()));
         let look = |e: &vfs::VEntry| {
             if e.is_dir {
-                return (0xE8C06A, Icon::Folder);
+                return (0xFFB45E, Icon::Folder);
             }
             if !e.name.ends_with(LINK) {
                 return orbita::file_look(&e.name);
             }
             match target(&vfs::join(DIR, &e.name)) {
-                Some((true, p)) if vfs::with(|v| v.entry(&p)).is_ok_and(|x| x.is_dir) => (0xE8C06A, Icon::Folder),
+                Some((true, p)) if vfs::with(|v| v.entry(&p)).is_ok_and(|x| x.is_dir) => (0xFFB45E, Icon::Folder),
                 Some((true, p)) => orbita::file_look(&p),
                 Some((false, k)) => self.orbita.all.iter().find(|i| orbita::key(i) == k).map(|i| (i.color, i.icon)).unwrap_or((0xA9B2C0, Icon::Share)),
                 None => (0xA9B2C0, Icon::Share),
@@ -641,7 +641,7 @@ impl Gui {
         let free = self.menu.is_none() && self.window_at(mx, my).is_none();
         for (x, y, name, icon, _) in self.desktop_icons() {
             let over = free && (x..x + 84).contains(&mx) && (y..y + 84).contains(&my);
-            Self::draw_icon(&mut self.back, &self.wallpaper, x, y, name, icon, settings::accent(), over, false);
+            Self::draw_icon(&mut self.back, &self.wallpaper, x, y, name, icon, match icon { Icon::Folder => 0xFFB45E, Icon::Trash => 0xA9B6CC, _ => 0x7CB8FF }, over, false);
         }
         let hover = if free { self.desk_at(mx, my) } else { None };
         let (dx, dy) = if let Hold::Drag(x, y) = self.desk.hold { (mx - x, my - y) } else { (0, 0) };

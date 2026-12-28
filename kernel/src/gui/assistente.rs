@@ -9,7 +9,7 @@ use crate::ia::Answer;
 use crate::lingua::t;
 use crate::servizi::{self, Job};
 
-pub const SIZE: (i32, i32) = (720, 620);
+pub const SIZE: (i32, i32) = (480, 620);
 const LEFT: i32 = 20;
 /// Riga in fondo con la casella.
 const FOOT: i32 = 52;

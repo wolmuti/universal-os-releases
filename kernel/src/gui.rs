@@ -50,7 +50,7 @@ pub static TERM: AtomicBool = AtomicBool::new(false);
 static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
 const TITLE: i32 = 36;
-const ROW_H: i32 = 22;
+const ROW_H: i32 = 28;
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
 /// I colori del desktop: scuro, chiaro.
 /// Scritte sopra il colore scelto dall'utente.
@@ -599,7 +599,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Scan, (wi - scanner::SIZE.0) / 2 - bar_x, TOPBAR + 44, scanner::SIZE.0, scanner::SIZE.1, false),
         mk(Kind::Camera, (wi - fotocamera::SIZE.0) / 2 - bar_x, TOPBAR + 34, fotocamera::SIZE.0, avail_h.min(fotocamera::SIZE.1), false),
         mk(Kind::Trial, (wi - resoconto::SIZE.0) / 2 - bar_x, TOPBAR + 34, resoconto::SIZE.0, avail_h.min(resoconto::SIZE.1), false),
-        mk(Kind::Assistant, (wi - assistente::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 24, assistente::SIZE.0.min(wi - 20), avail_h.min(assistente::SIZE.1), false),
+        // Di lato, alta quanto lo schermo: si continua a vedere il programma che si sta usando.
+        mk(Kind::Assistant, wi - assistente::SIZE.0.min(wi - 20) - 16, TOPBAR + 8, assistente::SIZE.0.min(wi - 20), hi - TOPBAR - TITLE - 24, false),
     ];
     let wall = wallpaper(w, h);
     let mut g = Gui {
@@ -893,7 +894,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
         let active = st.cwd.starts_with(path) && (i != 1 || !st.cwd.starts_with(vfs::TRASH) && !st.cwd.starts_with(scrivania::DIR));
         if active {
-            c.round_rect(6, y - 4, 138, 42, 6, blend(C_SIDE(), acc, 50));
+            c.round_rect(6, y - 4, 138, 42, 11, blend(C_SIDE(), acc, 50));
         }
         c.text(16, y, t(name.0, name.1), if active { acc } else { C_TEXT() });
         c.write(Font::Small, 16, y + 18, t(desc.0, desc.1), C_DIM());
@@ -1000,18 +1001,10 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         for (i, e) in st.entries.iter().enumerate().skip(st.scroll).take(rows) {
             let yy = list_top + (i - st.scroll) as i32 * ROW_H;
             if st.chosen.contains(&i) {
-                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 4, blend(C_PANEL(), acc, 60));
+                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 8, blend(C_PANEL(), acc, 60));
             }
-            if e.is_dir {
-                c.fill(x0, yy + 3, 7, 3, 0xE8C06A);
-                c.round_rect(x0, yy + 5, 16, 11, 2, 0xE8C06A);
-            } else {
-                let (color, _) = orbita::file_look(&e.name);
-                c.round_rect(x0 + 2, yy + 1, 12, 16, 2, color);
-                c.fill(x0 + 5, yy + 6, 6, 1, C_PANEL());
-                c.fill(x0 + 5, yy + 9, 6, 1, C_PANEL());
-                c.fill(x0 + 5, yy + 12, 4, 1, C_PANEL());
-            }
+            let (color, icon) = if e.is_dir { (0xFFB45E, gfx::Icon::Folder) } else { orbita::file_look(&e.name) };
+            c.tile(icon, x0, yy + 1, 22, color);
             let right = if show_perm {
                 format!("{}   {}   {}", e.perm.clone().unwrap_or_default(), vfs::user_name(e.owner.unwrap_or(0)), if e.is_dir { String::new() } else { human(e.size) })
             } else if e.is_dir {
@@ -1020,8 +1013,8 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
                 human(e.size)
             };
             let rw = text_width(&right);
-            c.text(w - 16 - rw, yy + 2, &right, C_DIM());
-            c.text(x0 + 24, yy + 2, &gfx::fit(Font::Ui, shown_name(&st.cwd, &e.name), w - x0 - 56 - rw), C_TEXT());
+            c.text(w - 16 - rw, yy + 4, &right, C_DIM());
+            c.text(x0 + 32, yy + 4, &gfx::fit(Font::Ui, shown_name(&st.cwd, &e.name), w - x0 - 64 - rw), C_TEXT());
             hits.push(Hit { x: x0 - 4, y: yy - 2, w: w - x0 - 8, h: ROW_H, a: Action::Row(i) });
         }
         if st.entries.is_empty() {

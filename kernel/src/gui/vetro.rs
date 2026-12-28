@@ -50,8 +50,11 @@ fn rail(c: &mut Canvas, x: i32, y: i32, w: i32, pct: u64, col: u32) {
 }
 
 fn gb(b: u64) -> String {
+    if b < 1 << 30 {
+        return format!("{} MB", b >> 20);
+    }
     let n = b * 10 >> 30;
-    if n >= 1000 { format!("{}", n / 10) } else { format!("{}{}{}", n / 10, t(",", "."), n % 10) }
+    if n >= 1000 { format!("{} GB", n / 10) } else { format!("{}{}{} GB", n / 10, t(",", "."), n % 10) }
 }
 
 /// Misure per il riquadro "Computer", aggiornate ogni due secondi.
@@ -395,16 +398,17 @@ impl Gui {
             self.back.text(tx + 14, y, &gfx::fit(Font::Ui, what, tw - 14), C_TEXT());
             self.back.write(Font::Small, tx + 14, y + 17, if at.is_empty() { t("Tutto il giorno", "All day") } else { at.trim() }, C_DIM());
         }
-        // Computer.
-        let (y, ch) = (y + ch + 14, 174);
+        // Computer. In prova dalla ISO non c'e' un disco.
+        let m = &self.meter;
+        let live = m.disk.1 == 0;
+        let (y, ch) = (y + ch + 14, if live { 133 } else { 174 });
         self.back.shadow(x, y + 5, CARD_W, ch, 16, if light { 40 } else { 80 });
         self.back.glass(&self.soft, x, y, CARD_W, ch, 20, C_PANEL(), veil(), edge());
         self.back.write(Font::Bold, tx, y + 16, "Computer", C_TEXT());
-        let of = |(a, b): (u64, u64)| tf!("{} di {} GB", "{} of {} GB", gb(a), gb(b));
+        let of = |(a, b): (u64, u64)| tf!("{} di {}", "{} of {}", gb(a), gb(b));
         let pct = |(a, b): (u64, u64)| a * 100 / b.max(1);
-        let m = &self.meter;
         let rows = [(t("Memoria", "Memory"), of(m.mem), pct(m.mem), 0x7CC4FF), (t("Disco", "Disk"), of(m.disk), pct(m.disk), 0xC3A5FF), (t("Processore", "Processor"), format!("{}%", m.cpu), m.cpu, 0x7FE3B0)];
-        for (k, (name, v, p, c)) in rows.into_iter().enumerate() {
+        for (k, (name, v, p, c)) in rows.into_iter().filter(|r| !live || r.0 != t("Disco", "Disk")).enumerate() {
             let y = y + 44 + k as i32 * 41;
             self.back.text(tx, y, name, C_TEXT());
             right(&mut self.back, y + 1, &v);

@@ -343,6 +343,23 @@ impl Canvas {
         }
     }
 
+    /// Alone attorno a un cerchio: pieno fino al raggio `r`, poi sfuma in `size` pixel.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glow(&mut self, cx: i32, cy: i32, r: i32, size: i32, c: u32, a: u32) {
+        let m = r + size;
+        for y in (cy - m).max(self.clip.1)..(cy + m).min(self.clip.3) {
+            for x in (cx - m).max(self.clip.0)..(cx + m).min(self.clip.2) {
+                let d = ((((x - cx).pow(2) + (y - cy).pow(2)) * 64) as u32).isqrt() as i32;
+                let k = (m * 8 - d).clamp(0, size * 8) as u32;
+                if k > 0 {
+                    let i = y as usize * self.w + x as usize;
+                    let q = size as u32 * 8;
+                    self.px[i] = blend(self.px[i], c, a * k / q * k / q);
+                }
+            }
+        }
+    }
+
     /// Il contorno sfumato di un'ellisse.
     pub fn ellipse(&mut self, cx: i32, cy: i32, rx: i32, ry: i32, c: u32, a: u32) {
         let (a2, b2) = ((rx * rx) as i64 * 4, (ry * ry) as i64 * 4);

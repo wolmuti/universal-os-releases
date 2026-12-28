@@ -77,7 +77,7 @@ fn native() -> [(&'static str, u32, Icon, Kind); 18] {
     [
         ("Wolmuti AI", 0x7CB8FF, Icon::Spark, Kind::Assistant),
         ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
-        (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
+        (t("Esplora", "Files"), 0xFFB45E, Icon::Folder, Kind::Files),
         (t("Terminale", "Terminal"), 0x5A6788, Icon::Terminal, Kind::Terminal),
         (t("Navigatore", "Navigator"), 0x7CB8FF, Icon::Globe, Kind::Browser),
         (t("Invia feedback", "Send feedback"), 0x5AB4FF, Icon::Text, Kind::Feedback),
@@ -85,7 +85,7 @@ fn native() -> [(&'static str, u32, Icon, Kind); 18] {
         (t("Personalizza", "Personalize"), 0xFF7AB6, Icon::Palette, Kind::Custom),
         (t("Aggiorna ora", "Update now"), 0x4CD18C, Icon::Update, Kind::Update),
         (t("Processi", "Processes"), 0xFFC857, Icon::Pulse, Kind::Processes),
-        (t("Blocco note", "Notepad"), 0x5AB4FF, Icon::Note, Kind::Notes),
+        (t("Blocco note", "Notepad"), 0x5FD3A0, Icon::Note, Kind::Notes),
         (t("Calcolatrice", "Calculator"), 0xB08CFF, Icon::Calc, Kind::Calc),
         (t("Calendario", "Calendar"), 0xFFA94D, Icon::Calendar, Kind::Calendar),
         (t("Gestione periferiche", "Device manager"), 0x7CB8FF, Icon::Cable, Kind::Devices),
@@ -154,7 +154,7 @@ impl State {
         self.shown.sort_by_key(|i| !i.name.to_lowercase().starts_with(&q));
         for (p, dir) in self.files.iter().filter(|(p, _)| hit(p.rsplit('/').next().unwrap_or(""))).take(40) {
             let name = p.rsplit('/').next().unwrap_or("");
-            let (color, icon) = if *dir { (0xE8C06A, Icon::Folder) } else { file_look(name) };
+            let (color, icon) = if *dir { (0xFFB45E, Icon::Folder) } else { file_look(name) };
             let group = if *dir { t("Cartella", "Folder") } else { "File" };
             self.shown.push(Item { name: name.into(), group: group.into(), color, icon, run: Run::Path(p.clone(), *dir) });
         }
@@ -299,7 +299,7 @@ fn draw_ring(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         one(c, k);
     }
     let r = (ry * 42 / 100).clamp(34, 62);
-    c.shadow(cx - r, cy - r + 8, 2 * r, 2 * r, 22, 90);
+    c.glow(cx, cy, r, 40, 0x6EAAFF, if settings::light() { 90 } else { 110 });
     c.round_with(cx - r, cy - r, 2 * r, 2 * r, r, 255, |x, y, _| {
         // Luce in alto a sinistra.
         let (dx, dy) = (x - r * 68 / 100, y - r * 52 / 100);

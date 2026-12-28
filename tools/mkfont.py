@@ -60,7 +60,7 @@ for name, size, line, base, extra in FONTS:
     face.set_char_size(round(size * 64), 0, 72, 72)
     mono = name == "mono"
     glyphs, n = b"", 0
-    for c in [ord(x) for x in "0123456789: "] if size >= 40 else CHARS + BOXES if mono else CHARS:
+    for c in [ord(x) for x in " 0123456789:"] if size >= 40 else CHARS + BOXES if mono else CHARS:
         if not face.get_char_index(c):
             continue
         steps = [draw(face, c, s, mono) for s in ((0,) if mono else (0, 16, 32, 48))]
