@@ -387,8 +387,11 @@ static char **child_env(const WCHAR *line, LPVOID env, DWORD fl) { // ambiente W
     for (; *w && n < 590; w += wcslen(w) + 1) { if (*w == '=') continue; char *a = W2U(w), *t = xmalloc(strlen(a) + 5); strcpy(t, "WIN_"); strcat(t, a); xfree(a); o[n++] = t; } xfree(own);
     if (line) { char *a = W2U(line), *t = xmalloc(strlen(a) + 16); strcpy(t, "OSU_RIGA="); strcat(t, a); xfree(a); o[n++] = t; } return o;
 }
+static void proc_info(i64 pid, LPPROCESS_INFORMATION pi) { Obj *o = onew(O_PROC); o->id = (u32)pid; Obj *th = onew(O_THREAD); th->id = (u32)pid; if (pi) { pi->hProcess = hnew(o); pi->hThread = hnew(th); pi->dwProcessId = pi->dwThreadId = (DWORD)pid; } }
+i64 osu_msiexec(const WCHAR *riga);
 BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi) {
     WCHAR f[1024], full[1024]; char *u = 0; gui_flush();
+    { const WCHAR *l = cmd ? cmd : app, *q = app ? app : cmd; for (; *q; q++) if (!_wcsnicmp(q, L"msiexec", 7) && (q == (app ? app : cmd) || wcschr(L"\\/\" ", q[-1]))) { i64 pid = osu_msiexec(l); if (pid <= 0) FAIL(kerr(pid), FALSE); proc_info(pid, pi); return TRUE; } else if (!app && *q == ' ' && *cmd != '"') break; }
     if (app) { wcsncpy(f, app, 1023); f[1023] = 0; if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES && !wcschr(f, '.')) wcscat(f, L".exe"); u = upath(f); }
     else { const WCHAR *p = cmd; while (*p == ' ') p++; int ok = 0;
         if (*p == '"') { const WCHAR *e = wcschr(p + 1, '"'); int n = e ? (int)(e - p - 1) : wcslen(p + 1); if (n > 1000) n = 1000; memcpy(f, p + 1, n * 2); f[n] = 0; ok = SearchPathW(0, f, L".exe", 1024, full, 0) || (wcschr(f, '\\') && GetFullPathNameW(f, 1024, full, 0)); }
@@ -401,7 +404,7 @@ BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LP
     char *av[] = { "/usr/local/bin/osu-windows", "--figlio", u, 0 }; char **ev = child_env(line, env, fl); char *cd = dir ? upath(dir) : 0;
     KStat t; i64 pid = kstat(av[0], &t) >= 0 && kstat("/bin/bash", &t) >= 0 ? spawn(av, ev, fds, cd, 0) : spawn(av + 2, ev, fds, cd, 0); xfree(cd); xfree(line); xfree(u);
     if (pid <= 0) FAIL(pid == -8 ? ERROR_BAD_EXE_FORMAT : kerr(pid), FALSE);
-    Obj *o = onew(O_PROC); o->id = (u32)pid; Obj *th = onew(O_THREAD); th->id = (u32)pid; if (pi) { pi->hProcess = hnew(o); pi->hThread = hnew(th); pi->dwProcessId = pi->dwThreadId = (DWORD)pid; } return TRUE;
+    proc_info(pid, pi); return TRUE;
 }
 BOOL WINAPI CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) { WCHAR *a = app ? A2W(app) : 0, *c = cmd ? A2W(cmd) : 0, *d = dir ? A2W(dir) : 0; STARTUPINFOW w; memcpy(&w, si, sizeof w); BOOL r = CreateProcessW(a, c, pa, ta, inh, fl, env, d, &w, pi); DWORD e = GetLastError(); xfree(a); xfree(c); xfree(d); SetLastError(e); return r; }
 UINT WINAPI WinExec(LPCSTR c, UINT s) { STARTUPINFOA si = { sizeof si }; PROCESS_INFORMATION pi; char *t = xmalloc(strlen(c) + 1); strcpy(t, c); BOOL r = CreateProcessA(0, t, 0, 0, 0, 0, 0, 0, &si, &pi); xfree(t); if (!r) return 2; CloseHandle(pi.hProcess); CloseHandle(pi.hThread); return 33; }

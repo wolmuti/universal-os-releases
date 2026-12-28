@@ -3,7 +3,7 @@
 # Mette i file di un pacchetto MSI dove li metterebbe Windows, leggendo le tabelle del pacchetto (msiinfo).
 # I file estratti hanno il nome interno (colonna File). Il programma va tutto in "Program Files/<nome>", dove il
 # file programmi.osu elenca le voci del menu: nome, tabulazione, programma.
-# Scrive "nome<TAB>programma principale". Esce con 1 se il pacchetto non si puo' mettere a posto cosi'.
+# Scrive "nome<TAB>programma principale" (vuoto se sono solo librerie di sistema). Esce con 1 se il pacchetto non si puo' mettere a posto cosi'.
 use strict; use warnings;
 my ($msi, $da, $win) = @ARGV;
 sub tab {
@@ -62,11 +62,13 @@ sub vero { my ($p) = @_; return $p if $p !~ m#^app(/|$)#; return $P . (length $p
 my %fatta;
 sub cartella { my ($d) = @_; return if $fatta{$d}++; if ($d =~ m#^(.*)/[^/]+$# && $1 ne '') { cartella($1) } mkdir $d, 0755; }
 # La versione precedente va via solo adesso che la nuova e' pronta.
-system('rm', '-rf', '--', "$win/$P") if -e "$win/$P"; cartella("$win/$P");
+my $solo = !grep { m#^app/# } values %file; # solo librerie di sistema: niente cartella e niente menu
+system('rm', '-rf', '--', "$win/$P") if !$solo && -e "$win/$P"; cartella("$win/$P") unless $solo;
 for my $k (keys %file) {
     my $a = "$win/" . vero($file{$k}); (my $d = $a) =~ s#/[^/]+$##; cartella($d);
     rename("$da/$k", $a) or system('mv', '-f', '--', "$da/$k", $a) == 0 or exit 2; chmod 0755, $a;
 }
+if ($solo) { print "$nome\t\n"; exit 0; }
 # Le voci del menu Start che aprono un programma, senza argomenti.
 my (@voci, %v);
 for my $s (tab('Shortcut')) {

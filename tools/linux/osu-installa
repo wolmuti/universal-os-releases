@@ -1,8 +1,10 @@
 #!/bin/bash
 # osu-installa <file>: installa un programma Linux (.deb, .AppImage) o Mac (.dmg, .pkg, .zip con un .app)
-# o Android (.apk) o Windows (.msi)
+# o Android (.apk) o Windows (.msi, e i .exe che contengono dei .msi)
+# --zitto: lo chiede un altro programma di installazione, quindi niente finestre; conta il codice di uscita.
 # nella cartella personale, oppure estrae un archivio. Non servono i permessi di amministratore.
 . osu-lingua
+zitto=; [ "$1" = --zitto ] && { zitto=1; shift; pro() { :; }; avviso() { :; }; }
 f=$(realpath "$1"); n=$(basename "$f"); A=~/Applicazioni
 K=$$; detto=; apre=()
 errore() { pro errore $K "$1"; exit 1; }
@@ -144,14 +146,25 @@ S
       esac
     done
     if r=$(osu-msi "$f" "$T/r" "$W"); then
-      pro fase $K 3; apre=(osu-windows "${r#*$'\t'}")
+      pro fase $K 3; [ -n "${r#*$'\t'}" ] || fine "$(t "$nome è installato." "$nome is installed.")"   # solo librerie
+      apre=(osu-windows "${r#*$'\t'}")
       fine "$(t "${r%%$'\t'*} è installato: lo trovi nel menu Orbita." "${r%%$'\t'*} is installed: find it in the Orbit menu.")"
     fi
-    if command -v wine >/dev/null && ! scelta wine 0; then
+    if [ -z "$zitto" ] && command -v wine >/dev/null && ! scelta wine 0; then
       pro fine $K "$(t "$nome ha un'installazione particolare: la apro con Wine." "$nome has a special installer: opening it with Wine.")"
       rm -rf "$T"; OSU_WINE=1 exec osu-windows "$f"
     fi
     errore "$(t "$nome ha un'installazione che non so ancora eseguire. Se c'è, usa il programma di installazione .exe." "$nome has an installer I cannot run yet. If there is one, use the .exe installer.")" ;;
+  *.exe)
+    nome=$(osu-burn "$f") || errore "$rotto"; nome=${nome:-${n%.*}}
+    apri "$nome" windows "$tre"; mkdir -p "$HOME/Windows"; rm -rf "$T"; T=$(mktemp -d "$HOME/Windows/.msi.XXXX") || exit 1
+    mapfile -t l < <(osu-burn "$f" "$T/b"); [ ${#l[@]} -gt 0 ] || errore "$rotto"
+    pro fase $K 2 "$bene"; i=0
+    for m in "${l[@]}"; do
+      va $((i * 100 / ${#l[@]})) "$((i + 1)) / ${#l[@]}"; i=$((i + 1))
+      osu-installa --zitto "$m" || errore "$(t "$nome: una parte non si è installata ($(basename "$m"))." "$nome: one part was not installed ($(basename "$m")).")"
+    done
+    pro fase $K 3; fine "$(t "$nome è installato." "$nome is installed.")" ;;
   *.appimage)
     nome=$(basename "$f" | sed 's/\.[Aa]pp[Ii]mage$//; s/[-_](x86_64|amd64)$//')
     apri "$nome" linux "$tre"

@@ -34,9 +34,24 @@ case ${f,,} in
   *.bat|*.cmd) con_wine cmd /c "$f" "$@" ;;
   *.lnk) con_wine start /unix "$f" "$@" ;;
 esac
+# msiexec, chiamato da un altro programma di installazione: si installa il pacchetto dopo /i (o /package).
+if [ "$f" = msiexec ]; then
+  while [ $# -gt 0 ]; do
+    case ${1,,} in
+      [-/]i|[-/]package) exec osu-installa --zitto "$2" ;;
+      [-/]i*) exec osu-installa --zitto "${1:2}" ;;
+      [-/]x*|[-/]uninstall) exit 0 ;;
+    esac
+    shift
+  done
+  exit 0
+fi
 [ -f "$f" ] || { echo "$f: file non trovato" >&2; exit 127; }
 f=$(realpath "$f")
 [ -n "$OSU_WINE" ] && con_wine "$f" "$@"
+
+# Un installatore che contiene dei pacchetti .msi: li mettiamo a posto noi.
+if LC_ALL=C grep -qaFm1 .wixburn < <(head -c 1024 "$f") && osu-burn "$f" >/dev/null; then exec osu-installa ${figlio:+--zitto} "$f"; fi
 
 # Tipo di programma: 3 = da terminale.
 pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)

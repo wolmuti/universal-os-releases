@@ -4,7 +4,7 @@
 int osu_en(void);
 
 Mod *g_mods; u8 *g_exe, *g_self;
-static Lock ml; static int n_tls; static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[512];
+static Lock ml; static int n_tls = 1; /* il posto 0 e' sempre del programma: il suo codice lo da' per scontato */ static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[512];
 static int g_missing; static WCHAR *dll_dir;
 
 // Librerie di sistema che questo file realizza da solo.
@@ -90,11 +90,13 @@ static void *riserva(const char *n) {
     }
     return 0;
 }
+// A 64 bit gli argomenti non vanno tolti dalla pila: si puo' rispondere anche per un nome mai visto.
+static void *di_riserva(const char *n) { void *p = n ? riserva(n) : 0; if (p || !RVA64 || (n && n[0] == '?')) return p; char *c = 0; if (n) { c = xmalloc(strlen(n) + 1); strcpy(c, n); } return ris_fa(c ? c : "#", 0, 0); }
 static void *resolve(Mod *m, const char *dll, const char *name, int ord) {
     if (m->builtin && !name) { name = ordname(dll, ord); if (!name) return 0; }
     void *p = exp_find(m, name, ord, 0);
     if (!p && m->builtin && name) { // nomi del C++ e funzioni che da noi si chiamano k_...
-        static const char *const al[][2] = { { "??2@YAPEAX_K@Z", "malloc" }, { "??2@YAPAXI@Z", "malloc" }, { "??_U@YAPEAX_K@Z", "malloc" }, { "??_U@YAPAXI@Z", "malloc" }, { "??3@YAXPEAX@Z", "free" }, { "??3@YAXPAX@Z", "free" }, { "??_V@YAXPEAX@Z", "free" }, { "??_V@YAXPAX@Z", "free" }, { "?terminate@@YAXXZ", "terminate" }, { "_o_malloc", "malloc" }, { "RtlGetLastWin32Error", "GetLastError" }, { "RtlEnterCriticalSection", "EnterCriticalSection" }, { "RtlLeaveCriticalSection", "LeaveCriticalSection" }, { "RtlInitializeCriticalSection", "InitializeCriticalSection" }, { "RtlDeleteCriticalSection", "DeleteCriticalSection" } };
+        static const char *const al[][2] = { { "??2@YAPEAX_K@Z", "malloc" }, { "??2@YAPAXI@Z", "malloc" }, { "??_U@YAPEAX_K@Z", "malloc" }, { "??_U@YAPAXI@Z", "malloc" }, { "??3@YAXPEAX@Z", "free" }, { "??3@YAXPAX@Z", "free" }, { "??_V@YAXPEAX@Z", "free" }, { "??_V@YAXPAX@Z", "free" }, { "?terminate@@YAXXZ", "terminate" }, { "_o_malloc", "malloc" }, { "log2l", "log2" }, { "__stdio_common_vsprintf_p", "__stdio_common_vsprintf" }, { "__stdio_common_vswprintf_p", "__stdio_common_vswprintf" }, { "RtlGetLastWin32Error", "GetLastError" }, { "RtlEnterCriticalSection", "EnterCriticalSection" }, { "RtlLeaveCriticalSection", "LeaveCriticalSection" }, { "RtlInitializeCriticalSection", "InitializeCriticalSection" }, { "RtlDeleteCriticalSection", "DeleteCriticalSection" } };
         for (int i = 0; i < LEN(al); i++) if (!strcmp(al[i][0], name)) return exp_find(m, al[i][1], 0, 0);
         extern void *cx_find(const char *); if (name[0] == '?' && (p = cx_find(name))) return p;
         char t[200]; if (strlen(name) < 190) { t[0] = 'k'; t[1] = '_'; strcpy(t + 2, name); p = exp_find(m, t, 0, 0); }
@@ -124,7 +126,7 @@ static int bind(Mod *m, const WCHAR *dir) {
         for (; t->u1.AddressOfData; t++, a++) {
             int isord = IMAGE_SNAP_BY_ORDINAL(t->u1.Ordinal); const char *nm = isord ? 0 : (char *)((IMAGE_IMPORT_BY_NAME *)(b + t->u1.AddressOfData))->Name;
             void *p = o ? resolve(o, dn, nm, isord ? (int)IMAGE_ORDINAL(t->u1.Ordinal) : 0) : 0;
-            if (!p && o && o->builtin && (p = nm ? riserva(nm) : RVA64 ? ris_fa(dn, 0, 0) : 0)) LOG("di riserva %s!%s", dn, nm ? nm : "#");
+            if (!p && o && o->builtin && (p = di_riserva(nm))) LOG("di riserva %s!%s", dn, nm ? nm : "#");
             if (!p) {
                 g_missing++;
                 if (nm) LOG("manca %s!%s", dn, nm); else LOG("manca %s!#%d", dn, (int)IMAGE_ORDINAL(t->u1.Ordinal));
@@ -202,7 +204,7 @@ static void protect(Mod *m) {
 static void tls_setup(Mod *m) {
     IMAGE_DATA_DIRECTORY d = nth(m->base)->OptionalHeader.DataDirectory[9]; if (!d.VirtualAddress) return;
     IMAGE_TLS_DIRECTORY *t = (void *)(m->base + d.VirtualAddress);
-    int i = n_tls++; tlsd[i].start = (u8 *)(ULONG_PTR)t->StartAddressOfRawData; tlsd[i].len = (u32)(t->EndAddressOfRawData - t->StartAddressOfRawData); tlsd[i].zero = t->SizeOfZeroFill; tlsd[i].idx = (DWORD *)(ULONG_PTR)t->AddressOfIndex; tlsd[i].m = m;
+    int i = m->base == g_exe ? 0 : n_tls++; tlsd[i].start = (u8 *)(ULONG_PTR)t->StartAddressOfRawData; tlsd[i].len = (u32)(t->EndAddressOfRawData - t->StartAddressOfRawData); tlsd[i].zero = t->SizeOfZeroFill; tlsd[i].idx = (DWORD *)(ULONG_PTR)t->AddressOfIndex; tlsd[i].m = m;
     *tlsd[i].idx = i; m->tls = i;
 }
 // Una libreria caricata a programma avviato deve avere i suoi dati per thread anche nei thread gia' partiti.

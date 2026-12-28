@@ -13,7 +13,7 @@ schannel sfc sfc_os snmpapi srvcli tapi32 tdh traffic uiautomationcore virtdisk 
 wtsapi32 xinput1_3 xinput1_4 xinput9_1_0 xmllite xolehlp xpsprint msimg32 t2embed uxtheme query resutils clusapi credui cryptui cryptdll cryptnet cryptxml
 davclnt dssec dsuiext eappcfg esent faultrep gpedit hlink htmlhelp imgutil iprop irprops.cpl kernel32 lpk mf mfcore mfsrcsnk msdrm msrating mssign32 mstask netjoin
 ntlanman ntmarta p2p pstorec regapi rpcns4 rtutils slc sspicli sxs tbs twinapi urlmon usp10 vssapi wer winbio windows.ui winsta wofutil wscapi webservices
-d3dcompiler_47 bluetoothapis avrt apphelp clbcatq dwrite mmdevapi msctf inputhost coremessaging profapi umpdc wldp edputil'''.split()
+d3dcompiler_47 bluetoothapis avrt apphelp clbcatq dwrite mmdevapi msctf inputhost coremessaging profapi umpdc wldp edputil runtimeobject icu icuuc icuin'''.split()
 p=pefile.PE(D+'out/osu64.dll',fast_load=True);p.parse_data_directories([0])
 nostro={s.name.decode() for s in p.DIRECTORY_ENTRY_EXPORT.symbols if s.name}
 L='/usr/i686-w64-mingw32/lib/';arg={};dll=set()
