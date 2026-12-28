@@ -123,13 +123,31 @@ HRESULT osu_crea(REFCLSID c, LPUNKNOWN est, DWORD x, REFIID i, void **p) {
 // ---------------- pacchetti .msi ----------------
 // Li installa osu-installa: qui si traducono solo i percorsi e si aspetta la fine.
 char **uenvp(void);
+int osu_en(void);
+// Senza i componenti Linux il pacchetto non si puo' installare: chi usa il computer deve saperlo, perche'
+// spesso il programma di installazione principale va avanti lo stesso e poi il programma non si apre.
+static void senza_componenti(const char *nome) {
+    static int detto; if (detto++) return;
+    int fd = (int)sys3(S_OPEN, P("/dev/avviso"), 1, 0); if (fd < 0) return;
+    char b[500]; int k = sfA(b, sizeof b, osu_en() ? "%s is also needed: install the Linux components from the Store, then run this setup again." : "Serve anche %s: installa i componenti Linux dallo Store, poi ripeti questa installazione.", nome);
+    sys3(S_WRITE, fd, P(b), k); sys1(S_CLOSE, fd);
+}
+static int componenti(void) { return sys2(21, P("/bin/bash"), 0) >= 0; }
+// Un pacchetto fatto con WiX Burn (per esempio Visual C++) e' un contenitore di .msi: 1 se qui non si puo' installare.
+int osu_burn_no(const char *u) {
+    if (componenti()) return 0;
+    char b[1024]; int fd = (int)sys3(S_OPEN, P(u), 0, 0); if (fd < 0) return 0; int n = (int)sys3(S_READ, fd, P(b), sizeof b); sys1(S_CLOSE, fd);
+    for (int i = 0; i + 8 <= n; i++) if (!memcmp(b + i, ".wixburn", 8)) { const char *q = strrchr(u, '/'); senza_componenti(q ? q + 1 : u); return 1; }
+    return 0;
+}
 i64 osu_msiexec(const WCHAR *riga) {
     int n = 0; WCHAR **a = CommandLineToArgvW(riga, &n); char *av[64]; int k = 0; av[k++] = "/usr/local/bin/osu-windows"; av[k++] = "--figlio"; av[k++] = "msiexec";
     for (int i = 1; a && i < n && k < 62; i++) {
         WCHAR *s = a[i]; int op = *s == '/' || *s == '-', attaccato = op && (s[1] == 'i' || s[1] == 'I') && s[2]; const WCHAR *f = attaccato ? s + 2 : s; if (*f == '"') f++;
         if ((op && !attaccato) || wcschr(f, '=')) { av[k++] = W2U(s); continue; } if (attaccato) av[k++] = "/i"; WCHAR *p = fullpath(f); int l = wcslen(p); if (l && p[l - 1] == '"') p[l - 1] = 0; av[k++] = upath(p); xfree(p);
     }
-    av[k] = 0; return spawn(av, uenvp(), 0, 0, 0);
+    av[k] = 0; if (!componenti()) { const char *f = "msiexec"; for (int i = 3; i < k; i++) if (*av[i] == '/' && strrchr(av[i], '.')) f = strrchr(av[i], '/') + 1; senza_componenti(f); return -2; }
+    return spawn(av, uenvp(), 0, 0, 0);
 }
 UINT WINAPI MsiInstallProductW(LPCWSTR f, LPCWSTR c) {
     WCHAR *p = fullpath(f); int l = wcslen(p) + 40; WCHAR *r = xmalloc(l * 2); sfW(r, l, L"msiexec /i \"%s\"", p); i64 pid = osu_msiexec(r); xfree(r); xfree(p); if (pid <= 0) return ERROR_INSTALL_SERVICE_FAILURE;
