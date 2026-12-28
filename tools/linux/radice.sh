@@ -35,7 +35,7 @@ for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install 
 install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
 install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox
 install -m644 $QUI/android.css $R/usr/share/osu/
-mkdir -p $R/usr/share/osu/sfondi; install -m644 $O/sfondi/*-[abc].jpg $R/usr/share/osu/sfondi/; rm $R/usr/share/osu/sfondi/wolmuti-[abc].jpg   # quelli "wolmuti" sono nel nucleo
+mkdir -p $R/usr/share/osu/sfondi; install -m644 $O/sfondi/*-[abc].jpg $R/usr/share/osu/sfondi/;
 
 echo universal-os > $R/etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 universal-os\n' > $R/etc/hosts

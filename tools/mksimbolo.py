@@ -1,5 +1,6 @@
 from PIL import Image
 import math
+# Il simbolo dell'orbita con la W, 96x96 RGBA, per la barra e per Orbita.
 S=6;P=48*S;k=P/512*1.42
 im=Image.new('RGBA',(P,P));px=im.load()
 def seg(p,a,b):
@@ -14,6 +15,4 @@ for y in range(P):
         if min(seg(q,W[i],W[i+1]) for i in range(4))<20: c=(91,184,255,255)
         if math.hypot(q[0]-402,q[1]-205)<18: c=(255,255,255,255)
         if c: px[x,y]=c
-im.resize((48,48),Image.LANCZOS).tofile if 0 else open('/tmp/b/u/kernel/src/simbolo.bin','wb').write(im.resize((48,48),Image.LANCZOS).tobytes())
-# posti dei puntini dei programmi aperti, lungo l'orbita, partendo dal pianeta
-print([(round((E[i][0]-256)*k/S+24),round((E[i][1]-260)*k/S+24)) for i in (4,10,16,22,28,34,40,46,52,58,64,70)])
+open('kernel/src/simbolo.bin','wb').write(im.resize((96,96),Image.LANCZOS).tobytes())

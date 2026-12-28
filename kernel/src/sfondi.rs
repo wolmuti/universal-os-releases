@@ -1,4 +1,4 @@
-//! Gli sfondi del desktop: nove immagini con la scritta in rilievo (sfondi/sorgenti le disegna)
+//! Gli sfondi del desktop: Alba, nove immagini con la scritta in rilievo (sfondi/sorgenti le disegna)
 //! e quella scelta dall'utente. Di ognuna ci sono tre versioni: scritta intera, piccola e senza.
 
 use crate::gfx::Canvas;
@@ -6,26 +6,27 @@ use crate::pic::{self, Pic};
 use alloc::format;
 use alloc::vec::Vec;
 
-pub const NAMES: [(&str, &str); 10] = [
+pub const NAMES: [(&str, &str); 11] = [
+    ("Alba", "Dawn"),
     ("Wolmuti", "Wolmuti"), ("Wolmuti orbita", "Wolmuti orbit"), ("Aurora", "Aurora"), ("Notte", "Night"), ("Tramonto", "Sunset"),
     ("Dune", "Dunes"), ("Orbite", "Orbits"), ("Laguna", "Lagoon"), ("Neve", "Snow"), ("Una tua immagine", "Your own picture"),
 ];
 /// Posizione dell'immagine personale in `NAMES`.
-pub const OWN: usize = 9;
+pub const OWN: usize = 10;
 /// Quanto si vede la scritta.
 pub const TEXTS: [(&str, &str); 3] = [("Intera", "Full"), ("Piccola", "Small"), ("Nessuna", "None")];
 
-/// Il primo sfondo sta nel nucleo: c'e' sempre, anche senza la raccolta dei programmi.
-static FIRST: [&[u8]; 3] = [include_bytes!("../../sfondi/wolmuti-a.jpg"), include_bytes!("../../sfondi/wolmuti-b.jpg"), include_bytes!("../../sfondi/wolmuti-c.jpg")];
+/// Il primo sfondo sta nel nucleo, per il tema scuro e per quello chiaro: c'e' sempre, anche senza la raccolta dei programmi.
+static FIRST: [&[u8]; 2] = [include_bytes!("../../sfondi/alba.jpg"), include_bytes!("../../sfondi/alba-chiaro.jpg")];
 /// Gli altri stanno nella raccolta, in /usr/share/osu/sfondi.
-const FILES: [&str; OWN] = ["wolmuti", "wolmuti-orbita", "aurora", "notte", "tramonto", "dune", "orbite", "laguna", "neve"];
+const FILES: [&str; OWN] = ["alba", "wolmuti", "wolmuti-orbita", "aurora", "notte", "tramonto", "dune", "orbite", "laguna", "neve"];
 static SMALL: &[u8] = include_bytes!("../../sfondi/miniature.jpg");
 
 /// Lo sfondo `style` nella misura richiesta.
 pub fn draw(w: usize, h: usize, style: usize, text: usize) -> Canvas {
     let (style, text) = (style % OWN, text % 3);
     let file = if style == 0 { None } else { crate::fs::lookup(&format!("/usr/share/osu/sfondi/{}-{}.jpg", FILES[style], ["a", "b", "c"][text])).and_then(|n| n.bytes().ok()) };
-    match file.and_then(|d| pic::decode(&d).ok()).or_else(|| pic::decode(FIRST[text]).ok()) {
+    match file.and_then(|d| pic::decode(&d).ok()).or_else(|| pic::decode(FIRST[crate::settings::light() as usize]).ok()) {
         Some(p) => cover(&p, w, h),
         None => Canvas::new(w, h, 0x0B1F3A),
     }

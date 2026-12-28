@@ -24,6 +24,7 @@ mod scanner;
 mod scrivania;
 mod tasto;
 mod tendine;
+mod vetro;
 
 use crate::console::{self, Console};
 use crate::gfx::{self, Canvas, FONT_H, Font, blend, rgb, text_width, width};
@@ -48,14 +49,9 @@ pub static DIRTY: AtomicBool = AtomicBool::new(false);
 pub static TERM: AtomicBool = AtomicBool::new(false);
 static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
-const TITLE: i32 = 30;
+const TITLE: i32 = 36;
 const ROW_H: i32 = 22;
-/// Lato del pulsante Orbita.
-const ORB: i32 = 52;
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
-/// Posti dei puntini lungo l'orbita del simbolo (tools/mksimbolo.py).
-const DOTS: [(i32, i32); 12] = [(45, 19), (43, 22), (40, 25), (35, 28), (29, 31), (22, 33), (16, 35), (10, 35), (6, 34), (4, 33), (3, 30), (5, 27)];
-
 /// I colori del desktop: scuro, chiaro.
 /// Scritte sopra il colore scelto dall'utente.
 fn ink() -> u32 {
@@ -65,15 +61,15 @@ macro_rules! colours {
     ($($n:ident $d:literal $l:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::light() { $l } else { $d } })* };
 }
 colours! {
-    C_TOP 0x0B1A30 0xF4F7FB,
-    C_TEXT 0xE9EEF6 0x14233A,
-    C_DIM 0x97A6BC 0x566781,
-    C_TITLE_ON 0x1D3657 0xDBE7F4,
-    C_TITLE_OFF 0x142743 0xE8EEF5,
-    C_BORDER 0x2E4666 0xBFCBDA,
-    C_PANEL 0x0F1F37 0xFFFFFF,
-    C_SIDE 0x0A172A 0xEFF3F8,
-    C_FIELD 0x07111F 0xF6F8FB,
+    C_TOP 0x121A2E 0xF7F9FD,
+    C_TEXT 0xF1F4FA 0x1B2233,
+    C_DIM 0xA9B4C8 0x566279,
+    C_TITLE_ON 0x2B3654 0xDCE6F5,
+    C_TITLE_OFF 0x1F2945 0xE9EEF7,
+    C_BORDER 0x36415E 0xC3CCDB,
+    C_PANEL 0x141B30 0xFAFBFF,
+    C_SIDE 0x0F1527 0xF0F3FA,
+    C_FIELD 0x0B1020 0xFFFFFF,
     C_CLOSE 0xFF5F57 0xF0504A,
     C_WARN 0xFFC857 0x9A5B00,
     C_ERR 0xFF6B6B 0xC22F2F,
@@ -175,6 +171,10 @@ enum Action {
     OrbItem(usize),
     OrbFavorite(usize),
     OrbPlace(usize),
+    /// Orbita o griglia di tutti i programmi.
+    OrbGrid,
+    /// Ora e riquadri sulla scrivania.
+    Cards,
     PowerOff,
     /// Conferma o annulla in Pannello, Dischi.
     DiskAsk(bool),
@@ -405,21 +405,6 @@ struct AppDrag {
     h: i32,
 }
 
-struct DockItem {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    what: Dock,
-    label: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Dock {
-    Orbita,
-    Window(usize),
-}
-
 /// Lavori lunghi chiesti dal desktop, svolti fuori dal suo blocco.
 #[derive(Default)]
 struct Jobs {
@@ -443,6 +428,9 @@ pub struct Gui {
     fb: Fb,
     back: Canvas,
     wallpaper: Canvas,
+    /// Lo sfondo sfocato: quello che si vede dietro il vetro.
+    soft: Canvas,
+    meter: vetro::Meter,
     windows: Vec<Window>,
     setup: installa::Setup,
     disks: dischi::State,
@@ -468,7 +456,8 @@ pub struct Gui {
     keys: crate::keyboard::Raw,
     damage: Option<(i32, i32, i32, i32)>,
     cursor_at: (i32, i32),
-    hover: bool,
+    /// Il pulsante della barra sotto il puntatore.
+    dock_hot: Option<vetro::Dk>,
     todo: Vec<Vec<String>>,
     /// 1 = spegnere, 2 = riavviare (fuori dal blocco del desktop).
     power: u8,
@@ -503,8 +492,6 @@ pub struct Gui {
     camera: fotocamera::State,
     trial: resoconto::State,
     assistant: assistente::State,
-    /// Il puntatore e' sul pulsante Wolmuti AI.
-    ia_hover: bool,
     agenda: agenda::State,
     note: blocco::State,
     browser: BrowserState,
@@ -543,7 +530,7 @@ fn wallpaper(w: usize, h: usize) -> Canvas {
 
 pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let (w, h) = (fb.width as usize, fb.height as usize);
-    let need = w * h * 4 * 2 + 3 * 1024 * 1024;
+    let need = w * h * 4 * 3 + 3 * 1024 * 1024;
     let free = crate::memory::heap_free();
     if fb.bpp < 24 || w < 800 || h < 600 {
         crate::boot!(false, "Lo schermo è {}x{} a {} bit: per il desktop servono almeno 800x600 a 24 bit. Nelle impostazioni della macchina virtuale dai più memoria alla scheda video", "The screen is {}x{} at {} bits: the desktop needs at least 800x600 at 24 bits. Give the video card more memory in the virtual machine settings", w, h, fb.bpp);
@@ -559,6 +546,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let top = settings::bars().1;
     let fw = (wi - 140).min(860);
     let pw = (wi - bar_x - 40).min(880);
+    // Le finestre lasciano libera la colonna delle icone.
+    let side = if wi >= 1200 { 124 } else { 60 };
     let live = !vfs::with(|v| v.installed) && install::BOOT_SLOT.lock().is_none();
     let mk = |kind, x, y, cw: i32, ch: i32, visible| Window {
         kind,
@@ -585,10 +574,10 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     };
     let windows = alloc::vec![
         mk(Kind::Processes, wi - 600 - bar_x, TOPBAR + 60, 540, 330, false),
-        mk(Kind::Terminal, 60, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
-        mk(Kind::Files, 60, TOPBAR + 24, fw, avail_h.min(540), false),
+        mk(Kind::Terminal, side, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
+        mk(Kind::Files, side, TOPBAR + 24, fw, avail_h.min(540), false),
         mk(Kind::Panel, (wi - bar_x - pw) / 2, TOPBAR + 16, pw, avail_h.min(620), false),
-        mk(Kind::Browser, 40, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
+        mk(Kind::Browser, if wi > 1200 { side } else { 40 }, TOPBAR + 12, (wi - 80).min(980), (avail_h + 10).min(680), false),
         mk(Kind::Orbita, 24, TOPBAR + 40, 1, 1, false),
         mk(Kind::Custom, (wi - 780) / 2, TOPBAR + 34, 780.min(wi - 20), avail_h.min(594), false),
         mk(Kind::Update, (wi - 640) / 2, TOPBAR + 40, 640.min(wi - 20), avail_h.min(500), false),
@@ -598,7 +587,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         Window { x: 0, y: 0, cw: wi, ch: hi, ..mk(Kind::Login, 0, 0, 1, 1, false) },
         mk(Kind::Calc, wi - calcola::SIZE.0 - 60 - bar_x, TOPBAR + 40, calcola::SIZE.0, calcola::SIZE.1, false),
         mk(Kind::Calendar, (wi - agenda::SIZE.0) / 2, TOPBAR + 30, agenda::SIZE.0, agenda::SIZE.1, false),
-        mk(Kind::Notes, 70, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
+        mk(Kind::Notes, side + 10, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
@@ -612,6 +601,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Trial, (wi - resoconto::SIZE.0) / 2 - bar_x, TOPBAR + 34, resoconto::SIZE.0, avail_h.min(resoconto::SIZE.1), false),
         mk(Kind::Assistant, (wi - assistente::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 24, assistente::SIZE.0.min(wi - 20), avail_h.min(assistente::SIZE.1), false),
     ];
+    let wall = wallpaper(w, h);
     let mut g = Gui {
         fb: Fb {
             base: fb.address() as *mut u8,
@@ -622,7 +612,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             shifts: (fb.red_mask_shift, fb.green_mask_shift, fb.blue_mask_shift),
         },
         back: Canvas::new(w, h, 0),
-        wallpaper: wallpaper(w, h),
+        soft: gfx::soften(&wall),
+        wallpaper: wall,
+        meter: Default::default(),
         windows,
         setup: Default::default(),
         disks: Default::default(),
@@ -644,7 +636,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         keys: crate::keyboard::Raw::new(),
         damage: None,
         cursor_at: (0, 0),
-        hover: false,
+        dock_hot: None,
         todo: Vec::new(),
         power: 0,
         toast: (String::new(), 0),
@@ -672,7 +664,6 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         camera: fotocamera::State::new(),
         trial: Default::default(),
         assistant: assistente::State::new(),
-        ia_hover: false,
         agenda: agenda::State::load(),
         note: blocco::State::new(),
         browser: BrowserState {
@@ -736,11 +727,11 @@ fn button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: A
     let acc = settings::accent();
     let w = text_width(label) + 20;
     if primary {
-        c.round_rect(x, y, w, 26, 6, acc);
+        c.round_rect(x, y, w, 26, 13, acc);
         c.text(x + 10, y + 5, label, ink());
     } else {
-        c.round_rect(x, y, w, 26, 6, C_BORDER());
-        c.round_rect(x + 1, y + 1, w - 2, 24, 5, C_TITLE_OFF());
+        c.round_rect(x, y, w, 26, 13, C_BORDER());
+        c.round_rect(x + 1, y + 1, w - 2, 24, 12, C_TITLE_OFF());
         c.text(x + 10, y + 5, label, C_TEXT());
     }
     hits.push(Hit { x, y, w, h: 26, a });
@@ -754,10 +745,10 @@ fn big_width(label: &str) -> i32 {
 fn big_button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action, primary: bool) -> i32 {
     let w = big_width(label);
     if primary {
-        c.round_rect(x, y, w, 38, 8, settings::accent());
+        c.round_rect(x, y, w, 38, 19, settings::accent());
     } else {
-        c.round_rect(x, y, w, 38, 8, C_BORDER());
-        c.round_rect(x + 1, y + 1, w - 2, 36, 7, C_TITLE_OFF());
+        c.round_rect(x, y, w, 38, 19, C_BORDER());
+        c.round_rect(x + 1, y + 1, w - 2, 36, 18, C_TITLE_OFF());
     }
     c.write(Font::Bold, x + 16, y + 11, label, if primary { ink() } else { C_TEXT() });
     hits.push(Hit { x, y, w, h: 38, a });
@@ -1223,26 +1214,7 @@ fn cursor_image(shape: u32) -> ([u32; 24], [u32; 24]) {
 }
 
 impl Gui {
-    /// Il pulsante Orbita, solo in basso a sinistra.
-    fn orb(&self) -> (i32, i32) {
-        (14, self.fb.h as i32 - DOCK_H + 3)
-    }
-    fn on_orb(&self) -> bool {
-        let (x, y) = self.orb();
-        (x..x + ORB).contains(&self.mx) && (y..y + ORB).contains(&self.my)
-    }
-
-    /// Il pulsante Wolmuti AI, accanto a Orbita: (x, y, larghezza, altezza).
-    fn ia(&self) -> (i32, i32, i32, i32) {
-        let (x, y) = self.orb();
-        (x + ORB + 10, y + 7, 46 + width(Font::Bold, "Wolmuti AI"), 38)
-    }
-    fn on_ia(&self) -> bool {
-        let (x, y, w, h) = self.ia();
-        self.login.is_none() && (x..x + w).contains(&self.mx) && (y..y + h).contains(&self.my)
-    }
-
-    /// Le finestre da elencare in Orbita, dalla piu' recente.
+    /// Le finestre da elencare nella barra, dalla piu' recente.
     fn open_windows(&self) -> Vec<usize> {
         self.order
             .iter()
@@ -1953,13 +1925,14 @@ impl Gui {
         let now = interrupts::uptime_ms();
         match a {
             Action::Nothing => {}
-            Action::Accent(_) | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
+            Action::Accent(_) | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Cards | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
                         Action::Accent(i) => s.accent = i,
                         Action::Wallpaper(i) => s.wallpaper = i,
                         Action::Lettering(i) => s.lettering = i,
+                        Action::Cards => s.cards = !s.cards,
                         Action::Theme(l) => settings::LIGHT.store(l, Ordering::Relaxed),
                         Action::MouseSpeed => s.mouse_speed = (s.mouse_speed + 1) % settings::SPEEDS.len(),
                         Action::Keyboard => {
@@ -1979,7 +1952,7 @@ impl Gui {
                         self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN());
                         self.show(Kind::Files);
                     }
-                    Action::Wallpaper(_) | Action::Lettering(_) => self.jobs.wallpaper = true,
+                    Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) => self.jobs.wallpaper = true,
                     Action::Language(_) => {
                         for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
                             w.title = orbita::title(w.kind);
@@ -2045,6 +2018,12 @@ impl Gui {
             Action::OrbItem(i) => self.orbita_run(i),
             Action::OrbFavorite(i) => self.orbita_favorite(i),
             Action::OrbPlace(i) => self.orbita_place(i),
+            Action::OrbGrid => {
+                self.orbita.grid = !self.orbita.grid;
+                self.orbita.text.clear();
+                self.orbita.filter();
+                self.stale(Kind::Orbita);
+            }
             Action::Upd(a) => crate::aggiorna::ask(a),
             Action::PowerOff | Action::Reboot if self.note_unsaved() => self.close_orbita(),
             Action::PowerOff => self.power = 1,
@@ -2496,10 +2475,9 @@ impl Gui {
             DIRTY.store(true, Ordering::Release);
             return;
         }
-        let hover = self.on_orb();
-        let ia_hover = self.on_ia();
-        if (hover, ia_hover) != (self.hover, self.ia_hover) {
-            (self.hover, self.ia_hover) = (hover, ia_hover);
+        let hot = self.dock_at();
+        if hot != self.dock_hot {
+            self.dock_hot = hot;
             DIRTY.store(true, Ordering::Release);
         }
 
@@ -2555,14 +2533,14 @@ impl Gui {
             self.drag = None;
         }
 
-        let bars = !self.fullscreen() && (self.my < TOPBAR || self.hover || self.ia_hover);
+        let bars = !self.fullscreen() && (self.my < TOPBAR || self.on_dock());
         let over = if bars && self.window_at(self.mx, self.my).map(|i| self.windows[i].flags & F_OVERRIDE == 0).unwrap_or(true) { None } else { self.window_at(self.mx, self.my) };
         let inside = over.filter(|&i| {
             let win = &self.windows[i];
             let (cx, cy) = win.origin();
             win.is_app() && self.mx >= cx && self.my >= cy && self.mx < cx + win.cw && self.my < cy + win.ch
         });
-        if pressed && over != Some(self.index_of(Kind::Orbita)) && !self.hover {
+        if pressed && over != Some(self.index_of(Kind::Orbita)) && !(bars && self.dock_hot.is_some()) {
             self.close_orbita();
         }
         if pressed && over != Some(self.index_of(Kind::Net)) && !(self.my < TOPBAR && self.on_net()) {
@@ -2637,6 +2615,9 @@ impl Gui {
                 DIRTY.store(true, Ordering::Release);
             }
         }
+        if let (true, true, Some(d)) = (right, bars, self.dock_hot) {
+            return self.dock_menu(d);
+        }
         if right && !bars {
             DIRTY.store(true, Ordering::Release);
             match over {
@@ -2669,10 +2650,8 @@ impl Gui {
             if self.my < TOPBAR && self.mx >= self.clock_at {
                 return self.show(Kind::Calendar);
             }
-            if self.hover {
-                self.toggle_orbita();
-            } else if self.ia_hover {
-                self.assistant_toggle();
+            if let Some(d) = self.dock_hot {
+                self.dock_press(d);
             }
             return;
         }
@@ -2776,10 +2755,7 @@ impl Gui {
                 Kind::Panel => pannello::draw(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
                 Kind::Processes => draw_processes(&mut self.windows[i].content),
-                Kind::Orbita => {
-                    let open: Vec<_> = self.open_windows().into_iter().map(|i| (i, self.windows[i].title.clone())).collect();
-                    orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita, &open)
-                }
+                Kind::Orbita => orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita),
                 Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio(), self.panel.air.as_ref()),
                 Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
                 Kind::Setup => installa::draw(&mut self.windows[i].content, &mut hits, &self.setup),
@@ -2807,39 +2783,62 @@ impl Gui {
         }
     }
 
-    fn draw_window(back: &mut Canvas, win: &Window, focused: bool) {
+    fn draw_window(back: &mut Canvas, soft: &Canvas, win: &Window, focused: bool) {
         let (x, y, w, h) = (win.x, win.y, win.w(), win.h());
         if win.frame() {
-            back.shadow(x, y + 5, w, h, if focused { 18 } else { 11 }, if settings::light() { 60 } else { 110 });
-            back.round_rect(x, y, w, h, 8, C_BORDER());
-            let tc = if focused { C_TITLE_ON() } else { C_TITLE_OFF() };
-            back.round_rect(x + 1, y + 1, w - 2, TITLE, 7, tc);
-            back.fill(x + 1, y + TITLE - 6, w - 2, 6, tc);
-            if focused {
-                back.fill(x + 12, y + TITLE - 2, 28, 2, settings::accent());
-            }
-            let title = gfx::fit(Font::Ui, &win.title, (w - if win.is_app() { 170 } else { 90 }).max(20));
-            back.text(x + (w - text_width(&title)) / 2, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT() } else { C_DIM() });
-            let mut dot = |(cx, cy): (i32, i32), col: u32| back.circle(cx * 4, cy * 4, 25, 0, if focused { col } else { C_BORDER() });
-            dot(win.close_center(), C_CLOSE());
+            back.shadow(x, y + 7, w, h, if focused { 26 } else { 14 }, if settings::light() { 70 } else { 125 });
+            back.glass(soft, x, y, w, h, 14, C_PANEL(), if focused { vetro::veil() } else { 215 }, vetro::edge());
+            let title = gfx::fit(Font::Bold, &win.title, (w - if win.is_app() { 120 } else { 70 }).max(20));
+            back.write(Font::Bold, x + 18, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT() } else { C_DIM() });
+            let mut dot = |(cx, cy): (i32, i32), kind: u8| {
+                let red = kind == 0 && focused;
+                back.circle(cx * 4, cy * 4, 32, 0, if red { C_CLOSE() } else { C_BORDER() });
+                let ink = if red { 0xFFFFFF } else { C_TEXT() };
+                match kind {
+                    0 => {
+                        for k in -3..=2 {
+                            back.fill_alpha(cx + k, cy + k, 1, 1, ink, 255);
+                            back.fill_alpha(cx - 1 - k, cy + k, 1, 1, ink, 255);
+                            back.fill_alpha(cx + k + 1, cy + k, 1, 1, ink, 80);
+                            back.fill_alpha(cx - 2 - k, cy + k, 1, 1, ink, 80);
+                        }
+                    }
+                    1 => back.fill(cx - 3, cy, 7, 1, ink),
+                    _ => back.rect_outline(cx - 3, cy - 3, 7, 7, ink),
+                }
+            };
+            dot(win.close_center(), 0);
             if win.is_app() {
                 if win.flags & F_NOMIN == 0 {
-                    dot(win.min_center(), C_WARN());
+                    dot(win.min_center(), 1);
                 }
                 if win.flags & (F_FIXED | F_NOMAX) == 0 {
-                    dot(win.max_center(), C_OK());
+                    dot(win.max_center(), 2);
                 }
             }
         }
         let (cx, cy) = win.origin();
         if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello) {
-            back.shadow(x, y + 6, w, h, 20, if settings::light() { 70 } else { 130 });
-            back.round_rect(x - 1, y - 1, w + 2, h + 2, 14, C_BORDER());
-            back.blit_round(&win.content, x, y, 13);
+            back.shadow(x, y + 8, w, h, 28, if settings::light() { 70 } else { 130 });
+            back.glass(soft, x - 1, y - 1, w + 2, h + 2, 22, C_PANEL(), vetro::veil(), vetro::edge());
+            let keep = back.corners(x, y, w, h, 21, true);
+            back.blit_glass(&win.content, soft, x, y, &vetro::keys());
+            back.corners_back(&keep);
             return;
         }
+        // Il contenuto e' un rettangolo: gli angoli in basso si rimettono dopo.
+        let keep = if win.frame() { back.corners(x + 1, cy, w - 2, h - TITLE - 1, 13, false) } else { Vec::new() };
+        Self::draw_content(back, soft, win, cx, cy);
+        back.corners_back(&keep);
+    }
+
+    fn draw_content(back: &mut Canvas, soft: &Canvas, win: &Window, cx: i32, cy: i32) {
         if !win.is_app() {
-            back.blit(&win.content, cx, cy);
+            if win.kind == Kind::Login {
+                back.blit(&win.content, cx, cy);
+            } else {
+                back.blit_glass(&win.content, soft, cx, cy, &vetro::keys());
+            }
             if win.kind == Kind::Terminal {
                 term(|c| c.selected(|x, y, w, h| back.fill_alpha(cx + x, cy + y, w, h, settings::accent(), 90)));
             }
@@ -2878,13 +2877,14 @@ impl Gui {
         let full = self.fullscreen();
         if !full {
             self.back.blit(&self.wallpaper, 0, 0);
+            self.draw_back(r);
             self.draw_desk();
         }
         for &i in &self.order {
             let win = &self.windows[i];
-            let hit = win.x - 20 < r.2 && win.y - 14 < r.3 && win.x + win.w() + 20 > r.0 && win.y + win.h() + 26 > r.1;
+            let hit = win.x - 28 < r.2 && win.y - 24 < r.3 && win.x + win.w() + 28 > r.0 && win.y + win.h() + 38 > r.1;
             if win.visible && hit && (full || win.kind != Kind::Dialog) && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
-                Self::draw_window(&mut self.back, win, Some(i) == top && !self.desk.focus);
+                Self::draw_window(&mut self.back, &self.soft, win, Some(i) == top && !self.desk.focus);
             }
         }
         if !full {
@@ -2892,7 +2892,7 @@ impl Gui {
             // I menu delle applicazioni possono coprire le barre, ma non le domande del sistema.
             for &i in &self.order {
                 if self.windows[i].visible && (self.windows[i].flags & F_OVERRIDE != 0 || self.windows[i].kind == Kind::Dialog) {
-                    Self::draw_window(&mut self.back, &self.windows[i], Some(i) == top && !self.desk.focus);
+                    Self::draw_window(&mut self.back, &self.soft, &self.windows[i], Some(i) == top && !self.desk.focus);
                 }
             }
         }
@@ -2905,7 +2905,7 @@ impl Gui {
             self.back.text(x + 10, y + 5, &s, C_TEXT());
         }
         if let Some(m) = &self.menu {
-            m.draw(&mut self.back);
+            m.draw(&mut self.back, &self.soft);
         }
         if self.mouse_ok {
             let shape = self.cursor_shape();
@@ -2959,8 +2959,8 @@ impl Gui {
 
     /// Le icone sul desktop: posizione e nome.
     fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 4] {
-        // A destra: le finestre si aprono a sinistra e le coprirebbero.
-        let (x, top) = (self.fb.w as i32 - 104, settings::bars().1 + 18);
+        // A sinistra: a destra ci sono i riquadri.
+        let (x, top) = (18, settings::bars().1 + 18);
         let at = |i: i32, name, icon, a| (x, top + i * 96, name, icon, a);
         [
             at(0, "Manuale", gfx::Icon::Book, Action::Page("about:manuale")), at(1, "Manual", gfx::Icon::Book, Action::Page("about:manual")),
@@ -2968,125 +2968,9 @@ impl Gui {
         ]
     }
 
-    fn draw_ia(&mut self, r: (i32, i32, i32, i32)) {
-        let (x, y, w, h) = self.ia();
-        if x - 8 >= r.2 || y - 8 >= r.3 || x + w + 8 <= r.0 || y + h + 11 <= r.1 {
-            return;
-        }
-        let open = self.windows[self.index_of(Kind::Assistant)].visible;
-        let edge = if open { 2 } else { 1 };
-        self.back.shadow(x, y + 3, w, h, 8, if settings::light() { 60 } else { 110 });
-        self.back.round_rect(x, y, w, h, 12, settings::accent());
-        self.back.round_rect(x + edge, y + edge, w - 2 * edge, h - 2 * edge, 12 - edge, if self.ia_hover { C_TITLE_ON() } else { C_TOP() });
-        self.back.icon(gfx::Icon::Spark, x + 9, y + 7, settings::accent());
-        self.back.write(Font::Bold, x + 36, y + 11, "Wolmuti AI", C_TEXT());
-    }
-
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
-        let w = self.fb.w as i32;
-        let acc = settings::accent();
-        if r.1 < TOPBAR {
-            self.back.fill(0, 0, w, TOPBAR, C_TOP());
-            self.back.fill(0, TOPBAR - 1, w, 1, C_BORDER());
-            let mut x = 14 + self.back.write(Font::Bold, 14, 6, "Universal OS", acc) + 6;
-            x += self.back.text(x, 6, &format!("by wolmuti - {}", crate::pagine::tag()), C_DIM()) + 14;
-            let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
-            if admin {
-                x += self.back.text(x, 6, t("amministratore", "administrator"), C_WARN()) + 14;
-            } else if !installed {
-                x += self.back.text(x, 6, t("in prova, non installato", "trial, not installed"), C_DIM()) + 14;
-            }
-            let clock = if SETTINGS.lock().real_clock {
-                let d = crate::time::now_local();
-                format!("{}  {:02}:{:02}", orbita::day(), d.hour, d.minute)
-            } else {
-                let ms = interrupts::uptime_ms();
-                tf!("acceso da {:02}:{:02}:{:02}", "on for {:02}:{:02}:{:02}", ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60)
-            };
-            let mut e = w - text_width(&clock) - 14;
-            self.back.text(e, 6, &clock, C_TEXT());
-            self.clock_at = e - 8;
-            let lang = if crate::lingua::en() { "EN" } else { "IT" };
-            e -= 20 + text_width(lang);
-            self.back.text(e, 6, lang, C_TEXT());
-            self.lang_at = e - 7;
-            e -= 38;
-            self.back.icon(gfx::Icon::Sound, e, 2, C_TEXT());
-            self.sound_at = e - 3;
-            e = self.draw_battery(e);
-            // La rete: un clic apre il suo menu.
-            let (label, ok) = pannello::net_label();
-            let nw = text_width(&label);
-            e -= 16 + nw;
-            self.net_at = (e, nw);
-            if self.windows[self.index_of(Kind::Net)].visible || self.my < TOPBAR && self.on_net() {
-                self.back.round_rect(e - 34, 2, nw + 42, TOPBAR - 5, 6, C_TITLE_ON());
-            }
-            self.back.text(e, 6, &label, if ok { C_TEXT() } else { C_WARN() });
-            self.back.icon(if pannello::on_air() { gfx::Icon::Wifi } else { gfx::Icon::Cable }, e - 28, 2, if ok { C_TEXT() } else { C_WARN() });
-            e -= 48;
-            if ok && SETTINGS.lock().net_speed {
-                // Posti fissi: la barra non deve ballare quando cambiano le cifre.
-                let (down, up) = crate::conta::speed().now;
-                for (arrow, n) in [('↑', up), ('↓', down)] {
-                    e -= 82;
-                    self.back.text(e, 6, &format!("{arrow} {}", tendine::rate(n)), acc);
-                }
-                e -= 6;
-            }
-            let work = self.inst_now();
-            let (info, col) = if self.toast.1 > interrupts::uptime_ms() {
-                (self.toast.0.as_str(), C_WARN())
-            } else if let Some(w) = &work {
-                (w.0.as_str(), acc)
-            } else { (self.top().map(|i| self.windows[i].title.as_str()).unwrap_or(""), C_DIM()) };
-            // Al centro, ma senza coprire quello che c'e' ai lati.
-            let info = gfx::fit(Font::Ui, info, (e - x).max(40));
-            let iw = text_width(&info);
-            self.back.text((w / 2 - iw / 2).min(e - iw).max(x), 6, &info, col);
-        }
-        self.draw_ia(r);
-        let (x, y) = self.orb();
-        if x - 8 >= r.2 || y - 8 >= r.3 || x + ORB + 8 <= r.0 || y + ORB + 8 <= r.1 {
-            return;
-        }
-        let open = self.windows[self.index_of(Kind::Orbita)].visible;
-        self.back.shadow(x, y + 3, ORB, ORB, 8, if settings::light() { 60 } else { 110 });
-        // Durante un'installazione il bordo diventa un anello che si riempie in senso orario.
-        let work = self.inst_now().map(|w| w.1);
-        let edge = if open || work.is_some() { 3 } else { 1 };
-        self.back.round_rect(x, y, ORB, ORB, 14, if work.is_none() && (open || self.hover) { acc } else { C_BORDER() });
-        if let Some(p) = work {
-            let old = self.back.clip;
-            let half = ORB / 2;
-            // Quattro lati, a partire dal centro in alto.
-            let mut left = 4 * ORB * p.clamp(2, 100) / 100;
-            for (a, b, len, flip, side) in [(x + half, y, half, false, 0), (x + ORB - 3, y, ORB, false, 1), (x, y + ORB - 3, ORB, true, 0), (x, y, ORB, true, 1), (x, y, half, false, 0)] {
-                let n = left.min(len);
-                left -= n;
-                if n <= 0 {
-                    break;
-                }
-                let from = if flip { len - n } else { 0 };
-                let r = if side == 0 { (a + from, b, a + from + n, b + 3) } else { (a, b + from, a + 3, b + from + n) };
-                self.back.clip = (r.0.max(old.0), r.1.max(old.1), r.2.min(old.2), r.3.min(old.3));
-                self.back.round_rect(x, y, ORB, ORB, 14, acc);
-            }
-            self.back.clip = old;
-        }
-        self.back.round_rect(x + edge, y + edge, ORB - 2 * edge, ORB - 2 * edge, 14 - edge, if self.hover { C_TITLE_ON() } else { C_TOP() });
-        for (i, p) in SYMBOL.chunks_exact(4).enumerate() {
-            let (px, py) = (x + 2 + i as i32 % 48, y + 2 + i as i32 / 48);
-            // La luce del simbolo e' bianca: sul tema chiaro diventa blu.
-            let c = rgb(p[0], p[1], p[2]);
-            let c = if settings::light() { blend(c, 0x0B1F3A, if p[0] > 200 { 255 } else { 70 }) } else { c };
-            self.back.fill_alpha(px, py, 1, 1, c, p[3] as u32);
-        }
-        // Un puntino per ogni programma aperto, oltre al pianeta del simbolo.
-        for &(dx, dy) in DOTS.iter().skip(1).step_by(2).take(self.open_windows().len()) {
-            self.back.circle((x + 2 + dx) * 4, (y + 2 + dy) * 4, 12, 0, C_TOP());
-            self.back.circle((x + 2 + dx) * 4, (y + 2 + dy) * 4, 9, 0, if settings::light() { 0x0B1F3A } else { 0xFFFFFF });
-        }
+        self.draw_isles(r);
+        self.draw_dock(r);
     }
 
     fn present(&mut self, r: (i32, i32, i32, i32)) {
@@ -3325,7 +3209,12 @@ pub fn poll() {
         }
         if now / 1000 != g.last_second {
             g.last_second = now / 1000;
-            g.damage((0, 0, g.fb.w as i32, TOPBAR));
+            g.damage((0, 0, g.fb.w as i32, TOPBAR + 8));
+            if g.meter.tick(now) {
+                if let Some(z) = g.card_zone() {
+                    g.damage(z);
+                }
+            }
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
                 g.toast = (m, now + 60_000);
             }
@@ -3348,8 +3237,8 @@ pub fn poll() {
         // Barre senza percentuale e anello: si muovono anche quando nessuno scrive.
         if now > g.inst_seen + 90 && g.inst_now().is_some() {
             g.inst_seen = now;
-            let (x, y) = g.orb();
-            g.damage((x - 8, y - 8, x + ORB + 8, y + ORB + 8));
+            let z = g.dock_zone();
+            g.damage(z);
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
         }
@@ -3435,10 +3324,10 @@ pub fn poll() {
 pub fn resize(w: usize, h: usize) -> bool {
     let (w, h) = crate::schermo::fit(w, h);
     let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.w, g.fb.h)));
-    if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 12 {
+    if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 16 {
         return false;
     }
-    let (mut back, mut wall) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE())));
+    let (mut back, mut wall, mut soft) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE())), Some(Canvas::new(w, h, C_SIDE())));
     let ok = without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return false };
@@ -3446,6 +3335,7 @@ pub fn resize(w: usize, h: usize) -> bool {
         g.fb = Fb { base: m.base, w, h, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
         g.back = back.take().unwrap();
         g.wallpaper = wall.take().unwrap();
+        g.soft = soft.take().unwrap();
         let (left, top, bottom) = settings::bars();
         let (wi, hi) = (w as i32, h as i32);
         for win in g.windows.iter_mut().filter(|x| !x.is_app()) {
@@ -3492,8 +3382,9 @@ fn run_jobs() {
         resize(w, h);
     }
     if jobs.wallpaper {
-        let mut c = Some(wallpaper(w, h));
-        done(&mut |g| g.wallpaper = c.take().unwrap());
+        let c = wallpaper(w, h);
+        let mut both = Some((gfx::soften(&c), c));
+        done(&mut |g| (g.soft, g.wallpaper) = both.take().unwrap());
     }
     if jobs.thumbs {
         let mut l = personalizza::thumbnails();

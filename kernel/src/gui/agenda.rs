@@ -68,6 +68,14 @@ fn today() -> Day {
     (n.year, n.month, n.day)
 }
 
+/// La data di oggi per esteso.
+pub fn long_day() -> String {
+    let d = today();
+    let long = [("lunedì", "Monday"), ("martedì", "Tuesday"), ("mercoledì", "Wednesday"), ("giovedì", "Thursday"), ("venerdì", "Friday"), ("sabato", "Saturday"), ("domenica", "Sunday")];
+    let (w, m) = (long[weekday(d) as usize], MONTHS[d.1 as usize - 1]);
+    format!("{} {} {}", t(w.0, w.1), d.2, t(m.0, m.1))
+}
+
 /// "15:30 Dentista" ha un'ora, "Compleanno di Ada" no.
 fn parse(s: &str) -> (Option<u16>, &str) {
     let s = s.trim();
@@ -107,6 +115,12 @@ impl State {
             .collect();
         events.sort_by_key(|e| (e.day, e.at));
         State { day: today(), events, ..State::new() }
+    }
+
+    /// Gli impegni di oggi: (ora, testo).
+    pub fn today(&self) -> Vec<(String, String)> {
+        let d = today();
+        self.events.iter().filter(|e| e.day == d).map(|e| (clock(e.at), e.text.clone())).collect()
     }
 
     fn save(&mut self) {

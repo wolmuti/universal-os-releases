@@ -17,9 +17,9 @@ import uharfbuzz as hb
 
 DIR = sys.argv[1] if len(sys.argv) > 1 else "fonts/schermo"
 # file, misura, altezza riga, linea di base, spazio in piu' tra le lettere (1/64 di pixel)
-FONTS = [("ui", 14, 16, 13, 0), ("grassetto", 14, 16, 13, 0), ("ui", 12, 15, 11, 4), ("titolo", 22, 26, 20, 0), ("enorme", 44, 52, 41, 0), ("mono", 40 / 3, 16, 12, 0)]
+FONTS = [("ui", 14, 16, 13, 0), ("grassetto", 14, 16, 13, 0), ("ui", 12, 15, 11, 4), ("titolo", 22, 26, 20, 0), ("enorme", 44, 52, 41, 0), ("mono", 40 / 3, 16, 12, 0), ("ui", 92, 100, 84, -200)]
 if os.path.exists(f"{DIR}/misure.json"):
-    FONTS = [(f[0], *m) for f, m in zip(FONTS, json.load(open(f"{DIR}/misure.json")))] + FONTS[5:]
+    FONTS = [(f[0], *m) for f, m in zip(FONTS, json.load(open(f"{DIR}/misure.json")))] + FONTS[len(json.load(open(f"{DIR}/misure.json"))):]
 CHARS = list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + [0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122, 0x2190, 0x2191, 0x2192, 0x2193, 0x2212, 0x221A, 0x2713]
 BOXES = list(range(0x2500, 0x25A0)) + [0x25A0, 0x25B2, 0x25B6, 0x25BC, 0x25C0, 0x25CF]
 PAIRED = [ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÈÉÌÒÙàèéìòù0123456789.,:;'\"’“”-/()"]

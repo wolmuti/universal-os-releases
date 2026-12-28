@@ -61,15 +61,14 @@ impl Column {
     fn at(&self, y: i32) -> Option<usize> {
         (0..self.items.len()).find(|&i| (self.top(i)..self.top(i) + ROW).contains(&y))
     }
-    fn draw(&self, c: &mut Canvas) {
+    fn draw(&self, c: &mut Canvas, soft: &Canvas) {
         let acc = settings::accent();
         c.shadow(self.x, self.y + 5, self.w, self.h, 16, if settings::light() { 60 } else { 120 });
-        c.round_rect(self.x - 1, self.y - 1, self.w + 2, self.h + 2, 11, C_BORDER());
-        c.round_rect(self.x, self.y, self.w, self.h, 10, C_TOP());
+        c.glass(soft, self.x - 1, self.y - 1, self.w + 2, self.h + 2, 14, C_PANEL(), 215, vetro::edge());
         for (n, i) in self.items.iter().enumerate() {
             let y = self.top(n);
             if self.hot == Some(n) {
-                c.round_rect(self.x + 5, y, self.w - 10, ROW, 6, blend(C_TOP(), acc, 60));
+                c.round_alpha(self.x + 5, y, self.w - 10, ROW, 9, acc, 60);
             }
             if let Some(k) = i.icon {
                 c.icon(k, self.x + 12, y + 2, acc);
@@ -94,10 +93,10 @@ impl Column {
 }
 
 impl Menu {
-    pub fn draw(&self, c: &mut Canvas) {
-        self.main.draw(c);
+    pub fn draw(&self, c: &mut Canvas, soft: &Canvas) {
+        self.main.draw(c, soft);
         if let Some((_, s)) = &self.side {
-            s.draw(c);
+            s.draw(c, soft);
         }
     }
 }

@@ -168,7 +168,7 @@ fn trash() -> usize {
 }
 
 /// (libero, totale) della partizione dei documenti e di quella del sistema.
-fn room() -> [(u64, u64); 2] {
+pub fn room() -> [(u64, u64); 2] {
     vfs::with(|v| {
         let d = v.data.as_ref().map(|d| (d.free_bytes(), d.total_bytes())).unwrap_or_default();
         let s = v.system.as_ref().and_then(|s| s.usage().ok()).map(|(all, used)| (all - used, all)).unwrap_or_default();

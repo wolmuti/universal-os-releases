@@ -18,9 +18,9 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, thumbs: &[Canvas]) {
     let (w, h) = (c.w as i32, c.h as i32);
     c.fill(0, 0, w, h, C_PANEL());
     let acc = settings::accent();
-    let (wall, accent, lettering) = {
+    let (wall, accent, lettering, cards) = {
         let s = SETTINGS.lock();
-        (s.wallpaper, s.accent, s.lettering)
+        (s.wallpaper, s.accent, s.lettering, s.cards)
     };
     c.write(Font::Bold, 24, 18, t("Sfondo", "Wallpaper"), acc);
     let (tw, th) = (TW as i32, TH as i32);
@@ -60,4 +60,8 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, thumbs: &[Canvas]) {
     for (i, b) in sfondi::TEXTS.iter().enumerate() {
         x += big_button(c, hits, x, y + 47, t(b.0, b.1), Action::Lettering(i), i == lettering) + 8;
     }
+    // Accanto alle tre miniature dell'ultima riga.
+    let x = 24 + 3 * (tw + 6 + gap);
+    c.write(Font::Bold, x, 46 + 2 * (th + 40) + 8, t("Ora e riquadri", "Clock and cards"), acc);
+    big_button(c, hits, x, 46 + 2 * (th + 40) + 34, if cards { t("Visibili", "Shown") } else { t("Nascosti", "Hidden") }, Action::Cards, cards);
 }

@@ -12,6 +12,8 @@ use spin::Mutex;
 pub struct Settings {
     pub accent: usize,
     pub wallpaper: usize,
+    /// Ora e riquadri sulla scrivania.
+    pub cards: bool,
     /// Scritta sullo sfondo: posizione in `sfondi::TEXTS`.
     pub lettering: usize,
     /// Immagine scelta dall'utente (sfondo `sfondi::OWN`).
@@ -52,7 +54,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true, net_speed: true, light: 0, lid: true,
+        accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true, net_speed: true, light: 0, lid: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
@@ -80,9 +82,9 @@ pub fn light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
-/// Altezza della barra superiore e della fascia in basso, dove sta il pulsante Orbita.
-pub const TOPBAR: i32 = 28;
-pub const DOCK_H: i32 = 62;
+/// Altezza della fascia in alto, con le isole, e di quella in basso, con la barra dei programmi.
+pub const TOPBAR: i32 = 46;
+pub const DOCK_H: i32 = 78;
 
 pub fn accent() -> u32 {
     let c = ACCENTS[SETTINGS.lock().accent % ACCENTS.len()].2;
@@ -122,12 +124,15 @@ pub fn load() {
         let n: usize = v.trim().parse().unwrap_or(0);
         match k.trim() {
             "colore" => s.accent = n % ACCENTS.len(),
-            "fondo" => s.wallpaper = n % sfondi::NAMES.len(),
+            "quadro" => s.wallpaper = n % sfondi::NAMES.len(),
+            "riquadri" => s.cards = n == 1,
+            // Fino alla 1.2 il primo sfondo era Wolmuti: chi non aveva scelto riceve quello nuovo.
+            "fondo" => s.wallpaper = if n == 0 { 0 } else { (n + 1) % sfondi::NAMES.len() },
             // Fino alla 0.9 gli sfondi erano altri: chi non aveva scelto riceve quello nuovo.
             "sfondo" => s.wallpaper = match n {
                 0 => 0,
                 7 => sfondi::OWN,
-                n => (n + 2) % sfondi::OWN,
+                n => (n + 3) % sfondi::OWN,
             },
             "scritta" => s.lettering = n % sfondi::TEXTS.len(),
             "chiaro" => LIGHT.store(n == 1, Ordering::Relaxed),
@@ -160,8 +165,8 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nfondo={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
-        s.accent, s.wallpaper, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
+        s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|")
     )
 }

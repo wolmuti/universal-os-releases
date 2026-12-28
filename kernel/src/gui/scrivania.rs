@@ -603,10 +603,10 @@ impl Gui {
     /// Colonne e righe che stanno nello schermo.
     fn grid(&self) -> (i32, i32) {
         let top = settings::bars().1 + 18;
-        (((self.fb.w as i32 - 104) / STEP).max(1), ((self.fb.h as i32 - top) / STEP).max(FIXED + 1))
+        (((self.fb.w as i32 - 104) / STEP).max(1), ((self.fb.h as i32 - top - DOCK_H) / STEP).max(FIXED + 1))
     }
 
-    /// Da' un posto a ogni icona: quello scelto dall'utente, altrimenti il primo libero da destra.
+    /// Da' un posto a ogni icona: quello scelto dall'utente, altrimenti il primo libero da sinistra.
     pub(super) fn desk_arrange(&mut self) {
         let (cols, rows) = self.grid();
         let st = &mut self.desk;
@@ -626,7 +626,7 @@ impl Gui {
     }
 
     fn corner(&self, c: (i32, i32)) -> (i32, i32) {
-        (self.fb.w as i32 - 104 - c.0 * STEP, settings::bars().1 + 18 + c.1 * STEP)
+        (18 + c.0 * STEP, settings::bars().1 + 18 + c.1 * STEP)
     }
 
     fn desk_at(&self, x: i32, y: i32) -> Option<usize> {
@@ -692,9 +692,8 @@ impl Gui {
         if on {
             c.fill_alpha(x - 2, y - 3, 88, if two.is_empty() { 78 } else { 93 }, acc, 70);
         }
-        c.round_rect(x + 17, y, 50, 50, 12, if on { acc } else { C_BORDER() });
-        c.round_rect(x + 18, y + 1, 48, 48, 11, if over || on { C_TITLE_ON() } else { C_TOP() });
-        c.icon(icon, x + 30, y + 13, color);
+        c.shadow(x + 18, y + 5, 48, 48, 8, 60);
+        c.tile(icon, x + 18, y + 1 - over as i32, 48, color);
         // Il nome sta sullo sfondo: scuro sul chiaro, altrimenti bianco con un'ombra.
         let p = back.px[(y + 64).clamp(0, back.h as i32 - 1) as usize * back.w + (x + 42).clamp(0, back.w as i32 - 1) as usize];
         let dark = (p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255) > 640;
@@ -809,7 +808,7 @@ impl Gui {
         // Altrove: ogni icona va nel posto piu' vicino a dove e' stata lasciata.
         let (cols, rows) = self.grid();
         let near = |v: i32| if v >= 0 { (v + STEP / 2) / STEP } else { (v - STEP / 2) / STEP };
-        let (dc, dr) = (-near(dx), near(dy));
+        let (dc, dr) = (near(dx), near(dy));
         let moved: Vec<(String, (i32, i32))> = (0..self.desk.entries.len())
             .filter(|&i| names.contains(&self.desk.entries[i].name))
             .map(|i| (self.desk.entries[i].name.clone(), ((self.desk.cells[i].0 + dc).clamp(0, cols - 1), (self.desk.cells[i].1 + dr).clamp(0, rows - 1))))

@@ -68,21 +68,107 @@ impl Canvas {
         }
     }
 
-    /// Rettangolo con angoli arrotondati (raggio r).
+    /// Rettangolo con angoli arrotondati (raggio r) e bordi sfumati.
     pub fn round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
+        self.round_with(x, y, w, h, r, 255, |_, _, _| c);
+    }
+    pub fn round_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32, a: u32) {
+        self.round_with(x, y, w, h, r, a, |_, _, _| c);
+    }
+
+    /// Riquadro arrotondato colorato punto per punto: `paint(x, y, sotto)`, con x e y dal suo angolo.
+    pub fn round_with(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, a: u32, paint: impl Fn(i32, i32, u32) -> u32) {
+        let r = r.min(w / 2).min(h / 2).max(0);
         for yy in (self.clip.1 - y).max(0)..h.min(self.clip.3 - y) {
-            let dy = if yy < r { r - yy } else if yy >= h - r { yy - (h - r - 1) } else { 0 };
-            let mut inset = 0;
-            if dy > 0 {
-                while inset < r {
-                    let dx = r - inset;
-                    if dx * dx + dy * dy <= r * r + r {
-                        break;
-                    }
-                    inset += 1;
+            let row = (y + yy) as usize * self.w;
+            for xx in (self.clip.0 - x).max(0)..w.min(self.clip.2 - x) {
+                let k = corner(xx, yy, w, h, r) * a / 255;
+                if k == 0 {
+                    continue;
+                }
+                let i = row + (x + xx) as usize;
+                let c = paint(xx, yy, self.px[i]);
+                self.px[i] = if k >= 255 { c } else { blend(self.px[i], c, k) };
+            }
+        }
+    }
+
+    /// Vetro: lo sfondo sfocato, velato di `tint`, con il filo di luce sul bordo.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glass(&mut self, soft: &Canvas, x: i32, y: i32, w: i32, h: i32, r: i32, tint: u32, a: u32, edge: u32) {
+        let (sw, sh) = (soft.w as i32 - 1, soft.h as i32 - 1);
+        self.round_with(x, y, w, h, r, 255, |xx, yy, _| {
+            let g = blend(soft.px[(y + yy).clamp(0, sh) as usize * soft.w + (x + xx).clamp(0, sw) as usize], tint, a);
+            let near = xx < r || yy < r || xx >= w - r || yy >= h - r;
+            let inside = if near && w > 2 && h > 2 { if xx == 0 || yy == 0 || xx == w - 1 || yy == h - 1 { 0 } else { corner(xx - 1, yy - 1, w - 2, h - 2, r - 1) } } else { 255 };
+            if inside == 255 {
+                return g;
+            }
+            // Piu' chiaro in alto, dove batte la luce.
+            let e = edge * (h - yy / 2) as u32 / h as u32;
+            blend(g, 0xFF_FFFF, e * (255 - inside) / 255)
+        });
+    }
+
+    /// Icona a colori: un riquadro sfumato con il disegno bianco sopra.
+    pub fn tile(&mut self, i: Icon, x: i32, y: i32, s: i32, c: u32) {
+        let (top, low) = tile_colours(c);
+        self.shade(x, y, s, s, s * 27 / 100, top, low);
+        let k = s * 54 / 100;
+        self.icon_at(i, x + (s - k) / 2, y + (s - k) / 2, k, 0xFF_FFFF);
+    }
+
+    /// Sfumatura dall'alto in basso, con un filo di luce in cima.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shade(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, top: u32, low: u32) {
+        self.round_with(x, y, w, h, r, 255, |xx, yy, _| {
+            let c = blend(top, low, ((yy * 4 + xx) * 255 / (h * 4 + w)) as u32);
+            if yy == 0 || yy == 1 && corner(xx, 0, w, h, r) < 255 { blend(c, 0xFF_FFFF, 90) } else { c }
+        });
+    }
+
+    /// Gli angoli di un riquadro, da rimettere con `corners_back` dopo averci disegnato sopra.
+    pub fn corners(&self, x: i32, y: i32, w: i32, h: i32, r: i32, all: bool) -> Vec<(i32, i32, u32, u32)> {
+        let mut v = Vec::new();
+        for yy in (0..r).filter(|_| all).chain(h - r..h) {
+            for xx in (0..r).chain(w - r..w) {
+                let k = corner(xx, yy, w, h, r);
+                let (px, py) = (x + xx, y + yy);
+                if k < 255 && px >= self.clip.0 && py >= self.clip.1 && px < self.clip.2 && py < self.clip.3 {
+                    v.push((px, py, self.px[py as usize * self.w + px as usize], 255 - k));
                 }
             }
-            self.fill(x + inset, y + yy, w - 2 * inset, 1, c);
+        }
+        v
+    }
+    pub fn corners_back(&mut self, v: &[(i32, i32, u32, u32)]) {
+        for &(x, y, c, k) in v {
+            let i = y as usize * self.w + x as usize;
+            self.px[i] = blend(self.px[i], c, k);
+        }
+    }
+
+    /// Copia una tela facendo diventare vetro i suoi colori di fondo: (colore, velatura).
+    pub fn blit_glass(&mut self, src: &Canvas, soft: &Canvas, x: i32, y: i32, keys: &[(u32, u32)]) {
+        let (x0, x1) = (x.max(self.clip.0), (x + src.w as i32).min(self.clip.2));
+        let (y0, y1) = (y.max(self.clip.1), (y + src.h as i32).min(self.clip.3));
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                let p = src.px[(yy - y) as usize * src.w + (xx - x) as usize] & 0xFF_FFFF;
+                let i = yy as usize * self.w + xx as usize;
+                let mut out = p;
+                for &(k, a) in keys {
+                    let d = |s: u32| ((p >> s & 255) as i32 - (k >> s & 255) as i32).unsigned_abs();
+                    let far = d(16) + d(8) + d(0);
+                    // I bordi delle lettere sono vicini al colore di fondo: passano al vetro poco alla volta.
+                    if far < 64 {
+                        let g = blend(soft.px[yy as usize * soft.w + xx as usize], k, a);
+                        out = if far == 0 { g } else { blend(p, g, 255 - far * 4) };
+                        break;
+                    }
+                }
+                self.px[i] = out;
+            }
         }
     }
 
@@ -172,6 +258,32 @@ impl Canvas {
         }
     }
 
+    /// Icona in una misura qualsiasi fino a 40 pixel (oltre si ingrandisce).
+    pub fn icon_at(&mut self, i: Icon, x: i32, y: i32, s: i32, c: u32) {
+        const B: i32 = 40;
+        let d = &BIG[i as usize * 1600..i as usize * 1600 + 1600];
+        for yy in (self.clip.1 - y).max(0)..s.min(self.clip.3 - y) {
+            for xx in (self.clip.0 - x).max(0)..s.min(self.clip.2 - x) {
+                // Media dei punti coperti, in sedicesimi.
+                let (l, r, t, b) = (xx * B * 16 / s, (xx + 1) * B * 16 / s, yy * B * 16 / s, (yy + 1) * B * 16 / s);
+                let (mut sum, mut all) = (0u32, 0u32);
+                for v in t >> 4..=(b - 1 >> 4).min(B - 1) {
+                    let ky = (b.min(v * 16 + 16) - t.max(v * 16)) as u32;
+                    for u in l >> 4..=(r - 1 >> 4).min(B - 1) {
+                        let k = ky * (r.min(u * 16 + 16) - l.max(u * 16)) as u32;
+                        sum += d[(v * B + u) as usize] as u32 * k;
+                        all += k;
+                    }
+                }
+                let v = sum / all.max(1);
+                if v > 0 {
+                    let i = (y + yy) as usize * self.w + (x + xx) as usize;
+                    self.px[i] = blend(self.px[i], c, v);
+                }
+            }
+        }
+    }
+
     /// Grafico: valori a distanza uguale, in sedicesimi di pixel dal basso; sotto la linea il colore e' velato di `under`.
     pub fn chart(&mut self, x: i32, y: i32, w: i32, h: i32, v: &[i32], c: u32, under: u32) {
         let at = |i: i32| {
@@ -231,6 +343,30 @@ impl Canvas {
         }
     }
 
+    /// Il contorno sfumato di un'ellisse.
+    pub fn ellipse(&mut self, cx: i32, cy: i32, rx: i32, ry: i32, c: u32, a: u32) {
+        let (a2, b2) = ((rx * rx) as i64 * 4, (ry * ry) as i64 * 4);
+        // Oltre questo valore si e' di sicuro lontani dal bordo.
+        let far = 4 * rx.max(ry) as i64 * a2.max(b2);
+        for y in (cy - ry - 2).max(self.clip.1)..(cy + ry + 2).min(self.clip.3) {
+            for x in (cx - rx - 2).max(self.clip.0)..(cx + rx + 2).min(self.clip.2) {
+                let (dx, dy) = (((x - cx) * 2 + 1) as i64, ((y - cy) * 2 + 1) as i64);
+                let f = dx * dx * b2 + dy * dy * a2 - a2 * b2;
+                if f.abs() > 2 * far {
+                    continue;
+                }
+                // Distanza dal bordo in 1/256 di mezzo punto: valore diviso pendenza.
+                let g = (2 * ((dx * b2) >> 8).pow(2).wrapping_add(((dy * a2) >> 8).pow(2)).cast_unsigned().isqrt() as i64).max(1);
+                let d = f.abs() / g;
+                let k = (420 - d).clamp(0, 255) as u32 * a / 255;
+                if k > 0 {
+                    let i = y as usize * self.w + x as usize;
+                    self.px[i] = blend(self.px[i], c, k);
+                }
+            }
+        }
+    }
+
     /// Copia un'altra tela in (x, y), con ritaglio.
     pub fn blit(&mut self, src: &Canvas, x: i32, y: i32) {
         self.blit_raw(src.px.as_ptr(), src.w, src.w as i32, src.h as i32, x, y);
@@ -238,15 +374,7 @@ impl Canvas {
 
     /// Copia un'altra tela con gli angoli arrotondati.
     pub fn blit_round(&mut self, src: &Canvas, x: i32, y: i32, r: i32) {
-        let (w, h) = (src.w as i32, src.h as i32);
-        for dy in 0..h {
-            let k = if dy < r { r - dy } else if dy >= h - r { dy - (h - r) + 1 } else { 0 };
-            let mut inset = 0;
-            while (r - inset) * (r - inset) + k * k > r * r + r && inset < r {
-                inset += 1;
-            }
-            self.blit_raw(unsafe { src.px.as_ptr().add(dy as usize * src.w + inset as usize) }, src.w, w - 2 * inset, 1, x + inset, y + dy);
-        }
+        self.round_with(x, y, src.w as i32, src.h as i32, r, 255, |xx, yy, _| src.px[yy as usize * src.w + xx as usize]);
     }
 
     /// Copia un'immagine `w` x `h` (righe lunghe `stride` pixel) in (x, y).
@@ -282,6 +410,95 @@ impl Canvas {
             }
         }
     }
+}
+
+/// Quanto il punto (x, y) di un riquadro arrotondato e' coperto, da 0 a 255.
+#[inline]
+fn corner(x: i32, y: i32, w: i32, h: i32, r: i32) -> u32 {
+    let dy = if y < r { r - y } else if y >= h - r { y - (h - r) + 1 } else { return 255 };
+    let dx = if x < r { r - x } else if x >= w - r { x - (w - r) + 1 } else { return 255 };
+    let (dx, dy) = (2 * dx - 1, 2 * dy - 1);
+    let d = (((dx * dx + dy * dy) * 64) as u32).isqrt() as i32;
+    ((r * 16 + 8 - d) * 16).clamp(0, 255) as u32
+}
+
+/// I due estremi della sfumatura di un'icona, dal suo colore.
+fn tile_colours(c: u32) -> (u32, u32) {
+    let low = |s: u32| {
+        let v = c >> s & 255;
+        (v * v / 255 * 235 / 255) << s
+    };
+    (blend(c, 0xFF_FFFF, 30), low(16) | low(8) | low(0))
+}
+
+/// Una copia sfocata e un po' piu' viva: e' quello che si vede dietro il vetro.
+pub fn soften(src: &Canvas) -> Canvas {
+    const Q: usize = 8;
+    let (w, h) = (src.w.div_ceil(Q), src.h.div_ceil(Q));
+    let mut a: Vec<[i32; 3]> = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut t = [0; 3];
+            // Quattro punti per quadretto bastano: poi si sfoca.
+            for (u, v) in [(2, 2), (6, 2), (2, 6), (6, 6)] {
+                let p = src.px[(y * Q + v).min(src.h - 1) * src.w + (x * Q + u).min(src.w - 1)];
+                t = [t[0] + (p >> 16 & 255) as i32 * 16, t[1] + (p >> 8 & 255) as i32 * 16, t[2] + (p & 255) as i32 * 16];
+            }
+            a.push(t);
+        }
+    }
+    const R: usize = 4;
+    let mut line: Vec<[i32; 3]> = vec![[0; 3]; w.max(h)];
+    let mut run = |a: &mut [[i32; 3]], start: usize, step: usize, n: usize| {
+        for k in 0..n {
+            line[k] = a[start + k * step];
+        }
+        let at = |k: isize| line[k.clamp(0, n as isize - 1) as usize];
+        let mut s = [0; 3];
+        for k in -(R as isize)..=R as isize {
+            let v = at(k);
+            s = [s[0] + v[0], s[1] + v[1], s[2] + v[2]];
+        }
+        for k in 0..n {
+            a[start + k * step] = s.map(|v| v / (2 * R as i32 + 1));
+            let (p, q) = (at(k as isize + R as isize + 1), at(k as isize - R as isize));
+            s = [s[0] + p[0] - q[0], s[1] + p[1] - q[1], s[2] + p[2] - q[2]];
+        }
+    };
+    for _ in 0..3 {
+        for y in 0..h {
+            run(&mut a, y * w, 1, w);
+        }
+        for x in 0..w {
+            run(&mut a, x, w, h);
+        }
+    }
+    for p in a.iter_mut() {
+        let m = (p[0] + 2 * p[1] + p[2]) / 4;
+        *p = p.map(|v| (m + (v - m) * 5 / 4).clamp(0, 255 * 64));
+    }
+    let mut out = Canvas::new(src.w, src.h, 0);
+    let q = Q as i32;
+    for y in 0..src.h {
+        let fy = (y as i32 * 2 + 1 - q).max(0);
+        let (y0, ky) = (((fy / (2 * q)) as usize).min(h - 1), fy % (2 * q));
+        let y1 = (y0 + 1).min(h - 1);
+        for x in 0..src.w {
+            let fx = (x as i32 * 2 + 1 - q).max(0);
+            let (x0, kx) = (((fx / (2 * q)) as usize).min(w - 1), fx % (2 * q));
+            let x1 = (x0 + 1).min(w - 1);
+            let mut c = 0u32;
+            for k in 0..3 {
+                let up = a[y0 * w + x0][k] * (2 * q - kx) + a[y0 * w + x1][k] * kx;
+                let dn = a[y1 * w + x0][k] * (2 * q - kx) + a[y1 * w + x1][k] * kx;
+                // Un disturbo piccolissimo evita le righe nelle sfumature.
+                let noise = ((x * 7 + y * 13 + (x * y) % 5) % 8) as i32 * 2048;
+                c = c << 8 | (((up * (2 * q - ky) + dn * ky) + noise) >> 14).clamp(0, 255) as u32;
+            }
+            out.px[y * src.w + x] = c;
+        }
+    }
+    out
 }
 
 pub fn text_width(s: &str) -> i32 {
@@ -338,6 +555,8 @@ pub enum Font {
     Title,
     Huge,
     Mono,
+    /// L'ora sulla scrivania: solo cifre.
+    Clock,
 }
 
 #[derive(Clone, Copy)]
@@ -358,6 +577,8 @@ struct Table {
 }
 static FONTS: &[u8] = include_bytes!("caratteri.bin");
 static ICONS: &[u8] = include_bytes!("icone.bin");
+/// Le stesse icone in 40x40, con il tratto piu' fine.
+static BIG: &[u8] = include_bytes!("icone40.bin");
 
 /// Le icone, nell'ordine di tools/mkicone.js.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -397,6 +618,10 @@ pub enum Icon {
     Sun,
     Camera,
     Spark,
+    Power,
+    Grid,
+    Exit,
+    Restart,
 }
 
 fn table(f: Font) -> Table {

@@ -16,6 +16,11 @@ pub enum En {
 const W: i32 = 340;
 
 /// La batteria nella barra: contorno, carica e fulmine se e' attaccata alla corrente.
+/// Quanto spazio prende la batteria nell'isola: niente, se non c'e'.
+pub fn battery_width() -> i32 {
+    energia::charge().map(|c| 52 + text_width(&format!("{}%", c.0))).unwrap_or(0)
+}
+
 fn picture(c: &mut Canvas, x: i32, y: i32, p: u32, up: bool, ink: u32) {
     let fill = if up { C_OK() } else if p <= 10 { C_ERR() } else if p <= 20 { C_WARN() } else { ink };
     c.round_rect(x, y, 26, 13, 4, ink);
@@ -98,17 +103,15 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>) {
 
 impl Gui {
     /// Disegna la batteria a sinistra di `e`; torna dove comincia.
-    pub(super) fn draw_battery(&mut self, e: i32) -> i32 {
+    /// La batteria nell'isola in alto, da `x`.
+    pub(super) fn draw_battery(&mut self, x: i32, y: i32) {
         let Some((p, up, _)) = energia::charge() else {
             self.energy_at = i32::MIN / 2;
-            return e;
+            return;
         };
-        let s = format!("{p}%");
-        let x = e - 16 - text_width(&s) - 36;
         self.energy_at = x;
-        self.back.text(x + 36, 6, &s, if p <= 10 && !up { C_ERR() } else { C_TEXT() });
-        picture(&mut self.back, x, 8, p, up, C_TEXT());
-        x
+        self.back.text(x + 36, y, &format!("{p}%"), if p <= 10 && !up { C_ERR() } else { C_TEXT() });
+        picture(&mut self.back, x, y + 2, p, up, C_TEXT());
     }
 
     pub(super) fn on_energy(&self) -> bool {

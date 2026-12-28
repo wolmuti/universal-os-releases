@@ -1,5 +1,5 @@
-// Disegna le icone del desktop (tratti SVG 24x24) e scrive kernel/src/icone.bin:
-// per ogni icona 24x24 byte di copertura. L'ordine e' quello di `gfx::Icon`.
+// Disegna le icone del desktop (tratti SVG 24x24) e scrive kernel/src/icone.bin e icone40.bin:
+// per ogni icona 24x24 (o 40x40) byte di copertura. L'ordine e' quello di `gfx::Icon`.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const icone = [
@@ -38,20 +38,26 @@ const icone = [
   'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', // Luminosita'
   'M3 7.500h4l2-3h6l2 3h4v12H3zM12 9.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 1 0 0-7', // Fotocamera
   'M10.500 4l2 5.500l5.500 2l-5.500 2l-2 5.500l-2-5.500l-5.500-2l5.500-2zM18.500 3v4M16.500 5h4', // Wolmuti AI
+  'M12 3v9M7 6.200a8 8 0 1 0 10 0', // Spegni
+  'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', // Tutti i programmi
+  'M10 4H4v16h6M9 12h11M16 8l4 4l-4 4', // Esci
+  'M4 12a8 8 0 1 0 2.500-5.800M4 3v5h5', // Riavvia
 ];
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage();
-  const out = await p.evaluate((icone) => icone.map((d) => {
+  for (const [n, spesso, file] of [[24, 2, 'icone.bin'], [40, 1.65, 'icone40.bin']]) {
+  const out = await p.evaluate(([icone, n, spesso]) => icone.map((d) => {
     const c = document.createElement('canvas');
-    c.width = c.height = 24;
+    c.width = c.height = n;
     const g = c.getContext('2d');
-    g.lineWidth = 2; g.lineCap = g.lineJoin = 'round';
+    g.scale(n / 24, n / 24); g.lineWidth = spesso; g.lineCap = g.lineJoin = 'round';
     g.stroke(new Path2D(d));
-    const q = g.getImageData(0, 0, 24, 24).data;
-    return Array.from({ length: 576 }, (_, i) => q[i * 4 + 3]);
-  }), icone);
-  fs.writeFileSync('kernel/src/icone.bin', Buffer.from(out.flat()));
+    const q = g.getImageData(0, 0, n, n).data;
+    return Array.from({ length: n * n }, (_, i) => q[i * 4 + 3]);
+  }), [icone, n, spesso]);
+  fs.writeFileSync('kernel/src/' + file, Buffer.from(out.flat()));
+  }
   console.log(icone.length, 'icone');
   await b.close();
 })();
