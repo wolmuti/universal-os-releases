@@ -174,4 +174,8 @@ static void *rt_new(const void *v, u32 id, const D2D1_RENDER_TARGET_PROPERTIES *
 static HRESULT ST df_dc(ID2D1Factory *This, const D2D1_RENDER_TARGET_PROPERTIES *p, ID2D1DCRenderTarget **o) { *o = rt_new(&rtdc_v, IID_ID2D1DCRenderTarget.Data1, p, This); return S_OK; }
 static void ST df_dpi(ID2D1Factory *This, FLOAT *x, FLOAT *y) { *x = *y = 96; } static HRESULT ST df_rel(ID2D1Factory *This) { return S_OK; }
 static const ID2D1FactoryVtbl df_v = { VUOTI_ID2D1Factory, BASE(.Base), .CreateDCRenderTarget = df_dc, .GetDesktopDpi = df_dpi, .ReloadSystemMetrics = df_rel };
-HRESULT WINAPI D2D1CreateFactory(D2D1_FACTORY_TYPE k, REFIID i, const D2D1_FACTORY_OPTIONS *p, void **o) { static Og f; if (!f.v) { f.id = IID_ID2D1Factory.Data1; f.refs = 1; f.v = &df_v; } return og_qi(&f, i, o); }
+// Sappiamo disegnare su un DC (LibreOffice), non ancora direttamente su una finestra: a chi vuole quello si dice di no
+// subito, cosi' torna al disegno normale invece di restare con la finestra vuota (Scintilla, quindi Notepad++).
+HRESULT WINAPI D2D1CreateFactory(D2D1_FACTORY_TYPE k, REFIID i, const D2D1_FACTORY_OPTIONS *p, void **o) { static Og f; Mod *m = mod_of(__builtin_return_address(0)); int n = m ? wcslen(m->name) : 0;
+    if (!uenv("OSU_D2D") && (n < 6 || _wcsicmp(m->name + n - 6, L"lo.dll"))) { *o = 0; return (HRESULT)0x887A0004; } // DXGI_ERROR_UNSUPPORTED
+    if (!f.v) { f.id = IID_ID2D1Factory.Data1; f.refs = 1; f.v = &df_v; } return og_qi(&f, i, o); }

@@ -246,7 +246,8 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         }
         let zero = if argv.is_empty() { path.as_bytes().to_vec() } else { argv.remove(0) };
         let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd.path().trim_end_matches('/'), path) };
-        let mut v = alloc::vec![ARM.as_bytes().to_vec()];
+        // Un processore senza "firma dei puntatori": tradurla costa piu' di tutto il resto.
+        let mut v: Vec<Vec<u8>> = [ARM, "-cpu", "cortex-a76"].iter().map(|a| a.as_bytes().to_vec()).collect();
         if pe_arm {
             v.push(alloc::format!("{WINDOWS}/avvia_arm").into_bytes());
         } else {
