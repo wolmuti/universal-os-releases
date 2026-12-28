@@ -1,0 +1,88 @@
+#!/usr/bin/perl
+# osu-msi <pacchetto.msi> <cartella con i file estratti> <cartella Windows dell'utente>
+# Mette i file di un pacchetto MSI dove li metterebbe Windows, leggendo le tabelle del pacchetto (msiinfo).
+# I file estratti hanno il nome interno (colonna File). Il programma va tutto in "Program Files/<nome>", dove il
+# file programmi.osu elenca le voci del menu: nome, tabulazione, programma.
+# Scrive "nome<TAB>programma principale". Esce con 1 se il pacchetto non si puo' mettere a posto cosi'.
+use strict; use warnings;
+my ($msi, $da, $win) = @ARGV;
+sub tab {
+    my ($t) = @_;
+    open(my $h, '-|', 'msiinfo', 'export', $msi, $t) or return;
+    my @r = map { s/[\r\n]+$//; [split /\t/, $_, -1] } <$h>; close $h;
+    return @r > 3 ? @r[3 .. $#r] : ();
+}
+# "destinazione:origine", ognuna "corto|lungo": serve il nome lungo della destinazione.
+sub lungo { my ($n) = @_; $n =~ s/:.*//; $n =~ s/.*\|//; return $n; }
+sub libero { my ($n) = @_; $n =~ tr#/\\#--#; return $n; }
+
+my %pr = map { $_->[0] => $_->[1] } tab('Property');
+my $nome = libero($pr{ProductName} // ''); ($nome) = $msi =~ m#([^/]+?)(?:\.msi)?$#i if $nome eq '' || $nome =~ /^\.+$/;
+my %dir = map { $_->[0] => $_ } tab('Directory');
+# Le cartelle di sistema; "app" e' il programma, che poi va sotto il suo nome.
+my %sis = (ProgramFilesFolder => 'app', ProgramFiles64Folder => 'app', LocalAppDataFolder => 'app', TARGETDIR => 'app',
+    CommonFilesFolder => 'Program Files/Common Files', CommonFiles64Folder => 'Program Files/Common Files',
+    SystemFolder => 'Windows/SysWOW64', System64Folder => 'Windows/System32', WindowsFolder => 'Windows', FontsFolder => 'Windows/Fonts',
+    CommonAppDataFolder => 'ProgramData', AppDataFolder => 'Users/utente/AppData/Roaming', PersonalFolder => 'Users/utente/Documents',
+    TempFolder => '', ProgramMenuFolder => '', StartMenuFolder => '', DesktopFolder => '', StartupFolder => '', SendToFolder => '', TemplateFolder => 'Users/utente/AppData/Roaming/Microsoft/Windows/Templates');
+my %gia;
+sub dove {
+    my ($d, $giu) = @_; $giu //= 0;
+    return $gia{$d} if exists $gia{$d};
+    (my $s = $d) =~ s/\.[0-9A-Fa-f_]{36}$//; # i moduli aggiungono il loro codice
+    my $r;
+    if (exists $sis{$s}) { $r = $sis{$s} }
+    else {
+        my $v = $dir{$d}; return 'app' if !$v || $giu > 60;
+        my $su = $v->[1] eq '' || $v->[1] eq $d ? 'app' : dove($v->[1], $giu + 1);
+        my $n = libero(lungo($v->[2])); $r = $su eq '' ? '' : $n eq '.' || $n eq '' || $n eq '..' ? $su : "$su/$n";
+    }
+    return $gia{$d} = $r;
+}
+# Un componente per un altro tipo di computer non si installa.
+sub nostro { my ($c) = @_; return !($c =~ /=\s*"?ARM64/i || $c =~ /^\s*NOT\s+\(?\s*VersionNT64/i); }
+my %comp = map { $_->[0] => $_ } grep { nostro($_->[4] // '') } tab('Component');
+my (%file, %prende);
+for my $f (tab('File')) {
+    my $c = $comp{$f->[1]} or next; my $d = dove($c->[2]); next if $d eq '';
+    my $n = libero(lungo($f->[2])); next if $n eq '' || $n =~ /^\.+$/ || $f->[0] =~ m#/#;
+    next unless -f "$da/$f->[0]";
+    my $p = "$d/$n"; next if $prende{lc $p}; $prende{lc $p} = 1; $file{$f->[0]} = $p;
+}
+exit 1 unless %file;
+# La cartella che contiene tutto il programma diventa Program Files/<nome>.
+my @com;
+for my $p (values %file) {
+    next unless $p =~ m#^app/(.*)$#; my @x = split m#/#, $1; pop @x;
+    if (!@com) { @com = ('=', @x); next }
+    my $i = 0; $i++ while $i < @x && $i + 1 < @com && lc $x[$i] eq lc $com[$i + 1]; $#com = $i;
+}
+shift @com; my $com = join '/', 'app', @com; my $P = "Program Files/$nome";
+sub vero { my ($p) = @_; return $p if $p !~ m#^app(/|$)#; return $P . (length $p > length $com ? substr($p, length $com) : ''); }
+my %fatta;
+sub cartella { my ($d) = @_; return if $fatta{$d}++; if ($d =~ m#^(.*)/[^/]+$# && $1 ne '') { cartella($1) } mkdir $d, 0755; }
+# La versione precedente va via solo adesso che la nuova e' pronta.
+system('rm', '-rf', '--', "$win/$P") if -e "$win/$P"; cartella("$win/$P");
+for my $k (keys %file) {
+    my $a = "$win/" . vero($file{$k}); (my $d = $a) =~ s#/[^/]+$##; cartella($d);
+    rename("$da/$k", $a) or system('mv', '-f', '--', "$da/$k", $a) == 0 or exit 2; chmod 0755, $a;
+}
+# Le voci del menu Start che aprono un programma, senza argomenti.
+my (@voci, %v);
+for my $s (tab('Shortcut')) {
+    my $t = $s->[4]; next if ($s->[5] // '') ne ''; my $p;
+    if ($t =~ /^\[#(.+)\]$/) { $p = $file{$1} }
+    elsif ($t =~ /^\[([^\]!#]+)\]\\?(.*)$/) { my ($d, $r) = ($1, $2); $r =~ tr#\\#/#; $p = dove($d) . "/$r" }
+    elsif ($t !~ /[\[\\]/) { my $c = $comp{$s->[3]}; $p = $file{$c->[5]} if $c } # voce "pubblicizzata": il file e' quello del componente
+    next unless $p && $p =~ /\.exe$/i; $p = vero($p); my $n = lungo($s->[2]); $n =~ tr#\t##d;
+    next if $n =~ /uninstall|disinstalla|readme/i || !-f "$win/$p" || $v{lc $p}++; push @voci, [$n, $p];
+}
+if (!@voci) { # nessuna voce: il programma piu' grande
+    my ($g) = sort { -s "$win/$b" <=> -s "$win/$a" } grep { m#^Program Files/#i && /\.exe$/i && !/unins|setup|update|crash|helper|install/i } map { vero($_) } values %file;
+    exit 1 unless $g; push @voci, [$nome, $g];
+}
+# Prima quella che si chiama come il pacchetto.
+my ($m) = sort { length $b->[0] <=> length $a->[0] } grep { index(lc $nome, lc $_->[0]) == 0 } @voci; $m //= $voci[0];
+open(my $o, '>', "$win/$P/programmi.osu") or exit 2;
+print $o "$_->[0]\t$_->[1]\n" for $m, grep { $_ != $m } @voci; close $o or exit 2;
+print "$nome\t$win/$m->[1]\n";

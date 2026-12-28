@@ -124,6 +124,7 @@ static int trap_ctx(CONTEXT *c, u64 lo) { for (u64 p = lo & ~7ull; p + 24 <= c->
 static int inst(u64 sp) { return sp >= *(u64 *)(teb() + 0x10) && sp < *(u64 *)(teb() + 8) && !(sp & 7); }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *orig) {
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
+    if (uenv("OSU_PILA")) { CONTEXT k = *orig; for (int n = 0; n < 24 && inst(k.Rsp); n++) { u64 b, e; void *q; Mod *m = mod_of((void *)k.Rip); LOG("   %S+%x sp %x", m ? m->name : L"sistema", (u32)(k.Rip - (m ? P(m->base) : P(g_self))), (u32)k.Rsp); RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(k.Rip, &b, 0); if (f) RtlVirtualUnwind(0, b, k.Rip, f, &k, &q, &e, 0); else { k.Rip = *(u64 *)k.Rsp; k.Rsp += 8; } if (!k.Rip) break; } }
     if (vectored(r, orig)) osu_restore(orig);
     CONTEXT c = *orig; DISPATCHER_CONTEXT d; memset(&d, 0, sizeof d); u64 nested = 0;
     for (int n = 0; n < 4000 && inst(c.Rsp); n++) {

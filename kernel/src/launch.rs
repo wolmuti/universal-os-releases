@@ -218,9 +218,9 @@ pub fn usable(i: usize) -> bool {
     i == 0 || linux()
 }
 
-/// I programmi Windows installati: (nome, percorso).
-pub fn windows_programs() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
+/// I programmi Windows installati: (nome, percorso, "e' il principale della sua cartella").
+pub fn windows_programs() -> Vec<(String, String, bool)> {
+    let mut out: Vec<(String, String, bool)> = Vec::new();
     smp::with_bkl(|| {
         if !fs::ready() {
             return;
@@ -235,6 +235,20 @@ pub fn windows_programs() -> Vec<(String, String)> {
                         continue;
                     }
                     let Some(d) = fs::lookup(&format!("{root}/{name}")).filter(|d| d.is_dir()) else { continue };
+                    // Chi ha installato il programma ha lasciato le voci del menu (tools/linux/osu-msi).
+                    if let Some(b) = fs::lookup(&format!("{root}/{name}/programmi.osu")).and_then(|f| f.prepare().ok().and_then(|_| f.bytes().ok())) {
+                        let before = out.len();
+                        for l in String::from_utf8_lossy(&b).lines() {
+                            let Some((n, p)) = l.split_once('\t') else { continue };
+                            let p = format!("{home}/{p}");
+                            if !p.contains("/../") && fs::lookup(&p).is_some_and(|f| !f.is_dir()) && !out.iter().any(|o| o.0 == n) {
+                                out.push((n.to_string(), p, out.len() == before));
+                            }
+                        }
+                        if out.len() > before {
+                            continue;
+                        }
+                    }
                     let skip = ["unins", "setup", "update", "crash", "helper", "install"];
                     let mut l: Vec<(String, u64)> = d
                         .names()
@@ -248,7 +262,7 @@ pub fn windows_programs() -> Vec<(String, String)> {
                     l.sort_by_key(|(n, size)| (!folder.contains(&plain(&n[..n.len() - 4])), core::cmp::Reverse(*size)));
                     if let Some((n, _)) = l.first() {
                         if !out.iter().any(|o| o.0 == name) {
-                            out.push((name.clone(), format!("{root}/{name}/{n}")));
+                            out.push((name.clone(), format!("{root}/{name}/{n}"), true));
                         }
                     }
                 }
@@ -391,11 +405,11 @@ pub fn programs() -> Vec<Program> {
             remove: Remove::Delete(if safe { alloc::vec![path, folder] } else { alloc::vec![path] }),
         });
     }
-    for (name, exe) in windows_programs() {
+    for (name, exe, main) in windows_programs() {
         // La cartella del programma sta subito sotto Program Files.
         let at = exe.find("/Program Files").map_or(0, |i| i + 1);
         let folder = exe[at..].match_indices('/').nth(1).map(|x| exe[..at + x.0].to_string()).unwrap_or_else(|| crate::vfs::parent(&exe));
-        out.push(Program { kind: String::new(), id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: size(&folder), remove: Remove::Delete(alloc::vec![folder]), hidden: false });
+        out.push(Program { kind: String::new(), id: format!("win:{name}"), name, origin: Origin::Windows, run: alloc::vec!["osu-windows".to_string(), exe], size: if main { size(&folder) } else { 0 }, remove: if main { Remove::Delete(alloc::vec![folder]) } else { Remove::Hide }, hidden: false });
     }
     out.sort_by_key(|p| p.name.to_lowercase());
     out

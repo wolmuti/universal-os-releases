@@ -94,6 +94,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, list: &[Inst], shown: usize) {
     let from = match i.kind.as_str() {
         "android" => tf!("App Android, dal file {}", "Android app, from the file {}", i.file),
         "mac" => tf!("Programma Mac, dal file {}", "Mac program, from the file {}", i.file),
+        "windows" => tf!("Programma Windows, dal file {}", "Windows program, from the file {}", i.file),
         "archivio" => tf!("Archivio {}", "Archive {}", i.file),
         _ => tf!("Programma Linux, dal file {}", "Linux program, from the file {}", i.file),
     };

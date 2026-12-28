@@ -2883,16 +2883,16 @@ impl Gui {
         for &i in &self.order {
             let win = &self.windows[i];
             let hit = win.x - 20 < r.2 && win.y - 14 < r.3 && win.x + win.w() + 20 > r.0 && win.y + win.h() + 26 > r.1;
-            if win.visible && hit && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
+            if win.visible && hit && (full || win.kind != Kind::Dialog) && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
                 Self::draw_window(&mut self.back, win, Some(i) == top && !self.desk.focus);
             }
         }
         if !full {
             self.draw_bars(r);
-            // I menu delle applicazioni possono coprire le barre.
+            // I menu delle applicazioni possono coprire le barre, ma non le domande del sistema.
             for &i in &self.order {
-                if self.windows[i].visible && self.windows[i].flags & F_OVERRIDE != 0 {
-                    Self::draw_window(&mut self.back, &self.windows[i], false);
+                if self.windows[i].visible && (self.windows[i].flags & F_OVERRIDE != 0 || self.windows[i].kind == Kind::Dialog) {
+                    Self::draw_window(&mut self.back, &self.windows[i], Some(i) == top && !self.desk.focus);
                 }
             }
         }

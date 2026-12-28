@@ -28,17 +28,9 @@ con_wine() {
 
 case ${f,,} in
   *.msi)
-    # Un pacchetto senza passi speciali si estrae direttamente nella nostra cartella Windows.
-    T=$(mktemp -d ~/.cache/msi.XXXX)
-    if (cd "$T" && msiextract "$f" >/dev/null 2>&1) && [ -n "$(find "$T" -iname '*.exe' | head -1)" ]; then
-      nome=$(msiinfo export "$f" Property 2>/dev/null | tr -d '\r' | sed -n 's/^ProductName\t//p'); nome=${nome:-$(basename "$f" .msi)}
-      D="$HOME/Windows/Program Files/${nome//\//-}"; mkdir -p "$HOME/Windows/Program Files"; rm -rf "$D"
-      # La cartella con il programma piu' grande e' quella giusta.
-      g=$(find "$T" -iname '*.exe' -printf '%s %h\n' | sort -rn | head -1 | cut -d' ' -f2-)
-      mv "$g" "$D"; rm -rf "$T"
-      avviso "$(t "$nome è installato: lo trovi nel menu Orbita." "$nome is installed: find it in the Orbit menu.")"; exit 0
-    fi
-    rm -rf "$T"; con_wine msiexec /i "$f" "$@" ;;
+    # Lo installa osu-installa, che mostra l'avanzamento; Wine solo se il pacchetto non si puo' mettere a posto da qui.
+    [ -n "$OSU_WINE" ] && con_wine msiexec /i "$f" "$@"
+    exec osu-installa "$f" ;;
   *.bat|*.cmd) con_wine cmd /c "$f" "$@" ;;
   *.lnk) con_wine start /unix "$f" "$@" ;;
 esac

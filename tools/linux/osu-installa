@@ -1,6 +1,6 @@
 #!/bin/bash
 # osu-installa <file>: installa un programma Linux (.deb, .AppImage) o Mac (.dmg, .pkg, .zip con un .app)
-# o Android (.apk)
+# o Android (.apk) o Windows (.msi)
 # nella cartella personale, oppure estrae un archivio. Non servono i permessi di amministratore.
 . osu-lingua
 f=$(realpath "$1"); n=$(basename "$f"); A=~/Applicazioni
@@ -122,6 +122,36 @@ S
     pro fase $K 3
     [ -z "$manca" ] || fine "$(t "!$titolo è installato, ma chiede librerie che qui mancano: $manca. Potrebbe non aprirsi." "!$titolo is installed, but needs libraries missing here: $manca. It may not open.")"
     fine ;;
+  *.msi)
+    nome=$(msiinfo export "$f" Property 2>/dev/null | tr -d '\r' | sed -n 's/^ProductName\t//p'); nome=${nome:-$(basename "$f" | sed 's/\.[Mm][Ss][Ii]$//')}
+    apri "$nome" windows "$tre"; W=$HOME/Windows
+    msiinfo tables "$f" 2>/dev/null | grep -qx File || errore "$rotto"
+    # Si estrae accanto alla cartella di arrivo, cosi' i file si spostano senza copiarli. Dentro il pacchetto
+    # c'e' uno o piu' archivi .cab; gli altri stanno nella cartella del pacchetto.
+    mkdir -p "$W" && rm -rf "$T" && T=$(mktemp -d "$W/.msi.XXXX") || exit 1
+    pro fase $K 2 "$bene"; mkdir "$T/r"; cab=()
+    # Non con read: con le tabulazioni salterebbe le colonne vuote.
+    while read -r c; do [ -n "$c" ] && cab+=("$c"); done < <(msiinfo export "$f" Media 2>/dev/null | tr -d '\r' | tail -n +4 | cut -f4)
+    for c in "${cab[@]}"; do
+      case $c in
+        '#'*) if [ ${#cab[@]} = 1 ]; then sette "$T/r" "$f" || errore "$rotto"
+                # Con certi pacchetti 7z tira fuori l'archivio ancora chiuso.
+                if [ -f "$T/r/${c#?}" ]; then mv "$T/r/${c#?}" "$T/c" && rm -rf "$T/r" && mkdir "$T/r" && sette "$T/r" "$T/c" || errore "$rotto"; fi; rm -f "$T/c"
+              else msiinfo extract "$f" "${c#?}" > "$T/c" && sette "$T/r" "$T/c" || errore "$rotto"; rm -f "$T/c"; fi ;;
+        *) c=$(find "$(dirname "$f")" -maxdepth 1 -iname "$c" | head -1)
+           [ -n "$c" ] || errore "$(t "Manca un file che deve stare accanto a $n: copiali tutti nella stessa cartella." "A file that belongs next to $n is missing: copy them all into the same folder.")"
+           sette "$T/r" "$c" || errore "$rotto" ;;
+      esac
+    done
+    if r=$(osu-msi "$f" "$T/r" "$W"); then
+      pro fase $K 3; apre=(osu-windows "${r#*$'\t'}")
+      fine "$(t "${r%%$'\t'*} è installato: lo trovi nel menu Orbita." "${r%%$'\t'*} is installed: find it in the Orbit menu.")"
+    fi
+    if command -v wine >/dev/null && ! scelta wine 0; then
+      pro fine $K "$(t "$nome ha un'installazione particolare: la apro con Wine." "$nome has a special installer: opening it with Wine.")"
+      rm -rf "$T"; OSU_WINE=1 exec osu-windows "$f"
+    fi
+    errore "$(t "$nome ha un'installazione che non so ancora eseguire. Se c'è, usa il programma di installazione .exe." "$nome has an installer I cannot run yet. If there is one, use the .exe installer.")" ;;
   *.appimage)
     nome=$(basename "$f" | sed 's/\.[Aa]pp[Ii]mage$//; s/[-_](x86_64|amd64)$//')
     apri "$nome" linux "$tre"
