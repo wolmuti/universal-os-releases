@@ -1,15 +1,17 @@
 // Eccezioni per i programmi ARM a 64 bit: segnali del kernel, tabelle .pdata/.xdata, chiamata dei blocchi catch e finally.
 typedef struct { u64 magic, sig, err; CONTEXT c; } Saved;
 #define UNW 0x20000000u // CONTEXT_UNWOUND_TO_CALL: il punto e' un indirizzo di ritorno, la chiamata sta 4 byte prima
-void osu_exc(Saved *s);
+void osu_exc(Saved *s); extern u8 osu_exc_r[]; // osu_exc_r: "indirizzo di ritorno" di osu_exc, riconosciuto da passo()
 // ucontext di Linux: i registri stanno da 176 in poi (indirizzo dell'errore, x0-x30, sp, pc, pstate), poi quelli in virgola mobile.
 void __attribute__((used)) osu_sig(int sig, u8 *si, u8 *uc) {
-    u64 *m = (u64 *)(uc + 176), *rg = m + 1; Saved *s = (void *)((rg[31] - 512 - sizeof(Saved)) & ~63ull); memset(s, 0, sizeof *s); s->sig = sig; s->err = *(int *)(si + 8);
+    u64 *m = (u64 *)(uc + 176), *rg = m + 1;
+    if (sig == 4) { u32 op = *(u32 *)rg[32]; if ((op & 0xFFF00000) == 0xD5300000) { if ((op & 31) != 31) rg[op & 31] = 0; rg[32] += 4; return; } } // registri di sistema: Windows risponde lui, qui vale "nessuna capacita' in piu'"
+    Saved *s = (void *)((P(__builtin_frame_address(0)) - 4096 - sizeof(Saved)) & ~63ull); /* sotto il quadro del segnale, che serve ancora per tornare */ memset(s, 0, sizeof *s); s->sig = sig; s->err = *(int *)(si + 8);
     s->c.ContextFlags = 0x40000F; for (int i = 0; i < 31; i++) s->c.X[i] = rg[i]; s->c.Sp = rg[31]; s->c.Pc = rg[32]; s->c.Cpsr = (DWORD)rg[33]; s->magic = m[0];
     u32 *f = (u32 *)(((uintptr_t)(m + 35) + 15) & ~15ull); for (int k = 0; k < 8 && f[0] && f[1]; k++, f = (u32 *)((u8 *)f + f[1])) if (f[0] == 0x46508001) { s->c.Fpsr = f[2]; s->c.Fpcr = f[3]; memcpy(s->c.V, f + 4, 512); break; }
-    rg[0] = P(s); rg[31] = P(s); rg[32] = P(osu_exc); rg[30] = 0; rg[29] = 0;
+    rg[0] = P(s); rg[31] = P(s); rg[32] = P(osu_exc); rg[30] = P(osu_exc_r); rg[29] = 0;
 }
-asm(".text\n.globl osu_rest\nosu_rest:\n mov x8,#139\n svc #0\n.globl osu_via\nosu_via:\n mov x8,#93\n mov x0,xzr\n svc #0\n");
+asm(".text\n.globl osu_rest\nosu_rest:\n mov x8,#139\n svc #0\n.globl osu_exc_r\nosu_exc_r:\n brk #1\n.globl osu_via\nosu_via:\n mov x8,#93\n mov x0,xzr\n svc #0\n");
 void osu_rest(void); void osu_via(void);
 void seh_init(void) {
     u64 a[4] = { P(osu_sig), 0x04000000 | 4 | 0x40000000, P(osu_rest), 0 };
@@ -38,7 +40,7 @@ asm(".globl RtlCaptureContext\nRtlCaptureContext:\n str x0,[x0,#8]\n stp x1,x2,[
     ".globl osu_consol\nosu_consol:\n sub sp,sp,#32\n str x0,[sp]\n mov x19,x0\n mov x9,x1\n mov x0,x2\n blr x9\n.globl osu_consol_r\nosu_consol_r:\n str x0,[x19,#264]\n mov x0,x19\n b osu_restore\n");
 // Riprende da uno stato qualunque, registri d'appoggio compresi: lo fa il kernel, come al ritorno da un segnale.
 void __attribute__((noreturn, used)) osu_restore(CONTEXT *c) {
-    static const u32 firma[2] = { 0x46508001, 528 }; u64 q[(128 + 176 + 280 + 8 + 528 + 16 + 64) / 8 + 2]; u8 *b = (u8 *)((P(q) + 15) & ~15ull); memset(b, 0, sizeof q - 16);
+    static const u32 firma[2] = { 0x46508001, 528 }; u64 q[600]; u8 *b = (u8 *)((P(q) + 15) & ~15ull); memset(b, 0, 1200); // il kernel vuole leggibile tutto il quadro, 4,6 KB
     u64 *m = (u64 *)(b + 128 + 176); for (int i = 0; i < 31; i++) m[1 + i] = c->X[i]; m[19] = P(teb()); m[32] = c->Sp; m[33] = c->Pc; m[34] = c->Cpsr & 0xF0000000;
     u32 *f = (u32 *)(m + 36); memcpy(f, firma, 8); f[2] = c->Fpsr; f[3] = c->Fpcr; memcpy(f + 4, c->V, 512);
     asm volatile("mov sp,%0\n mov x8,#139\n svc #0\n brk #1" : : "r"(b)); __builtin_unreachable();
@@ -104,7 +106,7 @@ fine:
 static int inst(u64 sp) { return sp >= *(u64 *)(teb() + 0x10) && sp <= *(u64 *)(teb() + 8) && !(sp & 7); }
 // Un passo verso chi ha chiamato. In `d` la funzione di partenza; 0 se la pila e' finita. *h: la routine che gestisce le eccezioni, se c'e'.
 static int passo(CONTEXT *c, DISPATCHER_CONTEXT *d, u64 *nv, PEXCEPTION_ROUTINE *h) {
-    *h = 0; if (c->Pc == P(osu_consol_r)) { *c = **(CONTEXT **)c->Sp; return 1; }
+    *h = 0; if (c->Pc == P(osu_consol_r)) { *c = **(CONTEXT **)c->Sp; return 1; } if (c->Pc == P(osu_exc_r)) { *c = ((Saved *)c->Sp)->c; return 1; }
     u64 base, est, pc = c->Pc; if (!pc || !inst(c->Sp)) return 0; int un = !!(c->ContextFlags & UNW); PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(pc - (un ? 4 : 0), &base, 0); void *data = 0; nonvol(c, nv);
     if (pc == P(osu_blocco_r)) { u64 s = c->Sp; for (int i = 0; i < 10; i++) regx(c, 19 + i, s + 16 + 8 * i); for (int i = 0; i < 8; i++) regd(c, 8 + i, s + 96 + 8 * i); regx(c, 29, s); regx(c, 30, s + 8); c->Sp = s + 176; c->Pc = c->Lr; c->ContextFlags |= UNW; return 1; }
     if (!f) { if (un && c->Lr == pc) return 0; c->Pc = c->Lr; c->ContextFlags |= UNW; return 1; }

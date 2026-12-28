@@ -30,7 +30,7 @@ out/osu32.dll: $(O32)
 out/oa/dw.o: src/dw_vuoti.h
 out/oa/load.o: src/riserva.h
 out/oa/%.o: src/%.c src/osu.h src/gui.h src/arm_sys.h src/arm_seh.h src/arm_mat.h | out/oa
-	$(CCA) $(filter-out -mno-stack-arg-probe -Wno-%,$(CFLAGS)) -w -c $< -o $@
+	$(CCA) $(filter-out -mno-stack-arg-probe -Wno-%,$(CFLAGS)) -funwind-tables -w -c $< -o $@
 out/osuarm.dll: $(OA)
 	$(CCA) -fuse-ld=lld -nostdlib -shared -s -Wl,--export-all-symbols -Wl,--kill-at -Wl,--file-alignment=4096 -Wl,--section-alignment=4096 -Wl,--no-insert-timestamp -Wl,--disable-dynamicbase -Wl,--image-base=0x6fff00000000 -Wl,-e,osu_entry -Wl,-Map=out/osuarm.map -o $@ $^ 2>&1 | grep -v "/align specified" || true
 	test -s $@

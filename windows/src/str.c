@@ -2,13 +2,22 @@
 #include "osu.h"
 #pragma GCC optimize("no-tree-loop-distribute-patterns")
 #if ARM
-void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; for (; n >= 16; n -= 16, a += 16, b += 16) { u64 x = *(const u64 *)b, y = *(const u64 *)(b + 8); *(volatile u64 *)a = x; *(volatile u64 *)(a + 8) = y; } while (n--) *(volatile u8 *)a++ = *b++; return d; }
-void *memset(void *d, int c, size_t n) { u8 *a = d; u64 v = (u8)c * 0x0101010101010101ull; for (; n >= 8; n -= 8, a += 8) *(volatile u64 *)a = v; while (n--) *(volatile u8 *)a++ = (u8)c; return d; }
+// Copie a blocchi con i registri da 16 byte: nel traduttore ogni istruzione costa, quindi se ne eseguono poche.
+void *memcpy(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s;
+    if (n >= 64) { size_t k = n >> 6; n &= 63; asm volatile("1: ldp q0,q1,[%1],#64\n ldp q2,q3,[%1,#-32]\n subs %2,%2,#1\n stp q0,q1,[%0],#64\n stp q2,q3,[%0,#-32]\n b.ne 1b" : "+r"(a), "+r"(b), "+r"(k) : : "v0", "v1", "v2", "v3", "cc", "memory"); }
+    for (; n >= 8; n -= 8, a += 8, b += 8) *(volatile u64 *)a = *(const u64 *)b; while (n--) *(volatile u8 *)a++ = *b++; return d; }
+void *memset(void *d, int c, size_t n) { u8 *a = d; u64 v = (u8)c * 0x0101010101010101ull;
+    if (n >= 64) { size_t k = n >> 6; n &= 63; asm volatile("dup v0.2d,%2\n1: stp q0,q0,[%0],#64\n subs %1,%1,#1\n stp q0,q0,[%0,#-32]\n b.ne 1b" : "+r"(a), "+r"(k) : "r"(v) : "v0", "cc", "memory"); }
+    for (; n >= 8; n -= 8, a += 8) *(volatile u64 *)a = v; while (n--) *(volatile u8 *)a++ = (u8)c; return d; }
 #else
 void *memcpy(void *d, const void *s, size_t n) { void *r = d; asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory"); return r; }
 void *memset(void *d, int c, size_t n) { void *r = d; asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory"); return r; }
 #endif
-void *memmove(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (a <= b || a >= b + n) return memcpy(d, s, n); while (n && ((uintptr_t)n & 7)) { n--; a[n] = b[n]; } while (n) { n -= 8; u64 t = *(u64 *)(b + n); *(u64 *)(a + n) = t; } return d; }
+void *memmove(void *d, const void *s, size_t n) { u8 *a = d; const u8 *b = s; if (a <= b || a >= b + n) return memcpy(d, s, n);
+#if ARM
+    if (n >= 64) { u8 *p = a + n; const u8 *q = b + n; size_t k = n >> 6; n &= 63; asm volatile("1: ldp q0,q1,[%1,#-32]\n ldp q2,q3,[%1,#-64]!\n subs %2,%2,#1\n stp q0,q1,[%0,#-32]\n stp q2,q3,[%0,#-64]!\n b.ne 1b" : "+r"(p), "+r"(q), "+r"(k) : : "v0", "v1", "v2", "v3", "cc", "memory"); }
+#endif
+    while (n && ((uintptr_t)n & 7)) { n--; a[n] = b[n]; } while (n) { n -= 8; u64 t = *(u64 *)(b + n); *(u64 *)(a + n) = t; } return d; }
 int memcmp(const void *a, const void *b, size_t n) { const u8 *x = a, *y = b; for (; n--; x++, y++) if (*x != *y) return *x < *y ? -1 : 1; return 0; }
 void *memchr(const void *a, int c, size_t n) { const u8 *x = a; for (; n--; x++) if (*x == (u8)c) return (void *)x; return 0; }
 size_t strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
