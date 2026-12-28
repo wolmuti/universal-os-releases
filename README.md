@@ -2,9 +2,15 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.2.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.2.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.2
+## Cosa c'è di nuovo nella 1.2.1
+
+- **LibreOffice per Windows a 64 bit** si installa dal suo file .msi e si apre senza Wine.
+- I **file .msi** si installano con l'avanzamento e mettono in Orbita tutti i loro programmi.
+- Le domande del sistema non restano più nascoste dietro le schermate iniziali dei programmi.
+
+## Cosa c'era nella 1.2
 
 - **Wolmuti IA**: scrivi una richiesta o un problema con parole tue. Propone un comando o un rimedio e lo esegue solo se premi il pulsante. Gira tutta sul computer.
 - **Desktop**: tasto destro, Copia, Taglia e Incolla, avanzamento di ogni installazione, carattere più fine.
@@ -51,8 +57,8 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 3 --sistema 1.2.0 kernel --app 1.2.0 applicazioni.img` prepara i file.
-2. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel`, `applicazioni.img`, `modello.gguf` e `modello.stato` (gli ultimi due sono di Wolmuti IA).
+1. `python3 tools/mkaggiornamento.py uscita 4 --sistema 1.2.1 kernel --app 1.2.1 applicazioni.img` prepara i file.
+2. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti IA resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.
 

@@ -2,9 +2,15 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.2.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.2.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.2
+## What is new in 1.2.1
+
+- **64-bit LibreOffice for Windows** installs from its .msi file and opens without Wine.
+- **.msi files** install with step-by-step progress and add all their programs to Orbit.
+- System questions no longer stay hidden behind a program's splash screen.
+
+## What was in 1.2
 
 - **Wolmuti IA**: describe a request or a problem in your own words. It suggests a command or a fix and runs it only when you press the button. It runs entirely on your computer.
 - **Desktop**: right click, Copy, Cut and Paste, progress for every installation, a thinner typeface.
