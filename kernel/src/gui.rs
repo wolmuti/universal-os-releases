@@ -3637,14 +3637,14 @@ pub fn session_closed() {
     });
 }
 
-/// Lo stato di "Aggiorna ora" e' cambiato.
+/// Lo stato di "Aggiorna ora" puo' essere cambiato: arriva a ogni giro, quindi si ridisegna solo quella finestra, se si vede.
 pub fn update_changed() {
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
             g.stale(Kind::Update);
+            g.damage_window(Kind::Update);
         }
     });
-    DIRTY.store(true, Ordering::Release);
 }
 
 /// La ricerca dei computer in rete ha qualcosa di nuovo da mostrare in Esplora.
