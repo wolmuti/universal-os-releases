@@ -317,6 +317,7 @@ static void leave(Queue *q, HWND nw) { if (q->tmh && q->tmh != nw) { HWND h = q-
 int next_ev(Queue *q, Ge *e) { lock(&q->l); int r = q->en; if (r) { *e = q->ev[0]; memmove(q->ev, q->ev + 1, --q->en * sizeof(Ge)); } unlock(&q->l); return r; }
 static void do_ev(Queue *q, Ge *e) { // trasforma un evento del desktop in messaggi della coda
     Wnd *t = by_gid(e->id); if (!t || t->q != q) return; HWND th = t->h; int L, T, R, B; outer(t, &L, &T, &R, &B); int sx = t->r.left + L + e->x, sy = t->r.top + T + e->y; q->time = e->time;
+    if (e->t == E_BUTTON && traccia()) LOG("bottone %d %d arrivato %u letto %u", e->a, e->b, (u32)e->time, (u32)GetTickCount());
     switch (e->t) {
     case E_FOCUS: if (e->a) { if (t->st & WS_DISABLED) { Wnd *p = wget(t->lastact); if (p && p != t && p->st & WS_VISIBLE && !(p->st & WS_DISABLED)) t = p; } HWND f = q->moveh; q->moveh = 0; if (q->active == t->h && g_active != t->h) { q->active = 0; } activate(t, 0); Wnd *w = wget(f); if (w && (t = wget(th)) && child_of(w, t) && q->active == th) SetFocus(f); } else if (q->active == t->h && g_active == t->h) deact(q); break;
     case E_CLOSE: if (t->st & WS_DISABLED) { MessageBeep(0); break; } post(q, th, WM_SYSCOMMAND, SC_CLOSE, 0, 0); break;
