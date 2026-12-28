@@ -71,6 +71,7 @@ pub static CATALOG: &[Item] = &[
     item("mc", 4, "Midnight Commander", ("Gestore di file a due colonne, nel terminale.", "Two-pane file manager, in the terminal."), "MC Team", "GPL 3", How::Apt(&["mc"])),
     item("filezilla", 4, "FileZilla", ("Trasferisce file con FTP e SFTP.", "Transfers files with FTP and SFTP."), "Tim Kosse", "GPL 2", How::Apt(&["filezilla"])),
     item("galculator", 4, "Galculator", ("Calcolatrice scientifica.", "Scientific calculator."), "Simon Flöry", "GPL 2", How::Apt(&["galculator"])),
+    item("arm64", 4, "Programmi ARM64", ("Librerie per aprire i programmi Linux fatti per processori ARM a 64 bit (.deb e .AppImage arm64). Più lenti: vengono tradotti mentre girano.", "Libraries to open Linux programs made for 64-bit ARM processors (arm64 .deb and .AppImage). Slower: they are translated as they run."), "Ubuntu, QEMU", "GPL 2, LGPL 2.1", How::Own),
     item("geany", 5, "Geany", ("Editor di testo per programmare.", "Text editor for programming."), "Geany contributors", "GPL 2", How::Apt(&["geany"])),
     item("git", 5, "Git", ("Tiene la storia dei progetti (comando `git`).", "Keeps the history of projects (`git` command)."), "Git project", "GPL 2", How::Apt(&["git"])),
     item("gcc", 5, "GCC e make", ("Compilatore C e C++ (comandi `gcc`, `g++`, `make`).", "C and C++ compiler (`gcc`, `g++`, `make` commands)."), "GNU", "GPL 3", How::Apt(&["gcc", "g++", "make"])),
@@ -288,6 +289,9 @@ fn run(op: &Op) -> Result<String, String> {
             }
             if id == "mac" {
                 return Ok(t("I componenti Mac sono pronti: ora puoi aprire i file .dmg, .pkg e .app da Esplora.", "The Mac components are ready: you can now open .dmg, .pkg and .app files from Files.").into());
+            }
+            if id == "arm64" {
+                return Ok(t("I programmi ARM64 si possono aprire: usa i file .deb e .AppImage per arm64 da Esplora.", "ARM64 programs can be opened: use arm64 .deb and .AppImage files from Files.").into());
             }
             if id == "wine" {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());

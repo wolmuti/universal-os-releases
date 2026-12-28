@@ -22,6 +22,7 @@ if [ -n "$ANDROID" ]; then
   install -m755 $ANDROID/{audio64,appunti64,libnetd_updatable.so,gralloc.osu.so,gralloc.osu32.so,libasound.so,lmkd,osu-registro} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
   install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
 fi
+mkdir -p $R/usr/lib/osu-arm; install -m755 /usr/bin/qemu-aarch64-static $R/usr/lib/osu-arm/qemu-aarch64   # programmi ARM64 (pacchetto qemu-user-static, GPL 2)
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
 # Le famiglie che i programmi Windows si aspettano (Arial, Times New Roman, Courier New e i simboli)

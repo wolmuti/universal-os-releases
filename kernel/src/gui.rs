@@ -3888,7 +3888,7 @@ fn draw_browser(c: &mut Canvas, hits: &mut Vec<Hit>, st: &BrowserState) {
                         c.mono(sx, y, &sp.text, C_PRE());
                     }
                     html::Style::Bold => {
-                        c.write(Font::Bold, sx, y, &sp.text, rgb(0xFF, 0xFF, 0xFF));
+                        c.write(Font::Bold, sx, y, &sp.text, C_TEXT());
                     }
                     html::Style::Heading(_) => {
                         c.write(Font::Bold, sx, y, &sp.text, acc);

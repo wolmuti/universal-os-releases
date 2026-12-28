@@ -180,6 +180,10 @@ fn map_windows(m: &mut Mm, exe: &Arc<Node>) -> Result<(u64, u64, u64, bool), i32
     Ok((base, base + u32_at(&h, 24 + 16) as u64, end, bits32))
 }
 
+/// Il traduttore per i programmi ARM a 64 bit (qemu, collegato da solo).
+const ARM: &str = "/usr/lib/osu-arm/qemu-aarch64";
+const EM_AARCH64: u16 = 0xB7;
+
 pub struct Loaded {
     /// Il file aperto: per gli script lo script stesso, non l'interprete.
     pub program: Arc<Node>,
@@ -228,6 +232,19 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         let mut l = load(cwd, &interp, None, v, envp, uid, depth + 1)?;
         l.name = path.rsplit('/').next().unwrap_or(path).to_string();
         l.program = n;
+        return Ok(l);
+    }
+    if k > 64 && &first[..5] == b"\x7fELF\x02" && u16_at(&first, 18) == EM_AARCH64 {
+        // Programma per processori ARM: lo esegue il traduttore, che riceve lo stesso percorso e gli stessi argomenti.
+        if depth > 4 {
+            return Err(ELOOP);
+        }
+        let zero = if argv.is_empty() { path.as_bytes().to_vec() } else { argv.remove(0) };
+        let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd.path().trim_end_matches('/'), path) };
+        let mut v = alloc::vec![ARM.as_bytes().to_vec(), b"-0".to_vec(), zero, full.into_bytes()];
+        v.append(&mut argv);
+        let mut l = load(cwd, ARM, None, v, envp, uid, depth + 1)?;
+        l.name = path.rsplit('/').next().unwrap_or(path).to_string();
         return Ok(l);
     }
     let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, i386: false, ph: Vec::new() } } else { header(&n)? };

@@ -105,13 +105,22 @@ case ${f,,} in
     # Un collegamento assoluto porta fuori dalla cartella: lo si segue qui dentro.
     [ -L "$p" ] && l=$(readlink "$p") && case $l in /*) rel=${l#/} ;; esac
     [ -e "$T/r/$rel" ] || errore "$rotto"
-    manca=$(LD_LIBRARY_PATH=$T/r/usr/lib/x86_64-linux-gnu:$T/r/usr/lib:$(dirname "$T/r/$rel") ldd "$T/r/$rel" 2>/dev/null | sed -n 's/^\s*\(\S*\) => not found.*/\1/p' | head -3 | paste -sd' ')
+    # I pacchetti per processori ARM hanno le loro librerie e il loro collegatore.
+    ldd=ldd; L=x86_64-linux-gnu
+    if [ "$(dpkg-deb -f "$f" Architecture)" = arm64 ]; then
+      L=aarch64-linux-gnu; ldd="/lib/ld-linux-aarch64.so.1 --list"
+      [ -e /lib/ld-linux-aarch64.so.1 ] || errore "$(t "$nome è per processori ARM: installa prima \"Programmi ARM64\" dallo Store." "$nome is for ARM processors: first install \"ARM64 programs\" from the Store.")"
+    fi
+    manca=$(LD_LIBRARY_PATH=$T/r/usr/lib/$L:$T/r/usr/lib:$(dirname "$T/r/$rel") $ldd "$T/r/$rel" 2>/dev/null | sed -n 's/^\s*\(\S*\) => not found.*/\1/p' | head -3 | paste -sd' ')
     [ -n "$d" ] && pro nome $K "$titolo"
     metti "$T/r" "$nome"
     R=$A/$nome
+    # Il traduttore ARM cerca prima qui i percorsi assoluti che il programma si aspetta (/usr/share/...).
+    pre=; [ $L = aarch64-linux-gnu ] && pre="export QEMU_LD_PREFIX=\"$R\""
     cat > "$R/avvia" <<S
 #!/bin/bash
-export LD_LIBRARY_PATH="$R/usr/lib/x86_64-linux-gnu:$R/usr/lib" XDG_DATA_DIRS="$R/usr/share:/usr/local/share:/usr/share"
+$pre
+export LD_LIBRARY_PATH="$R/usr/lib/$L:$R/usr/lib" XDG_DATA_DIRS="$R/usr/share:/usr/local/share:/usr/share"
 export PATH="$R/usr/bin:$R/usr/games:\$PATH"
 exec "$R/$rel" "\$@"
 S
@@ -166,7 +175,7 @@ S
     done
     pro fase $K 3; fine "$(t "$nome è installato." "$nome is installed.")" ;;
   *.appimage)
-    nome=$(basename "$f" | sed 's/\.[Aa]pp[Ii]mage$//; s/[-_](x86_64|amd64)$//')
+    nome=$(basename "$f" | sed -E 's/\.[Aa]pp[Ii]mage$//; s/[-_](x86_64|amd64|aarch64|arm64)$//')
     apri "$nome" linux "$tre"
     passa "$f" > "$T/a"; chmod 755 "$T/a"
     # Quanti file ci sono lo dice l'intestazione dell'archivio che ha dentro.
@@ -180,7 +189,8 @@ S
     d=$(ls "$T"/squashfs-root/*.desktop 2>/dev/null | head -1); titolo=$(sed -n 's/^Name=//p' "$d" 2>/dev/null | head -1); titolo=${titolo:-$nome}
     pro nome $K "$titolo"
     metti "$T/squashfs-root" "$nome"; pro fase $K 3
-    scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "$A/$nome/AppRun"; fine ;;
+    x=(); grep -q '^Terminal=true' "$A/$nome"/*.desktop 2>/dev/null && x=(xterm -hold -e)
+    scheda "linux-$nome" "$titolo" linux "$A/$nome" osu-avvia "${x[@]}" "$A/$nome/AppRun"; fine ;;
   *.apk)
     nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
     K=$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)
