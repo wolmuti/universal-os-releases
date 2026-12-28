@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=2
-data=2026-12-26
-tag=v1.1.0
+numero=3
+data=2026-12-27
+tag=v1.2.0
 critico=0
-sistema=1.1.0
+sistema=1.2.0
 sistema.file=kernel
-sistema.byte=8181952
-sistema.sha256=19fad9d997c0ef85d02103132f67f4bd66becbfb2e97c08c5c3bedc72e053355
-app=1.1.0
+sistema.byte=7826984
+sistema.sha256=e9c1ac0041d2150b73eaf1a58ae3c7da3ce3a8247a2a20d1dd1da6c79fafae63
+app=1.2.0
 app.file=applicazioni.img
-app.byte=71057408
-app.sha256=bd2ced5ee353adbac4e24f7636679263f06bc148aac2185d47268d08a9993f87
-note.it=Copia dell'intero computer, LibreOffice per Windows e Skim per Mac, filmati e cartella in comune per Android. Le app Android non leggono più le cartelle personali.
-note.en=Backup of the whole computer, LibreOffice for Windows and Skim for Mac, video and a shared folder for Android. Android apps can no longer read your personal folders.
+app.byte=86798336
+app.sha256=338c26e8b3cec7370fcf7937bad34af0439867a46fe8651ca7287028e604606d
+note.it=Wolmuti IA, tasto destro e copia e incolla, Bluetooth, stampanti, scanner e webcam USB, portatili, cartella cifrata, WPA3. Wolmuti IA si scarica dalla sua finestra (circa 860 MB).
+note.en=Wolmuti IA, right click with copy and paste, Bluetooth, USB printers, scanners and webcams, laptops, encrypted folder, WPA3. Wolmuti IA is downloaded from its own window (about 860 MB).
