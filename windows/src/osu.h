@@ -127,6 +127,7 @@ u64 now_ns(void); u64 real_100ns(void);
 char *upath(const WCHAR *w);          // percorso Windows -> Unix (UTF-8), da liberare
 WCHAR *wpath(const char *u);          // percorso Unix -> Windows, da liberare
 WCHAR *fullpath(const WCHAR *w);      // assoluto e pulito
+WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c); // tre pezzi in un testo nuovo, da liberare
 DWORD kerr(i64 r);                    // errore del kernel -> codice Windows
 #define FAIL(e, r) do { SetLastError(e); return r; } while (0)
 char *uenv(const char *n);

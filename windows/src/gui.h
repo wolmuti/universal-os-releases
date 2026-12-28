@@ -34,6 +34,7 @@ typedef struct DC_ {
     COLORREF tc, bk, dcb, dcp; int bkm, rop, align, mm, smode, fill, gm; POINT wo, vo, pos, bo; SIZE we, ve; int extra, arc; int layout;
     struct DC_ *save; int nsave; int type; RECT dirty; int cls, mem;
     int inpath; POINT *pp; int *pn; int npp, npn, cpp, cpn; float mt;
+    XFORM xf; int mondo; // trasformazione del mondo: 0 nessuna, 1 scala e spostamento, 2 anche rotazione
 } DC_;
 enum { D_WIN = 0, D_MEM = 1, D_INFO = 2 };
 HGDIOBJ gnew(void *o, int type); void *gget(HGDIOBJ h, int type); void *gtake(HGDIOBJ h, int type); void gdrop(void *o);
@@ -45,7 +46,9 @@ int sysmet(int i);
 Real *font_real(Font *f); Glyph *glyph(Real *r, u32 c); int text_w(Real *r, const WCHAR *s, int n);
 // Caratteri per DirectWrite: misure nelle unita' del disegno, tabelle, segni ruotati.
 typedef struct { int upm, asc, desc, gap, cap, xh, upos, uspess, spos, sspess, ng, bold, ital, mono; } Misure;
-Face *font_face(Real *r); Real *face_real(Face *f, float em, int bold, int ital); void face_misure(Face *f, Misure *m); void face_segno(Face *f, u32 g, int *av, int bb[4]); int face_indice(Face *f, u32 c); u8 *face_tabella(Face *f, u32 tag, u32 *n); Glyph *segno_mat(Face *f, u32 g, const float m[6], int grosso); int text_wm(Real *r, const WCHAR *s, int n, u32 m);
+Face *font_face(Real *r); int font_aggiungi(u8 *d, u32 n, void **prima); int font_file(const WCHAR *p); void font_togli(void *f); const WCHAR *font_altra(int i); int font_stile(const WCHAR *n, int bold, int it); const WCHAR *face_nome(Face *f); Face *face_da(void *primo, u32 i); // caratteri dei programmi
+const WCHAR *osu_famiglia(int i); int osu_nfam(void);
+ Real *face_real(Face *f, float em, int bold, int ital); void face_misure(Face *f, Misure *m); void face_segno(Face *f, u32 g, int *av, int bb[4]); int face_indice(Face *f, u32 c); u8 *face_tabella(Face *f, u32 tag, u32 *n); Glyph *segno_mat(Face *f, u32 g, const float m[6], int grosso); int text_wm(Real *r, const WCHAR *s, int n, u32 m);
 void dc_segni(HDC h, const RECT *lim, int ox, int oy, Glyph **g, const int *xy, int n, u32 col, int alfa); void face_contorno(Face *f, u32 g, const float m[6], void (*fn)(void *, const float *, int), void *x);
 void font_drawm(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip, u32 m);
 void font_draw(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip);

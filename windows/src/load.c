@@ -40,6 +40,7 @@ static const char *ordname(const char *dll, int ord) {
     return 0;
 }
 static Mod *load(const WCHAR *n, const WCHAR *dir, int must); static int in_ritardo(const char *dll, const char *fun);
+static void *resolve(Mod *m, const char *dll, const char *name, int ord); static void *di_riserva(const char *n);
 static void *exp_find(Mod *m, const char *name, int ord, int depth) {
     if (depth > 8) return 0;
     u8 *b = m->base; IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[0];
@@ -55,8 +56,8 @@ static void *exp_find(Mod *m, const char *name, int ord, int depth) {
     if (fn[i] >= d.VirtualAddress && fn[i] < d.VirtualAddress + d.Size) { // rimando a un'altra libreria
         char t[256]; char *f = (char *)b + fn[i]; int k = 0; while (f[k] && k < 250) { t[k] = f[k]; k++; } t[k] = 0;
         char *dot = strrchr(t, '.'); if (!dot) return 0; *dot = 0;
-        WCHAR *w = A2W(t); Mod *o = load(w, 0, 0); xfree(w); if (!o) return 0;
-        return dot[1] == '#' ? exp_find(o, 0, atoi(dot + 2), depth + 1) : exp_find(o, dot + 1, 0, depth + 1);
+        WCHAR *w = A2W(t); Mod *o = load(w, 0, 1); xfree(w); if (!o) return 0;
+        if (o->builtin && dot[1] != '#') { void *p = resolve(o, t, dot + 1, 0); return p ? p : di_riserva(dot + 1); } return dot[1] == '#' ? exp_find(o, 0, atoi(dot + 2), depth + 1) : exp_find(o, dot + 1, 0, depth + 1);
     }
     return b + fn[i];
 }
@@ -234,9 +235,13 @@ void tls_thread(int reason) {
     for (;;) { Mod *u = 0; for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1 && (!u || m->ordine > u->ordine)) u = m; if (!u) return; u->inited = 5; call_main(u, reason); } // chi e' partito per ultimo si ferma per primo
 }
 static int exists(const char *u) { KStat s; return sys2(S_STAT, P(u), P(&s)) >= 0 && (s.mode & 0xF000) == 0x8000; }
-static WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
+WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
 WCHAR *exe_dir(void) { WCHAR *d = wdup(g_mods->path); WCHAR *s = wcsrchr(d, '\\'); if (s) *s = 0; return d; }
 
+typedef struct Cart { WCHAR *d; struct Cart *dopo; } Cart; static Cart *dll_altre; // cartelle di AddDllDirectory
+static void prova(const WCHAR *dir, const WCHAR *leaf, WCHAR **found, char **u) { WCHAR *f = cat3(dir, L"\\", leaf); char *q = upath(f); if (q && exists(q)) { *found = fullpath(f); *u = q; } else xfree(q); xfree(f); }
+void *WINAPI AddDllDirectory(PCWSTR d) { if (!d) { SetLastError(ERROR_INVALID_PARAMETER); return 0; } Cart *c = xalloc(sizeof *c); c->d = wdup(d); c->dopo = dll_altre; return dll_altre = c; }
+BOOL WINAPI RemoveDllDirectory(void *v) { Cart *c = v; if (!c) return FALSE; c->d = 0; return TRUE; }
 static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
     const WCHAR *base = nm; for (const WCHAR *p = nm; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
     WCHAR leaf[260]; int n = 0; while (base[n] && n < 250) { leaf[n] = base[n]; n++; } leaf[n] = 0;
@@ -249,6 +254,8 @@ static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
     if (!found && !bi) {
         WCHAR *ed = exe_dir(); const WCHAR *ds[6] = { dir, ed, dll_dir, RVA64 ? L"C:\\Windows\\System32" : L"C:\\Windows\\SysWOW64", L"C:\\Windows\\System32", L"." };
         for (int i = 0; i < 6 && !found; i++) { if (!ds[i]) continue; WCHAR *f = cat3(ds[i], L"\\", leaf); u = upath(f); if (u && exists(u)) found = fullpath(f); else { xfree(u); u = 0; } xfree(f); }
+        for (Cart *c = dll_altre; c && !found; c = c->dopo) if (c->d) prova(c->d, leaf, &found, &u);
+        WCHAR *pt = xmalloc(65536); DWORD l = GetEnvironmentVariableW(L"PATH", pt, 32767); if (l && l < 32767) for (WCHAR *a = pt; a && !found;) { WCHAR *z = wcschr(a, ';'); if (z) *z++ = 0; if (*a) prova(a, leaf, &found, &u); a = z; } xfree(pt);
         xfree(ed);
     }
     if (!found && !bi && in_elenco(leaf, riserva_dll)) { char *a = W2A(leaf); bi = must || in_ritardo(a, 0); xfree(a); }

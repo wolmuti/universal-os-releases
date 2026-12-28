@@ -24,7 +24,7 @@ DWORD WINAPI GetFinalPathNameByHandleA(HANDLE h, LPSTR o, DWORD c, DWORD f) { WC
 HRESULT WINAPI CopyFile2(PCWSTR a, PCWSTR b, COPYFILE2_EXTENDED_PARAMETERS *p) { DWORD f = p ? p->dwCopyFlags : 0; return CopyFileW(a, b, f & 1) ? S_OK : HRESULT_FROM_WIN32(GetLastError()); }
 BOOL WINAPI NeedCurrentDirectoryForExePathW(LPCWSTR n) { return TRUE; } BOOL WINAPI NeedCurrentDirectoryForExePathA(LPCSTR n) { return TRUE; }
 // Le librerie si cercano comunque accanto al programma: la cartella in piu' si aggiunge al percorso dei programmi.
-void *WINAPI AddDllDirectory(PCWSTR d) { if (!d) { SetLastError(ERROR_INVALID_PARAMETER); return 0; } SetDllDirectoryW(d); return (void *)1; } BOOL WINAPI RemoveDllDirectory(void *c) { return TRUE; }
+
 DWORD WINAPI QueryDosDeviceA(LPCSTR n, LPSTR o, DWORD c) { SetLastError(ERROR_FILE_NOT_FOUND); return 0; }
 DWORD WINAPI K32GetMappedFileNameA(HANDLE p, LPVOID a, LPSTR o, DWORD n) { SetLastError(ERROR_NOT_SUPPORTED); return 0; }
 HFILE WINAPI OpenFile(LPCSTR n, LPOFSTRUCT o, UINT f) {

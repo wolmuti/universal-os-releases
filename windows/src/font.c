@@ -1,20 +1,27 @@
 // Caratteri TrueType: lettura dei file, disegno con sfumature dei bordi, scelta della famiglia.
 #include "gui.h"
 #pragma GCC optimize("O3")
-struct Face { const char *file; u8 *d; u32 n; u8 *glyf, *loca, *hmtx, *cmap; int upm, asc, desc, gap, nh, ng, lf, cfmt; int serif, mono, bold, ital, bad; u16 avg; u8 pan[10]; int wasc, wdesc; };
+struct Face { const char *file; u8 *d; u32 n, dir; u8 *cff; u32 cs, gs, fda, fds, priv, npriv; WCHAR nome[33]; int via; struct Face *next; u8 *glyf, *loca, *hmtx, *cmap; int upm, asc, desc, gap, nh, ng, lf, cfmt; int serif, mono, bold, ital, bad; u16 avg; u8 pan[10]; int wasc, wdesc; };
 static u32 b16(const u8 *p) { return p[0] << 8 | p[1]; } static int s16(const u8 *p) { return (short)b16(p); } static u32 b32(const u8 *p) { return (u32)b16(p) << 16 | b16(p + 2); }
 static Face faces[] = {
 #define F4(n, s, m) { n "-Regular.ttf", .serif = s, .mono = m }, { n "-Bold.ttf", .serif = s, .mono = m, .bold = 1 }, { n "-Italic.ttf", .serif = s, .mono = m, .ital = 1 }, { n "-BoldItalic.ttf", .serif = s, .mono = m, .bold = 1, .ital = 1 }
     F4("liberation/LiberationSans", 0, 0), F4("liberation/LiberationSerif", 1, 0), F4("liberation/LiberationMono", 0, 1), F4("inter/Inter", 0, 0), { "dejavu/DejaVuSans.ttf" } };
 static u8 *slurpu(const char *p, u32 *n) { int f = sys3(S_OPEN, P(p), 0, 0); if (f < 0) return 0; KStat st; if (sys2(S_FSTAT, f, P(&st)) < 0) { sys1(S_CLOSE, f); return 0; } i64 a = sc(S_MMAP, 0, st.size, 1, 2 | (RVA64 ? 0 : 0x40), f, 0); if (a < 0 && a > -4096) { u8 *b = xmalloc(st.size); i64 k = sys3(S_READ, f, P(b), st.size); sys1(S_CLOSE, f); *n = k; return k > 0 ? b : 0; } sys1(S_CLOSE, f); *n = st.size; return (u8 *)(uintptr_t)a; }
+static int cff_apri(Face *f, u32 n);
+static int face_leggi(Face *f) { // le tabelle del file, gia' in memoria
+    u8 *d = f->d, *t0 = d + f->dir; if (f->n < f->dir + 12) return 0; int nt = b16(t0 + 4); u8 *hd = 0, *hh = 0, *os = 0, *mx = 0, *cm = 0, *cf = 0; u32 nc = 0; if (f->n < f->dir + 12 + nt * 16) return 0;
+    for (int i = 0; i < nt; i++) { u8 *t = t0 + 12 + i * 16; u32 o = b32(t + 8), l = b32(t + 12); if (o > f->n || l > f->n - o) continue; u8 *q = d + o; switch (b32(t)) { case 0x68656164: hd = q; break; case 0x68686561: hh = q; break; case 0x4F532F32: os = q; break; case 0x6D617870: mx = q; break; case 0x636D6170: cm = q; break; case 0x676C7966: f->glyf = q; break; case 0x6C6F6361: f->loca = q; break; case 0x686D7478: f->hmtx = q; break; case 0x43464620: cf = q; nc = l; break; } }
+    if (!hd || !hh || !mx || !f->hmtx || (!cf && (!f->glyf || !f->loca))) return 0; f->upm = b16(hd + 18); if (!f->upm) return 0; f->lf = b16(hd + 50); f->asc = s16(hh + 4); f->desc = -s16(hh + 6); f->gap = s16(hh + 8); f->nh = b16(hh + 34); f->ng = b16(mx + 4); if (!f->nh) return 0;
+    if (os) { f->avg = b16(os + 2); memcpy(f->pan, os + 32, 10); f->wasc = b16(os + 74); f->wdesc = b16(os + 76); } if (!os || f->wasc + f->wdesc <= 0) { f->wasc = f->asc; f->wdesc = f->desc; } if (f->wasc + f->wdesc <= 0) f->wasc = f->upm;
+    if (cm) { int n = b16(cm + 2); u8 *best = 0; for (int i = 0; i < n; i++) { u8 *q = cm + b32(cm + 8 + i * 8); int fm = b16(q), pl = b16(cm + 4 + i * 8); if (fm == 12) { best = q; f->cfmt = 12; break; } if (fm == 4 && (pl == 3 || !best)) { best = q; f->cfmt = 4; } } f->cmap = best; }
+    if (cf) { f->cff = cf; if (!cff_apri(f, nc)) return 0; } return 1;
+}
 static int face_load(Face *f) {
     if (f->d) return 1; if (f->bad) return 0; char p[300]; char *b = uenv("OSU_FONT"); sfA(p, 300, "%s/%s", b ? b : "/usr/share/fonts/truetype", f->file); u8 *d = slurpu(p, &f->n); if (!d) { f->bad = 1; return 0; }
-    int nt = b16(d + 4); u8 *hd = 0, *hh = 0, *os = 0, *mx = 0, *cm = 0; for (int i = 0; i < nt; i++) { u8 *t = d + 12 + i * 16, *q = d + b32(t + 8); switch (b32(t)) { case 0x68656164: hd = q; break; case 0x68686561: hh = q; break; case 0x4F532F32: os = q; break; case 0x6D617870: mx = q; break; case 0x636D6170: cm = q; break; case 0x676C7966: f->glyf = q; break; case 0x6C6F6361: f->loca = q; break; case 0x686D7478: f->hmtx = q; break; } }
-    if (!hd || !hh || !cm || !f->glyf || !f->loca) { f->bad = 1; return 0; } f->upm = b16(hd + 18); f->lf = b16(hd + 50); f->asc = s16(hh + 4); f->desc = -s16(hh + 6); f->gap = s16(hh + 8); f->nh = b16(hh + 34); f->ng = b16(mx + 4); if (os) { f->avg = b16(os + 2); memcpy(f->pan, os + 32, 10); f->wasc = b16(os + 74); f->wdesc = b16(os + 76); } else { f->wasc = f->asc; f->wdesc = f->desc; }
-    int n = b16(cm + 2); u8 *best = 0; for (int i = 0; i < n; i++) { u8 *q = cm + b32(cm + 8 + i * 8); int fm = b16(q), pl = b16(cm + 4 + i * 8); if (fm == 12) { best = q; f->cfmt = 12; break; } if (fm == 4 && (pl == 3 || !best)) { best = q; f->cfmt = 4; } } f->cmap = best; f->d = d; return best != 0;
+    f->d = d; if (face_leggi(f) && f->cmap) return 1; f->d = 0; f->bad = 1; return 0;
 }
 static int gidx(Face *f, u32 c) {
-    u8 *m = f->cmap; if (f->cfmt == 12) { u32 n = b32(m + 12); for (u32 lo = 0, hi = n; lo < hi;) { u32 k = (lo + hi) / 2; u8 *g = m + 16 + k * 12; if (c < b32(g)) hi = k; else if (c > b32(g + 4)) lo = k + 1; else return b32(g + 8) + c - b32(g); } return 0; }
+    u8 *m = f->cmap; if (!m) return 0; if (f->cfmt == 12) { u32 n = b32(m + 12); for (u32 lo = 0, hi = n; lo < hi;) { u32 k = (lo + hi) / 2; u8 *g = m + 16 + k * 12; if (c < b32(g)) hi = k; else if (c > b32(g + 4)) lo = k + 1; else return b32(g + 8) + c - b32(g); } return 0; }
     if (c > 0xFFFF) return 0; int n = b16(m + 6) / 2; u8 *e = m + 14, *s = e + n * 2 + 2, *d = s + n * 2, *r = d + n * 2; for (int i = 0; i < n; i++) if (c <= b16(e + i * 2)) { u32 st = b16(s + i * 2); if (c < st) return 0; u32 ro = b16(r + i * 2); if (!ro) return (c + b16(d + i * 2)) & 0xFFFF; int g = b16(r + i * 2 + ro + (c - st) * 2); return g ? (g + b16(d + i * 2)) & 0xFFFF : 0; } return 0;
 }
 // Copertura per area: ogni segmento aggiunge area e altezza alle celle che attraversa.
@@ -27,7 +34,60 @@ static void line(Ras *r, float x0, float y0, float x1, float y1) {
 static void quad(Ras *r, float x0, float y0, float x1, float y1, float x2, float y2) { if (r->fn) { float v[6] = { x0, y0, x1, y1, x2, y2 }; r->fn(r->x, v, 6); return; } float dx = x0 - 2 * x1 + x2, dy = y0 - 2 * y1 + y2, dd = dx * dx + dy * dy; int n = 1; while (n < 12 && dd > 0.15f * n * n * n * n) n++; float px = x0, py = y0; for (int i = 1; i <= n; i++) { float t = (float)i / n, u = 1 - t, x = u * u * x0 + 2 * u * t * x1 + t * t * x2, y = u * u * y0 + 2 * u * t * y1 + t * t * y2; line(r, px, py, x, y); px = x; py = y; } }
 static u8 *gdat(Face *f, int g, u32 *n) { if (g >= f->ng) { *n = 0; return 0; } u32 a = f->lf ? b32(f->loca + g * 4) : b16(f->loca + g * 2) * 2, b = f->lf ? b32(f->loca + g * 4 + 4) : b16(f->loca + g * 2 + 2) * 2; *n = b - a; return f->glyf + a; }
 typedef struct { float a, b, c, d, e, f; } M6;
+// ---- caratteri OpenType con contorni CFF (.otf): i segni sono piccoli programmi ----
+static u32 ix_n(Face *f, u32 o) { return o ? b16(f->cff + o) : 0; }
+static u32 ix_off(Face *f, u32 o, u32 i) { u8 *p = f->cff + o; int z = p[2]; u32 v = 0; p += 3 + i * z; while (z--) v = v << 8 | *p++; return v; }
+static u32 ix_base(Face *f, u32 o) { return o + 3 + (ix_n(f, o) + 1) * f->cff[o + 2] - 1; }
+static u32 ix_fine(Face *f, u32 o) { u32 n = ix_n(f, o); return n ? ix_base(f, o) + ix_off(f, o, n) : o + 2; }
+static u8 *ix_da(Face *f, u32 o, u32 i, u32 *n) { if (i >= ix_n(f, o)) { *n = 0; return 0; } u32 a = ix_off(f, o, i), b = ix_off(f, o, i + 1); *n = b - a; return f->cff + ix_base(f, o) + a; }
+static int diz(const u8 *p, u32 n, int op, i64 *v) { // valori interi di una voce del dizionario
+    const u8 *e = p + n; int k = 0; i64 t[48]; while (p < e) { int b = *p++; if (b <= 21) { if (b == 12 && p < e) b = 1200 + *p++; if (b == op) { for (int i = 0; i < k && i < 2; i++) v[i] = t[i]; return k; } k = 0; } else if (k >= 48) return 0; else if (b == 28) { t[k++] = s16(p); p += 2; } else if (b == 29) { t[k++] = (int)b32(p); p += 4; } else if (b == 30) { while (p < e && (*p & 15) != 15) p++; p++; t[k++] = 0; } else if (b <= 246) t[k++] = b - 139; else if (b <= 250) t[k++] = (b - 247) * 256 + *p++ + 108; else if (b <= 254) t[k++] = -(b - 251) * 256 - *p++ - 108; } return 0;
+}
+static int cff_apri(Face *f, u32 n) {
+    u32 o = f->cff[2]; o = ix_fine(f, o); u32 l; u8 *t = ix_da(f, o, 0, &l); if (!t) return 0; o = ix_fine(f, ix_fine(f, o)); f->gs = o; i64 v[2] = { 0, 0 }; if (!diz(t, l, 17, v) || v[0] <= 0 || v[0] >= n) return 0; f->cs = v[0];
+    if (diz(t, l, 18, v) == 2 && v[1] + v[0] <= n) { f->npriv = v[0]; f->priv = v[1]; } if (diz(t, l, 1236, v)) f->fda = v[0]; if (diz(t, l, 1237, v)) f->fds = v[0]; return 1;
+}
+static u32 cff_subr(Face *f, u32 g) { // le sottoparti che usa il segno g
+    u32 pr = f->priv, n = f->npriv; i64 v[2]; if (f->fda) { u8 *p = f->cff + f->fds; u32 k = 0; if (*p == 0) k = p[1 + g]; else if (*p == 3) { int r = b16(p + 1); for (int i = 0; i < r; i++) if (g >= b16(p + 3 + i * 3) && g < b16(p + 6 + i * 3)) { k = p[5 + i * 3]; break; } } u32 l; u8 *t = ix_da(f, f->fda, k, &l); if (!t || diz(t, l, 18, v) != 2) return 0; n = v[0]; pr = v[1]; }
+    return pr && diz(f->cff + pr, n, 19, v) ? pr + v[0] : 0;
+}
+typedef struct { Face *f; M6 m; Ras *r; float *bb; float x, y, X, Y, sx, sy, s[52]; int n, aperto, segni, largh, fine; u32 ls; float tr[32]; } T2;
+static void t2_pt(T2 *t, float x, float y, float *X, float *Y) { *X = t->m.a * x + t->m.c * y + t->m.e; *Y = t->m.b * x + t->m.d * y + t->m.f; if (*X < t->bb[0]) t->bb[0] = *X; if (*Y < t->bb[1]) t->bb[1] = *Y; if (*X > t->bb[2]) t->bb[2] = *X; if (*Y > t->bb[3]) t->bb[3] = *Y; if (t->r) { *X -= t->r->ox; *Y -= t->r->oy; } }
+static void t2_chiudi(T2 *t) { if (t->aperto && t->r) line(t->r, t->X, t->Y, t->sx, t->sy); t->aperto = 0; }
+static void t2_vai(T2 *t, float dx, float dy) { t2_chiudi(t); t->x += dx; t->y += dy; t2_pt(t, t->x, t->y, &t->X, &t->Y); t->sx = t->X; t->sy = t->Y; t->aperto = 1; }
+static void t2_retta(T2 *t, float dx, float dy) { float X, Y; t->x += dx; t->y += dy; t2_pt(t, t->x, t->y, &X, &Y); if (t->r) line(t->r, t->X, t->Y, X, Y); t->X = X; t->Y = Y; }
+static void t2_curva(T2 *t, float a, float b, float c, float d, float e, float g) {
+    float x1, y1, x2, y2, x3, y3; t2_pt(t, t->x += a, t->y += b, &x1, &y1); t2_pt(t, t->x += c, t->y += d, &x2, &y2); t2_pt(t, t->x += e, t->y += g, &x3, &y3); if (!t->r) { t->X = x3; t->Y = y3; return; }
+    float x0 = t->X, y0 = t->Y, px = x0, py = y0, l = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (x3 - x2) * (x3 - x2) + (y3 - y2) * (y3 - y2); int n = l < 4 ? 4 : l < 64 ? 8 : 16; for (int i = 1; i <= n; i++) { float k = (float)i / n, u = 1 - k, x = u * u * u * x0 + 3 * u * u * k * x1 + 3 * u * k * k * x2 + k * k * k * x3, y = u * u * u * y0 + 3 * u * u * k * y1 + 3 * u * k * k * y2 + k * k * k * y3; line(t->r, px, py, x, y); px = x; py = y; } t->X = x3; t->Y = y3;
+}
+static void t2_largh(T2 *t, int att) { if (!t->largh) { t->largh = 1; if (t->n > att) { t->n--; memmove(t->s, t->s + 1, t->n * 4); } } } // il primo numero in piu' e' la larghezza
+static void t2_fai(T2 *t, u8 *p, u32 n, int prof) {
+    u8 *e = p + n; float *s = t->s; if (prof > 10 || !p) return;
+    while (p < e && !t->fine) {
+        int b = *p++; if (b >= 32 || b == 28) { float v; if (b == 28) { v = s16(p); p += 2; } else if (b <= 246) v = b - 139; else if (b <= 250) v = (b - 247) * 256 + *p++ + 108; else if (b <= 254) v = -(b - 251) * 256 - *p++ - 108; else { v = (int)b32(p) / 65536.f; p += 4; } if (t->n < 48) s[t->n++] = v; continue; }
+        int k = 0, N = t->n; switch (b) {
+        case 1: case 3: case 18: case 23: t2_largh(t, N & ~1); t->segni += t->n / 2; t->n = 0; break;
+        case 19: case 20: t2_largh(t, N & ~1); t->segni += t->n / 2; p += (t->segni + 7) / 8; t->n = 0; break;
+        case 21: t2_largh(t, 2); if (t->n >= 2) t2_vai(t, s[0], s[1]); t->n = 0; break; case 22: t2_largh(t, 1); if (t->n) t2_vai(t, s[0], 0); t->n = 0; break; case 4: t2_largh(t, 1); if (t->n) t2_vai(t, 0, s[0]); t->n = 0; break;
+        case 5: for (; k + 1 < N; k += 2) t2_retta(t, s[k], s[k + 1]); t->n = 0; break; case 6: case 7: for (int o = b == 6; k < N; k++, o = !o) if (o) t2_retta(t, s[k], 0); else t2_retta(t, 0, s[k]); t->n = 0; break;
+        case 8: for (; k + 5 < N; k += 6) t2_curva(t, s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); t->n = 0; break;
+        case 24: for (; k + 7 < N; k += 6) t2_curva(t, s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); if (k + 1 < N) t2_retta(t, s[k], s[k + 1]); t->n = 0; break;
+        case 25: for (; k + 7 < N; k += 2) t2_retta(t, s[k], s[k + 1]); if (k + 5 < N) t2_curva(t, s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5]); t->n = 0; break;
+        case 26: { float d = 0; if (N & 1) d = s[k++]; for (; k + 3 < N; k += 4) { t2_curva(t, d, s[k], s[k + 1], s[k + 2], 0, s[k + 3]); d = 0; } t->n = 0; break; } case 27: { float d = 0; if (N & 1) d = s[k++]; for (; k + 3 < N; k += 4) { t2_curva(t, s[k], d, s[k + 1], s[k + 2], s[k + 3], 0); d = 0; } t->n = 0; break; }
+        case 30: case 31: for (int o = b == 31; k + 3 < N; k += 4, o = !o) { float u = N - k == 5 ? s[k + 4] : 0; if (o) t2_curva(t, s[k], 0, s[k + 1], s[k + 2], u, s[k + 3]); else t2_curva(t, 0, s[k], s[k + 1], s[k + 2], s[k + 3], u); } t->n = 0; break;
+        case 10: case 29: { if (!N) return; u32 o = b == 10 ? t->ls : t->f->gs, c = ix_n(t->f, o), l; int i = (int)s[--t->n] + (c < 1240 ? 107 : c < 33900 ? 1131 : 32768); if (i < 0) return; u8 *q = ix_da(t->f, o, i, &l); t2_fai(t, q, l, prof + 1); break; }
+        case 11: return; case 14: t2_largh(t, 0); t2_chiudi(t); t->fine = 1; return;
+        case 12: { int c = *p++; t->n = 0; switch (c) {
+            case 34: t2_curva(t, s[0], 0, s[1], s[2], s[3], 0); t2_curva(t, s[4], 0, s[5], -s[2], s[6], 0); break; case 35: t2_curva(t, s[0], s[1], s[2], s[3], s[4], s[5]); t2_curva(t, s[6], s[7], s[8], s[9], s[10], s[11]); break;
+            case 36: t2_curva(t, s[0], s[1], s[2], s[3], s[4], 0); t2_curva(t, s[5], 0, s[6], s[7], s[8], -(s[1] + s[3] + s[7])); break; case 37: { float dx = s[0] + s[2] + s[4] + s[6] + s[8], dy = s[1] + s[3] + s[5] + s[7] + s[9]; int o = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy); t2_curva(t, s[0], s[1], s[2], s[3], s[4], s[5]); t2_curva(t, s[6], s[7], s[8], s[9], o ? s[10] : -dx, o ? -dy : s[10]); break; }
+            case 9: if (N) { if (s[N - 1] < 0) s[N - 1] = -s[N - 1]; t->n = N; } break; case 10: if (N > 1) { s[N - 2] += s[N - 1]; t->n = N - 1; } break; case 11: if (N > 1) { s[N - 2] -= s[N - 1]; t->n = N - 1; } break; case 12: if (N > 1 && s[N - 1]) { s[N - 2] /= s[N - 1]; t->n = N - 1; } break; case 14: if (N) { s[N - 1] = -s[N - 1]; t->n = N; } break; case 18: if (N) t->n = N - 1; break; case 24: if (N > 1) { s[N - 2] *= s[N - 1]; t->n = N - 1; } break; case 27: if (N) { s[N] = s[N - 1]; t->n = N + 1; } break; case 28: if (N > 1) { float u = s[N - 1]; s[N - 1] = s[N - 2]; s[N - 2] = u; t->n = N; } break;
+            case 20: if (N > 1) { if (s[N - 1] >= 0 && s[N - 1] < 32) t->tr[(int)s[N - 1]] = s[N - 2]; t->n = N - 2; } break; case 21: if (N) { int i = (int)s[N - 1]; s[N - 1] = i >= 0 && i < 32 ? t->tr[i] : 0; t->n = N; } break; } break; }
+        default: t->n = 0; }
+    }
+}
+static void cff_segno(Face *f, u32 g, M6 m, Ras *r, float *bb) { u32 n; u8 *p = ix_da(f, f->cs, g, &n); if (!p) return; T2 *t = xalloc(sizeof *t); t->f = f; t->m = m; t->r = r; t->bb = bb; t->ls = cff_subr(f, g); t2_fai(t, p, n, 0); t2_chiudi(t); xfree(t); }
 static void outl(Face *f, int g, M6 m, Ras *r, float *bb, int dep) { // r nullo: solo ingombro
+    if (f->cff) { cff_segno(f, g, m, r, bb); return; }
     u32 n; u8 *p = gdat(f, g, &n); if (!p || n < 10 || dep > 5) return; int nc = s16(p); p += 10;
 #define TX(x, y) (m.a * (x) + m.c * (y) + m.e)
 #define TY(x, y) (m.b * (x) + m.d * (y) + m.f)
@@ -81,8 +141,28 @@ static int fam(const LOGFONTW *l) {
 static Real *reale(Face *fc, float em, int px, int bold, int it, int sim) { // con fl_ preso
     Real *r = xalloc(sizeof *r); r->f = fc; r->px = px; r->bold = bold; r->ital = it; r->sim = sim; r->sc = em / fc->upm; r->asc = (int)(fc->wasc * r->sc + 0.5f); r->desc = (int)(fc->wdesc * r->sc + 0.5f); if (r->asc < 1) r->asc = 1; r->avg = (int)(adv(fc, gidx(fc, 'x')) * r->sc + 0.5f); if (r->avg < 1) r->avg = 1; r->maxw = (int)(adv(fc, gidx(fc, 'W')) * r->sc * 1.15f) + 1; if (fc->mono) r->maxw = r->avg; r->next = reals; return reals = r;
 }
+
+// ---------------- caratteri portati dai programmi o messi in C:\Windows\Fonts ----------------
+static Face *altri; static int installati;
+static int nome_da(Face *f, int id, WCHAR *o) { // una voce della tabella dei nomi
+    u8 *t0 = f->d + f->dir; int nt = b16(t0 + 4); for (int i = 0; i < nt; i++) { u8 *t = t0 + 12 + i * 16; if (b32(t) != 0x6E616D65) continue; u32 o0 = b32(t + 8), l0 = b32(t + 12); if (o0 > f->n || l0 > f->n - o0 || l0 < 6) return 0; u8 *q = f->d + o0; int n = b16(q + 2), ok = 0; u32 so = b16(q + 4);
+        for (int j = 0; j < n && 18u + j * 12 <= l0; j++) { u8 *r = q + 6 + j * 12; int pl = b16(r), ln = b16(r + 4), l = b16(r + 8); u32 s = so + b16(r + 10); if ((int)b16(r + 6) != id || s + l > l0 || !l) continue; if (pl == 3 || pl == 0) { int m = MINI(l / 2, 32); for (int k = 0; k < m; k++) o[k] = b16(q + s + k * 2); o[m] = 0; ok = 1; if (ln == 0x409) return 1; } else if (pl == 1 && !ok) { int m = MINI(l, 32); for (int k = 0; k < m; k++) o[k] = q[s + k]; o[m] = 0; ok = 1; } }
+        return ok; } return 0;
+}
+int font_aggiungi(u8 *d, u32 n, void **prima) { // d resta nostro; dice quanti caratteri ci sono
+    if (n < 12) return 0; int k = 1, fatti = 0; u32 ttc = b32(d) == 0x74746366; if (ttc) k = MINI(64, b32(d + 8)); else if (b32(d) != 0x10000 && b32(d) != 0x4F54544F && b32(d) != 0x74727565) return 0;
+    for (int i = 0; i < k; i++) { Face *f = xalloc(sizeof *f); f->d = d; f->n = n; f->dir = ttc ? b32(d + 12 + i * 4) : 0; if (!face_leggi(f) || !nome_da(f, 1, f->nome)) { xfree(f); continue; }
+        u32 l; u8 *os = face_tabella(f, 0x322F534F, &l), *po = face_tabella(f, 0x74736F70, &l), *hd = face_tabella(f, 0x64616568, &l); f->bold = os ? b16(os + 4) >= 600 : b16(hd + 44) & 1; f->ital = os ? b16(os + 62) & 1 : b16(hd + 44) >> 1 & 1; f->mono = po && b32(po + 12); f->serif = f->pan[0] == 2 && f->pan[1] >= 2 && f->pan[1] <= 10; lock(&fl_); f->next = altri; altri = f; unlock(&fl_); if (prima && !fatti) *prima = f; fatti++; }
+    return fatti;
+}
+int font_file(const WCHAR *p) { WCHAR *w = fullpath(p); char *u = upath(w); xfree(w); u32 n = 0; u8 *d = u ? slurpu(u, &n) : 0; xfree(u); return d ? font_aggiungi(d, n, 0) : 0; }
+void font_togli(void *v) { u8 *d = v ? ((Face *)v)->d : 0; for (Face *f = altri; f && d; f = f->next) if (f->d == d) f->via = 1; }
+static void installa(void) { if (InterlockedExchange((volatile LONG *)&installati, 1)) return; WIN32_FIND_DATAW w; HANDLE h = FindFirstFileW(L"C:\\Windows\\Fonts\\*.*", &w); if (h == INVALID_HANDLE_VALUE) return; do { WCHAR *e = wcsrchr(w.cFileName, '.'); if (!e || (_wcsicmp(e, L".ttf") && _wcsicmp(e, L".otf") && _wcsicmp(e, L".ttc"))) continue; WCHAR *p = cat3(L"C:\\Windows\\Fonts\\", w.cFileName, L""); font_file(p); xfree(p); } while (FindNextFileW(h, &w)); FindClose(h); }
+const WCHAR *font_altra(int i) { installa(); for (Face *f = altri; f; f = f->next) { if (f->via) continue; int dop = 0; for (Face *g = altri; g != f; g = g->next) if (!g->via && !_wcsicmp(g->nome, f->nome)) { dop = 1; break; } if (!dop && !i--) return f->nome; } return 0; }
+static Face *portato(const WCHAR *n, int bold, int it) { if (!n[0]) return 0; installa(); Face *m = 0; int pm = 99; for (Face *f = altri; f; f = f->next) { if (f->via || _wcsnicmp(f->nome, n, 31)) continue; int p = (f->bold != bold) * 2 + (f->ital != it); if (p < pm) { m = f; pm = p; } } return m; }
+int font_stile(const WCHAR *n, int bold, int it) { Face *f = portato(n, bold, it); return !f ? -1 : f->bold == bold && f->ital == it; } // -1: non e' un carattere portato
 Real *font_real(Font *f) {
-    if (f->re) return f->re; int k = fam(&f->lf), bold = f->lf.lfWeight >= 600, it = !!f->lf.lfItalic; Face *fc = &faces[k * 4 + bold + it * 2]; int sim = simboli(f->lf.lfFaceName); if (sim) { fc = &faces[LEN(faces) - 1]; k = 0; it = 0; if (sim == 1) bold = 0; } if (!face_load(fc)) { fc = &faces[k * 4]; if (!face_load(fc)) fc = &faces[0]; if (!face_load(fc) && !face_load(fc = &faces[LEN(faces) - 1])) { LOG("[osu] mancano i caratteri"); osu_exit(1); } }
+    if (f->re) return f->re; Face *px_ = portato(f->lf.lfFaceName, f->lf.lfWeight >= 600, !!f->lf.lfItalic); int k = px_ ? 0 : fam(&f->lf), bold = f->lf.lfWeight >= 600, it = !!f->lf.lfItalic; Face *fc = px_ ? px_ : &faces[k * 4 + bold + it * 2]; int sim = px_ ? 0 : simboli(f->lf.lfFaceName); if (sim) { fc = &faces[LEN(faces) - 1]; k = 0; it = 0; if (sim == 1) bold = 0; } if (!face_load(fc)) { fc = &faces[k * 4]; if (!face_load(fc)) fc = &faces[0]; if (!face_load(fc) && !face_load(fc = &faces[LEN(faces) - 1])) { LOG("[osu] mancano i caratteri"); osu_exit(1); } }
     int h = f->lf.lfHeight, px; float em; if (!h) h = -12; if (h < 0) em = k == 3 ? -h * 0.96f : -h; /* Inter e' un po' piu' grande di Segoe UI */ else em = (float)h * fc->upm / (fc->wasc + fc->wdesc); px = (int)(em * 16); lock(&fl_); for (Real *r = reals; r; r = r->next) if (r->f == fc && r->px == px && r->bold == bold && r->ital == it && r->sim == sim) { unlock(&fl_); return f->re = r; }
     Real *r = reale(fc, em, px, bold, it, sim); if (h > 0) r->asc = MAXI(1, h - r->desc); unlock(&fl_); return f->re = r;
 }
@@ -94,16 +174,18 @@ void blend(Surf *s, const RECT *c, int x, int y, Glyph *g, u32 col) {
 void font_draw(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip) { font_drawm(d, r, x, y, s, n, dx, col, clip, 0); }
 void font_drawm(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip, u32 m) { for (int i = 0; i < n; i++) { Glyph *g = glyph(r, s[i] | m); if (g->a) blend(&d->s, clip, x, y, g, col); x += dx ? dx[i] : g->adv + d->extra; } }
 void font_info(Real *r, int *upm, int *asc, int *desc, u8 *pan) { *upm = r->f->upm; *asc = r->f->asc; *desc = r->f->desc; memcpy(pan, r->f->pan, 10); }
-int font_table(Real *r, u32 tag, u32 off, void *b, u32 n) { Face *f = r->f; tag = __builtin_bswap32(tag); int nt = b16(f->d + 4); if (!tag) { if (!b) return f->n; n = off < f->n ? MINI(n, f->n - off) : 0; memcpy(b, f->d + off, n); return n; } for (int i = 0; i < nt; i++) { u8 *t = f->d + 12 + i * 16; if (b32(t) == tag) { u32 l = b32(t + 12); if (!b) return l; n = off < l ? MINI(n, l - off) : 0; memcpy(b, f->d + b32(t + 8) + off, n); return n; } } return -1; }
+int font_table(Real *r, u32 tag, u32 off, void *b, u32 n) { Face *f = r->f; tag = __builtin_bswap32(tag); int nt = b16(f->d + f->dir + 4); if (!tag) { if (!b) return f->n; n = off < f->n ? MINI(n, f->n - off) : 0; memcpy(b, f->d + off, n); return n; } for (int i = 0; i < nt; i++) { u8 *t = f->d + f->dir + 12 + i * 16; if (b32(t) == tag) { u32 l = b32(t + 12); if (!b) return l; n = off < l ? MINI(n, l - off) : 0; memcpy(b, f->d + b32(t + 8) + off, n); return n; } } return -1; }
 
 // ---------------- quello che serve a DirectWrite ----------------
 Face *font_face(Real *r) { return r->f; } int face_indice(Face *f, u32 c) { return gidx(f, c); }
 Real *face_real(Face *f, float em, int bold, int ital) { int px = (int)(em * 16); lock(&fl_); Real *r = reals; for (; r; r = r->next) if (r->f == f && r->px == px && r->bold == bold && r->ital == ital && !r->sim) break; if (!r) r = reale(f, em, px, bold, ital, 0); unlock(&fl_); return r; }
-u8 *face_tabella(Face *f, u32 tag, u32 *n) { tag = __builtin_bswap32(tag); int nt = b16(f->d + 4); for (int i = 0; i < nt; i++) { u8 *t = f->d + 12 + i * 16; if (b32(t) == tag) { *n = b32(t + 12); return f->d + b32(t + 8); } } *n = 0; return 0; }
+u8 *face_tabella(Face *f, u32 tag, u32 *n) { tag = __builtin_bswap32(tag); int nt = b16(f->d + f->dir + 4); for (int i = 0; i < nt; i++) { u8 *t = f->d + f->dir + 12 + i * 16; if (b32(t) == tag) { *n = b32(t + 12); return f->d + b32(t + 8); } } *n = 0; return 0; }
 void face_misure(Face *f, Misure *m) {
     u32 n; u8 *os = face_tabella(f, 0x322F534F, &n), *po; *m = (Misure) { f->upm, f->wasc, f->wdesc, MAXI(0, f->asc + f->desc + f->gap - f->wasc - f->wdesc), f->upm * 7 / 10, f->upm / 2, -f->upm / 10, f->upm / 14, f->upm / 4, f->upm / 20, f->ng, f->bold, f->ital, f->mono };
     if (os) { m->sspess = s16(os + 26); m->spos = s16(os + 28); if (b16(os) >= 2 && n >= 90) { m->xh = s16(os + 86); m->cap = s16(os + 88); } } if ((po = face_tabella(f, 0x74736F70, &n))) { m->upos = s16(po + 8); m->uspess = s16(po + 10); }
 }
-void face_segno(Face *f, u32 g, int *av, int bb[4]) { *av = adv(f, g); u32 n; u8 *p = gdat(f, g, &n); bb[0] = bb[1] = bb[2] = bb[3] = 0; if (p && n >= 10) for (int i = 0; i < 4; i++) bb[i] = s16(p + 2 + i * 2); }
+void face_segno(Face *f, u32 g, int *av, int bb[4]) { *av = adv(f, g); if (f->cff) { float q[4] = { 1e9, 1e9, -1e9, -1e9 }; cff_segno(f, g, (M6) { 1, 0, 0, 1, 0, 0 }, 0, q); for (int i = 0; i < 4; i++) bb[i] = q[2] < q[0] ? 0 : (int)q[i]; return; } u32 n; u8 *p = gdat(f, g, &n); bb[0] = bb[1] = bb[2] = bb[3] = 0; if (p && n >= 10) for (int i = 0; i < 4; i++) bb[i] = s16(p + 2 + i * 2); }
 Glyph *segno_mat(Face *f, u32 g, const float m[6], int grosso) { Glyph *o = xalloc(sizeof *o); lock(&fl_); segno(o, f, g, (M6) { m[0], m[1], m[2], m[3], m[4], m[5] }, grosso); unlock(&fl_); return o; }
 void face_contorno(Face *f, u32 g, const float m[6], void (*fn)(void *, const float *, int), void *x) { Ras r = { 0 }; r.fn = fn; r.x = x; float bb[4] = { 1e9, 1e9, -1e9, -1e9 }; outl(f, g, (M6) { m[0], m[1], m[2], m[3], m[4], m[5] }, &r, bb, 0); }
+const WCHAR *face_nome(Face *f) { return f->nome[0] ? f->nome : 0; }
+Face *face_da(void *v, u32 i) { Face *a = v; u8 *d = a->d; Face *l = 0; for (Face *f = altri; f; f = f->next) if (f->d == d && (!f->dir || b32(d + 12 + i * 4) == f->dir)) l = f; return l; }

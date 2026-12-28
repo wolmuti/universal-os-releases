@@ -93,7 +93,7 @@ void *xmalloc(SIZE_T n) {
 void xfree(void *p) {
     if (!p) return;
     Blk *b = (Blk *)((u8 *)p - HDR);
-    if (((uintptr_t)p & 15) || b->magic != 0x05B10C) { LOG("[osu] rilascio di memoria non valida %p", p); return; }
+    if (((uintptr_t)p & 15) || b->magic != 0x05B10C) { LOG("[osu] rilascio di memoria non valida %p", p); osu_pila(&p); return; }
     b->magic = 0;
     if (b->cls == 1000) { sys2(S_MUNMAP, P(b), (b->size + HDR + PAGE - 1) & ~(SIZE_T)(PAGE - 1)); return; }
     lock(&heap_l); *(void **)p = freel[b->cls]; freel[b->cls] = p; unlock(&heap_l);
@@ -304,6 +304,7 @@ static void set_teb(u8 *t) {
     *(DWORD *)(t + (RVA64 ? 0x48 : 0x24)) = (DWORD)sys0(S_GETTID);
     td()->rnd = 1;
 }
+static void teb_id(u8 *t) { *(ULONG_PTR *)(t + (RVA64 ? 0x40 : 0x20)) = GetCurrentProcessId(); *(ULONG_PTR *)(t + (RVA64 ? 0x48 : 0x24)) = GetCurrentThreadId(); } // chi sta girando, come lo leggono i programmi senza chiamarci
 
 // ---------------- maniglie ----------------
 static Obj **tab; static int ntab; static Lock hl;
@@ -651,8 +652,9 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     int ne = 0; while (ev[ne]) ne++;
     g_peb = pages(0x3000, 3);
     u8 *top = (u8 *)(((uintptr_t)(ev + ne) + 0xFFFF) & ~(uintptr_t)0xFFFF);
-    u8 *t = new_teb(top - 0x7F0000, top); set_teb(t);
+    u8 *t = new_teb(top - 0x7F0000, top); set_teb(t); teb_id(t);
     *(HANDLE *)(g_peb + (RVA64 ? 0x30 : 0x18)) = (HANDLE)(uintptr_t)0x05B0000;
+    static CRITICAL_SECTION carico; InitializeCriticalSection(&carico); *(void **)(g_peb + (RVA64 ? 0x110 : 0xA0)) = &carico; // LoaderLock
     *(DWORD *)(g_peb + (RVA64 ? 0xB8 : 0x64)) = 1; // processori, aggiornato piu' tardi
     *(DWORD *)(g_peb + (RVA64 ? 0x118 : 0xA4)) = 10; *(WORD *)(g_peb + (RVA64 ? 0x120 : 0xAC)) = 19045;
     Obj *mt = onew(O_THREAD); mt->id = GetCurrentThreadId(); mt->refs = 1; *(Obj **)(t + 0x3F08) = mt;
