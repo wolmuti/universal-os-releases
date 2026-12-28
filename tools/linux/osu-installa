@@ -171,11 +171,14 @@ S
   *.apk)
     nome=$(basename "$f" | sed 's/\.[Aa][Pp][Kk]$//; s/[-_][0-9][0-9.]*$//')
     K=$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)
-    apri "${nome##*.}" android "$(t "File controllato|Android acceso|Installazione in corso|Pronta da aprire" "File checked|Android running|Installing|Ready to open")"
+    # Il nome vero dell'app sta nel file: quello del file a volte promette un'altra app.
+    7z x -y -bso0 -bse0 -o"$T/m" "$f" AndroidManifest.xml resources.arsc >/dev/null 2>&1 </dev/null
+    titolo=$(osu-apk "$T/m" "$(t it en)" 2>/dev/null | sed -n '2s/^ *//p'); titolo=${titolo:-${nome##*.}}
+    apri "$titolo" android "$(t "File controllato|Android acceso|Installazione in corso|Pronta da aprire" "File checked|Android running|Installing|Ready to open")"
     [ -f /opt/android-completo/.pronto ] || [ -x /opt/android/usr/bin/android-translation-layer ] || errore "$(t "Per aprire le app Android installa prima \"Android completo\" dallo Store." "To open Android apps, first install \"Android completo\" from the Store.")"
-    7z l "$f" AndroidManifest.xml 2>/dev/null | grep -q AndroidManifest || errore "$rotto"
-    mkdir "$T/r"; passa "$f" > "$T/r/app.apk"; metti "$T/r" "$nome"; app=$A/$nome/app.apk
-    fatto() { scheda "android-$nome" "${nome##*.}" android "$A/$nome" osu-avvia osu-android "$app"; }
+    [ -s "$T/m/AndroidManifest.xml" ] || errore "$rotto"
+    rm -rf "$T/m"; mkdir "$T/r"; passa "$f" > "$T/r/app.apk"; metti "$T/r" "$nome"; app=$A/$nome/app.apk
+    fatto() { scheda "android-$nome" "$titolo" android "$A/$nome" osu-avvia osu-android "$app"; }
     if [ ! -f /opt/android-completo/.pronto ]; then pro fase $K 4 "$bene"; fatto; fine; fi
     pro fase $K 2 "$bene"
     # L'app la installa Android: si aspetta che dica com'e' andata.
