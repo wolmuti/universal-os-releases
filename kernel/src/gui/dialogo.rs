@@ -708,7 +708,7 @@ impl Gui {
         self.show(Kind::Feedback);
     }
 
-    /// Un problema controllato da Wolmuti IA: anche questo si apre in anteprima, e parte solo con Invia.
+    /// Un problema controllato da Wolmuti AI: anche questo si apre in anteprima, e parte solo con Invia.
     /// Quello che uno stava gia' scrivendo resta sopra.
     pub(super) fn feedback_solution(&mut self, text: String, tech: String) {
         let f = &mut self.feed;

@@ -40,7 +40,7 @@ pub enum Step {
     FormatData,
     /// Copia delle applicazioni nella prima meta' della quarta partizione.
     Apps { done: u64, total: u64 },
-    /// Il modello di Wolmuti IA, se sulla ISO c'e' e sul disco ci sta.
+    /// Il modello di Wolmuti AI, se sulla ISO c'e' e sul disco ci sta.
     Model { done: u64, total: u64 },
     /// Una copia dell'intero computer torna sul disco.
     Restore { done: u64, total: u64 },
@@ -434,7 +434,7 @@ pub fn tick() -> bool {
                     r => {
                         // Senza modello il sistema va lo stesso: non e' un motivo per fermare tutto.
                         if let Err(e) = r {
-                            crate::serial_log(format_args!("[installa] Wolmuti IA: {e}"));
+                            crate::serial_log(format_args!("[installa] Wolmuti AI: {e}"));
                         }
                         ins.model = None;
                         last(&ins)
@@ -463,7 +463,7 @@ pub fn tick() -> bool {
 
 const TABLE: &str = "tabella delle partizioni non valida";
 
-/// Dopo le applicazioni: il modello di Wolmuti IA, se c'e' e se dopo resta posto.
+/// Dopo le applicazioni: il modello di Wolmuti AI, se c'e' e se dopo resta posto.
 fn after(ins: &mut Installer, disk: &Drive) -> Result<Step, &'static str> {
     let fs = volumes(disk).and_then(|v| v[1].clone()).and_then(|d| Ufs::open(d).ok());
     ins.model = fs.and_then(|fs| crate::ia::Fetch::from_cd(Some(fs)));
@@ -512,7 +512,7 @@ pub fn progress_text() -> Option<(String, u32)> {
         Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
         Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
         Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 59 / (*total).max(1)) as u32)),
-        Step::Model { done, total } => Some((tf!("Copio Wolmuti IA: {} MB su {}", "Copying Wolmuti IA: {} of {} MB", done >> 20, total >> 20), 79 + (done * 20 / (*total).max(1)) as u32)),
+        Step::Model { done, total } => Some((tf!("Copio Wolmuti AI: {} MB su {}", "Copying Wolmuti AI: {} of {} MB", done >> 20, total >> 20), 79 + (done * 20 / (*total).max(1)) as u32)),
         Step::Restore { done, total } => Some((tf!("Riporto la copia sul disco: {} MB su {}", "Writing the copy to the disk: {} of {} MB", done, total), 1 + (done * 98 / (*total).max(1)) as u32)),
         Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
         Step::Done => Some((say("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart"), 100)),

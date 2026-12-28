@@ -1,6 +1,6 @@
-# Wolmuti IA
+# Wolmuti AI
 
-Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio. In inglese: `ai`. Dal desktop: il pulsante Wolmuti IA accanto a Orbita (`kernel/src/gui/assistente.rs`), dove il comando parte solo con Esegui.
+Un modello linguistico piccolo che gira tutto sul computer, senza rete. Dal Terminale: `ia crea una cartella Vacanze` scrive il comando adatto e aspetta l'Invio. In inglese: `ai`. Dal desktop: il pulsante Wolmuti AI accanto a Orbita (`kernel/src/gui/assistente.rs`), dove il comando parte solo con Esegui.
 
 **Problemi**: dalla frase il modello riconosce solo di quale problema si parla, tra gli otto di `PROBLEMI` in `src/aiuto.rs` (stesso ordine di `NAMES` in `kernel/src/diagnosi.rs`). Controlli, rimedi e testi stanno in `diagnosi.rs`: ogni rimedio parte con un pulsante, poi si ricontrolla e si chiede se è risolto. Alla fine si apre il feedback già scritto (problema, controlli, soluzione, esito), da rileggere prima di Invia. I problemi si possono anche scegliere a mano: per quello il modello non serve.
 
@@ -20,7 +20,7 @@ python3 ../tools/mkia.py /tmp/ia   # misure e impronte nel kernel (kernel/src/ia
 make -C .. iso IA=/tmp/ia
 ```
 
-**Sul disco**: installazione e aggiornamento dalla ISO copiano i due file in `/sistema/ia` (se dopo resta almeno 1 GB). Chi aggiorna via Internet li scarica dalla finestra Wolmuti IA: `modello.gguf` e `modello.stato` vanno quindi pubblicati nella release indicata da `WEB` in `kernel/src/ia.rs`, identici a quelli usati per `mkia.py`. Per le prove vale `/sistema/config/indirizzo-aggiornamenti.txt`.
+**Sul disco**: installazione e aggiornamento dalla ISO copiano i due file in `/sistema/ia` (se dopo resta almeno 1 GB). Chi aggiorna via Internet li scarica dalla finestra Wolmuti AI: `modello.gguf` e `modello.stato` vanno quindi pubblicati nella release indicata da `WEB` in `kernel/src/ia.rs`, identici a quelli usati per `mkia.py`. Per le prove vale `/sistema/config/indirizzo-aggiornamenti.txt`.
 
 `modello.stato` conserva i testi fissi già letti: va rifatto quando cambiano i comandi o `aiuto.rs`, altrimenti la prima domanda è più lenta.
 

@@ -3,7 +3,7 @@ name = "wolmuti-ia"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-only"
-description = "Wolmuti IA: il modello linguistico locale di Universal OS"
+description = "Wolmuti AI: il modello linguistico locale di Universal OS"
 
 [profile.release]
 opt-level = 3

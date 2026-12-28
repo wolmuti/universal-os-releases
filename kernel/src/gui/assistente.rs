@@ -1,4 +1,4 @@
-//! La finestra Wolmuti IA: si scrive una richiesta o si racconta un problema. L'IA capisce, il sistema
+//! La finestra Wolmuti AI: si scrive una richiesta o si racconta un problema. L'AI capisce, il sistema
 //! controlla, e niente parte senza un pulsante premuto da chi usa il computer. Alla fine un problema
 //! diventa un feedback con la soluzione, da rileggere prima di mandarlo.
 
@@ -115,7 +115,7 @@ impl State {
     }
 }
 
-/// I problemi tra cui scegliere, quando l'IA non c'e' o non ha capito.
+/// I problemi tra cui scegliere, quando l'AI non c'e' o non ha capito.
 fn choices() -> Vec<(String, Deed)> {
     (0..diagnosi::NAMES.len()).map(|i| (diagnosi::title(i).into(), Deed::Look(i))).collect()
 }
@@ -138,7 +138,7 @@ fn buttons(c: &mut Canvas, hits: &mut Vec<Hit>, x0: i32, mut y: i32, w: i32, l: 
 fn reply(c: &mut Canvas, hits: &mut Vec<Hit>, y0: i32, w: i32, r: &Reply, live: bool) -> i32 {
     let (x, iw) = (LEFT + 14, w - 28);
     let mut y = y0 + 10;
-    c.write(Font::Small, x, y, "Wolmuti IA", settings::accent());
+    c.write(Font::Small, x, y, "Wolmuti AI", settings::accent());
     y += 20;
     for r in &r.rows {
         c.write(Font::Bold, x + 2, y, if r.good { "✓" } else { "!" }, if r.good { C_OK() } else { C_WARN() });
@@ -225,7 +225,7 @@ fn hello(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         match st.missing {
             Some(mb) => {
                 para(c, &mut y, &tf!("Per capire le frasi mi serve il modello, che non è ancora su questo disco: {} MB, una volta sola.", "To understand sentences I need the model, which is not on this disk yet: {} MB, only once.", mb), C_TEXT());
-                y = buttons(c, hits, x, y + 6, w, &[(t("Scarica Wolmuti IA", "Download Wolmuti IA").into(), Action::Assistant(As::Do(0)), true)]) + 14;
+                y = buttons(c, hits, x, y + 6, w, &[(t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Action::Assistant(As::Do(0)), true)]) + 14;
             }
             None => {
                 para(c, &mut y, t("Su questa ISO il modello non c'è: puoi comunque scegliere un problema qui sotto.", "This ISO does not have the model: you can still choose a problem below."), C_TEXT());
@@ -352,7 +352,7 @@ impl Gui {
             let say = if a.missing.is_some() { t("Senza il modello non capisco le frasi. Scegli che cosa non va, oppure scaricalo.", "Without the model I do not understand sentences. Choose what is wrong, or download it.") } else { t("Su questa ISO il modello non c'è, quindi non capisco le frasi. Scegli che cosa non va.", "This ISO does not have the model, so I do not understand sentences. Choose what is wrong.") };
             let mut b = choices();
             if a.missing.is_some() {
-                b.push((t("Scarica Wolmuti IA", "Download Wolmuti IA").into(), Deed::Fetch));
+                b.push((t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Deed::Fetch));
             }
             a.say(Reply { say: say.into(), buttons: b, ..Default::default() });
         } else {
@@ -556,15 +556,15 @@ impl Gui {
         match end {
             None => {
                 a.part = Some((done * 100 / total.max(1)) as u32);
-                let s = tf!("Copio Wolmuti IA: {} MB su {}", "Copying Wolmuti IA: {} of {} MB", done, total);
+                let s = tf!("Copio Wolmuti AI: {} MB su {}", "Copying Wolmuti AI: {} of {} MB", done, total);
                 (a.fetching, a.stoppable) = (true, true);
                 return self.assistant_step(&s);
             }
             Some(Ok(())) => {
                 (a.here, a.missing) = (true, None);
-                a.say(Reply { rows: alloc::vec![Row { good: true, text: t("Wolmuti IA è pronta.", "Wolmuti IA is ready.").into() }], say: t("Scrivi una richiesta o racconta un problema.", "Write a request or describe a problem.").into(), ..Default::default() });
+                a.say(Reply { rows: alloc::vec![Row { good: true, text: t("Wolmuti AI è pronta.", "Wolmuti AI is ready.").into() }], say: t("Scrivi una richiesta o racconta un problema.", "Write a request or describe a problem.").into(), ..Default::default() });
             }
-            Some(Err(e)) => a.say(Reply { rows: alloc::vec![Row { good: false, text: e }], say: t("Wolmuti IA non è stata scaricata. Il sistema funziona come prima.", "Wolmuti IA was not downloaded. The system works as before.").into(), buttons: alloc::vec![(t("Riprova", "Try again").into(), Deed::Fetch)], ..Default::default() }),
+            Some(Err(e)) => a.say(Reply { rows: alloc::vec![Row { good: false, text: e }], say: t("Wolmuti AI non è stata scaricata. Il sistema funziona come prima.", "Wolmuti AI was not downloaded. The system works as before.").into(), buttons: alloc::vec![(t("Riprova", "Try again").into(), Deed::Fetch)], ..Default::default() }),
         }
         a.fetching = false;
         self.stale(Kind::Assistant);

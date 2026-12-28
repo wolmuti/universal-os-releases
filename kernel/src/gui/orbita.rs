@@ -77,7 +77,7 @@ impl State {
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
     pub fn rebuild(&mut self) {
         let native: [(&str, u32, Icon, Kind); 18] = [
-            ("Wolmuti IA", 0x7CB8FF, Icon::Spark, Kind::Assistant),
+            ("Wolmuti AI", 0x7CB8FF, Icon::Spark, Kind::Assistant),
             ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
             (t("Esplora", "Files"), 0xE8C06A, Icon::Folder, Kind::Files),
             (t("Terminale", "Terminal"), 0xA9B2C0, Icon::Terminal, Kind::Terminal),
@@ -490,7 +490,7 @@ pub fn title(k: Kind) -> String {
         Kind::Update => t("Aggiorna ora", "Update now"),
         Kind::Feedback => t("Invia feedback", "Send feedback"),
         Kind::Shop => "Store",
-        Kind::Assistant => "Wolmuti IA",
+        Kind::Assistant => "Wolmuti AI",
         Kind::Notes => t("Blocco note", "Notepad"),
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),

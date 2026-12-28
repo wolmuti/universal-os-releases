@@ -121,7 +121,7 @@ pub enum Kind {
     Camera,
     /// Prova sul computer, con il resoconto.
     Trial,
-    /// Wolmuti IA: richieste e problemi.
+    /// Wolmuti AI: richieste e problemi.
     Assistant,
     /// Menu della batteria.
     Energy,
@@ -432,7 +432,7 @@ struct Jobs {
     report: bool,
     trial: bool,
     assistant: bool,
-    /// Prendere il modello di Wolmuti IA.
+    /// Prendere il modello di Wolmuti AI.
     fetch: bool,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
@@ -503,7 +503,7 @@ pub struct Gui {
     camera: fotocamera::State,
     trial: resoconto::State,
     assistant: assistente::State,
-    /// Il puntatore e' sul pulsante Wolmuti IA.
+    /// Il puntatore e' sul pulsante Wolmuti AI.
     ia_hover: bool,
     agenda: agenda::State,
     note: blocco::State,
@@ -1232,10 +1232,10 @@ impl Gui {
         (x..x + ORB).contains(&self.mx) && (y..y + ORB).contains(&self.my)
     }
 
-    /// Il pulsante Wolmuti IA, accanto a Orbita: (x, y, larghezza, altezza).
+    /// Il pulsante Wolmuti AI, accanto a Orbita: (x, y, larghezza, altezza).
     fn ia(&self) -> (i32, i32, i32, i32) {
         let (x, y) = self.orb();
-        (x + ORB + 10, y + 7, 46 + width(Font::Bold, "Wolmuti IA"), 38)
+        (x + ORB + 10, y + 7, 46 + width(Font::Bold, "Wolmuti AI"), 38)
     }
     fn on_ia(&self) -> bool {
         let (x, y, w, h) = self.ia();
@@ -2979,7 +2979,7 @@ impl Gui {
         self.back.round_rect(x, y, w, h, 12, settings::accent());
         self.back.round_rect(x + edge, y + edge, w - 2 * edge, h - 2 * edge, 12 - edge, if self.ia_hover { C_TITLE_ON() } else { C_TOP() });
         self.back.icon(gfx::Icon::Spark, x + 9, y + 7, settings::accent());
-        self.back.write(Font::Bold, x + 36, y + 11, "Wolmuti IA", C_TEXT());
+        self.back.write(Font::Bold, x + 36, y + 11, "Wolmuti AI", C_TEXT());
     }
 
     fn draw_bars(&mut self, r: (i32, i32, i32, i32)) {
@@ -3627,7 +3627,7 @@ pub fn devices() -> (String, usize) {
     periferiche::inventory()
 }
 
-// Wolmuti IA: il lavoro si fa in ia.rs, diagnosi.rs e servizi.rs, qui arriva alla finestra.
+// Wolmuti AI: il lavoro si fa in ia.rs, diagnosi.rs e servizi.rs, qui arriva alla finestra.
 pub fn assistant_step(s: &str) {
     change(|g| g.assistant_step(s));
 }

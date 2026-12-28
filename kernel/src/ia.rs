@@ -1,5 +1,5 @@
-//! Wolmuti IA dal lato del sistema: chiede un comando al programma `wolmuti-ia` (cartella ia/), lo
-//! controlla e lo scrive nella riga del Terminale o nella finestra Wolmuti IA. Non lo esegue mai da
+//! Wolmuti AI dal lato del sistema: chiede un comando al programma `wolmuti-ia` (cartella ia/), lo
+//! controlla e lo scrive nella riga del Terminale o nella finestra Wolmuti AI. Non lo esegue mai da
 //! solo: l'Invio, o il pulsante Esegui, resta a chi usa il computer. Qui si prende anche il modello,
 //! dal CD o da Internet, quando sul disco non c'e'.
 
@@ -31,7 +31,7 @@ fn model() -> bool {
     ["/sistema/ia/modello.gguf", "/cd/ia/modello.gguf"].iter().any(|p| vfs::with(|v| v.entry(p)).is_ok())
 }
 
-/// Che cosa ha capito Wolmuti IA.
+/// Che cosa ha capito Wolmuti AI.
 pub enum Answer {
     /// Riga da eseguire e che cosa fa.
     Command(String, &'static str),
@@ -61,13 +61,13 @@ pub fn understand(text: &str, cwd: &str, live: &mut dyn FnMut(&str)) -> Result<A
 /// Il comando `ia`. Restituisce la riga da scrivere nel Terminale, se c'e'.
 pub fn ask(arg: &str, cwd: &str) -> Option<String> {
     if !here() {
-        warn(t("Wolmuti IA non c'è ancora: aprila dal pulsante in basso per scaricarla.", "Wolmuti IA is not here yet: open it from the button at the bottom to download it."));
+        warn(t("Wolmuti AI non c'è ancora: aprila dal pulsante in basso per scaricarla.", "Wolmuti AI is not here yet: open it from the button at the bottom to download it."));
         return None;
     }
     let (c, what) = match understand(arg, cwd, &mut |s| kprint!("{}", s)) {
         Ok(Answer::Command(c, what)) => (c, what),
         Ok(Answer::Problem(i)) => {
-            say!("Controllo nella finestra Wolmuti IA.", "Checking in the Wolmuti IA window.");
+            say!("Controllo nella finestra Wolmuti AI.", "Checking in the Wolmuti AI window.");
             crate::gui::assistant_problem(arg, i);
             return None;
         }
@@ -81,7 +81,7 @@ pub fn ask(arg: &str, cwd: &str) -> Option<String> {
         }
     };
     set_color(ACCENT);
-    kprint!("{}", t("Wolmuti IA propone: ", "Wolmuti IA suggests: "));
+    kprint!("{}", t("Wolmuti AI propone: ", "Wolmuti AI suggests: "));
     set_color(FG);
     kprintln!("{}", what);
     set_color(DIM);
@@ -105,7 +105,7 @@ fn warn(s: &str) {
 /// (avanzamento ed errori) va subito a `show`.
 fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
     if !loaded() && crate::memory::free_pages() + (crate::fs::cached_pages() as u64) < NEED {
-        return Err(t("Memoria libera insufficiente per Wolmuti IA: ne servono 1,3 GB.", "Not enough free memory for Wolmuti IA: it needs 1.3 GB.").to_string());
+        return Err(t("Memoria libera insufficiente per Wolmuti AI: ne servono 1,3 GB.", "Not enough free memory for Wolmuti AI: it needs 1.3 GB.").to_string());
     }
     let p = crate::pipe::Pipe::new();
     let out = with_bkl(|| {
@@ -145,7 +145,7 @@ fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
             if halted {
                 return Err(t("Interrotto.", "Stopped.").into());
             }
-            return if c == 0 { Ok(String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string()) } else { Err(tf!("Wolmuti IA si è fermata (codice {}).", "Wolmuti IA stopped (code {}).", c >> 8)) };
+            return if c == 0 { Ok(String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string()) } else { Err(tf!("Wolmuti AI si è fermata (codice {}).", "Wolmuti AI stopped (code {}).", c >> 8)) };
         }
         if crate::shell::stopped() {
             show("^C\n");

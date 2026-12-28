@@ -1,4 +1,4 @@
-//! Controlli veri dietro ai problemi che Wolmuti IA riconosce. Il modello dice solo di quale problema
+//! Controlli veri dietro ai problemi che Wolmuti AI riconosce. Il modello dice solo di quale problema
 //! si parla: che cosa guardare, che cosa proporre e come rimediare e' scritto qui, e ogni rimedio
 //! parte solo con il pulsante. Dopo si controlla di nuovo.
 

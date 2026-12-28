@@ -39,7 +39,7 @@ FIGURE = [
     ("ul:desktop", "tema-chiaro", "en/tema-chiaro", None,
      "Il tema chiaro.", "The light theme."),
     ("ia", "wolmuti-ia", "en/wolmuti-ia", (270, 40, 1012, 712),
-     "Wolmuti IA: il comando parte solo dopo Esegui.", "Wolmuti IA: the command runs only after Run."),
+     "Wolmuti AI: il comando parte solo dopo Esegui.", "Wolmuti AI: the command runs only after Run."),
     ("ul:file", "file", "en/file", ESPLORA,
      "Esplora, con i luoghi a sinistra.", "Files, with the places on the left."),
     ("ul:file", "tasto-destro", "en/tasto-destro", ESPLORA,
@@ -128,7 +128,7 @@ def posto(t, dove, en):
     if dove == "mac": return dopo(t, "<h3>Mac</h3>", "</p>")
     if dove == "android": return dopo(t, "<h3>Android</h3>", "</ul>")
     if dove == "periferiche": return dopo(t, s("<h3>Gestione periferiche</h3>", "<h3>Device manager</h3>"), "</p>")
-    if dove == "ia": return dopo(t, "<h3>Wolmuti IA</h3>", "</p>")
+    if dove == "ia": return dopo(t, "<h3>Wolmuti AI</h3>", "</p>")
     if dove == "bluetooth": return dopo(t, s("<h3>Mouse, tastiere e cuffie Bluetooth</h3>", "<h3>Bluetooth mice, keyboards and headphones</h3>"), "</ol>")
     if dove == "ul:rete": return dopo(t, 'id="rete"', "</ul>")
     if dove == "ol:condividi": return dopo(t, s("<h3>Condividere una tua cartella</h3>", "<h3>Sharing one of your folders</h3>"), "</ol>")

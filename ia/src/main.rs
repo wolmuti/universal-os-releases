@@ -1,4 +1,4 @@
-//! Wolmuti IA: un modello linguistico piccolo che gira tutto su questo computer, senza rete.
+//! Wolmuti AI: un modello linguistico piccolo che gira tutto su questo computer, senza rete.
 //!
 //! wolmuti-ia comando <it|en> <richiesta>   scrive il comando adatto, o niente
 //! wolmuti-ia spiega <it|en> <messaggio>    spiega un errore
@@ -119,7 +119,7 @@ fn main() {
         }
     };
     if let Err(e) = r {
-        eprintln!("Wolmuti IA: {e}");
+        eprintln!("Wolmuti AI: {e}");
         std::process::exit(1);
     }
 }

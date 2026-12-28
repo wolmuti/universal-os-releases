@@ -142,12 +142,12 @@ pub fn stopped() -> bool {
     STOP.swap(false, Relaxed)
 }
 
-/// Il pulsante Interrompi della finestra Wolmuti IA vale quanto Ctrl+C.
+/// Il pulsante Interrompi della finestra Wolmuti AI vale quanto Ctrl+C.
 pub fn stop(on: bool) {
     STOP.store(on, Relaxed);
 }
 
-/// Comando confermato nella finestra Wolmuti IA: parte appena la shell e' libera, dalla cartella Dati.
+/// Comando confermato nella finestra Wolmuti AI: parte appena la shell e' libera, dalla cartella Dati.
 pub static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
 fn asked(info: &BootInfo) {

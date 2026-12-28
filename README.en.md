@@ -9,10 +9,11 @@
 - **64-bit LibreOffice for Windows** installs from its .msi file and opens without Wine.
 - **.msi files** install with step-by-step progress and add all their programs to Orbit.
 - System questions no longer stay hidden behind a program's splash screen.
+- The assistant is now called **Wolmuti AI**.
 
 ## What was in 1.2
 
-- **Wolmuti IA**: describe a request or a problem in your own words. It suggests a command or a fix and runs it only when you press the button. It runs entirely on your computer.
+- **Wolmuti AI**: describe a request or a problem in your own words. It suggests a command or a fix and runs it only when you press the button. It runs entirely on your computer.
 - **Desktop**: right click, Copy, Cut and Paste, progress for every installation, a thinner typeface.
 - **Bluetooth**: mice, keyboards, headphones and speakers.
 - **USB printers, scanners and webcams.**
@@ -62,7 +63,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 - Bluetooth: no headset microphone, calls, LE Audio or file transfer.
 - The webcam works only in Camera, not in other programs.
 - Suspend turns off the screen and stops the processors, but uses more power than in other systems.
-- Wolmuti IA is a small model and can be wrong: read the command before you press Run.
+- Wolmuti AI is a small model and can be wrong: read the command before you press Run.
 - Encrypted folder: without the password and the recovery code the documents are lost, and 1.1 cannot open it.
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
 - Mac programs: the few we tried are Seashore and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.

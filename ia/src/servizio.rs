@@ -191,7 +191,7 @@ pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
             b'p' if t.is_empty() => {}
             b'p' => {
                 avanza = true;
-                eprint!("\r{} {t} MB", ["Accendo Wolmuti IA...", "Starting Wolmuti IA..."][l]);
+                eprint!("\r{} {t} MB", ["Accendo Wolmuti AI...", "Starting Wolmuti AI..."][l]);
             }
             b't' => {
                 if std::mem::take(&mut segno) {

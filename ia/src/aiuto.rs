@@ -1,4 +1,4 @@
-//! Quello che Wolmuti IA sa fare: scegliere un comando da un elenco chiuso e spiegare un errore.
+//! Quello che Wolmuti AI sa fare: scegliere un comando da un elenco chiuso e spiegare un errore.
 //! Non esegue mai niente: scrive il comando, e chi usa il computer decide.
 
 use crate::modello::{Memoria, Modello};
@@ -95,6 +95,8 @@ const ESEMPI: [&[(&str, &str)]; 2] = [
     ],
 ];
 
+/// Qui resta il nome vecchio, Wolmuti IA: il testo fa parte di modello.stato, gia' pubblicato con la 1.2.0,
+/// e nessuno lo vede. Si cambia la prossima volta che si rifa' lo stato.
 fn regole(l: usize) -> String {
     let mut s = String::from([
         "Sei Wolmuti IA, l'assistente di Universal OS. Trasforma la richiesta dell'utente in un comando di questo elenco. Se l'utente racconta un guasto, scegli il problema adatto. Scrivi i nomi dei file come li scrive l'utente. Rispondi solo con il comando.\n\n",

@@ -4,7 +4,7 @@ LIMINE_BRANCH := v11.x-binary
 ISO := universal-os.iso
 # Immagine delle applicazioni (vedi tools/linux/LEGGIMI.md); senza, la ISO contiene solo il sistema.
 APP ?= applicazioni.img
-# Cartella con modello.gguf e modello.stato di Wolmuti IA (vedi ia/LEGGIMI.md); senza, la ISO non ha l'AI.
+# Cartella con modello.gguf e modello.stato di Wolmuti AI (vedi ia/LEGGIMI.md); senza, la ISO non ha l'AI.
 IA ?=
 KERNEL := kernel/target/x86_64-unknown-none/release/kernel
 

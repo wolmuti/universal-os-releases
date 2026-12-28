@@ -780,7 +780,7 @@ impl Ufs {
         self.mask.clear();
     }
 
-    /// Posto per un file che arriva piano (il modello di Wolmuti IA), mentre gli altri si salvano
+    /// Posto per un file che arriva piano (il modello di Wolmuti AI), mentre gli altri si salvano
     /// con `hold`. Uno solo alla volta; finisce con `settle` o `forsake`.
     pub fn reserve(&mut self, size: u64) -> Result<Vec<u64>, &'static str> {
         self.aside.clear();

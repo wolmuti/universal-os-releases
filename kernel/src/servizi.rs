@@ -33,7 +33,7 @@ pub enum Job {
     /// Tutti i documenti cambiati nell'ultima ondata.
     RestoreWave,
     Feedback(Feedback),
-    /// Una richiesta scritta nella finestra Wolmuti IA.
+    /// Una richiesta scritta nella finestra Wolmuti AI.
     Ask(String),
     /// Controlla un problema (indice in `diagnosi::NAMES`).
     Look(usize),
