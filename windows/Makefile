@@ -14,6 +14,7 @@ O32 = $(SRC:%.c=out/o32/%.o)
 
 all: out/osu64.dll out/osu32.dll out/bloccnote.exe
 out/o64/dw.o out/o32/dw.o: src/dw_vuoti.h
+out/o64/load.o out/o32/load.o: src/riserva.h
 out/o64/%.o: src/%.c src/osu.h src/gui.h | out/o64
 	$(CC64) $(CFLAGS) -c $< -o $@
 out/o32/%.o: src/%.c src/osu.h src/gui.h | out/o32

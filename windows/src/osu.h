@@ -137,11 +137,12 @@ extern Mod *g_mods; extern u8 *g_exe; extern u8 *g_self;
 Mod *mod_of(void *addr);
 IMAGE_NT_HEADERS *nth(void *base);
 void *res_find(HMODULE m, const WCHAR *type, const WCHAR *name, int lang, DWORD *size);
+int amministra(void);
 void osu_exit(int code) __attribute__((noreturn));
 void tls_thread(int reason);
 
 // ---- dati per thread
-typedef struct Tdata { struct Queue *q; void *crt; int err_no; u32 doserr; char *strtok_p; WCHAR *wcstok_p; u32 rnd; char tmp[64]; WCHAR wtmp[64]; void *seh_filter; void *tm; void *excinfo[4]; } Tdata;
+typedef struct Tdata { struct Queue *q; void *crt; int err_no; u32 doserr; char *strtok_p; WCHAR *wcstok_p; u32 rnd; char tmp[64]; WCHAR wtmp[64]; void *seh_filter; void *tm; void *excinfo[4]; char ultima[32]; } Tdata;
 Tdata *td(void);
 u8 *teb(void); u8 *peb(void);
 
