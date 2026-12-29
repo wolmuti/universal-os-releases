@@ -11,7 +11,8 @@ static const WCHAR *nome_tubo(const WCHAR *n) { // la parte dopo \\server\pipe, 
     if ((n[0] != '\\' && n[0] != '/') || (n[1] != '\\' && n[1] != '/')) return 0; n += 2; while (*n && *n != '\\' && *n != '/') n++;
     if (!*n || _wcsnicmp(n + 1, L"pipe", 4) || (n[5] != '\\' && n[5] != '/')) return 0; return n[6] ? n + 6 : 0;
 }
-int e_tubo(LPCWSTR n) { return nome_tubo(n) != 0; }
+static const WCHAR *nome_cassetta(const WCHAR *n) { if (n[0] != '\\' || n[1] != '\\') return 0; n += 2; while (*n && *n != '\\') n++; return *n && !_wcsnicmp(n + 1, L"mailslot\\", 9) && n[10] ? n + 1 : 0; }
+int e_tubo(LPCWSTR n) { return nome_tubo(n) != 0 || nome_cassetta(n) != 0; }
 static u64 percorso(const WCHAR *n, char *o) { u64 h = 14695981039346656037ull; for (; *n; n++) h = (h ^ lowW(*n)) * 1099511628211ull; int k = sfA(o, 60, "/dev/shm/osu-%u", (u32)sys0(102)); sys2(S_MKDIR, P(o), 0700); sfA(o + k, 30, "/tubo-%08x%08x", (u32)(h >> 32), (u32)h); return h; }
 static int sock(int msg) { int fd = (int)sys3(S_SOCKET, 1, (msg ? 5 : 1) | 0x80000, 0); int z = MSGMAX * 2; if (fd >= 0) { sc(S_SOPT, fd, 1, 7, P(&z), 4, 0); sc(S_SOPT, fd, 1, 8, P(&z), 4, 0); } return fd; }
 static int indirizzo(u8 *a, const char *p) { memset(a, 0, 110); a[0] = 1; strcpy((char *)a + 2, p); return (int)strlen(p) + 3; }
@@ -53,7 +54,7 @@ static void inizia(LPOVERLAPPED ov) { ov->Internal = 0x103; ov->InternalHigh = 0
 static int occupato(Obj *o, int tipo) { for (Op *q = g_op; q; q = q->next) if (q->o == o && q->tipo == tipo) return 1; return 0; } // le letture finiscono nell'ordine in cui sono state chieste
 BOOL tubo_leggi(Obj *o, void *b, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
     DWORD k = 0; int e; if (ov) inizia(ov);
-    if (ov && o->tu->ov) { lock(&tl); e = occupato(o, LEGGI) ? -1 : leggi(o, b, n, &k, DW); if (e < 0) return sospendi(o, LEGGI, b, n, 0, ov); unlock(&tl); } else e = leggi(o, b, n, &k, 0);
+    if (ov && o->tu->ov) { lock(&tl); e = occupato(o, LEGGI) ? -1 : leggi(o, b, n, &k, DW); if (e < 0) return sospendi(o, LEGGI, b, n, 0, ov); unlock(&tl); } else { e = leggi(o, b, n, &k, 0); if (e < 0) e = ERROR_SEM_TIMEOUT; }
     if (got) *got = k; if (ov) ov_fine(o, ov, k, e); if (e) FAIL(e, FALSE); return TRUE;
 }
 BOOL tubo_scrivi(Obj *o, const void *b, DWORD n, LPDWORD put, LPOVERLAPPED ov) {
@@ -80,7 +81,19 @@ HANDLE WINAPI CreateNamedPipeW(LPCWSTR n, DWORD a, DWORD b, DWORD mx, DWORD d, D
     Obj *o = onew(O_FILE); o->fd = -1; o->tu = t; HANDLE h = hnew(o); SetLastError(0); return h;
 }
 HANDLE WINAPI CreateNamedPipeA(LPCSTR n, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, LPSECURITY_ATTRIBUTES s) { WCHAR *w = A2W(n); HANDLE h = CreateNamedPipeW(w, a, b, c, d, e, f, s); DWORD x = GetLastError(); xfree(w); SetLastError(x); return h; }
+// Mailslot: una cassetta di messaggi, cioe' un socket Unix a pacchetti senza collegamento. "\\*\mailslot" (tutta la rete) resta su questo computer.
+static void attesa(int fd, DWORD t) { i64 v[2] = { t == MAILSLOT_WAIT_FOREVER ? 0 : t / 1000, t == MAILSLOT_WAIT_FOREVER ? 0 : t ? (i64)(t % 1000) * 1000 : 1 }; sc(S_SOPT, fd, 1, 20, P(v), 16, 0); }
+static HANDLE cassetta(int fd) { struct Tubo *t = xalloc(sizeof *t); t->msg = 1; Obj *o = onew(O_FILE); o->fd = fd; o->tu = t; HANDLE h = hnew(o); SetLastError(0); return h; }
+HANDLE WINAPI CreateMailslotW(LPCWSTR n, DWORD mx, DWORD t, LPSECURITY_ATTRIBUTES s) {
+    const WCHAR *q = n ? nome_cassetta(n) : 0; if (!q) FAIL(ERROR_INVALID_NAME, INVALID_HANDLE_VALUE); char p[90]; percorso(q, p); u8 in[112]; int l = indirizzo(in, p), fd = (int)sys3(S_SOCKET, 1, 2 | 0x80000, 0); i64 r = sys3(S_BIND, fd, P(in), l);
+    if (r == -98) { int c = (int)sys3(S_SOCKET, 1, 2 | 0x80000, 0); i64 v = sys3(S_CONN, c, P(in), l); sys1(S_CLOSE, c); if (v == -111) { sys1(S_UNLINK, P(p)); r = sys3(S_BIND, fd, P(in), l); } }
+    if (r < 0) { sys1(S_CLOSE, fd); FAIL(ERROR_ALREADY_EXISTS, INVALID_HANDLE_VALUE); } attesa(fd, t); return cassetta(fd);
+}
+HANDLE WINAPI CreateMailslotA(LPCSTR n, DWORD m, DWORD t, LPSECURITY_ATTRIBUTES a) { WCHAR *w = A2W(n); HANDLE h = CreateMailslotW(w, m, t, a); DWORD x = GetLastError(); xfree(w); SetLastError(x); return h; }
+BOOL WINAPI SetMailslotInfo(HANDLE h, DWORD t) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; attesa(o->fd, t); return TRUE; }
+BOOL WINAPI GetMailslotInfo(HANDLE h, LPDWORD a, LPDWORD b, LPDWORD c, LPDWORD d) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; int k = 0; KPoll p = { o->fd, 1, 0 }; int c1 = sys3(S_POLL, P(&p), 1, 0) > 0; if (c1) sys3(S_IOCTL, o->fd, 0x541B, P(&k)); if (a) *a = 0; if (b) *b = c1 ? (DWORD)k : MAILSLOT_NO_MESSAGE; if (c) *c = c1; if (d) *d = MAILSLOT_WAIT_FOREVER; return TRUE; }
 HANDLE tubo_apri(LPCWSTR n, DWORD fl) { // CreateFile su un canale
+    const WCHAR *ca = nome_cassetta(n); if (ca) { char p[90]; percorso(ca, p); u8 in[112]; int l = indirizzo(in, p), fd = (int)sys3(S_SOCKET, 1, 2 | 0x80000, 0); if (sys3(S_CONN, fd, P(in), l) >= 0) return cassetta(fd); sys1(S_CLOSE, fd); if (n[2] == '*') return CreateFileW(L"NUL", GENERIC_WRITE, 3, 0, OPEN_EXISTING, 0, 0); FAIL(ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     char p[90]; percorso(nome_tubo(n), p); u8 in[112]; int l = indirizzo(in, p), msg = 0, fd = sock(0); i64 r = sys3(S_CONN, fd, P(in), l);
     if (r < 0 && r != -2 && r != -111) { sys1(S_CLOSE, fd); fd = sock(msg = 1); r = sys3(S_CONN, fd, P(in), l); } if (r < 0) { sys1(S_CLOSE, fd); FAIL(r == -11 ? ERROR_PIPE_BUSY : ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     struct Tubo *t = xalloc(sizeof *t); t->msg = msg; t->ov = !!(fl & FILE_FLAG_OVERLAPPED); Obj *o = onew(O_FILE); o->fd = fd; o->tu = t; HANDLE h = hnew(o); SetLastError(0); return h;

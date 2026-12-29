@@ -101,7 +101,7 @@ static HRESULT collegamento(REFIID i, void **o) { Col *c = xalloc(sizeof *c); c-
 // ---------------- oggetti COM che stanno in una libreria del programma ----------------
 static HRESULT fabbrica(REFCLSID c, REFIID i, void **o) {
     *o = 0; WCHAR k[120], f[1024], t[1024]; sfW(k, 120, L"CLSID\\{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}\\InprocServer32", c->Data1, c->Data2, c->Data3, c->Data4[0], c->Data4[1], c->Data4[2], c->Data4[3], c->Data4[4], c->Data4[5], c->Data4[6], c->Data4[7]);
-    DWORD n = sizeof f - 2; memset(f, 0, sizeof f); if (RegGetValueW(HKEY_CLASSES_ROOT, k, 0, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, 0, f, &n) || !f[0]) return REGDB_E_CLASSNOTREG;
+    extern int manifesto_classe(REFCLSID, WCHAR *, int); DWORD n = sizeof f - 2; memset(f, 0, sizeof f); if (!manifesto_classe(c, f, 1024)) if (RegGetValueW(HKEY_CLASSES_ROOT, k, 0, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, 0, f, &n) || !f[0]) return REGDB_E_CLASSNOTREG;
     if (!ExpandEnvironmentStringsW(f, t, 1024)) return REGDB_E_CLASSNOTREG; WCHAR *p = t; if (*p == '"') { p++; WCHAR *q = wcschr(p, '"'); if (q) *q = 0; }
     HMODULE m = LoadLibraryExW(p, 0, LOAD_WITH_ALTERED_SEARCH_PATH); if (!m) return 0x8007007E; HRESULT (WINAPI *g)(REFCLSID, REFIID, void **) = (void *)GetProcAddress(m, "DllGetClassObject");
     if (!g) return 0x800401F9; HRESULT r = g(c, i, o); return r >= 0 && !*o ? E_NOINTERFACE : r;
