@@ -54,3 +54,9 @@ how do I open the shared folders of another computer?	en:rete
 how do I back up the computer?	en:recupero	
 how do I fix my car?	-	
 how can I learn spanish?	-	
+riassumi il testo copiato	=	Some(Text(false, Clipboard))
+puoi riassumere notes.txt?	=	Some(Text(false, File(4)))
+traduci in inglese	=	Some(Text(true, Clipboard))
+translate notes.txt into English	=	Some(Text(true, File(4)))
+traduci in tedesco il testo copiato	=	None
+riassumi la seconda guerra mondiale	=	None

@@ -3521,6 +3521,10 @@ pub fn assistant_step(s: &str) {
 pub fn assistant_answer(r: Result<crate::ia::Answer, String>) {
     change(|g| g.assistant_answer(r));
 }
+
+pub fn assistant_wrote(r: Result<String, String>) {
+    change(|g| g.assistant_wrote(r));
+}
 pub fn assistant_found(f: crate::diagnosi::Found, tech: String) {
     change(|g| g.assistant_found(f, tech));
 }

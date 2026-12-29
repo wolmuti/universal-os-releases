@@ -27,10 +27,19 @@ pub enum Now {
     Sum(String),
     Clock,
     Day,
+    /// Riassumere (o, se vero, tradurre in inglese): il testo stesso, un file, o quello copiato.
+    Text(bool, Source),
     /// Un comando senza argomenti: nome italiano e inglese.
     Command(&'static str, &'static str),
     /// Un problema da controllare: posizione in `diagnosi::NAMES`.
     Problem(usize),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    Clipboard,
+    File(usize),
+    Words(String),
 }
 
 /// Un pezzo del manuale che risponde a una domanda.
@@ -149,6 +158,30 @@ const RULES: &[(&[&str], &str, Now)] = &[
     (&["stampante printer stampa"], "non stampa funziona va parte trova stampo riesco stampare vede risponde not isn doesn t can won work working print find my does", Now::Problem(4)),
 ];
 
+/// "Riassumi il testo copiato", "traduci in inglese lettera.txt", "riassumi: ...".
+fn writing(text: &str, w: &[&str], files: &[&str]) -> Option<Now> {
+    let lead = " puoi potresti mi can you please per favore ";
+    let i = w.iter().position(|w| !is(w, lead))?;
+    let english = match w[i] {
+        "riassumi" | "riassumimi" | "riassumere" | "riassunto" | "summarize" | "summarise" => false,
+        "traduci" | "traducimi" | "tradurre" | "translate" => true,
+        _ => return None,
+    };
+    if english && !w.iter().any(|w| *w == "inglese" || *w == "english") {
+        return None;
+    }
+    if let Some((_, t)) = text.split_once(':').filter(|t| t.1.trim().len() > 20) {
+        return Some(Now::Text(english, Source::Words(t.trim().into())));
+    }
+    let small = " in inglese into to english testo text copiato copiata copied appunti clipboard selezionato selected quello cio ho che what i have this pagina page mail email messaggio message lettera letter ";
+    let rest: Vec<&str> = w[i + 1..].iter().copied().filter(|w| !is(w, EMPTY) && !is(w, lead)).collect();
+    if rest.iter().all(|w| is(w, small)) && !text.trim_end_matches('.').contains('.') {
+        return Some(Now::Text(english, Source::Clipboard));
+    }
+    let name: Vec<&str> = rest.into_iter().filter(|w| !is(w, " in inglese into to english testo text ") && !is(w, FILE)).collect();
+    look(&name, files).map(|l| Now::Text(english, Source::File(l[0])))
+}
+
 /// Il conto scritto con cifre e segni, se la richiesta e' tutta un conto.
 fn sum(text: &str) -> Option<String> {
     let mut s = String::from(" ") + &text.to_lowercase().replace(['?', '=', '!'], " ") + " ";
@@ -206,6 +239,9 @@ pub fn understand(text: &str, programs: &[&str], files: &[&str]) -> Option<Now> 
     let own = words(text);
     let v: Vec<&str> = own.iter().map(|s| s.as_str()).filter(|w| w.parse::<u32>().is_ok() || !is(w, EMPTY)).collect();
     let whole: Vec<&str> = own.iter().map(|s| s.as_str()).collect();
+    if let Some(n) = writing(text, &whole, files) {
+        return Some(n);
+    }
     if whole.is_empty() || whole.len() > 14 {
         return None;
     }

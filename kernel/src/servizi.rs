@@ -35,6 +35,8 @@ pub enum Job {
     Feedback(Feedback),
     /// Una richiesta scritta nella finestra Wolmuti AI.
     Ask(String),
+    /// Un lavoro sul testo: nome e testo.
+    Write(&'static str, String),
     /// Controlla un problema (indice in `diagnosi::NAMES`).
     Look(usize),
     /// Applica un rimedio confermato e controlla di nuovo.
@@ -230,6 +232,17 @@ fn run(j: Job) {
                 }
                 r => gui::assistant_answer(r),
             }
+        }
+        Job::Write(job, text) => {
+            crate::shell::stop(false);
+            let r = crate::ia::write(job, &text, &mut |s| {
+                if let Some(l) = s.split(['\r', '\n']).map(|l| l.trim()).rfind(|l| !l.is_empty()) {
+                    gui::assistant_step(l);
+                } else if s.contains('\r') {
+                    gui::assistant_step(t("Leggo il testo…", "Reading the text…"));
+                }
+            });
+            gui::assistant_wrote(r);
         }
         Job::Look(i) => gui::assistant_found(crate::diagnosi::look(i), report()),
         Job::Fix(i, x) => {

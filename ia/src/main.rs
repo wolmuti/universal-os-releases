@@ -2,6 +2,7 @@
 //!
 //! wolmuti-ia comando <it|en> <richiesta>   scrive il comando adatto, o niente
 //! wolmuti-ia spiega <it|en> <messaggio>    spiega un errore
+//! wolmuti-ia riassumi|inglese <it|en> <testo>  riassume un testo o lo traduce in inglese
 //! wolmuti-ia prepara <file>                legge una volta i testi fissi e conserva lo stato
 //! wolmuti-ia prova <it|en> <file>          prova le richieste di un file `richiesta<TAB>comandi giusti` (`|` = oppure, `*` = qualunque seguito)
 
@@ -109,7 +110,7 @@ fn main() {
     let v: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
     let l = |s: &str| (s == "en") as usize;
     let r = match v.as_slice() {
-        ["comando" | "spiega", lingua, resto @ ..] if !resto.is_empty() => servizio::chiedi(v[0], l(lingua), &resto.join(" ")),
+        ["comando" | "spiega" | "riassumi" | "inglese", lingua, resto @ ..] if !resto.is_empty() => servizio::chiedi(v[0], l(lingua), &resto.join(" ")),
         ["servizio"] => servizio::servi(),
         ["prepara", f] => prepara(f),
         ["prova", lingua, f] => prova(l(lingua), f),

@@ -8,7 +8,7 @@ use crate::gfx::Icon;
 use crate::ia::Answer;
 use crate::lingua::t;
 use crate::servizi::{self, Job};
-use crate::subito::{self, Now, Page};
+use crate::subito::{self, Now, Page, Source};
 use super::orbita::Run;
 
 pub const SIZE: (i32, i32) = (480, 620);
@@ -46,6 +46,7 @@ enum Deed {
     /// Una richiesta gia' capita: serve anche per tornare indietro.
     Now(Now),
     Manual(String),
+    Copy(String),
     /// Mostra un'altra risposta del manuale.
     Page(Page),
     /// Il manuale non basta: ci pensa il modello.
@@ -110,8 +111,9 @@ fn examples() -> [&'static str; 4] {
 /// Le frasi da completare: etichetta e inizio della richiesta.
 fn begins() -> [(&'static str, &'static str); 4] {
     [
-        (t("Apri", "Open"), t("apri ", "open ")), (t("Trova un file", "Find a file"), t("trova il file ", "find the file ")),
-        (t("Come si fa", "How to"), t("come si ", "how do I ")), (t("Crea una cartella", "Make a folder"), t("crea una cartella che si chiama ", "create a folder called ")),
+        (t("Riassumi", "Summarize"), t("riassumi il testo copiato", "summarize the copied text")), (t("Traduci in inglese", "Translate"), t("traduci in inglese il testo copiato", "translate the copied text into English")),
+        (t("Trova un file", "Find a file"), t("trova il file ", "find the file ")),
+        (t("Come si fa", "How to"), t("come si ", "how do I ")),
     ]
 }
 
@@ -526,6 +528,10 @@ impl Gui {
                 self.browser.pending = Some((url, true));
                 self.show(Kind::Browser);
             }
+            Deed::Copy(s) => {
+                crate::ospite::copy(&s);
+                st.say(Reply { say: t("Copiato: incollalo dove vuoi con Ctrl+V.", "Copied: paste it wherever you like with Ctrl+V.").into(), ..Default::default() });
+            }
             Deed::Page(p) => self.assistant_page(p, Vec::new()),
             Deed::Think(s) => {
                 st.wait(t("Leggo la richiesta…", "Reading the request…"), true);
@@ -597,6 +603,7 @@ impl Gui {
                 Reply { say: tf!("Sono le {}:{:02}.", "It is {}:{:02}.", d.hour, d.minute), ..Default::default() }
             }
             Now::Day => Reply { say: tf!("Oggi è {}.", "Today is {}.", orbita::day()), ..Default::default() },
+            Now::Text(english, from) => return self.assistant_write(english, from),
             Now::Command(it, en) => return self.assistant_answer(Ok(Answer::Command(t(it, en).into(), crate::comandi::summary(it).unwrap_or("")))),
             Now::Problem(i) => {
                 self.assistant.wait(t("Controllo il sistema…", "Checking the system…"), false);
@@ -604,6 +611,51 @@ impl Gui {
             }
         };
         self.assistant.say(r);
+    }
+
+    /// Riassume o traduce: il testo si legge soltanto, e il risultato va copiato da chi lo vuole.
+    fn assistant_write(&mut self, english: bool, from: Source) {
+        let no = |s: &str| Reply { say: s.into(), ..Default::default() };
+        if !self.assistant.here {
+            let mut r = no(t("Per riassumere e tradurre serve il modello, che su questo computer non c'è ancora.", "Summarizing and translating need the model, which is not on this computer yet."));
+            if self.assistant.missing.is_some() {
+                r.buttons.push((t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Deed::Fetch));
+            }
+            return self.assistant.say(r);
+        }
+        let text = match from {
+            Source::Words(s) => s,
+            Source::Clipboard => crate::ospite::clipboard(),
+            Source::File(i) => {
+                let p = self.orbita.files.get(i).map(|f| f.0.clone()).unwrap_or_default();
+                match vfs::with(|v| v.read(&p)).map(String::from_utf8) {
+                    Ok(Ok(s)) if !s.contains('\0') => s,
+                    _ => return self.assistant.say(no(t("Di un file so leggere solo il testo semplice (.txt). Dagli altri programmi copia il testo con Ctrl+C e chiedimi di riassumere il testo copiato.", "From a file I can read only plain text (.txt). In other programs copy the text with Ctrl+C and ask me to summarize the copied text."))),
+                }
+            }
+        };
+        let text = text.trim();
+        if text.chars().count() < 20 {
+            return self.assistant.say(no(t("Non c'è un testo copiato. Selezionalo nel programma, premi Ctrl+C e chiedimelo di nuovo.", "There is no copied text. Select it in the program, press Ctrl+C and ask me again.")));
+        }
+        if text.len() > 5000 {
+            return self.assistant.say(no(t("Il testo è troppo lungo per me: arrivo a circa 5000 lettere. Copiane una parte alla volta.", "The text is too long for me: I can manage about 5000 letters. Copy one part at a time.")));
+        }
+        self.assistant.wait(t("Leggo il testo…", "Reading the text…"), true);
+        servizi::push(Job::Write(if english { "inglese" } else { "riassumi" }, text.into()));
+    }
+
+    pub(super) fn assistant_wrote(&mut self, r: Result<String, String>) {
+        self.assistant.say(match r {
+            Ok(s) => Reply {
+                say: s.clone(),
+                buttons: alloc::vec![(t("Copia", "Copy").into(), Deed::Copy(s))],
+                note: t("Posso sbagliare: controlla nomi, date e numeri.", "I can be wrong: check names, dates and numbers."),
+                ..Default::default()
+            },
+            Err(e) => Reply { rows: alloc::vec![Row { good: false, text: e }], ..Default::default() },
+        });
+        self.stale(Kind::Assistant);
     }
 
     /// Uno solo si apre; tra piu' d'uno si sceglie.

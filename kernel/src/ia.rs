@@ -47,7 +47,7 @@ pub fn here() -> bool {
 
 /// Capisce una richiesta; `live` riceve l'avanzamento.
 pub fn understand(text: &str, cwd: &str, live: &mut dyn FnMut(&str)) -> Result<Answer, String> {
-    let r = run(text, live)?;
+    let r = run("comando", text, live)?;
     if r.is_empty() {
         return Ok(Answer::Nothing);
     }
@@ -56,6 +56,12 @@ pub fn understand(text: &str, cwd: &str, live: &mut dyn FnMut(&str)) -> Result<A
     }
     let (c, what) = check(&r).ok_or(t("La risposta non è un comando permesso.", "The answer is not an allowed command."))?;
     Ok(Answer::Command(resolve(&c, cwd), what))
+}
+
+/// Riassume un testo o lo traduce in inglese: `job` e' "riassumi" o "inglese".
+pub fn write(job: &str, text: &str, live: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let r = run(job, text, live)?;
+    if r.is_empty() { Err(t("Non ho trovato niente da scrivere.", "I found nothing to write.").into()) } else { Ok(r) }
 }
 
 /// Il comando `ia`. Restituisce la riga da scrivere nel Terminale, se c'e'.
@@ -103,7 +109,7 @@ fn warn(s: &str) {
 
 /// Avvia il programma e raccoglie la risposta, cioe' quello che segue il byte 1; il resto
 /// (avanzamento ed errori) va subito a `show`.
-fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
+fn run(job: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
     if !loaded() && crate::memory::free_pages() + (crate::fs::cached_pages() as u64) < NEED {
         return Err(t("Memoria libera insufficiente per Wolmuti AI: ne servono 1,3 GB.", "Not enough free memory for Wolmuti AI: it needs 1.3 GB.").to_string());
     }
@@ -112,7 +118,7 @@ fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
         *p.readers.g() += 1;
         File::new(FileKind::PipeW(p.clone()), O_WRONLY)
     });
-    let pid = crate::launch::start(&[PROGRAM, "comando", if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
+    let pid = crate::launch::start(&[PROGRAM, job, if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
     let mut answer: Option<Vec<u8>> = None;
     let mut live: Vec<u8> = Vec::new();
     let mut halted = false;
@@ -123,12 +129,19 @@ fn run(text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
             p.wq.wake_all();
             v
         });
+        let fresh = !new.is_empty();
         for b in new {
             match &mut answer {
                 Some(a) => a.push(b),
                 None if b == 1 => answer = Some(Vec::new()),
                 None => live.push(b),
             }
+        }
+        // Un testo lungo si vede mentre nasce.
+        if let (true, Some(a)) = (job != "comando" && fresh, &answer) {
+            let s = String::from_utf8_lossy(a);
+            let n = s.chars().count();
+            show(&alloc::format!("\n{}{}", if n > 44 { "…" } else { "" }, s.chars().skip(n.saturating_sub(44)).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()));
         }
         // Una lettera accentata puo' essere arrivata a meta'.
         let n = match core::str::from_utf8(&live) {

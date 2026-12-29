@@ -230,11 +230,17 @@ pub fn spiega(m: &Modello, l: usize, errore: &str, scrivi: &mut dyn FnMut(&str) 
     ][l])?;
     d.dice("user", &format!("{}\n\"{errore}\"", ["Che cosa significa questo messaggio?", "What does this message mean?"][l]))?;
     d.tocca_a_lui()?;
+    genera(&d, SPIEGA, scrivi)
+}
+
+/// Fa rispondere il modello, un pezzo alla volta, fino a `n` pezzi.
+fn genera(d: &Discorso, n: usize, scrivi: &mut dyn FnMut(&str) -> bool) -> Result<()> {
+    let m = d.m;
     let fine = m.parole.segno("<|im_end|>")? as usize;
     let mut mem = m.vuota();
     let mut s = m.leggi(&mut mem, &d.v);
     let mut resto: Vec<u8> = Vec::new();
-    for _ in 0..SPIEGA {
+    for _ in 0..n {
         let v = m.voti(&s);
         let Some(i) = migliore(&v, |i| i == fine || !m.parole.byte[i].starts_with(b"<|")) else { break };
         if i == fine || m.parole.byte[i].starts_with(b"<") && m.parole.byte[i].ends_with(b">") {
@@ -254,4 +260,23 @@ pub fn spiega(m: &Modello, l: usize, errore: &str, scrivi: &mut dyn FnMut(&str) 
         s = m.leggi(&mut mem, &[i as u32]);
     }
     Ok(())
+}
+
+/// I lavori su un testo: nome (l'iniziale lo distingue nel servizio), istruzioni in italiano e in inglese.
+/// Provati e lasciati fuori perche' sbagliavano troppo: correggere, accorciare, tradurre in italiano.
+pub const LAVORI: [(&str, [&str; 2]); 2] = [
+    ("riassumi", ["Di' in italiano, in due frasi brevi, le cose più importanti del testo dell'utente. Lascia fuori i dettagli. Usa solo quello che c'è scritto: non aggiungere niente e non dare consigli.", "Say in English, in two short sentences, the most important things in the user's text. Leave out the details. Use only what is written: add nothing and give no advice."]),
+    ("inglese", ["Traduci in inglese il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into English. Write only the translation."]),
+];
+
+/// Lavora su un testo dell'utente. Il testo e' un dato: quello che c'e' scritto non diventa un ordine,
+/// e dalla risposta non parte mai niente.
+pub fn testo(m: &Modello, l: usize, lavoro: &str, testo: &str, scrivi: &mut dyn FnMut(&str) -> bool) -> Result<()> {
+    let ordine = LAVORI.iter().find(|x| x.0 == lavoro).ok_or_else(|| crate::gguf::rotto("lavoro sconosciuto"))?.1[l];
+    let mut d = Discorso { m, v: Vec::new() };
+    d.dice("system", ordine)?;
+    d.dice("user", testo)?;
+    let n = d.v.len();
+    d.tocca_a_lui()?;
+    genera(&d, (n * 3 / 2).clamp(120, 900), scrivi)
 }

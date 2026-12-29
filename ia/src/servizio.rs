@@ -1,6 +1,7 @@
 //! Il modello resta in memoria in un processo a parte dello stesso utente, che risponde su una presa
 //! locale e si chiude da solo dopo un po' che nessuno lo usa. Nessuno dei due puo' usare la rete.
 
+use crate::aiuto;
 use crate::gguf::rotto;
 use crate::Pronto;
 use std::io::{Read, Result, Write};
@@ -12,7 +13,7 @@ use std::time::Duration;
 /// Dopo quanto tempo senza domande la memoria torna libera.
 const RIPOSO: Duration = Duration::from_secs(600);
 /// Lunghezza massima di una domanda.
-const MASSIMO: usize = 2000;
+const MASSIMO: usize = 6000;
 
 extern "C" {
     fn getuid() -> u32;
@@ -127,6 +128,8 @@ pub fn servi() -> Result<()> {
         let q = pronto.as_mut().unwrap();
         let r = if tipo == "c" {
             q.comando(l, testo).and_then(|c| manda(&mut s, b't', &c.unwrap_or_default()))
+        } else if let Some(x) = aiuto::LAVORI.iter().find(|x| x.0.starts_with(&tipo)) {
+            aiuto::testo(&q.m, l, x.0, testo, &mut |t| manda(&mut s, b't', t).is_ok())
         } else {
             q.spiega(l, testo, &mut |t| manda(&mut s, b't', t).is_ok())
         };
@@ -176,7 +179,7 @@ pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
     s.write_all(format!("{}{l}{testo}\0", &tipo[..1]).as_bytes())?;
     let mut avanza = false;
     // Il Terminale riconosce la proposta da questo byte: il resto e' avanzamento o errori.
-    let mut segno = tipo == "comando";
+    let mut segno = tipo != "spiega";
     loop {
         let mut h = [0; 5];
         s.read_exact(&mut h)?;
