@@ -453,7 +453,7 @@ PIU(NSApplication)
 PIU(NSBundle)
 - (NSString *)sharedSupportPath { return [[(NSBundle *)self bundlePath] stringByAppendingPathComponent:@"SharedSupport"]; }
 - (NSURL *)sharedSupportURL { return [NSURL fileURLWithPath:[self sharedSupportPath]]; } - (NSURL *)appStoreReceiptURL { return nil; }
-- (NSImage *)imageForResource:(NSString *)n { return [[[NSImage alloc] initWithContentsOfFile:[(NSBundle *)self pathForImageResource:n]] autorelease]; }
+- (NSImage *)imageForResource:(NSString *)n { extern NSImage *osu_car_immagine(NSBundle *, NSString *); NSString *f = [(NSBundle *)self pathForImageResource:n]; return f ? [[[NSImage alloc] initWithContentsOfFile:f] autorelease] : osu_car_immagine((NSBundle *)self, n); }
 - (NSURL *)URLForImageResource:(NSString *)n { NSString *p = [(NSBundle *)self pathForImageResource:n]; return p ? [NSURL fileURLWithPath:p] : nil; }
 @end
 PIU(NSProcessInfo)

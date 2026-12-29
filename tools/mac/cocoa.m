@@ -227,7 +227,8 @@ __attribute__((visibility("default"), used)) IMP cocoa_cerca(id o, SEL s) {
     // Si scrive prima il metodo, poi la chiave; chi legge ricontrolla la chiave.
     if (__atomic_load_n(&v->c, __ATOMIC_ACQUIRE) == c && v->s == s) { IMP i = v->i; __atomic_thread_fence(__ATOMIC_ACQUIRE); if (v->c == c && v->s == s) return i; }
     IMP i = cerca_metodo(o, c, s);
-    static int occupato;
+    // Un messaggio inoltrato ha codice fatto al momento, che poi viene liberato: non si ricorda.
+    static int occupato; if (i != (IMP)nulla && !class_respondsToSelector(c, s) && !risposta_mac(c, s)) return i;
     if (!__atomic_exchange_n(&occupato, 1, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&v->c, Nil, __ATOMIC_RELEASE); __atomic_thread_fence(__ATOMIC_SEQ_CST);
         v->s = s; v->i = i; __atomic_store_n(&v->c, c, __ATOMIC_RELEASE);
@@ -1090,7 +1091,7 @@ void *cocoa_trova(const char *n) {
     if (!strcmp(n, "__NSDictionary0__")) return &cf_costanti[4];
     if (!strcmp(n, "CGRectZero")) { static NSRect z; return &z; }
     for (int i = 0; nomi[i].n; i++) if (!strcmp(nomi[i].n, n)) return nomi[i].p;
-    return dlsym(RTLD_DEFAULT, n);
+    void *p = dlsym(RTLD_DEFAULT, n); extern void *altri_trova(const char *); return p ? p : altri_trova(n);
 }
 
 // Il valore di una costante sconosciuta: il suo stesso nome.
@@ -1138,7 +1139,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     b_pila = objc_allocateClassPair([OSUBlocco class], "__NSStackBlock__", 0); objc_registerClassPair(b_pila);
     b_globale = objc_allocateClassPair([OSUBlocco class], "__NSGlobalBlock__", 0); objc_registerClassPair(b_globale);
     b_memoria = objc_allocateClassPair([OSUBlocco class], "__NSMallocBlock__", 0); objc_registerClassPair(b_memoria);
-    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_tabelle(void), cocoa_nib(void); cocoa_aggiunte(); rimpiazza(object_getClass([NSAnimationContext class]), @selector(runAnimationGroup:completionHandler:), (IMP)gruppo_animato, "v@:@@"); { Class m_ = object_getClass([NSGraphicsContext class]); foglio_vero = (void *)class_getMethodImplementation(m_, @selector(setCurrentContext:)); rimpiazza(m_, @selector(setCurrentContext:), (IMP)foglio, "v@:@"); } cocoa_nib(); cocoa_menu(); cocoa_disposizione(); cocoa_tabelle(); }
+    { extern void cocoa_aggiunte(void), cocoa_menu(void), cocoa_disposizione(void), cocoa_tabelle(void), cocoa_nib(void); cocoa_aggiunte(); rimpiazza(object_getClass([NSAnimationContext class]), @selector(runAnimationGroup:completionHandler:), (IMP)gruppo_animato, "v@:@@"); { Class m_ = object_getClass([NSGraphicsContext class]); foglio_vero = (void *)class_getMethodImplementation(m_, @selector(setCurrentContext:)); rimpiazza(m_, @selector(setCurrentContext:), (IMP)foglio, "v@:@"); } cocoa_nib(); cocoa_menu(); { extern void altri_prepara(void); altri_prepara(); } cocoa_disposizione(); cocoa_tabelle(); }
     cocoa_main_q.isa = globale.isa = [OSUCoda class];
     dealloc_vero = (void *)class_replaceMethod([NSObject class], @selector(dealloc), (IMP)fine_oggetto, "v16@0:8");
     cf_costanti[3] = [[NSArray alloc] init]; cf_costanti[4] = [[NSDictionary alloc] init];

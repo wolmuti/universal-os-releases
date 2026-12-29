@@ -93,9 +93,17 @@ static void fine(void *p) {
 }
 void prepara_thread(void) {
     static pthread_once_t o = PTHREAD_ONCE_INIT; void crea(void) { pthread_key_create(&fine_thread, fine); } pthread_once(&o, crea);
+    if (celle) return;
     void **t = calloc(CELLE, 8); t[0] = (void *)pthread_self(); celle = t;
     syscall(SYS_arch_prctl, 0x1001, t);
     pthread_setspecific(fine_thread, t);
+}
+// Anche i thread creati dalle librerie (NSThread, code di lavoro) eseguono codice del Mac: preparati tutti qui.
+struct avvio { void *(*f)(void *); void *a; };
+static void *avvia_thread(void *p) { struct avvio v = *(struct avvio *)p; free(p); prepara_thread(); return v.f(v.a); }
+int pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
+    static int (*vero)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *); if (!vero) vero = dlsym(RTLD_NEXT, "pthread_create");
+    struct avvio *v = malloc(sizeof *v); v->f = f; v->a = arg; int r = vero(t, a, avvia_thread, v); if (r) free(v); return r;
 }
 static int m_key_create(u64 *k, void (*f)(void *)) {
     pthread_mutex_lock(&mu_chiavi); int r = 35;
@@ -106,12 +114,7 @@ static int m_key_delete(u64 k) { if (k >= CELLE) return 22; chiavi[k].used = 0; 
 static void *m_getspecific(u64 k) { return k < CELLE && celle ? celle[k] : 0; }
 static int m_setspecific(u64 k, const void *v) { if (k >= CELLE || !celle) return 22; celle[k] = (void *)v; return 0; }
 
-struct avvio { void *(*f)(void *); void *a; };
-static void *parti(void *p) { struct avvio s = *(struct avvio *)p; free(p); prepara_thread(); return s.f(s.a); }
-static int m_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) {
-    struct avvio *s = malloc(sizeof *s); s->f = f; s->a = x; pthread_t tmp;
-    int r = pthread_create(t ? t : &tmp, a, parti, s); if (r) free(s); return l2m(r);
-}
+static int m_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) { pthread_t tmp; return l2m(pthread_create(t ? t : &tmp, a, f, x)); }
 static int m_attr_setdetach(pthread_attr_t *a, int s) { return pthread_attr_setdetachstate(a, s == 2); }
 static int m_attr_getdetach(pthread_attr_t *a, int *s) { int v; pthread_attr_getdetachstate(a, &v); *s = v ? 2 : 1; return 0; }
 static int m_attr_setstack(pthread_attr_t *a, size_t n) { return l2m(pthread_attr_setstacksize(a, n < 65536 ? 65536 : (n + 4095) & ~4095ul)); }
