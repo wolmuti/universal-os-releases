@@ -3542,6 +3542,25 @@ pub fn assistant_problem(words: &str, kind: usize) {
     change(|g| g.assistant_problem(words, kind));
 }
 
+/// Una nostra finestra chiesta dal Terminale con un comando di un altro sistema (altri.rs).
+pub fn window(name: &str) {
+    change(|g| match name {
+        "chiudi" => {
+            let i = g.index_of(Kind::Terminal);
+            g.close(i);
+        }
+        "stampanti" => g.panel_section(pannello::PRINTERS),
+        "programmi" => g.panel_section(pannello::PROGRAMS),
+        _ => g.show(match name {
+            "attivita" => Kind::Processes,
+            "note" => Kind::Notes,
+            "calcolatrice" => Kind::Calc,
+            "pannello" => Kind::Panel,
+            _ => Kind::Files,
+        }),
+    });
+}
+
 /// Apre un programma appena il desktop e' libero.
 pub fn run_later(cmd: Vec<String>) {
     change(|g| g.todo.push(cmd));

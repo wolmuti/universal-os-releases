@@ -200,7 +200,7 @@ pub fn help(arg: &str) {
         say!("  tasto Tab                     completa comandi e nomi di file", "  Tab key                       complete commands and file names");
         say!("  freccia su                    richiama i comandi già scritti", "  up arrow                      bring back earlier commands");
         say!("  aiuto tecnici                 altri comandi, per chi sviluppa", "  help technical                more commands, for developers");
-        say!("I tuoi file sono in /dati. Funzionano anche i comandi Linux, come grep o df.", "Your files are in /dati. Linux commands such as grep or df work too.");
+        say!("I tuoi file sono in /dati. Funzionano anche i comandi di Windows, Mac e Linux: 'aiuto windows'.", "Your files are in /dati. Windows, Mac and Linux commands work too: 'help windows'.");
         return;
     }
     if let Some(c) = ALL.iter().find(|c| c.name.0 == arg || c.name.1 == arg) {
@@ -268,6 +268,9 @@ pub fn complete(line: &str, cwd: &str) -> (String, Vec<String>) {
         let mut v: Vec<String> = ALL.iter().map(|c| pick(c, i)).filter(|n| n.starts_with(word)).collect();
         if v.is_empty() {
             v = ALL.iter().map(|c| pick(c, 1 - i)).filter(|n| n.starts_with(word)).collect();
+        }
+        if v.is_empty() {
+            v = crate::altri::names().filter(|n| n.starts_with(&word.to_lowercase())).map(String::from).collect();
         }
         (String::new(), word, v)
     } else {

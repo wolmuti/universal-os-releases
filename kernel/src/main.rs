@@ -11,6 +11,7 @@ extern crate alloc;
 
 mod acpi;
 mod ahci;
+mod altri;
 mod android;
 mod audio;
 mod backup;

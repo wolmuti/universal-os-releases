@@ -383,7 +383,73 @@ fn install_progress() {
     }
 }
 
+/// Una riga scritta nel Terminale: un comando nostro, o uno di Linux, Windows o Mac.
 fn execute(cmd: &str, info: &BootInfo) {
+    use crate::altri::{To, translate};
+    let cmd = cmd.trim();
+    let (name, arg) = cmd.split_once(' ').unwrap_or((cmd, ""));
+    // Dentro una cartella copia e sposta il nostro comando, che mostra l'avanzamento; con un nome nuovo ci pensa la shell.
+    let to = match &*name.to_ascii_lowercase() {
+        "cp" | "copy" => "copia",
+        "mv" | "move" => "sposta",
+        _ => "",
+    };
+    if !to.is_empty() && !arg.contains(['*', '?', '>', '|']) && !arg.split(' ').any(|a| a.starts_with('-') || (a.starts_with('/') && a.len() < 3)) {
+        if let Some((a, b)) = pair(arg) {
+            let (a, b) = (path(&crate::altri::path(&a)), path(&crate::altri::path(&b)));
+            if crate::vfs::with(|v| v.list(&b)).is_ok() {
+                return copy(&a, &b, to == "sposta");
+            }
+            if is_linux(name) || name.eq_ignore_ascii_case("copy") || name.eq_ignore_ascii_case("move") {
+                return linux(&alloc::format!("{} {} {}", if to == "copia" { "cp -r" } else { "mv" }, quoted(&a), quoted(&b)));
+            }
+        }
+    }
+    let root = crate::vfs::with(|v| v.cred.uid) == 0;
+    match translate(cmd, root, &is_linux) {
+        None => ours(cmd, info),
+        Some(To::Ours(c)) => ours(&c, info),
+        Some(To::Shell(c)) => linux(&c),
+        Some(To::Clip(c)) => {
+            linux(&alloc::format!("{{ {c}\n}} > /tmp/.appunti"));
+            match crate::fs::lookup("/tmp/.appunti").and_then(|n| n.bytes().ok()) {
+                Some(d) => crate::ospite::copy(&String::from_utf8_lossy(&d)),
+                None => err(t("non riesco a copiare negli appunti", "cannot copy to the clipboard")),
+            }
+        }
+        Some(To::Window(w)) => crate::gui::window(w),
+        Some(To::Start(w)) => start(&w),
+        Some(To::Say(it, en)) => kprintln!("{}", t(&it, &en)),
+    }
+}
+
+/// Un percorso per la shell, tutto fra apici.
+fn quoted(s: &str) -> String {
+    alloc::format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Quello che fanno `start` di Windows e `open` del Mac: un indirizzo, un file o un programma.
+fn start(w: &str) {
+    let p = path(w);
+    if w.contains("://") || w.starts_with("www.") {
+        crate::gui::open_browser(Some(w));
+    } else if crate::vfs::with(|v| v.exists(&p)) {
+        crate::gui::open_path(&p);
+    } else {
+        let low = w.to_lowercase();
+        let low = low.strip_suffix(".exe").or(low.strip_suffix(".app")).unwrap_or(&low);
+        let list = crate::launch::programs();
+        match list.iter().find(|p| p.name.to_lowercase() == low).or_else(|| list.iter().find(|p| p.name.to_lowercase().contains(low))) {
+            Some(p) => {
+                say!("Apro {}.", "Opening {}.", p.name);
+                crate::gui::run_later(p.run.clone());
+            }
+            None => err(&tf!("non trovo un file o un programma che si chiama {}", "no file or program is called {}", w)),
+        }
+    }
+}
+
+fn ours(cmd: &str, info: &BootInfo) {
     let (name, arg) = match cmd.split_once(' ') {
         Some((a, b)) => (a, b.trim()),
         None => (cmd, ""),
@@ -399,6 +465,21 @@ fn execute(cmd: &str, info: &BootInfo) {
     }
     match name {
         "" => {}
+        "aiuto" if matches!(arg, "windows" | "mac" | "linux" | "powershell") => {
+            say!("I comandi di Windows, Mac e Linux si scrivono come sull'altro sistema:", "Windows, Mac and Linux commands are typed as on the other system:");
+            for (n, l) in crate::altri::examples() {
+                set_color(ACCENT);
+                kprint!("  {:<12}", n);
+                set_color(FG);
+                kprintln!("{}", l);
+            }
+            say!("Dischi di Windows: D: e C:\\Users sono i tuoi documenti, Z: tutto il sistema.", "Windows drives: D: and C:\\Users are your documents, Z: is the whole system.");
+        }
+        // I comandi di Linux si spiegano da soli.
+        "aiuto" if !arg.contains(' ') && crate::comandi::canonical(arg).is_none() && is_linux(arg) => linux(&alloc::format!("{arg} --help 2>&1")),
+        "aiuto" if crate::altri::names().any(|n| n.eq_ignore_ascii_case(arg)) && crate::comandi::canonical(arg).is_none() => {
+            say!("'{}' funziona come nel suo sistema, nelle forme più comuni. 'aiuto windows' mostra gli altri.", "'{}' works as in its own system, in its most common forms. 'help windows' shows the others.", arg);
+        }
         "aiuto" => crate::comandi::help(arg),
         "manuale" => {
             crate::gui::open_browser(Some(t("about:manuale", "about:manual")));
@@ -783,8 +864,11 @@ fn fingerprint(p: &str) -> Result<String, &'static str> {
     Ok(h.finalize().iter().map(|b| alloc::format!("{b:02x}")).collect())
 }
 
+/// I comandi di BusyBox, che ci sono anche senza i componenti Linux.
+const COMMANDS: &str = "/usr/lib/osu-comandi/";
+
 fn is_linux(name: &str) -> bool {
-    name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/"].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
+    name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/", COMMANDS].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
 }
 
 /// La copia dell'intero computer: fa, elenca, apre, controlla, riporta su un disco.
@@ -977,14 +1061,13 @@ fn store(arg: &str) {
 
 /// Esegue un comando nella shell Linux e aspetta che finisca.
 fn linux(cmd: &str) {
-    if crate::fs::lookup("/bin/bash").is_none() {
-        return err(t("i comandi Linux arrivano con i componenti: scrivi 'store componenti'", "Linux commands come with the components: type 'store components'"));
-    }
     if cmd.is_empty() {
         return err(t("uso: linux <comando>, per esempio: linux ls /usr/bin", "usage: linux <command>, for example: linux ls /usr/bin"));
     }
     let cwd = CWD.lock().clone();
-    match crate::launch::start(&["/bin/bash", "-c", cmd], if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], if crate::vfs::with(|v| v.cred.uid) == 0 { 0 } else { crate::utenti::uid() }) {
+    let line = alloc::format!(". /usr/local/bin/osu-comandi\n{cmd}");
+    let bash: &[&str] = if crate::fs::lookup("/bin/bash").is_some() { &["/bin/bash", "-c", &line] } else { &["/usr/lib/osu-comandi/busybox", "sh", "-c", &line] };
+    match crate::launch::start(bash, if cwd == "/" { "/dati" } else { &cwd }, None, None, &[], if crate::vfs::with(|v| v.cred.uid) == 0 { 0 } else { crate::utenti::uid() }) {
         Err(e) => err(&e),
         Ok(pid) => {
             STOP.store(false, Relaxed);

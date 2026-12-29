@@ -23,6 +23,9 @@ if [ -n "$ANDROID" ]; then
   install -m755 $ANDROID/{audio64,appunti64,libnetd_updatable.so,gralloc.osu.so,gralloc.osu32.so,libasound.so,lmkd,osu-registro} $O/tools/android/{componi.py,osu-android.sh} $R/usr/share/osu/android/
   install -m644 $O/tools/android/{init.rc,ambiente} $R/usr/share/osu/android/
 fi
+# I comandi di Linux nel Terminale anche senza i componenti: BusyBox (pacchetto busybox-static, GPL 2). Restano fuori quelli che toccano il sistema.
+B=$R/usr/lib/osu-comandi; mkdir -p $B; install -m755 ${BUSYBOX:-/usr/bin/busybox} $B/busybox
+for c in $($B/busybox --list | grep -vxE 'busybox|init|linuxrc|reboot|poweroff|halt|mount|umount|losetup|mk(swap|dosfs|e2fs)|swapo(n|ff)|(ins|rm|dep|lsm)mod|lsmod|mod(probe|info)|sulogin|login|getty|chroot|(pivot|switch)_root|run-init|fdisk|partprobe|udhcp.*|ifup|ifdown|vconfig|brctl|tunctl|nameif|nbd-client|klogd|syslogd|logread|crond|crontab|dpkg.*|rpm.*|passwd|chpasswd|su|adjtimex|hwclock|rdate|watchdog|telnetd|httpd|static-sh|uevent|loadfont|loadkmap|setkeycodes|dumpkmap|chvt|deallocvt|openvt|fsfreeze|fstrim|blkdiscard|svc|svok|acpid|top|traceroute6?|ssl_client'); do ln -s busybox $B/$c; done
 mkdir -p $R/usr/lib/osu-arm; install -m755 /usr/bin/qemu-aarch64-static $R/usr/lib/osu-arm/qemu-aarch64   # programmi ARM64 (pacchetto qemu-user-static, GPL 2)
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/osuarm.dll $O/windows/out/avvia_arm $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
 install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/

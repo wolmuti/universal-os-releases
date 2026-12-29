@@ -12,6 +12,7 @@
 - **64-bit ARM programs**, Windows and Linux, on an ordinary computer.
 - **Mac programs**: Sequel Pro and Transmission too.
 - **Task manager** like the one in Windows: programs, processor, memory, disk and network.
+- **Terminal**: the most used Windows, PowerShell and Mac commands, and about 200 Linux ones, even without the Internet.
 - **Wolmuti AI** answers frequent requests and questions about the manual at once, summarises a text and translates it into English.
 - **VMware ESXi**: far less idle work for the processor.
 

@@ -12,6 +12,7 @@
 - **Programmi per ARM a 64 bit**, Windows e Linux, su un computer normale.
 - **Programmi Mac**: anche Sequel Pro e Transmission.
 - **Gestione attività** come quella di Windows: programmi, processore, memoria, disco e rete.
+- **Terminale**: i comandi più usati di Windows, PowerShell e Mac, e circa 200 di Linux, anche senza Internet.
 - **Wolmuti AI** risponde subito alle richieste frequenti e alle domande sul manuale, riassume un testo e lo traduce in inglese.
 - **VMware ESXi**: molto meno lavoro a vuoto per il processore.
 
@@ -90,7 +91,7 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Compilare
 
-Servono Rust (la versione in `rust-toolchain.toml`), xorriso, mtools, dosfstools, gcc, mingw-w64 e le librerie di sviluppo di X11. I passaggi sono in [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
+Servono Rust (la versione in `rust-toolchain.toml`), busybox-static, qemu-user-static, xorriso, mtools, dosfstools, gcc, mingw-w64 e le librerie di sviluppo di X11. I passaggi sono in [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
 
 ## Struttura
 
@@ -157,6 +158,8 @@ kernel/src/finestre.rs    finestre dei programmi Windows
 windows/                  il nostro livello Windows (DLL a 32 e 64 bit) e il Blocco note
 tools/linux/              lo strato per i programmi e gli script dello Store (LEGGIMI.md)
 tools/mac/                caricatore dei programmi Mac da terminale
+tools/linux/osu-comandi   i comandi di Windows e Mac nel Terminale
+tools/prova-comandi/      prove dei comandi del Terminale
 tools/mkapp.py            comprime lo strato in applicazioni.img
 ia/                       Wolmuti AI: il programma che fa girare il modello
 tools/mkaggiornamento.py  prepara un aggiornamento da firmare
