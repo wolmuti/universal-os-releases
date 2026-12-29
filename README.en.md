@@ -2,7 +2,7 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.3.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.3.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
 ## What is new in 1.3
 

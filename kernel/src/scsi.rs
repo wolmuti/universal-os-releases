@@ -44,7 +44,8 @@ pub struct Page {
 }
 impl Page {
     pub fn new() -> Option<Page> {
-        let phys = memory::alloc_zeroed()?;
+        // Sotto i 4 GiB se si puo': diverse schede, e VirtualBox, hanno indirizzi da 32 bit.
+        let phys = crate::audio::low(0).or_else(memory::alloc_zeroed)?;
         Some(Page { phys, at: paging::phys_to_virt(phys) as u64 })
     }
     pub fn put(&self, o: usize, d: &[u8]) {

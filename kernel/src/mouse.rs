@@ -74,6 +74,14 @@ pub fn init() -> bool {
         PACKET.store(4, Ordering::Relaxed);
     }
     ok &= mouse_write(0xF4); // invio dati
+    // In una macchina virtuale il rilascio di un tasto puo' arrivare tardi: la tastiera aspetta 750 ms
+    // prima di ripetere, poi circa 20 volte al secondo.
+    if crate::smp::is_virtual() {
+        for v in [0xF3, 0x44] {
+            data_write(v);
+            data_read();
+        }
+    }
     // Svuota eventuali byte rimasti.
     for _ in 0..256 {
         if unsafe { Port::<u8>::new(0x64).read() } & 0x01 == 0 {

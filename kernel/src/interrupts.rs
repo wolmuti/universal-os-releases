@@ -15,20 +15,95 @@ pub const CALM_HZ: u64 = 100;
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
-/// Coda circolare degli scancode: l'interrupt scrive, il ciclo principale legge.
+/// Coda circolare degli scancode: l'interrupt scrive, il ciclo principale legge. In ogni posto il codice
+/// (8 bit bassi) e i millisecondi dell'arrivo.
 const QLEN: usize = 128;
-static QUEUE: [core::sync::atomic::AtomicU8; QLEN] = [const { core::sync::atomic::AtomicU8::new(0) }; QLEN];
+static QUEUE: [AtomicU64; QLEN] = [const { AtomicU64::new(0) }; QLEN];
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
 
-pub fn pop_scancode() -> Option<u8> {
+fn pop_raw() -> Option<(u8, u64)> {
     let t = TAIL.load(Ordering::Acquire);
     if t == HEAD.load(Ordering::Acquire) {
         return None;
     }
     let v = QUEUE[t].load(Ordering::Relaxed);
     TAIL.store((t + 1) % QLEN, Ordering::Release);
-    Some(v)
+    Some((v as u8, v >> 8))
+}
+
+/// In coda c'e' gia' il rilascio di questo tasto?
+fn released(code: u8) -> bool {
+    let (mut t, h) = (TAIL.load(Ordering::Acquire), HEAD.load(Ordering::Acquire));
+    while t != h {
+        if QUEUE[t].load(Ordering::Relaxed) as u8 == code | 0x80 {
+            return true;
+        }
+        t = (t + 1) % QLEN;
+    }
+    false
+}
+
+/// Le ripetizioni di un tasto tenuto premuto le manda la tastiera. Se la macchina virtuale o noi restiamo
+/// indietro ne arrivano a mucchi, anche dopo il rilascio: passano solo quelle credibili.
+struct Repeats {
+    ext: bool,
+    skip: u8,
+    second: Option<u8>,
+    key: Option<(bool, u8)>,
+    since: u64,
+    last: u64,
+}
+static REPEATS: Mutex<Repeats> = Mutex::new(Repeats { ext: false, skip: 0, second: None, key: None, since: 0, last: 0 });
+/// Prima di questo tempo un tasto non si ripete, e poi mai piu' in fretta di cosi' (millisecondi).
+const HOLD: u64 = 300;
+const GAP: u64 = 15;
+
+impl Repeats {
+    fn next(&mut self) -> Option<u8> {
+        if let Some(b) = self.second.take() {
+            return Some(b);
+        }
+        while let Some((b, at)) = pop_raw() {
+            if self.skip > 0 {
+                self.skip -= 1;
+                return Some(b);
+            }
+            if !self.ext && b == 0xE0 {
+                self.ext = true;
+                continue;
+            }
+            if !self.ext && b == 0xE1 {
+                self.skip = 2; // Pausa
+                return Some(b);
+            }
+            let ext = core::mem::take(&mut self.ext);
+            let k = Some((ext, b & 0x7F));
+            if b & 0x80 != 0 {
+                if self.key == k {
+                    self.key = None;
+                }
+            } else if self.key != k {
+                (self.key, self.since, self.last) = (k, at, at);
+            } else {
+                let early = at < self.since + HOLD || at < self.last + GAP;
+                if early || released(b) {
+                    continue;
+                }
+                self.last = at;
+            }
+            if ext {
+                self.second = Some(b);
+                return Some(0xE0);
+            }
+            return Some(b);
+        }
+        None
+    }
+}
+
+pub fn pop_scancode() -> Option<u8> {
+    x86_64::instructions::interrupts::without_interrupts(|| REPEATS.lock().next())
 }
 
 /// Un tasto dalla tastiera PS/2 (dall'interrupt) o USB.
@@ -36,13 +111,14 @@ pub fn push_scancode(sc: u8) {
     if sc < 0x80 {
         crate::energia::stir();
     }
+    let now = uptime_ms();
     static ONE: Mutex<()> = Mutex::new(());
     x86_64::instructions::interrupts::without_interrupts(|| {
         let _g = ONE.lock();
         let h = HEAD.load(Ordering::Acquire);
         let next = (h + 1) % QLEN;
         if next != TAIL.load(Ordering::Acquire) {
-            QUEUE[h].store(sc, Ordering::Relaxed);
+            QUEUE[h].store(sc as u64 | now << 8, Ordering::Relaxed);
             HEAD.store(next, Ordering::Release);
         }
     });
@@ -146,6 +222,12 @@ pub fn own_tick() {
     crate::time::check();
     crate::schede::tick();
     // Senza PIC nemmeno la tastiera avvisa: si guarda se ha qualcosa da dire.
+    read_ps2();
+}
+
+/// Tastiera e mouse PS/2 parlano dalla stessa porta: lo stato dice se c'e' un byte e di chi e'. Leggere senza
+/// guardarlo ripete l'ultimo tasto o scambia i byte dei due.
+fn read_ps2() {
     for _ in 0..8 {
         let st: u8 = unsafe { Port::new(0x64).read() };
         if st == 0xFF || st & 1 == 0 {
@@ -169,15 +251,7 @@ pub fn irq(v: u8) {
             crate::time::check();
             crate::schede::tick();
         }
-        1 => {
-            let sc: u8 = unsafe { Port::new(0x60).read() };
-            push_scancode(sc);
-        }
-        12 => {
-            let b: u8 = unsafe { Port::new(0x60).read() };
-            crate::mouse::push(b);
-            crate::process::input_event();
-        }
+        1 | 12 => read_ps2(),
         _ => {}
     }
     unsafe { PICS.lock().notify_end_of_interrupt(v) };

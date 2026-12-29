@@ -189,21 +189,27 @@ impl Dev {
 }
 
 pub fn init(d: &Device) {
+    if let Err(e) = connect(d) {
+        crate::boot!(false, "VirtualBox: niente mouse preciso, appunti e cartelle condivise ({})", "VirtualBox: no precise mouse, clipboard and shared folders ({})", crate::lingua::err(e));
+    }
+}
+
+fn connect(d: &Device) -> R<()> {
     let bar = pci::read32(d, 0x10);
     if bar & 1 == 0 {
-        return;
+        return Err("porta assente");
     }
     pci::enable_bus_master(d);
     pci::write32(d, 4, pci::read32(d, 4) & 0xFFFF | 7);
-    let (Some(quick), Some(slow), Some(area)) = (Page::new(), Page::new(), crate::audio::low(AREA_ORDER)) else { return };
+    let (Some(quick), Some(slow), Some(area)) = (Page::new(), Page::new(), crate::audio::low(AREA_ORDER)) else { return Err("memoria esaurita") };
     // Le porte accettano indirizzi da 32 bit.
     if (quick.phys | slow.phys) >> 32 != 0 {
-        return;
+        return Err("memoria bassa esaurita");
     }
     let mut v = Dev { port: (bar & 0xFFFC) as u16, quick, slow, area, stuck: false, clip: 0, folders: 0, text: String::new(), size: (0, 0) };
     // Ci si presenta: versione del protocollo e sistema a 64 bit di tipo sconosciuto.
     if v.ask(50, [0x0001_0004, 0x100]).is_none() {
-        return;
+        return Err("non risponde");
     }
     v.ask(56, [4, 0]); // sappiamo cambiare la dimensione dello schermo
     let mouse = v.ask(2, [1 | 1 << 4, 0, 0]).is_some();
@@ -227,6 +233,7 @@ pub fn init(d: &Device) {
     ABSOLUTE.store(mouse, Ordering::Release);
     let on = |b: bool| if b { crate::lingua::t("sì", "yes") } else { "no" };
     crate::boot!(true, "VirtualBox: mouse preciso {}, appunti {}, cartelle condivise {}", "VirtualBox: precise mouse {}, clipboard {}, shared folders {}", on(mouse), on(clip), on(folders));
+    Ok(())
 }
 
 /// Posizione del puntatore, se e' cambiata e se VirtualBox la sta dando.
