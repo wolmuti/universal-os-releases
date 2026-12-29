@@ -70,7 +70,7 @@ int WINAPI MultiByteToWideChar(UINT cp, DWORD f, LPCCH s, int n, LPWSTR o, int c
     cp = cpx(cp); if (!s || !n) FAIL(ERROR_INVALID_PARAMETER, 0); if (n < 0) n = strlen(s) + 1;
     const u8 *p = (const u8 *)s; int k = 0;
     if (cp == CP_UTF8) for (int i = 0; i < n;) { u32 c; i += u8dec(p + i, n - i, &c); if (c == 0xFFFD && f & MB_ERR_INVALID_CHARS) FAIL(ERROR_NO_UNICODE_TRANSLATION, 0); int w = c > 0xFFFF ? 2 : 1; if (cap) { if (k + w > cap) FAIL(ERROR_INSUFFICIENT_BUFFER, 0); if (w == 2) { o[k] = 0xD800 + ((c - 0x10000) >> 10); o[k + 1] = 0xDC00 + ((c - 0x10000) & 0x3FF); } else o[k] = (WCHAR)c; } k += w; }
-    else { if (!cap) return n; if (n > cap) FAIL(ERROR_INSUFFICIENT_BUFFER, 0); for (; k < n; k++) { u8 b = p[k]; o[k] = b < 128 ? b : cp == 850 ? c850[b - 128] : b < 160 && cp != 28591 ? c1252[b - 128] : b; } }
+    else { if (!cap) return n; for (; k < n; k++) { if (k == cap) FAIL(ERROR_INSUFFICIENT_BUFFER, 0); /* come Windows: quello che ci sta e' gia' scritto (MFC ci conta) */ u8 b = p[k]; o[k] = b < 128 ? b : cp == 850 ? c850[b - 128] : b < 160 && cp != 28591 ? c1252[b - 128] : b; } }
     return k;
 }
 int WINAPI WideCharToMultiByte(UINT cp, DWORD f, LPCWCH s, int n, LPSTR o, int cap, LPCCH def, LPBOOL used) {

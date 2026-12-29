@@ -106,7 +106,7 @@ static void *resolve(Mod *m, const char *dll, const char *name, int ord) {
     return p;
 }
 #ifdef TRACCIA // solo per le prove: scrive ogni funzione chiamata e da dove
-static void trace_log(const char *n, void *from, ULONG_PTR *a) { LOG("%s(%llx,%llx,%llx,%llx) da %p", n, (u64)a[0], (u64)a[1], (u64)a[2], (u64)a[3], from); if (n[0] == 'l' && n[1] == 's' && !ISRES(a[1])) LOG("  '%S'", (WCHAR *)a[n[4] == 'l' ? 0 : 1]); if (a[0] == 0xEEDFADE && n[0] == 'R') { ULONG_PTR *v = (void *)a[3], *o = (void *)v[1]; char *m = W2A((WCHAR *)o[1]); LOG("  Delphi: %s", m); } }
+static void trace_log(const char *n, void *from, ULONG_PTR *a) { if (!strcmp(n, "FindFirstFileW") || !strcmp(n, "GetFileAttributesW")) LOG("%s '%S'", n, (WCHAR *)a[0]); int z = strlen(n); if (n[0] == 'R' && n[1] == 'e' && n[2] == 'g' && !ISRES(a[1])) { if (n[z - 1] == 'W') LOG("%s '%S'", n, (WCHAR *)a[1]); else if (n[z - 1] == 'A') LOG("%s '%s'", n, (char *)a[1]); return; } LOG("%s(%llx,%llx,%llx,%llx) da %p", n, (u64)a[0], (u64)a[1], (u64)a[2], (u64)a[3], from); if (n[0] == 'l' && n[1] == 's' && !ISRES(a[1])) LOG("  '%S'", (WCHAR *)a[n[4] == 'l' ? 0 : 1]); if (a[0] == 0xEEDFADE && n[0] == 'R') { ULONG_PTR *v = (void *)a[3], *o = (void *)v[1]; char *m = W2A((WCHAR *)o[1]); LOG("  Delphi: %s", m); } }
 static void *traced(const char *n, void *p) {
     static const char *const no[] = { "EnterCriticalSection", "LeaveCriticalSection", "TlsGetValue", "FlsGetValue", "GetLastError", "SetLastError", "HeapAlloc", "HeapFree", "HeapSize", "MultiByteToWideChar", "WideCharToMultiByte", "EncodePointer", "DecodePointer", "InterlockedDecrement", "InterlockedIncrement", "_acmdln", "_wcmdln", "_iob", "__initenv", "_ctype",
         "strcmp", "free", "calloc", "memmove", "malloc", "memcpy", "memcmp", "isalnum", "GetCurrentThreadId", "towlower", "GetRgnBox", "pow", "memset", "strlen", "GetObjectType", "DeleteObject", "CreateRectRgn", "__RTDynamicCast", "CombineRgn", "CompareStringW", "_unlock_locales", "_lock_locales", "GetDesktopWindow", "PeekMessageW", "GetExitCodeProcess", "wcslen", "___lc_locale_name_func", "toupper", "tolower", "___lc_codepage_func", "GetTickCount64", "memchr", "___mb_cur_max_func", "_msize", "isdigit", "OffsetRgn", "GetPropW", "ReleaseSRWLockExclusive", "AcquireSRWLockExclusive", "TryAcquireSRWLockExclusive" }; if (!n || n[0] == '_' && RVA64 == 0 && 0) return p; for (int i = 0; i < LEN(no); i++) if (!strcmp(n, no[i])) return p;
@@ -157,17 +157,19 @@ static int in_ritardo(const char *dll, const char *fun) {
     return 0;
 }
 
-static Mod *map_image(const char *up, const WCHAR *wp, int exe) {
+static Mod *map_image(const char *up, const WCHAR *wp, int exe) { // exe: 1 il programma, 2 solo dati
     i64 fd = sys3(S_OPEN, P(up), 0x80000, 0); if (fd < 0) { SetLastError(kerr(fd)); return 0; }
     u8 hd[4096]; memset(hd, 0, sizeof hd); sys4(S_PREAD, fd, P(hd), sizeof hd, 0);
     IMAGE_DOS_HEADER *dz = (void *)hd; IMAGE_NT_HEADERS *h = 0;
     if (dz->e_magic == 0x5A4D && dz->e_lfanew < 3000) h = (void *)(hd + dz->e_lfanew);
-    if (!h || h->Signature != 0x4550 || h->OptionalHeader.Magic != (RVA64 ? 0x20B : 0x10B) || h->FileHeader.Machine != (ARM ? 0xAA64 : RVA64 ? 0x8664 : 0x14C)) { sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
-    u32 size = (h->OptionalHeader.SizeOfImage + 4095) & ~4095u; u8 *want = (u8 *)(ULONG_PTR)h->OptionalHeader.ImageBase;
+    if (!h || h->Signature != 0x4550 || (h->OptionalHeader.Magic != 0x20B && h->OptionalHeader.Magic != 0x10B)) h = 0;
+    int altra = h && (h->OptionalHeader.Magic != (RVA64 ? 0x20B : 0x10B) || h->FileHeader.Machine != (ARM ? 0xAA64 : RVA64 ? 0x8664 : 0x14C)); // di un altro processore: si apre solo per leggerne le risorse
+    if (!h || (altra && exe != 2)) { sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
+    u32 size = (h->OptionalHeader.SizeOfImage + 4095) & ~4095u; u8 *want = altra ? 0 : (u8 *)(ULONG_PTR)h->OptionalHeader.ImageBase;
     int reloc = !(h->FileHeader.Characteristics & IMAGE_FILE_RELOCS_STRIPPED);
-    i64 r = sc(S_MMAP, P(want), size, 3, 0x100022, ~0ull, 0); // MAP_FIXED_NOREPLACE
+    i64 r = altra ? -1 : sc(S_MMAP, P(want), size, 3, 0x100022, ~0ull, 0); // MAP_FIXED_NOREPLACE
     if (r < 0 && r > -4096) {
-        if (exe && !reloc) { LOG("[osu] l'indirizzo %p richiesto dal programma e' occupato", want); sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
+        if (exe == 1 && !reloc) { LOG("[osu] l'indirizzo %p richiesto dal programma e' occupato", want); sys1(S_CLOSE, fd); SetLastError(ERROR_BAD_EXE_FORMAT); return 0; }
         r = sc(S_MMAP, 0, size, 3, RVA64 ? 0x22 : 0x62, ~0ull, 0);
         if (r < 0 && r > -4096) { sys1(S_CLOSE, fd); SetLastError(ERROR_NOT_ENOUGH_MEMORY); return 0; }
     }
@@ -182,7 +184,7 @@ static Mod *map_image(const char *up, const WCHAR *wp, int exe) {
         u32 o = 0; while (o < raw) { i64 k = sys4(S_PREAD, fd, P(b + s[i].VirtualAddress + o), raw - o, (u64)(s[i].PointerToRawData & ~511u) + o); if (k <= 0) break; o += (u32)k; }
     }
     sys1(S_CLOSE, fd);
-    i64 delta = (i64)((u64)(uintptr_t)b - (u64)n->OptionalHeader.ImageBase);
+    i64 delta = altra ? 0 : (i64)((u64)(uintptr_t)b - (u64)n->OptionalHeader.ImageBase);
     IMAGE_DATA_DIRECTORY rd = n->OptionalHeader.DataDirectory[5];
     if (delta && rd.VirtualAddress) for (u8 *p = b + rd.VirtualAddress, *e = p + rd.Size; p < e;) {
         IMAGE_BASE_RELOCATION *q = (void *)p; if (!q->SizeOfBlock) break;
@@ -307,7 +309,7 @@ HMODULE WINAPI LoadLibraryExW(LPCWSTR n, HANDLE f, DWORD fl) {
     ultima(n);
     if (fl & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE)) {
         WCHAR *p = fullpath(n); char *u = upath(p); for (Mod *m = g_mods; m; m = m->next) if (!_wcsicmp(m->path, p)) return (HMODULE)m->base;
-        Mod *m = u && exists(u) ? map_image(u, p, 0) : 0; if (m) { m->inited = 2; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
+        Mod *m = u && exists(u) ? map_image(u, p, 2) : 0; if (m) { m->inited = 2; m->tls = -1; } xfree(p); xfree(u); if (!m) SetLastError(ERROR_FILE_NOT_FOUND); return m ? (HMODULE)m->base : 0;
     }
     mlock(); int miss = g_missing; Mod *m = load(n, 0, 0); int bad = g_missing > miss, ok = !m || init_mod(m); munlock_();
     if (bad && !uenv("OSU_FORZA")) LOG("[osu] %S caricata con funzioni mancanti", n);
@@ -358,7 +360,7 @@ BOOL WINAPI K32EnumProcessModules(HANDLE p, HMODULE *h, DWORD cb, LPDWORD need) 
 
 // ---------------- risorse ----------------
 typedef IMAGE_RESOURCE_DIRECTORY RD; typedef IMAGE_RESOURCE_DIRECTORY_ENTRY RE;
-static u8 *rroot(HMODULE h, u8 **b) { *b = h ? (u8 *)((ULONG_PTR)h & ~(ULONG_PTR)3) : g_exe; IMAGE_DATA_DIRECTORY d = nth(*b)->OptionalHeader.DataDirectory[2]; return d.VirtualAddress ? *b + d.VirtualAddress : 0; }
+static u8 *rroot(HMODULE h, u8 **b) { *b = h ? (u8 *)((ULONG_PTR)h & ~(ULONG_PTR)3) : g_exe; IMAGE_NT_HEADERS *t = nth(*b); IMAGE_DATA_DIRECTORY d = t->OptionalHeader.Magic == 0x10B ? ((IMAGE_NT_HEADERS32 *)t)->OptionalHeader.DataDirectory[2] : ((IMAGE_NT_HEADERS64 *)t)->OptionalHeader.DataDirectory[2]; return d.VirtualAddress ? *b + d.VirtualAddress : 0; }
 static RE *rfind(u8 *root, RD *d, const WCHAR *k) {
     RE *e = (RE *)(d + 1); int nn = d->NumberOfNamedEntries, ni = d->NumberOfIdEntries; int id = -1;
     if (ISRES(k)) id = (int)(ULONG_PTR)k; else if (*k == '#') { id = 0; for (const WCHAR *p = k + 1; *p; p++) id = id * 10 + *p - '0'; }
