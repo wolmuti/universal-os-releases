@@ -377,6 +377,10 @@ impl File {
                         }
                         return Ok(n);
                     }
+                    Kind::Dev(Dev::Stampa) => {
+                        crate::stampa::told(&String::from_utf8_lossy(&mm::read_vec(a, n.min(2048))?))?;
+                        return Ok(n);
+                    }
                     Kind::Dev(Dev::Programma) => {
                         crate::guardia::declare(String::from_utf8_lossy(&mm::read_vec(a, n.min(1024))?).trim())?;
                         return Ok(n);
@@ -548,6 +552,12 @@ fn dev_read(d: Dev, a: u64, n: usize) -> Result<usize, i32> {
                 k += c;
             }
             Ok(n)
+        }
+        Dev::Stampa => {
+            let s: String = crate::stampa::printers().into_iter().map(|p| p.name + "\n").collect();
+            let k = s.len().min(n);
+            mm::copy_out(a, &s.as_bytes()[..k])?;
+            Ok(k)
         }
         Dev::Random => {
             let n = n.min(1 << 20);

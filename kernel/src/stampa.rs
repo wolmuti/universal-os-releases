@@ -16,6 +16,8 @@ pub enum What {
     File(String),
     /// Nome e testo.
     Text(String, String),
+    /// Un PDF preparato da un programma: nome, contenuto e stampante.
+    Sheets(String, Vec<u8>, usize),
 }
 
 #[derive(Clone, PartialEq)]
@@ -261,9 +263,26 @@ pub fn search() -> Result<String, String> {
     Ok(tf!("Trovate: {}", "Found: {}", names.join(", ")))
 }
 
+/// Un programma ha finito un documento e lo consegna: "numero<tab>file<tab>titolo". Il file sta in /tmp,
+/// ha il nome che gli da' lo strato Windows, e qui si toglie.
+pub fn told(s: &str) -> Result<(), i32> {
+    let mut c = s.trim_end().splitn(3, '\t');
+    let (i, p, title) = (c.next().and_then(|n| n.parse().ok()), c.next().unwrap_or(""), c.next().unwrap_or(""));
+    let (Some(i), Some(name)) = (i, p.strip_prefix("/tmp/").filter(|n| n.starts_with("osu-stampa-") && !n.contains('/'))) else { return Err(crate::errno::EINVAL) };
+    let (dir, node) = (crate::fs::lookup("/tmp").ok_or(crate::errno::ENOENT)?, crate::fs::lookup(p).ok_or(crate::errno::ENOENT)?);
+    let data = node.bytes()?;
+    let _ = dir.remove(name, false);
+    if !data.starts_with(b"%PDF") {
+        return Err(crate::errno::EINVAL);
+    }
+    crate::servizi::push(crate::servizi::Job::Print(What::Sheets(title.into(), data, i)));
+    Ok(())
+}
+
 /// Manda in stampa e racconta com'e' andata.
 pub fn print(w: What) -> Result<String, String> {
-    let p = printers().into_iter().next().ok_or_else(|| String::from(t("Prima aggiungi una stampante: Pannello di controllo, Stampanti.", "Add a printer first: Control panel, Printers.")))?;
+    let which = if let What::Sheets(_, _, i) = &w { *i } else { 0 };
+    let p = printers().into_iter().nth(which).ok_or_else(|| String::from(t("Prima aggiungi una stampante: Pannello di controllo, Stampanti.", "Add a printer first: Control panel, Printers.")))?;
     let a = abilities(&p.at).map_err(|e| tf!("{}: {}", "{}: {}", p.name, err(&e)))?;
     let (name, kind, data) = prepare(w, &a)?;
     if let Some(h) = plain(&p.at) {
@@ -305,10 +324,15 @@ fn prepare(w: What, a: &Able) -> Result<(String, &'static str, Vec<u8>), String>
     let can = |f: &str| a.formats.iter().any(|x| x.eq_ignore_ascii_case(f));
     let (name, data) = match w {
         What::Text(n, s) => (n, s.into_bytes()),
+        What::Sheets(n, d, _) => (n, d),
         What::File(p) => (p.rsplit('/').next().unwrap_or("").into(), vfs::with(|v| v.read(&p)).map_err(|e| err(e))?),
     };
     const PDF: &str = "application/pdf";
     if data.starts_with(b"%PDF") {
+        let form = [Form::Pwg, Form::Urf, Form::Pcl].into_iter().find(|f| can(f.kind()));
+        if let (false, Some(form), Some(l)) = (can(PDF), form, sheets(&data)) {
+            return Ok((name, form.kind(), raster_sheets(&l, a, form)?));
+        }
         return if can(PDF) { Ok((name, PDF, data)) } else { Err(t("Questa stampante non legge i PDF: apri il documento e salvalo come immagine.", "This printer cannot read PDF: open the document and save it as an image.").into()) };
     }
     let raster = [Form::Pwg, Form::Urf, Form::Pcl].into_iter().find(|f| can(f.kind()));
@@ -718,6 +742,76 @@ fn raster_image(d: &[u8], a: &Able, form: Form) -> Result<Vec<u8>, String> {
     }
     r.blank(r.h - h - y0);
     r.close();
+    Ok(r.out)
+}
+
+/// Un foglio dei nostri PDF: larghezza, altezza, byte per punto, dati compressi.
+type Sheet<'a> = (usize, usize, usize, &'a [u8]);
+
+/// Le pagine di un PDF fatto da windows/src/stampa.c, che contiene solo immagini; None per gli altri.
+fn sheets(d: &[u8]) -> Option<Vec<Sheet<'_>>> {
+    let find = |from: usize, s: &[u8]| d[from..].windows(s.len()).position(|w| w == s).map(|i| from + i);
+    if find(0, b"%OSU-FOGLI").is_none_or(|i| i > 40) {
+        return None;
+    }
+    let tail = String::from_utf8_lossy(&d[d.len().saturating_sub(200)..]).into_owned();
+    let copies: usize = tail.split("%OSU-COPIE ").nth(1)?.split_whitespace().next()?.parse().ok()?;
+    let mut l = Vec::new();
+    let mut at = 0;
+    while let Some(i) = find(at, b"/Subtype /Image /Width ") {
+        let end = find(i, b"stream\n")?;
+        let head = core::str::from_utf8(&d[i..end]).ok()?;
+        let num = |k: &str| head.split(k).nth(1)?.split_whitespace().next()?.parse::<usize>().ok();
+        let (w, h, len) = (num("/Width ")?, num("/Height ")?, num("/Length ")?);
+        if w > 8000 || h > 8000 {
+            return None;
+        }
+        l.push((w, h, if head.contains("DeviceRGB") { 3 } else { 1 }, d.get(end + 7..end + 7 + len)?));
+        at = end + 7 + len;
+    }
+    let one = l.len();
+    Some((0..one * copies.clamp(1, 99)).map(|i| l[i % one.max(1)]).collect())
+}
+
+/// Le stesse pagine in puntini, per le stampanti che non leggono i PDF.
+fn raster_sheets(l: &[Sheet], a: &Able, form: Form) -> Result<Vec<u8>, String> {
+    let colour = l.iter().any(|s| s.2 == 3);
+    let mut r = Raster::new(a, form, colour, 1);
+    if form == Form::Urf {
+        r.out[8..12].copy_from_slice(&(l.len() as u32).to_be_bytes());
+    }
+    for &(w, h, n, z) in l {
+        let bad = || String::from(t("Il documento da stampare è rovinato.", "The document to print is damaged."));
+        let px = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(z, w * h * n).map_err(|_| bad())?;
+        if px.len() < w * h * n {
+            return Err(bad());
+        }
+        r.page(l.len() as u32);
+        // Un foglio coricato si gira: la carta entra sempre in piedi.
+        let turn = w > h;
+        let (sw, sh) = if turn { (h, w) } else { (w, h) };
+        let (dw, dh) = fit(sw, sh, r.w, r.h);
+        let (x0, y0) = ((r.w - dw) / 2, (r.h - dh) / 2);
+        r.blank(y0);
+        for y in 0..dh {
+            let mut line = vec![0xFFu8; r.w * r.n];
+            let sy = y * sh / dh;
+            for x in 0..dw {
+                let sx = x * sw / dw;
+                let o = n * if turn { (h - 1 - sx) * w + sy } else { sy * w + sx };
+                let c = if n == 3 { [px[o], px[o + 1], px[o + 2]] } else { [px[o]; 3] };
+                let to = (x0 + x) * r.n;
+                if r.n == 3 {
+                    line[to..to + 3].copy_from_slice(&c);
+                } else {
+                    line[to] = ((c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11) / 100) as u8;
+                }
+            }
+            r.put(&line);
+        }
+        r.blank(r.h - dh - y0);
+        r.close();
+    }
     Ok(r.out)
 }
 

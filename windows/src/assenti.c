@@ -32,7 +32,7 @@ N(CryptAcquireCertificatePrivateKey, 6, 0x80092004) N(CryptDecodeObject, 7, 0x80
 // gdi32
 N(DeleteMetaFile, 1, 50) 
 // winspool.drv
-N(DeviceCapabilitiesW, 5, 50) 
+
 // gdi32
 N(GetEnhMetaFileW, 1, 50) 
 // user32
@@ -40,7 +40,7 @@ N(GetGestureInfo, 2, 50)
 // kernel32
  
 // winspool.drv
-N(GetPrinterW, 5, 50) 
+
 // imm32
 N(ImmGetProperty, 2, 50) 
 // userenv

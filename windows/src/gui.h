@@ -34,6 +34,7 @@ typedef struct DC_ {
     COLORREF tc, bk, dcb, dcp; int bkm, rop, align, mm, smode, fill, gm; POINT wo, vo, pos, bo; SIZE we, ve; int extra, arc; int layout;
     struct DC_ *save; int nsave; int type; RECT dirty; int cls, mem;
     int inpath; POINT *pp; int *pn; int npp, npn, cpp, cpn; float mt;
+    void *stm; // lavoro di stampa (stampa.c)
     XFORM xf; int mondo; // trasformazione del mondo: 0 nessuna, 1 scala e spostamento, 2 anche rotazione
 } DC_;
 enum { D_WIN = 0, D_MEM = 1, D_INFO = 2 };
