@@ -8,6 +8,7 @@
 
 - **Keyboard and mouse** on VirtualBox: no repeated letters, precise pointer.
 - **Acrobat Reader** no longer closes by itself or stops on empty windows; it opens your PDFs.
+- **Inkscape** no longer closes when you type text.
 - **Menus** in the system windows, buttons to minimize and maximize them, and **Open with**.
 - **Terminal**: clean when reopened, opens files and programs by name.
 - If a Windows program closes by itself, the system tells why.
@@ -85,7 +86,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
 - Mac programs: the few we tried are Skim, Seashore, Sequel Pro, Transmission and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.
 - Many Windows programs use functions that are still missing. Microsoft Office does not install. No 3D games.
-- Acrobat Reader runs with its protected mode off: only PDFs you trust. Sign-in, cloud and paid trials are off: its internal browser does not start here.
+- Acrobat Reader runs with its protected mode off: only PDFs you trust. Sign-in, cloud, paid trials and signing are off: its internal browser does not start here.
 - The slowness on VMware ESXi was fixed and measured with simulated devices, never on a real ESXi.
 - No USB audio, 3D graphics or Secure Boot.
 - There is no antivirus.
