@@ -304,7 +304,9 @@ impl Node {
                 }
                 Back::Ext(dev) => {
                     let base = idx & !31;
-                    let end = (base + 32).min(i.back_len.div_ceil(4096));
+                    // Chi legge di seguito riceve un pezzo piu' lungo: su un disco lento conta quante volte si chiede.
+                    let ahead = if base > 0 && i.pages.contains_key(&(base - 1)) { 128 } else { 32 };
+                    let end = (base + ahead).min(i.back_len.div_ceil(4096));
                     let mut buf = vec![0u8; ((end - base) as usize) << 12];
                     let avail = (dev.sectors() * 512).saturating_sub(base << 12).min(buf.len() as u64) as usize & !511;
                     if dev.read(base * 8, &mut buf[..avail]).is_err() {

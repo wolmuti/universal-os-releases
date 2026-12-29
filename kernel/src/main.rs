@@ -339,6 +339,7 @@ extern "C" fn kmain() -> ! {
     };
     if gui_on {
         banner();
+        schermo::desktop();
         let _ = writeln!(serial::SERIAL.lock(), "[serial] desktop grafico avviato");
     } else {
         boot!(false, "Desktop grafico non disponibile: resto in modalità testo", "Graphical desktop not available: staying in text mode");
@@ -420,6 +421,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
         console::CONSOLE.force_unlock();
         serial::SERIAL.force_unlock();
     }
+    schermo::emergency();
     set_color(ERR);
     say!("\n*** PANICO DEL KERNEL ***", "\n*** KERNEL PANIC ***");
     kprintln!("{}", info);

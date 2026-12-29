@@ -236,6 +236,12 @@ impl Card {
                 return None;
             }
             d.block = size as usize;
+            // I dischi di VMware rispondono quando i dati sono gia' al sicuro (niente cache di scrittura):
+            // chiedere ogni volta di svuotarla raddoppia l'attesa sui datastore lenti.
+            if model.starts_with("VMware") && self.hba.exec(target, &[0x1A, 8, 8, 0, 36, 0], self.buf, 36, Dir::In) == Ok(0) {
+                let m = self.data(36);
+                d.no_flush = m[4] & 0x3F == 8 && m[6] & 4 == 0;
+            }
             sectors = (last + 1) * (size as u64 / 512);
         }
         let block = d.block;

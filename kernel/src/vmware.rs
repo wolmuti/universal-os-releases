@@ -66,9 +66,13 @@ fn enable() -> bool {
 
 pub fn pointer() -> Vec<Pointer> {
     let mut v = Vec::new();
-    if !absolute() {
+    // Ogni domanda ferma la macchina virtuale un istante: 125 al secondo bastano per un mouse fluido.
+    static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    let now = crate::interrupts::uptime_ms();
+    if !absolute() || now < NEXT.load(Ordering::Relaxed) {
         return v;
     }
+    NEXT.store(now + 8, Ordering::Relaxed);
     for _ in 0..64 {
         let s = door(40, 0, 0, 0, 0)[0];
         if s >> 16 == 0xFFFF {

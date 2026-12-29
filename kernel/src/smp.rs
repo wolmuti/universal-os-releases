@@ -59,6 +59,9 @@ fn lapic_init(bsp: bool) {
 }
 
 static OWN: AtomicBool = AtomicBool::new(false);
+pub fn own() -> bool {
+    OWN.load(Ordering::Relaxed)
+}
 /// Il timer del primo core al posto del PIT, regolato sul contatore della CPU.
 pub fn own_timer() {
     OWN.store(true, Ordering::Relaxed);
@@ -117,7 +120,7 @@ pub fn deep_idle() {
     let c = __cpuid(1);
     // Il contatore del tempo deve continuare anche nel sonno profondo, e il timer deve stare fuori dal processore.
     let steady = __cpuid(0x8000_0000).eax >= 0x8000_0007 && __cpuid(0x8000_0007).edx & 1 << 8 != 0;
-    if c.ecx & 1 << 3 == 0 || !steady || OWN.load(Ordering::Relaxed) || __cpuid(0).eax < 5 {
+    if c.ecx & 1 << 3 == 0 || is_virtual() || !steady || OWN.load(Ordering::Relaxed) || __cpuid(0).eax < 5 {
         return x86_64::instructions::interrupts::enable_and_hlt();
     }
     let states = __cpuid_count(5, 0).edx;
@@ -186,10 +189,31 @@ pub fn owned() -> bool {
     OWNER.load(Ordering::Relaxed) == this().id
 }
 
-/// Prende il blocco del kernel (a turno, in ordine di arrivo). Interrupt spenti.
+/// Siamo in una macchina virtuale? Un core puo' essere fermato dall'host in qualunque momento.
+static VIRTUAL: AtomicBool = AtomicBool::new(false);
+static HELD: AtomicBool = AtomicBool::new(false);
+pub fn is_virtual() -> bool {
+    VIRTUAL.load(Ordering::Relaxed)
+}
+/// Da chiamare con un core solo, prima di accendere gli altri.
+pub fn look_host() {
+    VIRTUAL.store(core::arch::x86_64::__cpuid(1).ecx >> 31 != 0, Ordering::Relaxed);
+}
+
+/// Prende il blocco del kernel. Interrupt spenti. Su un computer vero a turno, in ordine di arrivo.
+/// In una macchina virtuale il primo che passa: se il turno fosse di un core che l'host tiene
+/// fermo, tutti gli altri lo aspetterebbero girando a vuoto.
 pub fn lock() {
     debug_assert!(!x86_64::instructions::interrupts::are_enabled());
     debug_assert!(!owned());
+    if is_virtual() {
+        while HELD.load(Ordering::Relaxed) || HELD.swap(true, Ordering::Acquire) {
+            ack_flush();
+            core::hint::spin_loop();
+        }
+        OWNER.store(this().id, Ordering::Relaxed);
+        return;
+    }
     let t = NEXT.fetch_add(1, Ordering::AcqRel);
     while SERVING.load(Ordering::Acquire) != t {
         ack_flush();
@@ -200,6 +224,9 @@ pub fn lock() {
 pub fn unlock() {
     debug_assert!(owned());
     OWNER.store(NOBODY, Ordering::Relaxed);
+    if is_virtual() {
+        return HELD.store(false, Ordering::Release);
+    }
     SERVING.fetch_add(1, Ordering::Release);
 }
 
@@ -248,6 +275,7 @@ unsafe extern "C" fn ap_entry(info: &MpInfo) -> ! {
 }
 
 pub fn init_bsp() {
+    look_host();
     lapic_init(true);
 }
 

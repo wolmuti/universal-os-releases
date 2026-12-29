@@ -295,6 +295,7 @@ pub fn poll() {
     }
     let changed = NET.try_lock().as_mut().and_then(|g| g.as_mut()).map(|n| n.poll()).unwrap_or(false);
     if WAKE.swap(false, core::sync::atomic::Ordering::AcqRel) || changed {
+        crate::process::stir();
         crate::smp::with_bkl(|| crate::inet::NETWQ.wake_all());
     }
 }

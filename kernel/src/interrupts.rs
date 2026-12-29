@@ -9,6 +9,8 @@ use x86_64::instructions::port::Port;
 pub const PIC1: u8 = 32;
 pub const PIC2: u8 = PIC1 + 8;
 pub const TIMER_HZ: u64 = 500;
+/// Quando non succede niente.
+pub const CALM_HZ: u64 = 100;
 
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
@@ -112,7 +114,14 @@ pub fn init() {
 
 /// Mentre si dorme bastano 18 battiti al secondo: fra uno e l'altro il processore si spegne quasi del tutto.
 pub fn slow(on: bool) {
-    let divisor = if on { 0 } else { (1_193_182 / TIMER_HZ) as u16 };
+    set_divisor(if on { 0 } else { (1_193_182 / TIMER_HZ) as u16 });
+}
+pub fn set_rate(hz: u64) {
+    if !crate::smp::own() {
+        set_divisor((1_193_182 / hz) as u16);
+    }
+}
+fn set_divisor(divisor: u16) {
     x86_64::instructions::interrupts::without_interrupts(|| unsafe {
         Port::<u8>::new(0x43).write(0x34);
         Port::<u8>::new(0x40).write((divisor & 0xFF) as u8);

@@ -2992,6 +2992,7 @@ impl Gui {
                 }
             }
         }
+        crate::schermo::changed(r, self.fb.w, self.fb.h);
     }
 }
 

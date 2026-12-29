@@ -376,8 +376,11 @@ extern "C" fn idle_main() -> ! {
 
 fn enqueue(slot: usize, high: bool) {
     if high { HIGH.g().push_back(slot) } else { LOW.g().push_back(slot) }
-    RUNNABLE.fetch_add(1, Ordering::AcqRel);
-    smp::kick_idle();
+    let before = RUNNABLE.fetch_add(1, Ordering::AcqRel);
+    // Un core a riposo che sveglia un solo thread lo esegue da se': chiamarne un altro costa a tutti e due.
+    if before > 0 || this().current != IDLE.g()[this().id] {
+        smp::kick_idle();
+    }
 }
 
 fn pick() -> Option<usize> {
@@ -513,6 +516,9 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
             core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
                 out(reg) prev.sel[0], out(reg) prev.sel[1], out(reg) prev.sel[2], out(reg) prev.sel[3], options(nostack, preserves_flags));
         }
+    }
+    if next.proc.is_some() {
+        STIRRED.store(now, Ordering::Relaxed);
     }
     next.state = State::Running;
     next.slice = SLICE;
@@ -693,6 +699,23 @@ impl WaitQueue {
     }
 }
 
+/// L'ultima volta che e' successo qualcosa: un tasto, un pacchetto, un programma al lavoro.
+static STIRRED: AtomicU64 = AtomicU64::new(0);
+pub fn stir() {
+    STIRRED.store(mono_ns(), Ordering::Relaxed);
+}
+/// Ogni quanto gira il ciclo principale. Quando da un po' non succede niente il timer rallenta: in una
+/// macchina virtuale ogni battito costa anche al server che la ospita.
+fn pace() -> u64 {
+    static CALM: AtomicBool = AtomicBool::new(false);
+    let calm = mono_ns() > STIRRED.load(Ordering::Relaxed) + 1_500_000_000;
+    if calm != CALM.load(Ordering::Relaxed) && !crate::energia::asleep() {
+        CALM.store(calm, Ordering::Relaxed);
+        interrupts::set_rate(if calm { interrupts::CALM_HZ } else { interrupts::TIMER_HZ });
+    }
+    1_000_000_000 / if calm { interrupts::CALM_HZ } else { interrupts::TIMER_HZ }
+}
+
 /// Dal ciclo principale: cede il processore fino al prossimo tick (o a un evento di input).
 pub fn relax() {
     if !READY.load(Ordering::Acquire) {
@@ -705,7 +728,10 @@ pub fn relax() {
     run_timers();
     if !MAIN_WAKE.swap(false, Ordering::AcqRel) {
         begin_wait();
-        block(mono_ns() + 1_000_000_000 / interrupts::TIMER_HZ);
+        block(mono_ns() + pace());
+    } else {
+        stir();
+        pace();
     }
     smp::unlock();
     if on {
