@@ -345,9 +345,7 @@ extern "C" fn kmain() -> ! {
     } else {
         boot!(false, "Desktop grafico non disponibile: resto in modalità testo", "Graphical desktop not available: staying in text mode");
     }
-    kprintln!();
-    say!("Benvenuto! Scrivi 'aiuto' e premi Invio per vedere i comandi.", "Welcome! Type 'help' and press Enter to see the commands.");
-    kprintln!();
+    welcome();
 
     shell::run(shell::BootInfo {
         bootloader: bl_name,
@@ -359,7 +357,13 @@ extern "C" fn kmain() -> ! {
     })
 }
 
-fn banner() {
+pub fn welcome() {
+    kprintln!();
+    say!("Benvenuto! Scrivi 'aiuto' e premi Invio per vedere i comandi.", "Welcome! Type 'help' and press Enter to see the commands.");
+    kprintln!();
+}
+
+pub fn banner() {
     set_color(ACCENT);
     kprintln!(" _   _       _                          _    ___  ____  ");
     kprintln!("| | | |_ __ (_)_   _____ _ __ ___  __ _| |  / _ \\/ ___| ");

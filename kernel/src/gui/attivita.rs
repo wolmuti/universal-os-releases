@@ -19,6 +19,11 @@ const DETAILS: usize = 3;
 /// Righe che non sono processi: le finestre del sistema.
 const OWN: u32 = 1 << 31;
 
+/// Le pagine, con la loro icona.
+pub(super) fn tabs() -> [(&'static str, Icon); 4] {
+    [(t("Processi", "Processes"), Icon::Grid), (t("Prestazioni", "Performance"), Icon::Pulse), (t("Avvio", "Startup"), Icon::Play), (t("Dettagli", "Details"), Icon::Table)]
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum At {
     Tab(usize),
@@ -217,8 +222,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     let acc = settings::accent();
     c.fill(0, 0, w, h, C_PANEL());
     c.fill(0, 0, RAIL, h, C_SIDE());
-    let tabs = [(t("Processi", "Processes"), Icon::Grid), (t("Prestazioni", "Performance"), Icon::Pulse), (t("Avvio", "Startup"), Icon::Play), (t("Dettagli", "Details"), Icon::Table)];
-    for (i, (name, icon)) in tabs.into_iter().enumerate() {
+    for (i, (name, icon)) in tabs().into_iter().enumerate() {
         let y = 14 + i as i32 * 38;
         if st.tab == i {
             c.round_rect(8, y, RAIL - 16, 34, 9, blend(C_SIDE(), acc, 55));

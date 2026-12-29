@@ -36,6 +36,11 @@ fn voices(k: Kind) -> &'static [Voice] {
         Kind::Notes => &[File, Edit, Window, Help],
         Kind::Terminal => &[File, Edit, View, Window, Help],
         Kind::Browser => &[File, Edit, View, Go, Window, Help],
+        Kind::Shop => &[File, Go, Window, Help],
+        Kind::Calc => &[Edit, Window, Help],
+        Kind::Calendar | Kind::Panel => &[Go, Window, Help],
+        Kind::Processes => &[View, Window, Help],
+        Kind::Assistant | Kind::Devices => &[File, Window, Help],
         Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Install => &[],
         _ => &[Window, Help],
     }
@@ -203,6 +208,42 @@ impl Gui {
             (Voice::Go, Kind::Browser) => {
                 l.push(item(Icon::Share, t("Indietro", "Back"), "", BrBack));
                 l.push(choice(t("Pagina iniziale", "Home page"), false, BrHome));
+            }
+            (Voice::Edit, Kind::Calc) => {
+                l.push(item(Icon::Text, t("Copia il risultato", "Copy the result"), "Ctrl+C", CalcKey('\u{3}')));
+                if full {
+                    l.push(item(Icon::Note, t("Incolla", "Paste"), "Ctrl+V", CalcKey('\u{16}')));
+                }
+                line(&mut l);
+                l.push(item(Icon::Close, t("Cancella tutto", "Clear all"), "Esc", CalcKey('C')));
+            }
+            (Voice::Go, Kind::Calendar) => {
+                l.push(item(Icon::Table, t("Oggi", "Today"), "", Cal(agenda::Ca::Today)));
+                line(&mut l);
+                l.push(item(Icon::Share, t("Mese precedente", "Previous month"), "", Cal(agenda::Ca::Month(-1))));
+                l.push(item(Icon::Share, t("Mese successivo", "Next month"), "", Cal(agenda::Ca::Month(1))));
+            }
+            (Voice::Go, Kind::Panel) => l.extend(pannello::SECTIONS.iter().enumerate().map(|(i, s)| item(s.1, t(s.0.0, s.0.1), "", Panel(pannello::Pa::Section(i))))),
+            (Voice::File, Kind::Shop) => {
+                l.push(item(Icon::Update, t("Aggiorna tutti i programmi", "Update all programs"), "", Shop(negozio::Sh::Upgrade)));
+                l.push(item(Icon::Close, t("Chiudi", "Close"), "Alt+F4", Bar(Ba::Close)));
+            }
+            (Voice::Go, Kind::Shop) => {
+                let g = crate::negozio::GROUPS;
+                l.extend(g.iter().enumerate().map(|(i, s)| item(Icon::Bag, t(s.0, s.1), "", Shop(negozio::Sh::Group(i)))));
+                line(&mut l);
+                l.push(item(Icon::Search, t("Cerca ovunque", "Search all"), "", Shop(negozio::Sh::Group(g.len()))));
+            }
+            (Voice::View, Kind::Processes) => l.extend(attivita::tabs().into_iter().enumerate().map(|(i, s)| item(s.1, s.0, "", Tasks(attivita::At::Tab(i))))),
+            (Voice::File, Kind::Assistant) => {
+                l.push(item(Icon::Spark, t("Nuova conversazione", "New conversation"), "", Assistant(assistente::As::New)));
+                l.push(item(Icon::Close, t("Chiudi", "Close"), "Alt+F4", Bar(Ba::Close)));
+            }
+            (Voice::File, Kind::Devices) => {
+                l.push(item(Icon::Update, t("Cerca le periferiche", "Look for devices"), "", Devices(periferiche::Pe::Refresh)));
+                l.push(item(Icon::Disk, t("Salva l'elenco", "Save the list"), "", Devices(periferiche::Pe::Save)));
+                line(&mut l);
+                l.push(item(Icon::Close, t("Chiudi", "Close"), "Alt+F4", Bar(Ba::Close)));
             }
             _ => {}
         }

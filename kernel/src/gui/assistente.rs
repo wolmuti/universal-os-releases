@@ -23,6 +23,8 @@ pub enum As {
     Field,
     Send,
     Stop,
+    /// Una conversazione nuova.
+    New,
     /// Un esempio: finisce nella casella.
     Example(usize),
     /// L'inizio di una richiesta, da completare.
@@ -437,6 +439,14 @@ impl Gui {
             As::Begin(i) => st.text = begins()[i].1.into(),
             As::Stop if st.fetching => crate::ia::stop_fetch(),
             As::Stop => crate::shell::stop(true),
+            As::New if st.busy.is_some() => {}
+            As::New => {
+                st.log.clear();
+                st.text.clear();
+                st.last.clear();
+                st.case = None;
+                st.up = 0;
+            }
             As::Do(_) if st.busy.is_some() => {}
             As::Do(i) => {
                 let deed = match st.log.last() {

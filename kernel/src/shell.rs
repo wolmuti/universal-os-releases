@@ -172,6 +172,9 @@ pub static FORGET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBo
 /// Il Terminale e' stato chiuso: quando si riapre e' pulito, con i comandi di prima da richiamare con le frecce.
 pub static CLOSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// E' cambiata la lingua: il saluto iniziale, se e' ancora l'unica cosa scritta, la segue.
+pub static GREET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 pub fn run(info: BootInfo) -> ! {
     let mut line = String::new();
     let mut serial_line = String::new();
@@ -192,6 +195,12 @@ pub fn run(info: BootInfo) -> ! {
             TYPED.lock().clear();
             *CWD.lock() = String::from("/dati");
             execute("pulisci", &info);
+            prompt();
+        }
+        if GREET.swap(false, core::sync::atomic::Ordering::AcqRel) && history.is_empty() && line.is_empty() {
+            execute("pulisci", &info);
+            crate::banner();
+            crate::welcome();
             prompt();
         }
         let got = pump_keys();

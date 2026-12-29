@@ -203,6 +203,8 @@ enum Action {
     FileWith,
     FileShare,
     Calc(usize),
+    /// Un tasto della Calcolatrice, dal menu.
+    CalcKey(char),
     Scan(scanner::Sa),
     Camera(fotocamera::Fo),
     Report(resoconto::Re),
@@ -1967,6 +1969,7 @@ impl Gui {
                     }
                     Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) => self.jobs.wallpaper = true,
                     Action::Language(_) => {
+                        crate::shell::GREET.store(true, Ordering::Release);
                         for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
                             w.title = orbita::title(w.kind);
                         }
@@ -2146,6 +2149,7 @@ impl Gui {
                 }
             }
             Action::Calc(i) => self.calc_button(i),
+            Action::CalcKey(k) => self.calc_key(&DecodedKey::Unicode(k)),
             Action::Scan(a) => self.scan_act(a),
             Action::Camera(a) => self.camera_act(a),
             Action::Report(a) => self.report_act(a),
