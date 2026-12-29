@@ -31,6 +31,10 @@ def nucleo():
     parts += [
         ("Linux 6.18.71 (driver di rete e Wi-Fi, programma osu-schede)", "GPL-2.0 WITH Linux-syscall-note", [T + "linux-COPYING.txt", gpl2]),
         ("GNUstep Base 1.31.1, GUI 0.33.0 e Back 0.33.0 (finestre dei programmi Mac)", "LGPL-2.1-or-later, strumenti GPL-3.0-or-later", [T + "gnustep-COPYING.LIB.txt", T + "GPL-3.txt"]),
+        ("QEMU 8.2.2 (programmi per ARM), con dentro GLib e zlib", "GPL-2.0-only, LGPL-2.1-or-later, Zlib", [T + "qemu-copyright.txt", gpl2, T + "LGPL-2.1.txt"]),
+        ("BusyBox 1.36.1 (comandi di Linux nel Terminale)", "GPL-2.0-only", [T + "busybox-copyright.txt", gpl2]),
+        ("LZFSE 1.0 (immagini dei programmi Mac)", "BSD-3-Clause", [T + "lzfse-copyright.txt"]),
+        ("ACPICA 20250807 (batteria e sospensione, programma osu-energia)", "BSD-3-Clause o GPL-2.0", [T + "acpica-licenza.txt"]),
         ("GNU C Library (dentro osu-schede e nei pezzi per Android)", "LGPL-2.1-or-later", [T + "LGPL-2.1.txt"]),
         ("linux-firmware e wireless-regdb (firmware delle schede di rete)", "di ogni produttore, ridistribuibili senza modifiche", sorted(f for f in glob.glob(T + "firmware/*"))),
     ]

@@ -13,53 +13,55 @@ QUI = pathlib.Path(__file__).resolve().parents[2]
 SCHERMATE, USCITA = map(pathlib.Path, sys.argv[1:3])
 VERSIONE = sys.argv[3] if len(sys.argv) > 3 else "1.0.0"
 
-INSTALLA = (222, 60, 1060, 674)
-PANNELLO = (192, 40, 1090, 696)
-ESPLORA = (59, 51, 923, 624)
+INSTALLA = (222, 78, 1060, 700)
+PANNELLO = (190, 54, 1094, 724)
+ESPLORA = (108, 54, 1002, 664)
 # (dopo quale titolo o testo, file italiano, file inglese, ritaglio, didascalia it, didascalia en)
 FIGURE = [
     ("p:avvio", "avvio", "en/avvio", None,
      "La finestra che si apre all'avvio dal CD o dalla chiavetta.",
      "The window that opens when you start from the CD or USB stick."),
-    ("ol:installare", "installa-raid", "en/raid", INSTALLA,
+    ("ol:installare", "raid", "en/raid", INSTALLA,
      "La scelta del disco, qui con due dischi in RAID 1.",
      "Choosing the disk, here with two disks in RAID 1."),
-    ("ol:installare", "installa-partizioni", "en/spazio", INSTALLA,
+    ("ol:installare", "spazio", "en/spazio", INSTALLA,
      "Lo spazio per il sistema e quello per i documenti.",
      "The space for the system and for your documents."),
     ("ol:installare", "utente", "en/utente", INSTALLA,
      "La creazione del primo utente.", "Creating the first user."),
     ("h2:desktop", "scrivania", "en/scrivania", None,
-     "La scrivania. Il pulsante in basso a sinistra apre Orbita.",
-     "The desktop. The button at the bottom left opens Orbit."),
-    ("ul:desktop", "orbita", "en/orbita", (0, 70, 905, 800),
+     "La scrivania. Il primo pulsante in basso a sinistra apre Orbita.",
+     "The desktop. The first button at the bottom left opens Orbit."),
+    ("ul:desktop", "orbita", "en/orbita", (178, 70, 1106, 700),
      "Orbita, il menu principale.", "Orbit, the main menu."),
-    ("ul:desktop", "personalizza", "en/personalizza", (240, 48, 1044, 694),
+    ("ul:desktop", "personalizza", "en/personalizza", (238, 70, 1046, 724),
      "Personalizza: sfondi, colore e tema.", "Personalize: wallpapers, colour and theme."),
     ("ul:desktop", "tema-chiaro", "en/tema-chiaro", None,
      "Il tema chiaro.", "The light theme."),
-    ("ia", "wolmuti-ia", "en/wolmuti-ia", (270, 40, 1012, 712),
-     "Wolmuti AI: il comando parte solo dopo Esegui.", "Wolmuti AI: the command runs only after Run."),
+    ("ia", "ia", "en/ia", (770, 40, 1280, 800),
+     "Wolmuti AI risponde a una domanda con il manuale.", "Wolmuti AI answers a question from the manual."),
+    ("attivita", "attivita", "en/attivita", (250, 74, 1096, 678),
+     "Gestione attività.", "Task manager."),
     ("ul:file", "file", "en/file", ESPLORA,
      "Esplora, con i luoghi a sinistra.", "Files, with the places on the left."),
     ("ul:file", "tasto-destro", "en/tasto-destro", ESPLORA,
      "Il menu del tasto destro.", "The right-click menu."),
-    ("h3:4", "utilita-disco", "en/dischi", (205, 44, 1090, 666),
+    ("h3:4", "dischi", "en/dischi", (198, 64, 1086, 694),
      "Utilità disco.", "Disk utility."),
-    ("ol:store", "store", "en/store", (196, 40, 1090, 690),
+    ("ol:store", "store", "en/store", PANNELLO,
      "Lo Store.", "The Store."),
-    ("win", "windows-7zip-in-universal-os", "en/7zip", None,
-     "7-Zip per Windows aperto senza Wine.", "7-Zip for Windows, running without Wine."),
-    ("mac", "mac-seashore-in-universal-os", "mac-seashore-in-universal-os", None,
-     "Seashore, un programma per Mac.", "Seashore, a Mac program."),
-    ("android", "android-app", "en/android-app", None,
+    ("win", "acrobat-reader", "acrobat-reader", None,
+     "Acrobat Reader per Windows, aperto senza Wine.", "Acrobat Reader for Windows, running without Wine (here in Italian)."),
+    ("mac", "mac-sequelpro", "mac-sequelpro", (234, 44, 1188, 728),
+     "Sequel Pro, un programma per Mac.", "Sequel Pro, a Mac program."),
+    ("android", "android-app", "en/android-app", (118, 62, 1170, 736),
      "Un'app in Android completo.", "An app in Full Android."),
-    ("periferiche", "gestione-periferiche", "en/periferiche", (228, 58, 1096, 666),
+    ("periferiche", "periferiche", "en/periferiche", (218, 68, 1106, 688),
      "Gestione periferiche.", "Device manager."),
-    ("ul:rete", "rete", "en/rete", (640, 0, 1280, 620),
+    ("ul:rete", "rete", "en/rete", (640, 0, 1280, 640),
      "Il menu della rete, in alto a destra.", "The network menu, at the top right."),
-    ("bluetooth", "bluetooth", "en/bluetooth", PANNELLO,
-     "I dispositivi Bluetooth abbinati.", "Paired Bluetooth devices."),
+    ("terminale", "terminale", "en/terminale", (114, 74, 922, 600),
+     "Il Terminale con comandi di Windows, Linux e Mac.", "The Terminal with Windows, Linux and Mac commands."),
     ("ol:condividi", "condivisioni", "en/condivisioni", PANNELLO,
      "Le cartelle condivise e chi può aprirle.", "Shared folders and who can open them."),
 ]
@@ -130,6 +132,8 @@ def posto(t, dove, en):
     if dove == "android": return dopo(t, "<h3>Android</h3>", "</ul>")
     if dove == "periferiche": return dopo(t, s("<h3>Gestione periferiche</h3>", "<h3>Device manager</h3>"), "</p>")
     if dove == "ia": return dopo(t, "<h3>Wolmuti AI</h3>", "</p>")
+    if dove == "attivita": return dopo(t, s("<h3>I programmi inclusi</h3>", "<h3>The included programs</h3>"), "</ul>")
+    if dove == "terminale": return dopo(t, s("<h3>I comandi di Windows, Mac e Linux</h3>", "<h3>Windows, Mac and Linux commands</h3>"), "</ul>")
     if dove == "bluetooth": return dopo(t, s("<h3>Mouse, tastiere e cuffie Bluetooth</h3>", "<h3>Bluetooth mice, keyboards and headphones</h3>"), "</ol>")
     if dove == "ul:rete": return dopo(t, 'id="rete"', "</ul>")
     if dove == "ol:condividi": return dopo(t, s("<h3>Condividere una tua cartella</h3>", "<h3>Sharing one of your folders</h3>"), "</ol>")
