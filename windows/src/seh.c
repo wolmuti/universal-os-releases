@@ -130,7 +130,7 @@ PEXCEPTION_ROUTINE WINAPI RtlVirtualUnwind(DWORD type, DWORD64 base, DWORD64 pc,
 // Oltre la routine che riceve gli errori del processore si riparte dallo stato salvato al momento dell'errore.
 static int trap_ctx(CONTEXT *c, u64 lo) { for (u64 p = lo & ~7ull; p + 24 <= c->Rsp; p += 8) if (*(u64 *)p == 0x4F53554D41524B31 && ((u64 *)p)[1] == 0x9E3779B97F4A7C15) { *c = *(CONTEXT *)((u64 *)p)[2]; return 1; } return 0; }
 static int inst(u64 sp) { return sp >= *(u64 *)(teb() + 0x10) && sp < *(u64 *)(teb() + 8) && !(sp & 7); }
-static void pila_di(CONTEXT k) { for (int n = 0; n < 24 && inst(k.Rsp); n++) { u64 b, e; void *q; Mod *m = mod_of((void *)k.Rip); LOG("   %S+%x sp %x", m ? m->name : L"sistema", (u32)(k.Rip - (m ? P(m->base) : P(g_self))), (u32)k.Rsp); RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(k.Rip, &b, 0); if (f) RtlVirtualUnwind(0, b, k.Rip, f, &k, &q, &e, 0); else { k.Rip = *(u64 *)k.Rsp; k.Rsp += 8; } if (!k.Rip) break; } }
+static void pila_di(CONTEXT k) { for (int n = 0; n < 90 && inst(k.Rsp); n++) { u64 b, e; void *q; Mod *m = mod_of((void *)k.Rip); LOG("   %S+%x sp %x", m ? m->name : L"sistema", (u32)(k.Rip - (m ? P(m->base) : P(g_self))), (u32)k.Rsp); RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(k.Rip, &b, 0); if (f) RtlVirtualUnwind(0, b, k.Rip, f, &k, &q, &e, 0); else { k.Rip = *(u64 *)k.Rsp; k.Rsp += 8; } if (!k.Rip) break; } }
 void osu_pila(void *sp) { if (uenv("OSU_PILA")) { CONTEXT c; RtlCaptureContext(&c); pila_di(c); } }
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *orig) {
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);

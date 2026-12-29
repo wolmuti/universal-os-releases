@@ -174,7 +174,27 @@ void blend(Surf *s, const RECT *c, int x, int y, Glyph *g, u32 col) {
 void font_draw(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip) { font_drawm(d, r, x, y, s, n, dx, col, clip, 0); }
 void font_drawm(DC_ *d, Real *r, int x, int y, const WCHAR *s, int n, const int *dx, u32 col, const RECT *clip, u32 m) { for (int i = 0; i < n; i++) { Glyph *g = glyph(r, s[i] | m); if (g->a) blend(&d->s, clip, x, y, g, col); x += dx ? dx[i] : g->adv + d->extra; } }
 void font_info(Real *r, int *upm, int *asc, int *desc, u8 *pan) { *upm = r->f->upm; *asc = r->f->asc; *desc = r->f->desc; memcpy(pan, r->f->pan, 10); }
-int font_table(Real *r, u32 tag, u32 off, void *b, u32 n) { Face *f = r->f; tag = __builtin_bswap32(tag); int nt = b16(f->d + f->dir + 4); if (!tag) { if (!b) return f->n; n = off < f->n ? MINI(n, f->n - off) : 0; memcpy(b, f->d + off, n); return n; } for (int i = 0; i < nt; i++) { u8 *t = f->d + f->dir + 12 + i * 16; if (b32(t) == tag) { u32 l = b32(t + 12); if (!b) return l; n = off < l ? MINI(n, l - off) : 0; memcpy(b, f->d + b32(t + 8) + off, n); return n; } } return -1; }
+// I programmi che cercano Arial, Times New Roman o Courier New per il nome scritto dentro il file (Acrobat fa cosi')
+// ricevono lo stesso carattere libero che si disegna al loro posto, con la tabella dei nomi che si aspettano.
+static const u8 *con_nome(Face *f, const WCHAR *fam, u32 *n) {
+    static u8 *fatti[12]; static u32 lun[12]; static const char *const ps[3][4] = { { "ArialMT", "Arial-BoldMT", "Arial-ItalicMT", "Arial-BoldItalicMT" }, { "TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT", "TimesNewRomanPS-ItalicMT", "TimesNewRomanPS-BoldItalicMT" }, { "CourierNewPSMT", "CourierNewPS-BoldMT", "CourierNewPS-ItalicMT", "CourierNewPS-BoldItalicMT" } };
+    static const char *const fm[3] = { "Arial", "Times New Roman", "Courier New" }, *const st[4] = { "Regular", "Bold", "Italic", "Bold Italic" };
+    int k = (int)(f - faces), q; if (k < 0 || k >= 12 || !f->d || f->dir) return 0; WCHAR *w = A2W(fm[k / 4]); q = _wcsicmp(fam, w); xfree(w); if (q) return 0;
+    if (!fatti[k]) {
+        char t[4][64]; sfA(t[0], 64, "%s", fm[k / 4]); sfA(t[1], 64, "%s", st[k % 4]); sfA(t[2], 64, k % 4 ? "%s %s" : "%s", fm[k / 4], st[k % 4]); sfA(t[3], 64, "%s", ps[k / 4][k % 4]);
+        u32 on = 0, ol; u8 *t0 = 0; int nt = b16(f->d + 4); for (int i = 0; i < nt; i++) if (b32(f->d + 12 + i * 16) == 0x6E616D65) { t0 = f->d + 12 + i * 16; on = b32(t0 + 8); ol = b32(t0 + 12); } if (!t0 || on > f->n || ol > f->n - on || ol < 6) return 0;
+        u8 *v = f->d + on; int nn = b16(v + 2); u32 so = b16(v + 4), base = (f->n + 3) & ~3u; u8 *o = xalloc(base + ol + nn * 128 + 64), *h = o + base; memcpy(o, f->d, f->n); u32 p = 6 + nn * 12, l0 = p; memcpy(h, v, l0); h[4] = (u8)(l0 >> 8); h[5] = (u8)l0;
+        for (int i = 0; i < nn; i++) {
+            u8 *r = h + 6 + i * 12; int pi = b16(r), id = b16(r + 6), c = id == 1 ? 0 : id == 2 ? 1 : id == 3 || id == 4 ? 2 : id == 6 ? 3 : -1; u32 l = b16(r + 8), da = b16(r + 10), in = p - l0;
+            if (c < 0) { if (so + da + l > ol) l = 0; memcpy(h + p, v + so + da, l); p += l; } else { l = 0; for (const char *s = t[c]; *s; s++) { if (pi != 1) { h[p++] = 0; l++; } h[p++] = (u8)*s; l++; } }
+            r[8] = (u8)(l >> 8); r[9] = (u8)l; r[10] = (u8)(in >> 8); r[11] = (u8)in;
+        }
+        u8 *e = o + (t0 - f->d); u32 sum = 0, l = p; for (u32 i = 0; i < l; i += 4) sum += b32(h + i); u32 x[3] = { sum, base, l }; for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) e[4 + i * 4 + j] = (u8)(x[i] >> (24 - 8 * j));
+        lun[k] = (base + l + 3) & ~3u; fatti[k] = o;
+    }
+    *n = lun[k]; return fatti[k];
+}
+int font_table(Real *r, const WCHAR *fam, u32 tag, u32 off, void *b, u32 n) { Face *f = r->f; const u8 *D = f->d; u32 N = f->n; { u32 m; const u8 *k = con_nome(f, fam, &m); if (k) { D = k; N = m; } } tag = __builtin_bswap32(tag); int nt = b16(D + f->dir + 4); if (!tag) { if (!b) return N; n = off < N ? MINI(n, N - off) : 0; memcpy(b, D + off, n); return n; } for (int i = 0; i < nt; i++) { u8 *t = D + f->dir + 12 + i * 16; if (b32(t) == tag) { u32 l = b32(t + 12); if (!b) return l; n = off < l ? MINI(n, l - off) : 0; memcpy(b, D + b32(t + 8) + off, n); return n; } } return -1; }
 
 // ---------------- quello che serve a DirectWrite ----------------
 Face *font_face(Real *r) { return r->f; } int face_indice(Face *f, u32 c) { return gidx(f, c); }
