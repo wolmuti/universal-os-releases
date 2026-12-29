@@ -27,6 +27,7 @@ i64 sc(int n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     case 84: return sv(35, QUI, a, 0x200, 0, 0, 0);
     case 87: return sv(35, QUI, a, 0, 0, 0, 0);
     case 88: return sv(36, a, QUI, b, 0, 0, 0);
+    case 89: return sv(78, QUI, a, b, c, 0, 0);
     case 90: return sv(53, QUI, a, b, 0, 0, 0);
     }
     for (int i = 0; i < LEN(stessi); i++) if (stessi[i].x == n) return sv(stessi[i].arm, a, b, c, d, e, f);
