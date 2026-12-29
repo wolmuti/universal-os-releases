@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=4
-data=2026-12-28
-tag=v1.2.1
+numero=5
+data=2026-12-29
+tag=v1.3.0
 critico=0
-sistema=1.2.1
+sistema=1.3.0
 sistema.file=kernel
-sistema.byte=7843352
-sistema.sha256=6718e5a013a4ed8c17b579aeef7c9b85622ed4d15fb2252abecfb0efba4a825b
-app=1.2.1
+sistema.byte=8204440
+sistema.sha256=0fabc46543bba434f5ffd88b2004355e2a7e350705dc7c5486aa60f22b85bfa2
+app=1.3.0
 app.file=applicazioni.img
-app.byte=86812672
-app.sha256=77ad2236c2a60830d6b61a7dafdef5c580ea4de7ea906237e293f3c25630fc0b
-note.it=LibreOffice per Windows a 64 bit si installa dal file .msi e si apre: se lo avevi già installato, apri di nuovo il .msi. Domande del sistema sempre in primo piano. Wolmuti IA ora si chiama Wolmuti AI.
-note.en=64-bit LibreOffice for Windows installs from its .msi file and opens: if you had already installed it, open the .msi again. System questions always stay in front. Wolmuti IA is now called Wolmuti AI.
+app.byte=91074560
+app.sha256=5f5940fc66e17044c88b20d90f401357a444824242ff9968b93e81cc79526833
+note.it=Grafica nuova. Acrobat Reader e altri programmi Windows complessi, stampa dai programmi Windows, programmi per ARM. Gestione attività. Nel Terminale i comandi di Windows, Mac e Linux. Wolmuti AI risponde subito alle richieste frequenti.
+note.en=New look. Acrobat Reader and other complex Windows programs, printing from Windows programs, programs for ARM. Task manager. Windows, Mac and Linux commands in the Terminal. Wolmuti AI answers frequent requests at once.
