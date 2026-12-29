@@ -169,6 +169,8 @@ pub fn type_command(c: &str) {
 
 /// Un utente e' uscito: chi entra dopo non deve trovare i suoi comandi.
 pub static FORGET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// Il Terminale e' stato chiuso: quando si riapre e' pulito, con i comandi di prima da richiamare con le frecce.
+pub static CLOSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 pub fn run(info: BootInfo) -> ! {
     let mut line = String::new();
@@ -180,10 +182,13 @@ pub fn run(info: BootInfo) -> ! {
     *CWD.lock() = String::from("/dati");
     prompt();
     loop {
-        if FORGET.swap(false, core::sync::atomic::Ordering::AcqRel) {
-            history.clear();
+        let forget = FORGET.swap(false, core::sync::atomic::Ordering::AcqRel);
+        if CLOSED.swap(false, core::sync::atomic::Ordering::AcqRel) || forget {
+            if forget {
+                history.clear();
+            }
             line.clear();
-            at = 0;
+            at = history.len();
             TYPED.lock().clear();
             *CWD.lock() = String::from("/dati");
             execute("pulisci", &info);
@@ -506,18 +511,14 @@ fn ours(cmd: &str, info: &BootInfo) {
         }
         "colori" => colors(),
         "programmi" => {
-            for (n, d, img) in crate::programs::PROGRAMS {
+            for p in crate::launch::programs().iter().filter(|p| !p.hidden) {
                 set_color(ACCENT);
-                kprint!("  {:<12}", n);
+                kprint!("  {:<32}", p.name);
                 set_color(FG);
-                kprintln!("{} ({} byte, ELF64)", crate::lingua::err(d), img.len());
+                kprintln!("{}", p.origin.name());
             }
-            for p in crate::pkg::installed() {
-                set_color(ACCENT);
-                kprint!("  {:<12}", p.name);
-                set_color(FG);
-                say!("{} (pacchetto {})", "{} (package {})", p.description, p.version);
-            }
+            say!("Si aprono con 'start' e il nome, oppure dal menu Orbita.", "Open them with 'start' and the name, or from the Orbita menu.");
+            say!("Prove del nucleo, con 'esegui': {}", "Kernel tests, with 'run': {}", crate::programs::PROGRAMS.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
         }
         "esegui" | "run" => match crate::programs::find(arg).map(alloc::borrow::Cow::Borrowed).or_else(|| crate::pkg::load(arg).map(alloc::borrow::Cow::Owned)) {
             Some(img) => match crate::process::spawn(arg, &img) {
@@ -528,6 +529,7 @@ fn ours(cmd: &str, info: &BootInfo) {
                     set_color(FG);
                 }
             },
+            None if crate::vfs::with(|v| v.exists(&path(arg)) && v.list(&path(arg)).is_err()) => start(arg),
             None => {
                 set_color(WARN);
                 say!("Programma '{}' non trovato. Scrivi 'programmi' per l'elenco.", "Program '{}' not found. Type 'programs' for the list.", arg);
@@ -757,6 +759,15 @@ fn ours(cmd: &str, info: &BootInfo) {
             });
             kprintln!("{}", if now_admin { t("Ora sei amministratore: attenzione, puoi modificare i file di sistema.", "You are now an administrator: careful, you can change system files.") } else { t("Sei tornato utente normale.", "You are a normal user again.") });
         }
+        "usb" => {
+            let l = crate::usb::names();
+            if l.is_empty() {
+                say!("Nessun dispositivo USB collegato.", "No USB device connected.");
+            }
+            for n in l {
+                kprintln!("  {}", n);
+            }
+        }
         "dischi" => {
             for d in crate::ide::DRIVES.lock().iter() {
                 kprintln!("  {:?} {:<28} {} MiB", d.kind, d.model, d.sectors / 2048);
@@ -868,7 +879,7 @@ fn fingerprint(p: &str) -> Result<String, &'static str> {
 const COMMANDS: &str = "/usr/lib/osu-comandi/";
 
 fn is_linux(name: &str) -> bool {
-    name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/", COMMANDS].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some())
+    !name.is_empty() && (name.contains('/') || ["/usr/local/bin/", "/usr/bin/", "/usr/sbin/", COMMANDS].iter().any(|d| crate::fs::lookup(&alloc::format!("{d}{name}")).is_some()))
 }
 
 /// La copia dell'intero computer: fa, elenca, apre, controlla, riporta su un disco.

@@ -45,7 +45,7 @@ if ($msp) {
         my ($v) = -d $q ? $q =~ m#([^/]+)$# : (); apri_db("$x/base"); exit 1 unless $db{File}; cambia($q); my ($ok, $no) = (0, 0);
         opendir(my $h, $dp); for my $k (sort grep { -f "$dp/$_" } readdir $h) {
             open(my $g, '<:raw', "$dp/$k") or next; read $g, my $m, 4; close $g;
-            if ($m eq 'PA19') { next unless -f "$da/$k"; if (system('osu-differenze', "$da/$k", "$dp/$k", "$x/n") == 0) { rename "$x/n", "$da/$k"; $ok++ } else { unlink "$da/$k"; $no++; print STDERR "non aggiornato, tolto: $k\n" } }
+            if ($m eq 'PA19') { next unless -f "$da/$k"; if (system('osu-differenze', "$da/$k", "$dp/$k", "$x/n") == 0) { rename "$x/n", "$da/$k"; $ok++ } else { unlink "$da/$k"; $no++; print STDERR "non aggiornato, tolto: $k\n" if $ENV{OSU_PROVA} } }
             else { rename "$dp/$k", "$da/$k" or system('mv', '-f', '--', "$dp/$k", "$da/$k"); $ok++ }
         } closedir $h; print STDERR "aggiornamento $v: $ok file, $no tolti\n";
     } else { print STDERR "l'aggiornamento non e' per questa versione\n"; }

@@ -1734,6 +1734,9 @@ impl Gui {
             self.dialog_cancel();
         } else if self.windows[i].kind != Kind::Login {
             self.windows[i].visible = false;
+            if self.windows[i].kind == Kind::Terminal {
+                crate::shell::CLOSED.store(true, Ordering::Release);
+            }
         }
         DIRTY.store(true, Ordering::Release);
     }

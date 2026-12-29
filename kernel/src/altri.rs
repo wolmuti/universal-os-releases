@@ -362,9 +362,10 @@ fn single(seg: &str, root: bool, has: &dyn Fn(&str) -> bool) -> Option<To> {
         // Sistema
         "ver" | "winver" | "sw_vers" | "system_profiler" | "msinfo32" | "systeminfo" | "get-computerinfo" | "lsb_release" | "hostnamectl" => return ours("info"),
         "lscpu" if !has(n) => return ours("cpu"),
-        "lspci" | "lsusb" | "devmgmt.msc" if !has(n) => return ours("pci"),
+        "lspci" | "devmgmt.msc" if !has(n) => return ours("pci"),
         "lsblk" | "blkid" | "get-disk" | "get-volume" | "get-psdrive" => return ours("dischi"),
-        "mount" if args.is_empty() => return ours("dischi"),
+        "lsusb" if !has(n) => return ours("usb"),
+        "mount" if args.is_empty() => return Some(To::Shell("df -h".into())),
         "diskutil" => {
             return match sub {
                 "list" | "info" | "" => ours("dischi"),
@@ -374,11 +375,12 @@ fn single(seg: &str, root: bool, has: &dyn Fn(&str) -> bool) -> Option<To> {
         }
         "eject" => return with("espelli", last),
         "tasklist" | "get-process" | "gps" => return ours("ps"),
-        "top" | "taskmgr" => {
-            if args.is_empty() || n == "taskmgr" {
-                return Some(To::Window("attivita"));
-            }
-        }
+        "top" | "taskmgr" => return Some(To::Window("attivita")),
+        "time" if args.is_empty() => return Some(To::Shell("w_time".into())),
+        "bc" if args.is_empty() => return Some(To::Window("calcolatrice")),
+        "alias" => return tell("Gli alias non ci sono: 'aiuto' mostra i comandi e i loro altri nomi.", "Aliases are not available: 'help' shows the commands and their other names."),
+        "netstat" => return Some(To::Shell(format!("netstat {args} 2>/dev/null"))),
+        "hostname" if args == "-I" => return ours("rete"),
         "htop" | "btop" if !has(n) => return Some(To::Window("attivita")),
         "taskkill" | "stop-process" | "spps" => {
             let pid = value(&t, &["/pid", "-id"]).or(Some(last).filter(|_| n != "taskkill")).filter(|p| p.parse::<u32>().is_ok());
