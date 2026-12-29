@@ -415,6 +415,12 @@ pub fn programs() -> Vec<Program> {
     out
 }
 
+/// I file per cui ha senso scegliere il programma: tutti, tranne i programmi e gli archivi.
+pub fn with(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    ready() && l.contains('.') && !matches!(l.rsplit('.').next().unwrap_or(""), "exe" | "msi" | "bat" | "cmd" | "lnk" | "deb" | "appimage" | "dmg" | "pkg" | "apk" | "app" | "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "sh" | "collegamento")
+}
+
 /// Tipi di file che si aprono con un'applicazione (e non nel visualizzatore interno).
 pub fn opens(name: &str) -> bool {
     let e = name.rsplit('.').next().unwrap_or("");

@@ -19,6 +19,7 @@ const FIXED: i32 = 4;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum De {
     Open,
+    With,
     NewFolder,
     NewFile,
     Pick(bool),
@@ -499,6 +500,9 @@ impl Gui {
         let e = self.files.entries[i].clone();
         if one {
             l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), t("Invio", "Enter"), Action::FileOpen));
+            if !e.is_dir && crate::launch::with(&e.name) {
+                l.push(item(Icon::Play, t("Apri con…", "Open with…"), "", Action::FileWith));
+            }
             line(&mut l);
         }
         if !ro {
@@ -878,6 +882,9 @@ impl Gui {
         }
         let one = self.desk.sel.len() == 1;
         l.push(item(if e.is_dir { Icon::Folder } else { orbita::file_look(&e.name).1 }, t("Apri", "Open"), t("Invio", "Enter"), de(De::Open)));
+        if one && !e.is_dir && crate::launch::with(&e.name) {
+            l.push(item(Icon::Play, t("Apri con…", "Open with…"), "", de(De::With)));
+        }
         line(&mut l);
         l.push(item(Icon::Close, t("Taglia", "Cut"), "Ctrl+X", de(De::Pick(true))));
         l.push(item(Icon::Text, t("Copia", "Copy"), "Ctrl+C", de(De::Pick(false))));
@@ -899,6 +906,11 @@ impl Gui {
                     if let Some(e) = self.desk.entries.iter().find(|e| e.name == *n).cloned() {
                         self.open_file(&vfs::join(DIR, n), &e, true);
                     }
+                }
+            }
+            De::With => {
+                if let Some(n) = names.first() {
+                    self.open_with(n, vfs::join(DIR, n));
                 }
             }
             De::NewFolder | De::NewFile => {

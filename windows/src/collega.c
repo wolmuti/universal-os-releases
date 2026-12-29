@@ -118,6 +118,7 @@ HRESULT WINAPI CoGetClassObject(REFCLSID c, DWORD x, LPVOID s, REFIID i, LPVOID 
     if (u) { HRESULT r = IUnknown_QueryInterface(u, i, p); IUnknown_Release(u); return r; } return fabbrica(c, i, p);
 }
 HRESULT osu_crea(REFCLSID c, LPUNKNOWN est, DWORD x, REFIID i, void **p) {
+    extern HRESULT osu_predefiniti(REFIID, void **); if (c->Data1 == 0x591209C7) return osu_predefiniti(i, p);
     if (uguali(c, 0x00021401)) return est ? CLASS_E_NOAGGREGATION : collegamento(i, p);
     IClassFactory *f = 0; HRESULT r = CoGetClassObject(c, x, 0, &IID_fab, (void **)&f); if (r < 0) return r; if (!f) return REGDB_E_CLASSNOTREG; r = IClassFactory_CreateInstance(f, est, i, p); IClassFactory_Release(f); return r;
 }

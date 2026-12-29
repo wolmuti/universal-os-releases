@@ -761,7 +761,7 @@ fn ours(cmd: &str, info: &BootInfo) {
         }
         "errori" => {
             // Lo scrive osu-windows quando un programma si chiude da solo.
-            let f = alloc::format!("{}/.programmi/errori.txt", crate::utenti::home());
+            let f = alloc::format!("{}/.programmi/errori.log", crate::utenti::home());
             match crate::smp::with_bkl(|| crate::fs::lookup(&f).and_then(|n| n.prepare().ok().and_then(|_| n.bytes().ok()).map(|b| b.to_vec()))) {
                 Some(b) if !b.is_empty() => kprintln!("{}", String::from_utf8_lossy(&b).trim_end()),
                 _ => say!("Nessun programma si è chiuso da solo.", "No program has closed by itself."),

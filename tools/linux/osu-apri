@@ -2,10 +2,34 @@
 # osu-apri <file>: apre un file con l'applicazione adatta.
 # I programmi scaricati passano prima da osu-verifica, che ne controlla la firma.
 . osu-lingua
-f=$1; e=${f##*.}
-# Il primo dei programmi elencati che c'e'; se non ce n'e' nessuno lo si dice.
-con() { local p; for p in $1; do command -v "$p" >/dev/null && exec osu-avvia "$p" "$f"; done; avviso "$(t "Per aprire $(basename "$f") installa dallo Store $2." "To open $(basename "$f") install $2 from the Store.")"; exit 1; }
-case ${e,,} in
+# Con --con chiede prima con quale programma; con --scegli lo chiede soltanto, senza aprire il file.
+scegli=; solo=; case $1 in --con) scegli=1; shift ;; --scegli) scegli=1; solo=1; shift ;; esac
+f=$1; e=${f##*.}; e=${e,,}
+# La scelta fatta con "Apri con" resta qui, una riga per tipo di file: "w" o "l" (Windows o Linux) e il programma.
+scelte=~/.programmi/apri-con
+con() {  # con "programmi Linux in ordine" "nome da proporre nello Store" [vuoto se con il doppio clic li apre Universal OS]
+  local p n v nomi= r; local -a k=() a=()
+  while IFS=$'\t' read -r p n; do k+=("w	$p"); a+=("$n"); done < <(osu-tipi "$e" 2>/dev/null)
+  for p in $1; do command -v "$p" >/dev/null || continue; [[ $p = soffice || $p = libreoffice ]] && n=LibreOffice || n=${p^}
+    [[ " ${a[*]} " = *" $n "* ]] || { k+=("l	$p"); a+=("$n"); }; done
+  if [ ${#k[@]} = 0 ]; then avviso "$(t "Per aprire $(basename "$f") installa dallo Store $2." "To open $(basename "$f") install $2 from the Store.")"; exit 1; fi
+  v=$(sed -n "s/^$e	//p" "$scelte" 2>/dev/null | tail -1)
+  if [ -n "$scegli" ]; then
+    if [ ${#k[@]} = 1 ]; then avviso "$(t "Per i file .$e c'è solo ${a[0]}: gli altri programmi sono nello Store." "For .$e files there is only ${a[0]}: other programs are in the Store.")"
+    else
+      for n in "${a[@]:0:3}"; do nomi+="$n|"; done
+      domanda "$(t "Apri con" "Open with")" "$(t "Con quale programma apro $(basename "$f")?" "Which program should open $(basename "$f")?")${3-$(t " Lo userò anche per gli altri file .$e." " I will use it for other .$e files too.")}" "$nomi$(t Annulla Cancel)"; r=$?
+      [ $r -lt 3 ] && [ $r -lt ${#k[@]} ] || exit 0
+      v=${k[$r]}; [ -n "${3-si}" ] && { mkdir -p ~/.programmi; { grep -v "^$e	" "$scelte" 2>/dev/null; echo "$e	$v"; } > "$scelte.nuovo" && mv "$scelte.nuovo" "$scelte"; }
+    fi
+  fi
+  [ -n "$solo" ] && exit 0
+  # Una scelta di un programma tolto nel frattempo non vale piu'.
+  [[ " $(printf '%s\n' "${k[@]}") " = *"${v:-?}"* ]] || v=${k[0]}
+  [ "${v%%	*}" = w ] && exec osu-windows "${v#*	}" "$f"
+  exec osu-avvia "${v#*	}" "$f"
+}
+case $e in
   exe|msi|bat|cmd|lnk) osu-verifica "$f" && exec osu-windows "$f"; exit ;;
   deb|appimage|dmg|pkg|apk) osu-verifica "$f" && exec osu-installa "$f"; exit ;;
   app) # programma Mac: la cartella intera; la firma si controlla sull'eseguibile
@@ -16,9 +40,12 @@ case ${e,,} in
   pdf|ps|djvu) con "qpdfview evince okular atril soffice firefox" "qpdfview" ;;
   mp4|mkv|avi|mov|webm|mpg|mpeg|wmv|flv|m4v|ts|ogv|mp3|ogg|oga|opus|flac|wav|m4a|aac|wma|mid|m3u|m3u8|pls) con "vlc mpv totem" VLC ;;
   doc|docx|odt|rtf|xls|xlsx|ods|csv|ppt|pptx|odp|odg|dot|dotx|xlsm) con "soffice libreoffice abiword gnumeric" LibreOffice ;;
-  html|htm|svg|xhtml|url) con "firefox netsurf netsurf-gtk" Firefox ;;
+  svg) con "inkscape firefox gimp" Inkscape "" ;;
+  html|htm|xhtml|url) con "firefox netsurf netsurf-gtk soffice" Firefox "" ;;
+  png|jpg|jpeg|bmp|gif|webp|ico|tif|tiff) con "gimp krita mtpaint inkscape firefox" GIMP "" ;;
   sh) osu-verifica "$f" && echo "$f" >/dev/programma && exec osu-avvia xterm -hold -T "$(basename "$f")" -e bash "$f"; exit ;;
   *)
+    [ -n "$scegli" ] && con "geany gedit mousepad kate soffice" Geany ""
     case $(od -An -tx1 -N4 "$f" | tr -d ' ') in
       cffaedfe|cafebabe|cefaedfe) osu-verifica "$f" && exec osu-avvia xterm -hold -T "$(basename "$f")" -e osu-mac "$f"; exit ;;
     esac

@@ -177,6 +177,24 @@ fn category(path: &str, app: &App) -> Option<usize> {
     if home != "/dati" && inside(&home) { None } else { Some(4) }
 }
 
+/// I documenti aperti dall'utente (doppio clic, "Apri con", Terminale): averli scelti e' gia' il permesso.
+static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn opened(path: &str) {
+    without_interrupts(|| {
+        let mut l = OPENED.lock();
+        l.retain(|x| x != path);
+        if l.len() >= 64 {
+            l.remove(0);
+        }
+        l.push(path.into());
+    })
+}
+/// `p` e' un documento aperto dall'utente o, solo per vedere i nomi, la sua cartella.
+fn chosen(p: &str, write: bool) -> bool {
+    without_interrupts(|| OPENED.lock().iter().any(|x| x == p || !write && x.strip_prefix(p).is_some_and(|r| r.starts_with('/') && !r[1..].contains('/'))))
+}
+
 /// Un processo vuole aprire, elencare o cambiare `n`.
 pub fn access(n: &Arc<Node>, write: bool) -> Result<(), i32> {
     let i = n.i.g();
@@ -197,6 +215,9 @@ pub fn access(n: &Arc<Node>, write: bool) -> Result<(), i32> {
         }
         // Vedere i nomi nella cartella da cui e' partito non e' leggere i documenti.
         if !write && p == vfs::parent(&app.id) {
+            return Ok(());
+        }
+        if chosen(&p, write) {
             return Ok(());
         }
         return match category(&p, &app) {

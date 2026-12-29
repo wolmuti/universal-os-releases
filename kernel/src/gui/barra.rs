@@ -113,6 +113,9 @@ impl Gui {
                 line(&mut l);
                 if !self.files.chosen.is_empty() {
                     l.push(item(Icon::Play, t("Apri", "Open"), t("Invio", "Enter"), FileOpen));
+                    if self.files.selected.and_then(|i| self.files.entries.get(i)).is_some_and(|e| !e.is_dir && crate::launch::with(&e.name)) {
+                        l.push(item(Icon::Play, t("Apri con…", "Open with…"), "", FileWith));
+                    }
                     l.push(item(Icon::Text, t("Rinomina", "Rename"), "F2", Rename));
                     l.push(item(Icon::Trash, t("Elimina", "Delete"), t("Canc", "Del"), Delete));
                     line(&mut l);

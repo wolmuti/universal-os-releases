@@ -27,7 +27,7 @@ con_wine() {
 }
 
 # Un programma con finestre si e' chiuso: se non e' stata una chiusura normale si dice perche', e il
-# motivo resta in ~/.programmi/errori.txt (lo mostra il comando 'errori' del Terminale).
+# motivo resta in ~/.programmi/errori.log (lo mostra il comando 'errori' del Terminale).
 chiuso() {
   local perche= n=$(basename "$f")
   [ $r = 126 ] && return
@@ -46,8 +46,8 @@ chiuso() {
     echo "$(date '+%d/%m/%Y %H:%M:%S')  $n  $(t durata lasted) $SECONDS s  $(t codice code) $r  ${perche:-$(t "chiusura normale" "normal close")}"
     sed -n 's/^MemAvailable: */  MemAvailable: /p; s/^MemTotal: */  MemTotal: /p' /proc/meminfo
     grep "\[osu\]" $registro | tail -12 | cut -c1-200 | sed 's/^/  /'
-  } >> ~/.programmi/errori.txt
-  tail -n 400 ~/.programmi/errori.txt > ~/.programmi/errori.nuovo && mv ~/.programmi/errori.nuovo ~/.programmi/errori.txt
+  } >> ~/.programmi/errori.log
+  tail -n 400 ~/.programmi/errori.log > ~/.programmi/errori.nuovo && mv ~/.programmi/errori.nuovo ~/.programmi/errori.log
   [ -z "$perche" ] && return
   domanda "$(t "$n si è chiuso" "$n closed")" "$(t "Motivo: $perche. I dettagli sono nel Terminale, con il comando 'errori'." "Reason: $perche. The details are in the Terminal, with the command 'errori'.")" "$(t "OK|Riapri" "OK|Open again")"
   [ $? = 1 ] && exec osu-windows "$f"
@@ -84,6 +84,8 @@ case $f in "$HOME/Windows/"*|/usr/lib/osu-windows/*) ;; *)
   if [ $(stat -c %s "$f") -gt 3000000 ] && 7z e -so -bd "$f" setup.ini 2>/dev/null </dev/null | tr -d '\r' | sed -n '/^\[Product\]/I,/^\[/p' | grep -qi '^msi *='; then exec osu-installa ${figlio:+--zitto} "$f"; fi ;;
 esac
 
+# Un Acrobat installato con una versione precedente non ha ancora le sue impostazioni.
+case ${f##*/} in Acrobat.exe|AcroRd32.exe) osu-acrobat ;; esac
 # Tipo di programma: 3 = da terminale.
 pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)
 if [ -n "$figlio" ]; then

@@ -200,6 +200,7 @@ enum Action {
     FileStop,
     FileFind,
     FilePrint,
+    FileWith,
     FileShare,
     Calc(usize),
     Scan(scanner::Sa),
@@ -1295,6 +1296,9 @@ impl Gui {
     /// Chiede di aprire un'applicazione (parte appena il desktop e' libero).
     fn open(&mut self, name: &str, mut cmd: Vec<String>) {
         let exe = cmd.get(1).is_some_and(|p| p.to_ascii_lowercase().ends_with(".exe"));
+        if cmd[0] == "osu-apri" && !exe {
+            crate::guardia::opened(cmd.last().map_or("", |p| p.as_str()));
+        }
         if !launch::linux() && exe && cmd[0] == "osu-apri" {
             cmd[0] = String::from("osu-windows");
         }
@@ -2129,6 +2133,12 @@ impl Gui {
                     self.dialog_open(d);
                 }
             }
+            Action::FileWith => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)).cloned() {
+                    let p = vfs::join(&self.files.cwd, &e.name);
+                    self.open_with(&e.name, p);
+                }
+            }
             Action::FilePrint => {
                 if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)) {
                     self.files.message = (tf!("Mando '{}' alla stampante…", "Sending '{}' to the printer…", e.name), C_DIM());
@@ -2378,6 +2388,11 @@ impl Gui {
                 Err(x) => say(self, tf!("Impossibile aprire '{}': {}", "Cannot open '{}': {}", e.name, err(x)), C_ERR()),
             }
         }
+    }
+
+    /// "Apri con": la scelta del programma la chiede osu-apri.
+    fn open_with(&mut self, name: &str, path: String) {
+        self.open(name, alloc::vec![String::from("osu-apri"), String::from("--con"), path]);
     }
 
     /// Porta Esplora in una cartella.
