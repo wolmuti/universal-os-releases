@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=5
+numero=6
 data=2026-12-29
-tag=v1.3.0
+tag=v1.3.1
 critico=0
-sistema=1.3.0
+sistema=1.3.1
 sistema.file=kernel
-sistema.byte=8204440
-sistema.sha256=0fabc46543bba434f5ffd88b2004355e2a7e350705dc7c5486aa60f22b85bfa2
-app=1.3.0
+sistema.byte=8225104
+sistema.sha256=19d6241455e392afa453b52a7e8a68a5ffaf9861fdedb5cb7ee785b38002adcb
+app=1.3.1
 app.file=applicazioni.img
-app.byte=91074560
-app.sha256=5f5940fc66e17044c88b20d90f401357a444824242ff9968b93e81cc79526833
-note.it=Grafica nuova. Acrobat Reader e altri programmi Windows complessi, stampa dai programmi Windows, programmi per ARM. Gestione attività. Nel Terminale i comandi di Windows, Mac e Linux. Wolmuti AI risponde subito alle richieste frequenti.
-note.en=New look. Acrobat Reader and other complex Windows programs, printing from Windows programs, programs for ARM. Task manager. Windows, Mac and Linux commands in the Terminal. Wolmuti AI answers frequent requests at once.
+app.byte=91115520
+app.sha256=036162b1ba9821553cb385e53bd1298bf8577e90468eaff43c7a48b07c661484
+note.it=Corregge tastiera e mouse su VirtualBox, Acrobat Reader e Inkscape che si chiudevano da soli e il Terminale. Aggiunge i menù nelle finestre e Apri con.
+note.en=Fixes keyboard and mouse on VirtualBox, Acrobat Reader and Inkscape closing by themselves, and the Terminal. Adds menus in the windows and Open with.
