@@ -96,6 +96,7 @@ void *altri_trova(const char *n) {
     if (!strcmp(n, "getmntinfo") || !strcmp(n, "getmntinfo$INODE64")) return dischi;
     for (unsigned i = 0; i < sizeof nomi / sizeof *nomi; i++) if (!strcmp(n, nomi[i].da)) return cripto(nomi[i].a);
     for (unsigned i = 0; i < sizeof nulla / sizeof *nulla; i++) if (!strcmp(n, nulla[i])) return fatto;
+    if (!strncmp(n, "tge", 3) || !strcmp(n, "tgoto") || !strcmp(n, "tputs") || !strcmp(n, "tparm") || !strcmp(n, "setupterm") || !strncmp(n, "tiget", 5)) { static void *t; if (!t) t = dlopen("libtinfo.so.6", RTLD_NOW); return t ? dlsym(t, n) : 0; }
     static const char *const cr[] = { "EVP_", "SHA", "AES_", "BIO_", "PEM_", "DH_", "BN_", "RC4", "RAND_", "ERR_", "DSA_", "RSA_", "HMAC", "X509", "MD5", "CRYPTO_", 0 };
     for (int i = 0; cr[i]; i++) if (!strncmp(n, cr[i], strlen(cr[i]))) return cripto(n);
     if (!strncmp(n, "u_", 2) || !strncmp(n, "ucol_", 5) || !strncmp(n, "uregex_", 7) || !strncmp(n, "ubrk_", 5) || !strncmp(n, "ucnv_", 5) || !strncmp(n, "ucsdet_", 7) || !strncmp(n, "utext_", 6) || !strncmp(n, "utf8_", 5)) {
@@ -142,7 +143,13 @@ static IMP colori_veri[16]; static id colori_miei[16];
 #define COLORI(X) X(0, blackColor) X(1, whiteColor) X(2, grayColor) X(3, darkGrayColor) X(4, lightGrayColor) X(5, redColor) X(6, greenColor) X(7, blueColor) X(8, cyanColor) X(9, yellowColor) X(10, magentaColor) X(11, orangeColor) X(12, purpleColor) X(13, brownColor) X(14, clearColor)
 #define UNO(i, n) static id colore_##n(id s, SEL c) { if (!colori_miei[i]) colori_miei[i] = [((id (*)(id, SEL))colori_veri[i])(s, c) retain]; return colori_miei[i]; }
 COLORI(UNO)
+// Disegnare in un'immagine senza misura non e' un errore su macOS.
+static void (*fuoco_vero)(id, SEL, id); static void fuoco(NSImage *s, SEL c, id r) { NSSize t = [s size]; if (t.width < 1 || t.height < 1) [s setSize:NSMakeSize(MAX(1, t.width), MAX(1, t.height))]; fuoco_vero(s, c, r); }
+// Il primo clic su un pulsante conta anche se la finestra era dietro, come negli altri programmi del sistema.
+static BOOL primo_clic(id s, SEL c, id e) { return YES; }
 void altri_prepara(void) {
+    class_addMethod([NSControl class], @selector(acceptsFirstMouse:), (IMP)primo_clic, "c@:@"); cambia([NSControl class], "acceptsFirstMouse:", primo_clic);
+    fuoco_vero = cambia([NSImage class], "lockFocusOnRepresentation:", fuoco);
 #define METTI(i, n) colori_veri[i] = (IMP)cambia(object_getClass([NSColor class]), #n, colore_##n);
     COLORI(METTI)
     ordina_vero = cambia([NSWindow class], "orderWindow:relativeTo:", ordina); alfa_vero = cambia([NSWindow class], "setAlphaValue:", alfa);
@@ -174,3 +181,12 @@ static id typedstream(NSData *d) {
 static id (*dearchivia_vero)(id, SEL, NSData *);
 static id dearchivia(id s, SEL c, NSData *d) { const char *b = [d bytes]; return [d length] > 13 && (!memcmp(b + 2, "streamtyped", 11) || !memcmp(b + 2, "typedstream", 11)) ? typedstream(d) : dearchivia_vero(s, c, d); }
 static void dearchivia_prepara(void) { dearchivia_vero = cambia(object_getClass([NSUnarchiver class]), "unarchiveObjectWithData:", dearchivia); }
+@interface NSScroller (OSUAltri) @end
+@implementation NSScroller (OSUAltri) + (CGFloat)scrollerWidthForControlSize:(NSControlSize)c scrollerStyle:(NSInteger)s { return [self scrollerWidthForControlSize:c]; } @end
+@interface NSBundle (OSUAltri) @end
+@implementation NSBundle (OSUAltri)
+- (NSString *)pathForAuxiliaryExecutable:(NSString *)n {
+    NSString *b = [[self resourcePath] stringByDeletingLastPathComponent]; NSFileManager *f = [NSFileManager defaultManager]; if (!n) return nil;
+    for (NSString *d in [NSArray arrayWithObjects:@"MacOS", @"Helpers", @"SharedSupport", @"Resources", @"", nil]) { NSString *p = [[b stringByAppendingPathComponent:d] stringByAppendingPathComponent:n]; if ([f isExecutableFileAtPath:p]) return p; }
+    return nil; }
+@end

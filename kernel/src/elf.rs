@@ -259,6 +259,20 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         l.name = path.rsplit('/').next().unwrap_or(path).to_string();
         return Ok(l);
     }
+    // Un programma Mac lanciato da un altro programma o dal Terminale: Mach-O per Intel, da solo o insieme ad altri.
+    let mac = k > 32 && (first[..8] == [0xCF, 0xFA, 0xED, 0xFE, 7, 0, 0, 1] || (first[..7] == [0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0] && first[7] < 16));
+    if mac && depth <= 4 {
+        const MAC: &str = "/usr/local/bin/osu-mac";
+        if !argv.is_empty() {
+            argv.remove(0);
+        }
+        let full = if path.starts_with('/') { path.to_string() } else { alloc::format!("{}/{}", cwd.path().trim_end_matches('/'), path) };
+        let mut v = alloc::vec![MAC.as_bytes().to_vec(), full.into_bytes()];
+        v.append(&mut argv);
+        let mut l = load(cwd, MAC, None, v, envp, uid, depth + 1)?;
+        l.name = path.rsplit('/').next().unwrap_or(path).to_string();
+        return Ok(l);
+    }
     let h = if windows { Head { entry: 0, phoff: 0, phnum: 0, dynamic: false, i386: false, ph: Vec::new() } } else { header(&n)? };
     let mm = Mm::new().ok_or(ENOMEM)?;
     let m = mm.g();

@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define BARRA 28   /* barra superiore del desktop */
+#define BARRA 46   /* barra superiore del desktop: TOPBAR in kernel/src/settings.rs */
 #define TITOLO 30  /* barra del titolo disegnata dal kernel */
 
 enum { F_OVERRIDE = 1, F_SENZA_CORNICE = 2, F_SCHERMO_INTERO = 4, F_FISSA = 8, F_MAX = 16, F_AVVISO = 32 };
@@ -160,10 +160,10 @@ static void limiti(struct fin *f, int *w, int *h) {
 /* Spazio occupato dalle barre del desktop: cambia quando l'utente sposta la barra dei programmi. */
 static void barre(int *sinistra, int *alto, int *basso) {
     char t[8]; int w, h;
-    *sinistra = 0; *alto = BARRA; *basso = 62;
+    *sinistra = 0; *alto = BARRA; *basso = 78;
     FILE *f = fopen("/dev/ponte-schermo", "r");
     if (!f) return;
-    if (fscanf(f, "%d %d %7s %d %d %d", &w, &h, t, sinistra, alto, basso) != 6) { *sinistra = 0; *alto = BARRA; *basso = 62; }
+    if (fscanf(f, "%d %d %7s %d %d %d", &w, &h, t, sinistra, alto, basso) != 6) { *sinistra = 0; *alto = BARRA; *basso = 78; }
     else {
         /* Lo schermo di X puo' essere piu' grande di quello vero, che cambia con la finestra della macchina virtuale. */
         sw = w < DisplayWidth(dpy, 0) ? w : DisplayWidth(dpy, 0);

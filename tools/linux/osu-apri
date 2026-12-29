@@ -8,6 +8,10 @@ con() { local p; for p in $1; do command -v "$p" >/dev/null && exec osu-avvia "$
 case ${e,,} in
   exe|msi|bat|cmd|lnk) osu-verifica "$f" && exec osu-windows "$f"; exit ;;
   deb|appimage|dmg|pkg|apk) osu-verifica "$f" && exec osu-installa "$f"; exit ;;
+  app) # programma Mac: la cartella intera; la firma si controlla sull'eseguibile
+    n=$(sed -n '/CFBundleExecutable/,/<string>/s/.*<string>\(.*\)<\/string>.*/\1/p' "$f/Contents/Info.plist" 2>/dev/null | head -1); b=$f/Contents/MacOS/$n
+    [ -f "$b" ] || b=$(find "$f/Contents/MacOS" -maxdepth 1 -type f 2>/dev/null | head -1)
+    [ -n "$b" ] && osu-verifica "$b" && exec osu-avvia osu-mac "$f"; exit ;;
   zip|7z|tar|tgz|gz|xz|bz2|zst|tbz2|txz|cab|iso) exec osu-installa "$f" ;;
   pdf|ps|djvu) con "qpdfview evince okular atril soffice firefox" "qpdfview" ;;
   mp4|mkv|avi|mov|webm|mpg|mpeg|wmv|flv|m4v|ts|ogv|mp3|ogg|oga|opus|flac|wav|m4a|aac|wma|mid|m3u|m3u8|pls) con "vlc mpv totem" VLC ;;

@@ -583,8 +583,16 @@ VIS void CGContextDrawLayerAtPoint(OSUContesto *c, NSPoint p, OSUStrato *l) { if
 
 // ---------------- testo ----------------
 
+// I programmi passano un NSFont dove serve un CTFont, e viceversa: su macOS sono la stessa cosa.
+static OSUCarattere *qui(id f) {
+    if (!f || [f isKindOfClass:[OSUCarattere class]]) return f; if (![f isKindOfClass:[NSFont class]]) return nil;
+    static NSMutableDictionary *t; NSString *k = [NSString stringWithFormat:@"%@ %g", [f fontName], [f pointSize]]; OSUCarattere *c;
+    @synchronized ([OSUCarattere class]) { if (!t) t = [NSMutableDictionary new]; if (!(c = [t objectForKey:k])) { c = NUOVO(OSUCarattere, CARATTERE); c->nome = [[f fontName] copy]; c->corpo = [f pointSize]; c->grasso = ([[NSFontManager sharedFontManager] traitsOfFont:f] & NSBoldFontMask) != 0; [t setObject:c forKey:k]; } }
+    return c;
+}
 static void scrittura(cairo_t *cr, OSUCarattere *f) {
-    NSString *n = f && f->nome ? f->nome : @"Helvetica"; int mono = [n rangeOfString:@"Mon"].length || [n rangeOfString:@"Courier"].length, con = [n rangeOfString:@"Times"].length || [n rangeOfString:@"Georgia"].length;
+    f = qui(f);
+    NSString *n = f && f->nome ? f->nome : @"Helvetica"; int mono = [n rangeOfString:@"Mon"].length || [n rangeOfString:@"Menlo"].length || [n rangeOfString:@"Consol"].length || [n rangeOfString:@"Code"].length || [n rangeOfString:@"Courier"].length, con = [n rangeOfString:@"Times"].length || [n rangeOfString:@"Georgia"].length;
     int gr = (f && f->grasso) || [n rangeOfString:@"Bold"].length, co = (f && f->corsivo) || [n rangeOfString:@"Italic"].length || [n rangeOfString:@"Oblique"].length;
     cairo_select_font_face(cr, mono ? "monospace" : con ? "serif" : "sans-serif", co ? CAIRO_FONT_SLANT_ITALIC : CAIRO_FONT_SLANT_NORMAL, gr ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
     cairo_matrix_t m; cairo_matrix_init_scale(&m, f ? f->corpo : 12, -(f ? f->corpo : 12)); cairo_set_font_matrix(cr, &m);
@@ -592,12 +600,12 @@ static void scrittura(cairo_t *cr, OSUCarattere *f) {
 VIS id CTFontCreateWithName(id n, F corpo, const Affine *m) { OSUCarattere *f = NUOVO(OSUCarattere, CARATTERE); f->nome = [[n description] copy]; f->corpo = corpo > 0 ? corpo : 12; return f; }
 VIS id CTFontCreateUIFontForLanguage(u32 t, F corpo, id l) { return CTFontCreateWithName(@"Helvetica", corpo > 0 ? corpo : 13, 0); }
 VIS id CTFontCreateForString(id f, id s, NSRange r) { return [f retain]; }
-VIS id CTFontCopyFullName(OSUCarattere *f) { return [f->nome copy]; } VIS id CTFontCopyFamilyName(OSUCarattere *f) { return [f->nome copy]; } VIS id CTFontCopyPostScriptName(OSUCarattere *f) { return [f->nome copy]; }
-static void misure(OSUCarattere *f, cairo_font_extents_t *e) { cairo_t *cr = banco(); cairo_save(cr); scrittura(cr, f); cairo_matrix_t m; cairo_matrix_init_scale(&m, f->corpo, f->corpo); cairo_set_font_matrix(cr, &m); cairo_font_extents(cr, e); cairo_restore(cr); }
+VIS id CTFontCopyFullName(OSUCarattere *f) { f = qui(f); return f ? [f->nome copy] : nil; } VIS id CTFontCopyFamilyName(OSUCarattere *f) { f = qui(f); return f ? [f->nome copy] : nil; } VIS id CTFontCopyPostScriptName(OSUCarattere *f) { f = qui(f); return f ? [f->nome copy] : nil; }
+static void misure(OSUCarattere *f, cairo_font_extents_t *e) { f = qui(f); if (!f) { memset(e, 0, sizeof *e); return; } cairo_t *cr = banco(); cairo_save(cr); scrittura(cr, f); cairo_matrix_t m; cairo_matrix_init_scale(&m, f->corpo, f->corpo); cairo_set_font_matrix(cr, &m); cairo_font_extents(cr, e); cairo_restore(cr); }
 VIS F CTFontGetAscent(id f) { cairo_font_extents_t e; misure(f, &e); return e.ascent; }
 VIS F CTFontGetDescent(id f) { cairo_font_extents_t e; misure(f, &e); return e.descent; }
 VIS F CTFontGetLeading(id f) { return 0; }
-VIS F CTFontGetSize(OSUCarattere *f) { return f ? f->corpo : 0; }
+VIS F CTFontGetSize(OSUCarattere *f) { f = qui(f); return f ? f->corpo : 0; }
 VIS bool CTFontGetGlyphsForCharacters(id f, const unichar *u, unsigned short *g, long n) { memcpy(g, u, n * 2); return true; }
 static F largo(OSUCarattere *f, NSString *s) { cairo_t *cr = banco(); cairo_text_extents_t e; cairo_save(cr); scrittura(cr, f); cairo_text_extents(cr, [s UTF8String] ?: "", &e); cairo_restore(cr); return e.x_advance; }
 VIS F CTFontGetAdvancesForGlyphs(id f, u32 o, const unsigned short *g, NSSize *a, long n) { F t = 0; for (long i = 0; i < n; i++) { F w = largo(f, [NSString stringWithCharacters:(unichar *)g + i length:1]); t += w; if (a) a[i] = NSMakeSize(w, 0); } return t; }
@@ -622,6 +630,32 @@ VIS void CTLineDraw(OSURiga *l, OSUContesto *c) {
         { F w = largo(f, t); c->tx += w * c->testo.a; c->ty += w * c->testo.b; } i = NSMaxRange(r);
     }
 }
+// I tratti di una riga: lettere vicine con gli stessi attributi. Ogni lettera e' un segno.
+@interface OSUTratto : OSUGrafica { @public NSString *s; NSDictionary *a; F x0; NSUInteger da; } @end
+@implementation OSUTratto - (void)dealloc { [s release]; [a release]; [super dealloc]; } @end
+VIS NSArray *CTLineGetGlyphRuns(OSURiga *l) {
+    NSMutableArray *m = [NSMutableArray array]; F x = 0;
+    for (NSUInteger i = 0; l && i < [l->s length];) { NSRange r; OSUCarattere *f = font_di(l->s, i, &r); [l->s attributesAtIndex:i effectiveRange:&r]; OSUTratto *t = NUOVO(OSUTratto, RIGA); t->s = [[[l->s string] substringWithRange:r] retain]; t->da = i; t->x0 = x;
+        NSMutableDictionary *d = [[l->s attributesAtIndex:i effectiveRange:0] mutableCopy]; if (![d objectForKey:@"NSFont"]) [d setObject:f forKey:@"NSFont"]; [d setObject:[d objectForKey:@"NSFont"] forKey:@"kCTFontAttributeName"]; t->a = d; x += largo(f, t->s); [m addObject:t]; [t release]; i = NSMaxRange(r); }
+    return m; }
+static NSRange tratto(OSUTratto *t, NSRange r) { if (!r.length) r.length = [t->s length] - r.location; return r; }
+VIS long CTRunGetGlyphCount(OSUTratto *t) { return t ? [t->s length] : 0; } VIS id CTRunGetAttributes(OSUTratto *t) { return t ? t->a : nil; } VIS NSRange CTRunGetStringRange(OSUTratto *t) { return NSMakeRange(t->da, [t->s length]); }
+VIS const void *CTRunGetGlyphsPtr(id t) { return 0; } VIS const void *CTRunGetPositionsPtr(id t) { return 0; } VIS const void *CTRunGetAdvancesPtr(id t) { return 0; } VIS const void *CTRunGetStringIndicesPtr(id t) { return 0; }
+VIS void CTRunGetGlyphs(OSUTratto *t, NSRange r, unsigned short *g) { [t->s getCharacters:g range:tratto(t, r)]; }
+VIS void CTRunGetStringIndices(OSUTratto *t, NSRange r, long *v) { r = tratto(t, r); for (NSUInteger i = 0; i < r.length; i++) v[i] = t->da + r.location + i; }
+VIS void CTRunGetAdvances(OSUTratto *t, NSRange r, NSSize *v) { r = tratto(t, r); OSUCarattere *f = qui([t->a objectForKey:@"NSFont"]); for (NSUInteger i = 0; i < r.length; i++) v[i] = NSMakeSize(largo(f, [t->s substringWithRange:NSMakeRange(r.location + i, 1)]), 0); }
+VIS void CTRunGetPositions(OSUTratto *t, NSRange r, NSPoint *v) { r = tratto(t, r); OSUCarattere *f = qui([t->a objectForKey:@"NSFont"]); F x = t->x0 + (r.location ? largo(f, [t->s substringToIndex:r.location]) : 0); for (NSUInteger i = 0; i < r.length; i++) { v[i] = NSMakePoint(x, 0); x += largo(f, [t->s substringWithRange:NSMakeRange(r.location + i, 1)]); } }
+VIS NSRect CTRunGetImageBounds(OSUTratto *t, id c, NSRange r) { r = tratto(t, r); id f = [t->a objectForKey:@"NSFont"]; F d = CTFontGetDescent(f); return NSMakeRect(0, -d, largo(qui(f), [t->s substringWithRange:r]), d + CTFontGetAscent(f)); }
+VIS F CTRunGetTypographicBounds(OSUTratto *t, NSRange r, F *a, F *d, F *g) { r = tratto(t, r); id f = [t->a objectForKey:@"NSFont"]; if (a) *a = CTFontGetAscent(f); if (d) *d = CTFontGetDescent(f); if (g) *g = 0; return largo(qui(f), [t->s substringWithRange:r]); }
+VIS void CTFontDrawGlyphs(id f0, const unsigned short *g, const NSPoint *p, size_t n, OSUContesto *c) {
+    OSUCarattere *f = qui(f0); if (!f || !c) return; F v[4]; memcpy(v, ST->fill, 32);
+    DISEGNA(cairo_save(cr); modo(c, cr); tinta(c, cr, v); cairo_matrix_t m; cairo_matrix_init(&m, c->testo.a, c->testo.b, c->testo.c, c->testo.d, c->tx, c->ty); cairo_transform(cr, &m); scrittura(cr, f);
+        for (size_t i = 0; i < n; i++) { unichar u[2] = { g[i], 0 }; int k = 1; if (u[0] >= 0xD800 && u[0] < 0xDC00 && i + 1 < n) { u[1] = g[i + 1]; k = 2; } if (u[0] <= 32) continue; NSString *t = [[NSString alloc] initWithCharacters:u length:k]; cairo_new_path(cr); cairo_move_to(cr, p[i].x, p[i].y); cairo_show_text(cr, [t UTF8String] ?: ""); [t release]; i += k - 1; }
+        cairo_new_path(cr); cairo_restore(cr)); }
+VIS F CTFontGetXHeight(id f) { return CTFontGetAscent(f) * .56; } VIS F CTFontGetCapHeight(id f) { return CTFontGetAscent(f) * .77; } VIS F CTFontGetUnderlinePosition(id f) { return -CTFontGetSize(f) * .1; } VIS F CTFontGetUnderlineThickness(id f) { return fmax(1, CTFontGetSize(f) * .06); }
+VIS id CTFontDescriptorCreateWithNameAndSize(id n, F t) { return [[NSFontDescriptor fontDescriptorWithName:n size:t] retain]; }
+VIS id CTFontCreateWithFontDescriptor(NSFontDescriptor *d, F t, const Affine *m) { return CTFontCreateWithName([d objectForKey:NSFontNameAttribute] ?: @"Helvetica", t > 0 ? t : [d pointSize], m); }
+VIS id CTFontCopyFontDescriptor(id f) { f = qui(f); return f ? CTFontDescriptorCreateWithNameAndSize(((OSUCarattere *)f)->nome, ((OSUCarattere *)f)->corpo) : nil; }
 VIS void CGContextSetTextMatrix(OSUContesto *c, Affine m) { if (c) { c->testo = m; c->tx = m.tx; c->ty = m.ty; } }
 VIS Affine CGContextGetTextMatrix(OSUContesto *c) { if (!c) return CGAffineTransformIdentity; Affine m = c->testo; m.tx = c->tx; m.ty = c->ty; return m; }
 VIS void CGContextSetTextPosition(OSUContesto *c, F x, F y) { if (c) { c->tx = x; c->ty = y; } }

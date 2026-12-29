@@ -2302,7 +2302,10 @@ impl Gui {
                 g.files.message = (m, c);
             }
         };
-        if e.is_dir {
+        if e.is_dir && lower.ends_with(".app") && launch::apps_version().is_some() && vfs::with(|v| v.entry(&format!("{path}/Contents/MacOS"))).is_ok() {
+            // Per il Mac un programma e' una cartella: si apre lui, non il suo contenuto.
+            self.open(e.name.get(..e.name.len() - 4).unwrap_or(&e.name), alloc::vec![String::from("osu-apri"), path.into()]);
+        } else if e.is_dir {
             self.go_to(path);
             if desk {
                 self.show(Kind::Files);
