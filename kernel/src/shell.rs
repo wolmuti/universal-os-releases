@@ -768,7 +768,7 @@ fn ours(cmd: &str, info: &BootInfo) {
             });
             kprintln!("{}", if now_admin { t("Ora sei amministratore: attenzione, puoi modificare i file di sistema.", "You are now an administrator: careful, you can change system files.") } else { t("Sei tornato utente normale.", "You are a normal user again.") });
         }
-        "errori" => {
+        "errori" | "errors" => {
             // Lo scrive osu-windows quando un programma si chiude da solo.
             let f = alloc::format!("{}/.programmi/errori.log", crate::utenti::home());
             match crate::smp::with_bkl(|| crate::fs::lookup(&f).and_then(|n| n.prepare().ok().and_then(|_| n.bytes().ok()).map(|b| b.to_vec()))) {

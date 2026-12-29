@@ -4,6 +4,14 @@
 
 **Version 1.3.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
+## What is new in 1.3.1
+
+- **Keyboard and mouse** on VirtualBox: no repeated letters, precise pointer.
+- **Acrobat Reader** no longer closes by itself or stops on empty windows; it opens your PDFs.
+- **Menus** in the system windows, buttons to minimize and maximize them, and **Open with**.
+- **Terminal**: clean when reopened, opens files and programs by name.
+- If a Windows program closes by itself, the system tells why.
+
 ## What is new in 1.3
 
 - **New look**: Dawn wallpaper, glass, rounded bars, programs next to Orbit, clock and panels on the desktop.
@@ -77,7 +85,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
 - Mac programs: the few we tried are Skim, Seashore, Sequel Pro, Transmission and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.
 - Many Windows programs use functions that are still missing. Microsoft Office does not install. No 3D games.
-- Acrobat Reader runs with its protected mode off: only PDFs you trust.
+- Acrobat Reader runs with its protected mode off: only PDFs you trust. Sign-in, cloud and paid trials are off: its internal browser does not start here.
 - The slowness on VMware ESXi was fixed and measured with simulated devices, never on a real ESXi.
 - No USB audio, 3D graphics or Secure Boot.
 - There is no antivirus.

@@ -231,12 +231,13 @@ static BOOL call_main(Mod *m, int reason) {
     DWORD ep = nth(m->base)->OptionalHeader.AddressOfEntryPoint;
     call_tls(m, reason);
     if (!ep || m->base == g_exe || m->builtin) return TRUE;
-    return ((DllMainF)(m->base + ep))((HINSTANCE)m->base, reason, 0);
+    // Alla fine del programma l'ultimo parametro non e' zero: cosi' le librerie non smontano cio' che un'altra, ancora da fermare, puo' chiamare.
+    return ((DllMainF)(m->base + ep))((HINSTANCE)m->base, reason, reason == DLL_PROCESS_DETACH ? (void *)1 : 0);
 }
 void tls_thread(int reason) {
     if (reason == DLL_THREAD_ATTACH) { lock(&tebl); for (int i = 0; i < n_tls; i++) tls_in(teb(), i); unlock(&tebl); }
     if (reason != DLL_PROCESS_DETACH) { for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1) call_main(m, reason); return; }
-    for (;;) { Mod *u = 0; for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1 && (!u || m->ordine > u->ordine)) u = m; if (!u) return; u->inited = 5; call_main(u, reason); } // chi e' partito per ultimo si ferma per primo
+    for (;;) { Mod *u = 0; for (Mod *m = g_mods; m; m = m->next) if (!m->builtin && m->inited == 1 && m->refs > 0 && (!u || m->ordine > u->ordine)) u = m; if (!u) return; u->inited = 5; call_main(u, reason); } // chi e' partito per ultimo si ferma per primo
 }
 static int exists(const char *u) { KStat s; return sys2(S_STAT, P(u), P(&s)) >= 0 && (s.mode & 0xF000) == 0x8000; }
 WCHAR *cat3(const WCHAR *a, const WCHAR *b, const WCHAR *c) { WCHAR *r = xmalloc((wcslen(a) + wcslen(b) + wcslen(c) + 1) * 2); wcscpy(r, a); wcscat(r, b); wcscat(r, c); return r; }
@@ -321,7 +322,9 @@ HMODULE WINAPI LoadLibraryW(LPCWSTR n) { return LoadLibraryExW(n, 0, 0); }
 HMODULE WINAPI LoadLibraryExA(LPCSTR n, HANDLE f, DWORD fl) { WCHAR *w = A2W(n); HMODULE h = LoadLibraryExW(w, f, fl); xfree(w); return h; }
 HMODULE WINAPI LoadLibraryA(LPCSTR n) { return LoadLibraryExA(n, 0, 0); }
 HMODULE WINAPI LoadPackagedLibrary(LPCWSTR n, DWORD r) { return LoadLibraryW(n); }
-BOOL WINAPI FreeLibrary(HMODULE h) { return TRUE; }
+// Una libreria lasciata da tutti resta in memoria (qualcuno potrebbe tornare a usarla), ma alla fine del
+// programma non la si ferma: in Windows si sarebbe fermata qui, quando cio' che usa c'era ancora.
+BOOL WINAPI FreeLibrary(HMODULE h) { for (Mod *m = g_mods; m; m = m->next) if (m->base == (u8 *)((ULONG_PTR)h & ~(ULONG_PTR)3) && !m->builtin && m->base != g_exe) { InterlockedDecrement((LONG *)&m->refs); break; } return TRUE; }
 void WINAPI FreeLibraryAndExitThread(HMODULE h, DWORD c) { ExitThread(c); }
 BOOL WINAPI DisableThreadLibraryCalls(HMODULE h) { return TRUE; }
 BOOL WINAPI SetDllDirectoryW(LPCWSTR p) { WCHAR *v = dll_dir; dll_dir = p && *p ? wdup(p) : 0; xfree(v); return TRUE; }
@@ -336,8 +339,8 @@ HMODULE WINAPI GetModuleHandleW(LPCWSTR n) {
     FAIL(ERROR_MOD_NOT_FOUND, 0);
 }
 HMODULE WINAPI GetModuleHandleA(LPCSTR n) { if (!n) return (HMODULE)g_exe; WCHAR *w = A2W(n); HMODULE h = GetModuleHandleW(w); xfree(w); return h; }
-BOOL WINAPI GetModuleHandleExW(DWORD f, LPCWSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS) { Mod *m = mod_of((void *)n); *h = m ? (HMODULE)m->base : (u8 *)n >= g_self && (u8 *)n < g_self + nth(g_self)->OptionalHeader.SizeOfImage ? (HMODULE)g_self : 0; } else *h = GetModuleHandleW(n); return !!*h; }
-BOOL WINAPI GetModuleHandleExA(DWORD f, LPCSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS || !n) return GetModuleHandleExW(f, (LPCWSTR)n, h); *h = GetModuleHandleA(n); return !!*h; }
+BOOL WINAPI GetModuleHandleExW(DWORD f, LPCWSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS) { Mod *m = mod_of((void *)n); *h = m ? (HMODULE)m->base : (u8 *)n >= g_self && (u8 *)n < g_self + nth(g_self)->OptionalHeader.SizeOfImage ? (HMODULE)g_self : 0; } else *h = GetModuleHandleW(n); if (*h && !(f & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT)) for (Mod *m = g_mods; m; m = m->next) if (m->base == (u8 *)*h) InterlockedExchangeAdd((LONG *)&m->refs, f & GET_MODULE_HANDLE_EX_FLAG_PIN ? 1 << 20 : 1); return !!*h; }
+BOOL WINAPI GetModuleHandleExA(DWORD f, LPCSTR n, HMODULE *h) { if (f & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS || !n) return GetModuleHandleExW(f, (LPCWSTR)n, h); WCHAR *w = A2W(n); BOOL r = GetModuleHandleExW(f, w, h); xfree(w); return r; }
 DWORD WINAPI GetModuleFileNameW(HMODULE h, LPWSTR o, DWORD n) {
     Mod *m = by_base(h); const WCHAR *p = m ? m->path : L""; DWORD l = wcslen(p); if (!m) FAIL(ERROR_MOD_NOT_FOUND, 0);
     if (!n) return 0; if (l >= n) { memcpy(o, p, (n - 1) * 2); o[n - 1] = 0; FAIL(ERROR_INSUFFICIENT_BUFFER, n); } wcscpy(o, p); SetLastError(0); return l;
@@ -345,10 +348,21 @@ DWORD WINAPI GetModuleFileNameW(HMODULE h, LPWSTR o, DWORD n) {
 DWORD WINAPI GetModuleFileNameA(HMODULE h, LPSTR o, DWORD n) { WCHAR w[1024]; if (!GetModuleFileNameW(h, w, 1024)) return 0; char *a = W2A(w); DWORD l = strlen(a); if (l >= n) { if (n) { memcpy(o, a, n - 1); o[n - 1] = 0; } l = n; } else strcpy(o, a); xfree(a); return l; }
 DWORD WINAPI GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { return GetModuleFileNameW(h, o, n); }
 DWORD WINAPI K32GetModuleFileNameExW(HANDLE p, HMODULE h, LPWSTR o, DWORD n) { return GetModuleFileNameW(h, o, n); }
+// Le nostre librerie hanno tutte lo stesso indirizzo: per una funzione chiesta con il numero si guarda da
+// quale la vuole chi chiama, nella sua tabella delle librerie caricate all'ultimo momento.
+static const char *ritardata(Mod *m, int ord) {
+    if (!m || m->builtin) return 0; u8 *b = m->base; IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[13]; if (!d.VirtualAddress) return 0; const char *poi = 0;
+    for (IMAGE_DELAYLOAD_DESCRIPTOR *i = (void *)(b + d.VirtualAddress); i->DllNameRVA; i++) {
+        if (!(i->Attributes.AllAttributes & 1)) continue; const char *dn = (char *)(b + i->DllNameRVA); if (!ordname(dn, ord)) continue;
+        IMAGE_THUNK_DATA *n = (void *)(b + i->ImportNameTableRVA), *a = (void *)(b + i->ImportAddressTableRVA);
+        for (; n->u1.AddressOfData; n++, a++) if (IMAGE_SNAP_BY_ORDINAL(n->u1.Ordinal) && (int)IMAGE_ORDINAL(n->u1.Ordinal) == ord) { u8 *f = (u8 *)(ULONG_PTR)a->u1.Function; if (f >= b && f < b + m->size) return ordname(dn, ord); poi = ordname(dn, ord); } // non ancora trovata
+    }
+    return poi;
+}
 FARPROC WINAPI GetProcAddress(HMODULE h, LPCSTR n) {
     Mod *m = by_base(h); if (!m) { if ((u8 *)h == g_self) { static Mod s; s.base = g_self; s.builtin = 1; m = &s; } else FAIL(ERROR_MOD_NOT_FOUND, 0); }
     // Tutte le nostre librerie stanno nella stessa immagine: per un numero conta l'ultima che il programma ha nominato.
-    if (ISRES(n) && m->builtin) { Tdata *t = td(); n = t->ultima[0] ? ordname(t->ultima, (int)(ULONG_PTR)n) : 0; if (!n) FAIL(ERROR_PROC_NOT_FOUND, 0); }
+    if (ISRES(n) && m->builtin) { Tdata *t = td(); const char *r = ritardata(mod_of(__builtin_return_address(0)), (int)(ULONG_PTR)n); n = r ? r : t->ultima[0] ? ordname(t->ultima, (int)(ULONG_PTR)n) : 0; if (!n) FAIL(ERROR_PROC_NOT_FOUND, 0); }
     void *p = ISRES(n) ? (m->builtin ? 0 : exp_find(m, 0, (int)(ULONG_PTR)n, 0))   : resolve(m, "", n, 0);
     if (!p && m->builtin && in_ritardo(0, n)) p = riserva(n);
 #ifdef TRACCIA

@@ -80,7 +80,8 @@
 <li>Next to Orbit are the programs you use most and those that are open, then Wolmuti AI. One click opens a program or takes you back to its window.</li>
 <li>With Orbit open, just type to search for a program, a file or a command.</li>
 <li>On the right of the desktop you see today's appointments and how busy memory, disk and processor are.</li>
-<li><b>Right-click</b> on the desktop: New, Paste, Arrange icons, Change wallpaper, Display settings and Open the Terminal. On a file: Open, Cut, Copy, Rename, Compress, Move to trash, Properties. The same commands are in Files.</li>
+<li>System windows have <b>menus</b> next to the title: File, Edit, View, Go, Window and Help, depending on the window. The three buttons on the right minimize, maximize and close it; a double click on the title maximizes it too.</li>
+<li><b>Right-click</b> on the desktop: New, Paste, Arrange icons, Change wallpaper, Display settings and Open the Terminal. On a file: Open, Open with, Cut, Copy, Rename, Compress, Move to trash, Properties. The same commands are in Files.</li>
 <li>At the bottom you find Update now, Personalize, Control panel, Feedback, Sign out, Restart and Shut down.</li>
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
 <li>Copy and paste: <b>Ctrl+C</b> and <b>Ctrl+V</b> carry text between Windows programs, Linux programs and the desktop. In the Terminal Ctrl+V pastes the first line and does not press Enter for you; <code>clipboard</code> shows the copied text.</li>
@@ -121,7 +122,7 @@
 <li><b>External</b>: USB sticks and disks, and the other disks of the computer;</li>
 <li><b>Trash</b>: what you deleted from Data.</li>
 </ul>
-<p>A double click opens a file with the right program. If it is missing, the system suggests the Store. The buttons at the top create, rename and delete; those below copy, cut, paste and print. <b>Ctrl+C</b>, <b>Ctrl+X</b> and <b>Ctrl+V</b> work too.</p>
+<p>A double click opens a file with the right program. If it is missing, the system suggests the Store. With the right button, <b>Open with</b> lets you choose among the installed programs, and for documents it remembers the choice. The buttons at the top create, rename and delete; those below copy, cut, paste and print. <b>Ctrl+C</b>, <b>Ctrl+X</b> and <b>Ctrl+V</b> work too.</p>
 <h3>Searching</h3>
 <p>Press <b>Search</b> or <b>Ctrl+F</b> and type a word: the search looks at file names in the open folder and the folders inside it, and also inside text files. <b>Up</b> goes back to the folder.</p>
 <h3>USB sticks and external disks</h3>
@@ -192,9 +193,9 @@
 <ol>
 <li>From Adobe's website download the full installer for 64-bit Windows, not the small one that downloads the rest by itself.</li>
 <li>Double-click the file: installation can take several minutes.</li>
-<li>Open it from Orbit. You can read PDFs, print them and save a copy with <b>Save as PDF</b>.</li>
+<li>Open it from Orbit, or double-click a PDF: once installed, it opens them. You can read PDFs, print them and save a copy with <b>Save as PDF</b>.</li>
 </ol>
-<p>In Universal OS Acrobat's <b>protected mode</b>, which isolates dangerous PDFs, is off: use Acrobat only for PDFs you trust. Some small 32-bit helper programs are missing, including those tied to other programs. Acrobat still belongs to Adobe, under its own licence.</p>
+<p>In Universal OS Acrobat's <b>protected mode</b>, which isolates dangerous PDFs, is off: use Acrobat only for PDFs you trust. The items that use its internal browser, which does not start here, are off too: sign-in, cloud storage, paid trials. If one that is left, such as Computer, shows a message saying that Acrobat ran into a problem, press Cancel and open the file from <b>Menu, Open</b>. Some small 32-bit helper programs are missing, including those tied to other programs. Acrobat still belongs to Adobe, under its own licence.</p>
 <h3>Programs for ARM processors</h3>
 <p>Windows and Linux programs made for <b>64-bit ARM</b> processors also open on an ordinary computer. For Linux ones (<code>.deb</code> and <code>.AppImage</code> for arm64) first install <b>ARM64 programs</b> from the Store. They are translated while they run, so they are slower: if there is a version for your processor, choose that one. We tried PuTTY and Notepad++ for Windows and Galculator for Linux.</p>
 <h3>Linux</h3>
@@ -282,7 +283,7 @@
 
 <h2 id="sicurezza">10. Security</h2>
 <ul>
-<li><b>Permissions</b>: a downloaded program asks the first time it wants to see Documents, Pictures, Music, Downloads, other files, network folders, external disks or the Internet. Taking the Internet away from a program works as a firewall just for it. In the Control panel, Permissions section, you can change your mind at any time. Store programs start with permissions granted.</li>
+<li><b>Permissions</b>: a downloaded program asks the first time it wants to see Documents, Pictures, Music, Downloads, other files, network folders, external disks or the Internet. It asks nothing for the document you open yourself with a double click. Taking the Internet away from a program works as a firewall just for it. In the Control panel, Permissions section, you can change your mind at any time. Store programs start with permissions granted.</li>
 <li><b>Unsigned programs</b>: a warning appears before opening a downloaded one. If you do not know where it comes from, do not open it.</li>
 <li><b>Ransomware</b>: a program that changes 12 documents in one minute is stopped until you decide.</li>
 <li><b>Store</b>: packages from Ubuntu and Mozilla are installed only if their signature is valid.</li>
@@ -343,6 +344,7 @@
 <li><b>No sound</b>: choose Intel HD Audio; in VMware add the line <code>sound.virtualDev = "hdaudio"</code> to the .vmx file.</li>
 <li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
 <li><b>A program does not respond</b>: press <b>Ctrl+Shift+Esc</b>, pick it in the <b>Task manager</b> and press End task. Anything you have not saved in it is lost.</li>
+<li><b>A Windows program closes by itself</b>: a window tells the reason and offers to open it again. The details stay in the Terminal, File menu, <b>Programs that closed by themselves</b>, or with the command <code>errors</code>: copy them if you send feedback.</li>
 <li><b>The new system does not start</b>: choose the other copy in the boot menu.</li>
 <li><b>Little memory</b>: give the virtual machine at least 4 GB, above all with Firefox, and 6 GB for full Android.</li>
 </ul>

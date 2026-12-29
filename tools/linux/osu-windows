@@ -28,6 +28,8 @@ con_wine() {
 
 # Un programma con finestre si e' chiuso: se non e' stata una chiusura normale si dice perche', e il
 # motivo resta in ~/.programmi/errori.log (lo mostra il comando 'errori' del Terminale).
+# Lo stesso programma e' aperto anche in un altro processo? (nel percorso ci sono parentesi: niente pgrep -f)
+altra_copia() { local p; for p in $(grep -lFs -- "$f" /proc/[0-9]*/cmdline); do p=${p#/proc/}; p=${p%/cmdline}; [ "$p" != $$ ] && [ "$p" != $BASHPID ] && ! grep -qs grep /proc/$p/comm && return 0; done; return 1; }
 chiuso() {
   local perche= n=$(basename "$f")
   [ $r = 126 ] && return
@@ -37,7 +39,7 @@ chiuso() {
     perche=$(t "è stato chiuso dal sistema: memoria esaurita, oppure chiuso da Gestione attività" "it was closed by the system: out of memory, or closed from the Task manager")
   elif [ $r -gt 128 ] && [ $r != 143 ]; then
     perche=$(t "un errore (segnale $((r - 128)))" "an error (signal $((r - 128)))")
-  elif [ $r != 0 ] && [ $SECONDS -lt 30 ] && ! pgrep -f -- "$f" | grep -qvx $$; then  # con un'altra copia aperta di solito le ha passato il documento
+  elif [ $r != 0 ] && [ $SECONDS -lt 10 ] && ! altra_copia; then  # con un'altra copia aperta di solito le ha passato il documento
     perche=$(t "ha deciso di chiudersi dopo $SECONDS secondi (codice $r)" "it chose to close after $SECONDS seconds (code $r)")
   fi
   [ -n "$perche" ] || [ $SECONDS -lt 30 ] || return
@@ -49,7 +51,7 @@ chiuso() {
   } >> ~/.programmi/errori.log
   tail -n 400 ~/.programmi/errori.log > ~/.programmi/errori.nuovo && mv ~/.programmi/errori.nuovo ~/.programmi/errori.log
   [ -z "$perche" ] && return
-  domanda "$(t "$n si è chiuso" "$n closed")" "$(t "Motivo: $perche. I dettagli sono nel Terminale, con il comando 'errori'." "Reason: $perche. The details are in the Terminal, with the command 'errori'.")" "$(t "OK|Riapri" "OK|Open again")"
+  domanda "$(t "$n si è chiuso" "$n closed")" "$(t "Motivo: $perche. I dettagli sono nel Terminale, con il comando 'errori'." "Reason: $perche. The details are in the Terminal, with the command 'errors'.")" "$(t "OK|Riapri" "OK|Open again")"
   [ $? = 1 ] && exec osu-windows "$f"
 }
 
