@@ -76,8 +76,10 @@
 
 <h2 id="desktop">2. The desktop and Orbit</h2>
 <ul>
-<li><b>Orbit</b> is the main menu: open it with the button <b>at the bottom left</b>, the only one on the desktop, or with the Windows key. In the middle are the main programs, on the left the open windows and your folders, on the right all programs with the system they come from.</li>
-<li>Just type to search for a program, a file or a command.</li>
+<li><b>Orbit</b> is the main menu: open it with the first button <b>at the bottom left</b> or with the Windows key. In the middle are the main programs, on the left the open windows and your folders, on the right all programs with the system they come from.</li>
+<li>Next to Orbit are the programs you use most and those that are open, then Wolmuti AI. One click opens a program or takes you back to its window.</li>
+<li>With Orbit open, just type to search for a program, a file or a command.</li>
+<li>On the right of the desktop you see today's appointments and how busy memory, disk and processor are.</li>
 <li><b>Right-click</b> on the desktop: New, Paste, Arrange icons, Change wallpaper, Display settings and Open the Terminal. On a file: Open, Cut, Copy, Rename, Compress, Move to trash, Properties. The same commands are in Files.</li>
 <li>At the bottom you find Update now, Personalize, Control panel, Feedback, Sign out, Restart and Shut down.</li>
 <li>The dots in a window title: yellow minimises, green enlarges, red closes.</li>
@@ -85,7 +87,7 @@
 <li><b>Alt+Tab</b> moves between windows, <b>Alt+F4</b> closes the active one.</li>
 <li>To take a screenshot press the <b>Print Screen</b> key: you find it in Pictures.</li>
 <li>At the top right are network, volume, language and time. A click on the <b>network</b> opens a menu with its state, the Wi-Fi networks and nearby computers; a click on the time opens the calendar.</li>
-<li><b>Personalize</b> changes light or dark theme, colour and wallpaper. There are nine included wallpapers, with embossed lettering that you can shrink or remove. In Files, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
+<li><b>Personalize</b> changes light or dark theme, colour and wallpaper. There are ten included wallpapers, with embossed lettering that you can shrink or remove. In Files, with a picture selected, <b>Wallpaper</b> puts it on the desktop.</li>
 </ul>
 
 <h3>Wolmuti AI</h3>
@@ -183,11 +185,22 @@
 <h3>Installing a file you downloaded</h3>
 <p>In Files double-click an <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> or <code>.pkg</code> file. If it has no signature a warning appears, but the choice is yours.</p>
 <h3>Windows</h3>
-<p>An <code>.msi</code> file installs by itself, showing its progress, and its programs appear in Orbit. <code>.exe</code> programs open with our own layer, written from scratch, 32 and 64 bit. We tried it with 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE, DOSBox and LibreOffice, among others; LibreOffice can take a few minutes the first time. Many more use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. 3D games and programs that install a driver do not work.</p>
+<p><code>.exe</code> programs open with our own layer, written from scratch, 32 and 64 bit. We tried it with Acrobat Reader, LibreOffice, Scribus, Inkscape, Audacity, 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE and DOSBox, among others. The largest can take a few minutes the first time.</p>
+<p><code>.msi</code> files, and <code>.exe</code> installers that contain one, install by themselves, showing their progress, and their programs appear in Orbit. These need the <b>Linux components</b>, which the Store downloads the first time.</p>
+<p> Many more use functions that are still missing: for those you can install <b>Wine</b> from the Store, which steps in by itself as a fallback. 3D games, programs that install a driver and <b>Microsoft Office</b>, which does not install, do not work: you can use LibreOffice instead.</p>
+<h4>Acrobat Reader</h4>
+<ol>
+<li>From Adobe's website download the full installer for 64-bit Windows, not the small one that downloads the rest by itself.</li>
+<li>Double-click the file: installation can take several minutes.</li>
+<li>Open it from Orbit. You can read PDFs, print them and save a copy with <b>Save as PDF</b>.</li>
+</ol>
+<p>In Universal OS Acrobat's <b>protected mode</b>, which isolates dangerous PDFs, is off: use Acrobat only for PDFs you trust. Some small 32-bit helper programs are missing, including those tied to other programs. Acrobat still belongs to Adobe, under its own licence.</p>
+<h3>Programs for ARM processors</h3>
+<p>Windows and Linux programs made for <b>64-bit ARM</b> processors also open on an ordinary computer. For Linux ones (<code>.deb</code> and <code>.AppImage</code> for arm64) first install <b>ARM64 programs</b> from the Store. They are translated while they run, so they are slower: if there is a version for your processor, choose that one. We tried PuTTY and Notepad++ for Windows and Galculator for Linux.</p>
 <h3>Linux</h3>
 <p>The easiest way is the Store. You can also open downloaded <code>.deb</code> files, AppImages, archives containing a program and <code>.sh</code> scripts. Both 64-bit and 32-bit programs work.</p>
 <h3>Mac</h3>
-<p>Install <b>Mac components</b> from the Store, then open the <code>.dmg</code>, <code>.pkg</code> or <code>.zip</code> file with a double click. You need a program for <b>Intel</b> Macs. This part is at an early stage: we tried Skim (PDF and notes), Seashore (drawing) and TigerVNC, and many others do not open. Programs in Swift, those made with Electron and those for Apple processors only do not work, and the system tells you so.</p>
+<p>Install <b>Mac components</b> from the Store, then open the <code>.dmg</code>, <code>.pkg</code> or <code>.zip</code> file with a double click. You need a program for <b>Intel</b> Macs. This part is at an early stage: we tried Skim (PDF and notes), Seashore (drawing), Sequel Pro (databases), Transmission and TigerVNC, and many others do not open. Programs in Swift, those made with Electron and those for Apple processors only do not work, and the system tells you so.</p>
 <h3>Android</h3>
 <p>There are two ways, both in the Store.</p>
 <ul>
@@ -330,7 +343,8 @@
 <li>Wi-Fi, Bluetooth, USB printers and scanners, webcam, battery and touchpad: the drivers are there, but we tested them only with simulated devices.</li>
 <li>The built-in keyboards of some recent laptops, and many other parts of real computers.</li>
 <li>3D graphics: the processor computes them, so 3D games and programs are slow or do not work.</li>
-<li>Many Windows and Mac programs, and Android apps tied to Google.</li>
+<li>Many Windows and Mac programs, including Microsoft Office, Mac programs for Apple processors only, and Android apps tied to Google.</li>
+<li>We tested printing from Windows programs with a simulated network printer and to PDF, never with a real printer. In a PDF saved from Acrobat, a darker box may appear behind a transparent picture.</li>
 <li>Secure Boot, and disks in the BIOS RAID, RST or VMD mode.</li>
 <li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. We have not tested it on real computers or Macs yet.</li>
 </ul>

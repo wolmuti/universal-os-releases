@@ -72,6 +72,7 @@ body{font:10.3pt/1.5 Inter,sans-serif;color:#16243a;margin:0}
 a{color:#1b6fb3;text-decoration:none}
 h2{font-size:18pt;line-height:1.2;color:#0B1F3A;margin:0 0 5mm;padding-bottom:2.5mm;border-bottom:.8mm solid #5BB8FF;margin-top:11mm;break-after:avoid}
 .capo{break-before:page}
+h4{font-size:10.8pt;margin:4mm 0 1mm;color:#0B1F3A;break-after:avoid}
 h3{font-size:12.5pt;color:#0B1F3A;margin:6mm 0 1.5mm;break-after:avoid}
 p{margin:0 0 2.6mm;orphans:3;widows:3}
 ul,ol{margin:0 0 3mm;padding-left:6mm}li{margin-bottom:1.4mm;break-inside:avoid}li::marker{color:#2B95E5;font-weight:600}

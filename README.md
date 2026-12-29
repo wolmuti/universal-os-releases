@@ -2,14 +2,22 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.2.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.3.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.2.1
+## Cosa c'è di nuovo nella 1.3
 
-- **LibreOffice per Windows a 64 bit** si installa dal suo file .msi e si apre senza Wine.
-- I **file .msi** si installano con l'avanzamento e mettono in Orbita tutti i loro programmi.
-- Le domande del sistema non restano più nascoste dietro le schermate iniziali dei programmi.
-- L'assistente ora si chiama **Wolmuti AI**.
+- **Grafica nuova**: sfondo Alba, vetro, barre arrotondate, programmi accanto a Orbita, orologio e riquadri sulla scrivania.
+- **Programmi Windows più complessi**: Acrobat Reader si installa dal file .exe di Adobe, si apre in italiano, legge e stampa. Si aprono anche Scribus, Inkscape e Audacity.
+- **Stampa dai programmi Windows**, anche in PDF.
+- **Programmi per ARM a 64 bit**, Windows e Linux, su un computer normale.
+- **Programmi Mac**: anche Sequel Pro e Transmission.
+- **Gestione attività** come quella di Windows: programmi, processore, memoria, disco e rete.
+- **Wolmuti AI** risponde subito alle richieste frequenti e alle domande sul manuale, riassume un testo e lo traduce in inglese.
+- **VMware ESXi**: molto meno lavoro a vuoto per il processore.
+
+## Cosa c'era nella 1.2.1
+
+- **LibreOffice per Windows a 64 bit** e file **.msi** con l'avanzamento.
 
 ## Cosa c'era nella 1.2
 
@@ -58,14 +66,14 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 4 --sistema 1.2.1 kernel --app 1.2.1 applicazioni.img` prepara i file.
+1. `python3 tools/mkaggiornamento.py uscita 5 --sistema 1.3.0 kernel --app 1.3.0 applicazioni.img` prepara i file.
 2. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.
 
 ## Limiti da conoscere
 
-- La 1.2 è stata provata solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
+- La 1.3 è stata provata solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
 - Wi-Fi: senza reti aziendali e chiavette USB.
 - Bluetooth: senza microfono delle cuffie, chiamate, LE Audio e scambio di file.
 - La webcam si usa solo con Fotocamera, non dai programmi.
@@ -73,8 +81,10 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 - Wolmuti AI è un modello piccolo e può sbagliare: leggi il comando prima di premere Esegui.
 - Cartella cifrata: senza password e codice di recupero i documenti sono persi, e la 1.1 non la apre.
 - Android: la prima accensione richiede alcuni minuti; mancano le app legate a Google; tutte le app possono leggere la memoria condivisa di Android.
-- Programmi Mac: i pochi provati sono Seashore e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
-- Molti programmi Windows usano funzioni che ancora mancano. Niente giochi 3D.
+- Programmi Mac: i pochi provati sono Skim, Seashore, Sequel Pro, Transmission e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
+- Molti programmi Windows usano funzioni che ancora mancano. Microsoft Office non si installa. Niente giochi 3D.
+- Acrobat Reader gira con la sua modalità protetta spenta: solo PDF di cui ti fidi.
+- La lentezza su VMware ESXi è stata corretta e misurata con apparecchi simulati, mai su un ESXi vero.
 - Mancano audio USB, grafica 3D e Secure Boot.
 - Non c'è un antivirus.
 

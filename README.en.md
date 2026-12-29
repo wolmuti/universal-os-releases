@@ -2,14 +2,22 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.2.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.3.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.2.1
+## What is new in 1.3
 
-- **64-bit LibreOffice for Windows** installs from its .msi file and opens without Wine.
-- **.msi files** install with step-by-step progress and add all their programs to Orbit.
-- System questions no longer stay hidden behind a program's splash screen.
-- The assistant is now called **Wolmuti AI**.
+- **New look**: Dawn wallpaper, glass, rounded bars, programs next to Orbit, clock and panels on the desktop.
+- **More complex Windows programs**: Acrobat Reader installs from Adobe's .exe file, opens, reads and prints. Scribus, Inkscape and Audacity open too.
+- **Printing from Windows programs**, to PDF as well.
+- **64-bit ARM programs**, Windows and Linux, on an ordinary computer.
+- **Mac programs**: Sequel Pro and Transmission too.
+- **Task manager** like the one in Windows: programs, processor, memory, disk and network.
+- **Wolmuti AI** answers frequent requests and questions about the manual at once, summarises a text and translates it into English.
+- **VMware ESXi**: far less idle work for the processor.
+
+## What was in 1.2.1
+
+- **64-bit LibreOffice for Windows** and **.msi** files with step-by-step progress.
 
 ## What was in 1.2
 
@@ -58,7 +66,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 
 ## Limits to know
 
-- 1.2 was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
+- 1.3 was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
 - Wi-Fi: no company networks or USB sticks.
 - Bluetooth: no headset microphone, calls, LE Audio or file transfer.
 - The webcam works only in Camera, not in other programs.
@@ -66,8 +74,10 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 - Wolmuti AI is a small model and can be wrong: read the command before you press Run.
 - Encrypted folder: without the password and the recovery code the documents are lost, and 1.1 cannot open it.
 - Android: the first start takes a few minutes; apps tied to Google are missing; every app can read Android's shared storage.
-- Mac programs: the few we tried are Seashore and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.
-- Many Windows programs use functions that are still missing. No 3D games.
+- Mac programs: the few we tried are Skim, Seashore, Sequel Pro, Transmission and TigerVNC. Swift, Electron and Apple-processor-only programs do not work.
+- Many Windows programs use functions that are still missing. Microsoft Office does not install. No 3D games.
+- Acrobat Reader runs with its protected mode off: only PDFs you trust.
+- The slowness on VMware ESXi was fixed and measured with simulated devices, never on a real ESXi.
 - No USB audio, 3D graphics or Secure Boot.
 - There is no antivirus.
 

@@ -1280,7 +1280,9 @@ impl Gui {
             cmd[0] = String::from("osu-windows");
         }
         // Senza i componenti Linux funzionano i programmi nostri e quelli Windows che stanno nel nostro livello.
-        let ours = cmd[0].starts_with('@') || (exe && cmd[0] == "osu-windows");
+        // Gli installatori grandi (Acrobat Reader) si scompattano con quei componenti: da soli non andrebbero avanti.
+        let big = exe && crate::fs::lookup(&cmd[1]).is_some_and(|n| n.size() > 100 << 20);
+        let ours = cmd[0].starts_with('@') || (exe && !big && cmd[0] == "osu-windows");
         if !launch::linux() && !ours {
             self.toast = (tf!("Per aprire {name} servono i componenti Linux: installali dallo Store.", "To open {name} you need the Linux components: install them from the Store."), interrupts::uptime_ms() + 9000);
             self.show(Kind::Shop);

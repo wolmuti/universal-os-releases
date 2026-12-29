@@ -76,8 +76,10 @@
 
 <h2 id="desktop">2. Il desktop e Orbita</h2>
 <ul>
-<li><b>Orbita</b> è il menu principale: si apre con il pulsante <b>in basso a sinistra</b>, l'unico sulla scrivania, o con il tasto Windows. Al centro ci sono i programmi principali, a sinistra le finestre aperte e le tue cartelle, a destra tutti i programmi con il sistema da cui vengono.</li>
-<li>Scrivi subito per cercare un programma, un file o un comando.</li>
+<li><b>Orbita</b> è il menu principale: si apre con il primo pulsante <b>in basso a sinistra</b> o con il tasto Windows. Al centro ci sono i programmi principali, a sinistra le finestre aperte e le tue cartelle, a destra tutti i programmi con il sistema da cui vengono.</li>
+<li>Accanto a Orbita ci sono i programmi che usi di più e quelli aperti, poi Wolmuti AI. Con un clic apri un programma o torni alla sua finestra.</li>
+<li>Con Orbita aperta scrivi subito per cercare un programma, un file o un comando.</li>
+<li>A destra, sulla scrivania, vedi gli appuntamenti di oggi e quanto lavorano memoria, disco e processore.</li>
 <li><b>Tasto destro</b> sul desktop: Nuovo, Incolla, Disponi le icone, Cambia sfondo, Impostazioni schermo e Apri il Terminale. Su un file: Apri, Taglia, Copia, Rinomina, Comprimi, Sposta nel cestino, Proprietà. Gli stessi comandi ci sono in Esplora.</li>
 <li>In basso trovi Aggiorna ora, Personalizza, Pannello, Feedback, Esci, Riavvia e Spegni.</li>
 <li>I pallini nel titolo di una finestra: giallo la riduce, verde la ingrandisce, rosso la chiude.</li>
@@ -85,7 +87,7 @@
 <li><b>Alt+Tab</b> passa da una finestra all'altra, <b>Alt+F4</b> chiude quella attiva.</li>
 <li>Per una foto dello schermo (screenshot) premi il tasto <b>Stamp</b>: la trovi in Immagini.</li>
 <li>In alto a destra ci sono rete, volume, lingua e ora. Un clic sulla <b>rete</b> apre un menu con lo stato, le reti Wi-Fi e i computer vicini; un clic sull'ora apre il calendario.</li>
-<li><b>Personalizza</b> cambia tema chiaro o scuro, colore e sfondo. Gli sfondi inclusi sono nove, con la scritta in rilievo che puoi rimpicciolire o togliere. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
+<li><b>Personalizza</b> cambia tema chiaro o scuro, colore e sfondo. Gli sfondi inclusi sono dieci, con la scritta in rilievo che puoi rimpicciolire o togliere. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
 </ul>
 
 <h3>Wolmuti AI</h3>
@@ -183,11 +185,22 @@
 <h3>Installare un file che hai scaricato</h3>
 <p>Fai doppio clic in Esplora su un file <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> o <code>.pkg</code>. Se non ha una firma compare un avviso, ma la scelta resta tua.</p>
 <h3>Windows</h3>
-<p>Un file <code>.msi</code> si installa da solo, con l'avanzamento, e i suoi programmi compaiono in Orbita. I programmi <code>.exe</code> si aprono con il nostro strato, scritto da zero, a 32 e 64 bit. Lo abbiamo provato, tra gli altri, con 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE, DOSBox e LibreOffice, che la prima volta può metterci qualche minuto. Molti altri usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. Non funzionano i giochi 3D e i programmi che installano un driver.</p>
+<p>I programmi <code>.exe</code> si aprono con il nostro strato, scritto da zero, a 32 e 64 bit. Lo abbiamo provato, tra gli altri, con Acrobat Reader, LibreOffice, Scribus, Inkscape, Audacity, 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE e DOSBox. I più grandi la prima volta possono metterci qualche minuto.</p>
+<p>I file <code>.msi</code> e gli installatori <code>.exe</code> che ne contengono uno si installano da soli, con l'avanzamento, e i loro programmi compaiono in Orbita. Per questi servono i <b>componenti Linux</b>, che lo Store scarica la prima volta.</p>
+<p> Molti altri usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. Non funzionano i giochi 3D, i programmi che installano un driver e <b>Microsoft Office</b>, che non si installa: al suo posto puoi usare LibreOffice.</p>
+<h4>Acrobat Reader</h4>
+<ol>
+<li>Dal sito di Adobe scarica l'installatore completo per Windows a 64 bit, non quello piccolo che scarica il resto da solo.</li>
+<li>Fai doppio clic sul file: l'installazione può richiedere diversi minuti.</li>
+<li>Aprilo da Orbita. Puoi leggere i PDF, stamparli e salvarne una copia con <b>Salva in PDF</b>.</li>
+</ol>
+<p>In Universal OS la <b>modalità protetta</b> di Acrobat, che isola i PDF pericolosi, è spenta: apri con Acrobat solo PDF di cui ti fidi. Mancano alcuni piccoli programmi di servizio a 32 bit, tra cui quelli legati ad altri programmi. Acrobat resta di Adobe, con la sua licenza.</p>
+<h3>Programmi per processori ARM</h3>
+<p>I programmi Windows e Linux fatti per processori <b>ARM a 64 bit</b> si aprono anche su un computer normale. Per quelli Linux (<code>.deb</code> e <code>.AppImage</code> per arm64) installa prima <b>Programmi ARM64</b> dallo Store. Vengono tradotti mentre girano, quindi sono più lenti: se c'è la versione per il tuo processore, scegli quella. Abbiamo provato PuTTY e Notepad++ per Windows e Galculator per Linux.</p>
 <h3>Linux</h3>
 <p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati. Vanno sia i programmi a 64 bit sia quelli a 32 bit.</p>
 <h3>Mac</h3>
-<p>Installa <b>Componenti Mac</b> dallo Store, poi apri il file <code>.dmg</code>, <code>.pkg</code> o <code>.zip</code> con un doppio clic. Serve un programma per Mac con processore <b>Intel</b>. Questa parte è agli inizi: abbiamo provato Skim (PDF e note), Seashore (disegno) e TigerVNC, e molti altri non si aprono. I programmi in Swift, quelli fatti con Electron e quelli per i soli processori Apple non funzionano, e il sistema te lo dice.</p>
+<p>Installa <b>Componenti Mac</b> dallo Store, poi apri il file <code>.dmg</code>, <code>.pkg</code> o <code>.zip</code> con un doppio clic. Serve un programma per Mac con processore <b>Intel</b>. Questa parte è agli inizi: abbiamo provato Skim (PDF e note), Seashore (disegno), Sequel Pro (database), Transmission e TigerVNC, e molti altri non si aprono. I programmi in Swift, quelli fatti con Electron e quelli per i soli processori Apple non funzionano, e il sistema te lo dice.</p>
 <h3>Android</h3>
 <p>Ci sono due modi, entrambi nello Store.</p>
 <ul>
@@ -330,7 +343,8 @@
 <li>Wi-Fi, Bluetooth, stampanti e scanner USB, webcam, batteria e touchpad: i driver ci sono, ma li abbiamo provati solo con apparecchi simulati.</li>
 <li>Le tastiere interne di alcuni portatili recenti e molti altri componenti dei computer veri.</li>
 <li>Grafica 3D: la calcola il processore, quindi giochi e programmi 3D sono lenti o non funzionano.</li>
-<li>Molti programmi Windows e Mac, e le app Android legate a Google.</li>
+<li>Molti programmi Windows e Mac, tra cui Microsoft Office, i programmi Mac per i soli processori Apple e le app Android legate a Google.</li>
+<li>La stampa dai programmi Windows l'abbiamo provata su una stampante di rete simulata e in PDF, mai su una stampante vera. In un PDF salvato da Acrobat, dietro un'immagine trasparente può comparire un riquadro più scuro.</li>
 <li>Avvio con Secure Boot e dischi in modalità RAID, RST o VMD del BIOS.</li>
 <li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri e su Mac non è ancora stato provato da noi.</li>
 </ul>
