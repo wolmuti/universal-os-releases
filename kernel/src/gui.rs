@@ -1008,7 +1008,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
             let right = if show_perm {
                 format!("{}   {}   {}", e.perm.clone().unwrap_or_default(), vfs::user_name(e.owner.unwrap_or(0)), if e.is_dir { String::new() } else { human(e.size) })
             } else if e.is_dir {
-                String::from(t("cartella", "folder"))
+                String::from(if e.name.to_ascii_lowercase().ends_with(".app") { t("programma Mac", "Mac app") } else { t("cartella", "folder") })
             } else {
                 human(e.size)
             };
