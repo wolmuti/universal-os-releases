@@ -18,6 +18,11 @@ const GPL: &str = include_str!("../testi/gpl-2.txt");
 const MANUAL_IT: &str = include_str!("../testi/manuale.it.html");
 const MANUAL_EN: &str = include_str!("../testi/manuale.en.html");
 
+/// Il manuale nella lingua scelta, e il suo indirizzo nel Navigatore.
+pub fn manual() -> (&'static str, &'static str) {
+    if en() { (MANUAL_EN, "about:manual") } else { (MANUAL_IT, "about:manuale") }
+}
+
 pub enum Text {
     Html(String),
     Plain(String),

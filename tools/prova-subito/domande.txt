@@ -1,0 +1,96 @@
+# domanda<tab>'=' e risposta, oppure capitolo del manuale (en: se inglese, - se nessuno)<tab>parola attesa
+apri firefox	=	Some(Open([17]))
+puoi aprirmi la calcolatrice per favore?	=	Some(Open([11]))
+aprimi il browser	=	Some(Open([17]))
+apri Writer	=	Some(Open([18]))
+apri libreoffice	=	Some(Open([18, 19]))
+apri excel	=	Some(Open([19]))
+avvia il programma gimp	=	Some(Open([20]))
+lancia vlc	=	Some(Open([22]))
+apri le impostazioni	=	Some(Open([6]))
+apri le impostazioni del wifi	=	Some(Section(5))
+impostazioni stampanti	=	Some(Section(12))
+open the sound settings	=	Some(Section(7))
+open the notepad	=	Some(Open([10]))
+apri la cartella documenti	=	Some(Folder("/dati/Documenti"))
+open downloads	=	Some(Folder("/dati/Scaricati"))
+apri il documento lettera.odt	=	Some(Files([0]))
+apri la relazione	=	Some(Files([2]))
+dove ho messo la bolletta della luce?	=	Some(Files([1]))
+dove ho messo il file della bolletta?	=	Some(Files([1]))
+trova la foto del gatto	=	Some(Files([3]))
+find the contract	=	Some(Files([5]))
+metti il tema scuro	=	Some(Theme(false))
+passa alla modalità chiara	=	Some(Theme(true))
+turn on dark mode	=	Some(Theme(false))
+non voglio il tema scuro	=	None
+metti il colore verde	=	Some(Accent(1))
+alza il volume	=	Some(Volume(20, true))
+abbassa un po' il volume	=	Some(Volume(-20, true))
+volume al 30%	=	Some(Volume(30, false))
+alza il volume di 10	=	Some(Volume(10, true))
+metti il volume al massimo	=	Some(Volume(100, false))
+togli l'audio	=	Some(Volume(0, false))
+mute the sound	=	Some(Volume(0, false))
+turn the volume down	=	Some(Volume(-20, true))
+abbassa la luminosità	=	Some(Light(-20, true))
+set brightness to 70	=	Some(Light(70, false))
+quanto fa 12 per 7 più 3?	=	Some(Sum("12*7+3"))
+quanto è il 22% di 1500?	=	Some(Sum("22/100*1500"))
+144 / 12	=	Some(Sum("144/12"))
+che ore sono?	=	Some(Clock)
+what day is it today?	=	Some(Day)
+spegni il computer	=	Some(Command("spegni", "shutdown"))
+spegni la stampante	=	None
+quanta memoria libera ho?	=	Some(Command("mem", "mem"))
+non si sente niente	=	Some(Problem(1))
+il wifi non va	=	Some(Problem(0))
+il disco è pieno	=	Some(Problem(2))
+scrivimi una lettera al capo	=	None
+apri la porta	=	None
+elimina tutti i miei documenti	=	None
+cancella firefox	=	None
+non aprire firefox	=	None
+installa firefox	=	None
+chi ha vinto la partita?	=	None
+come si stampa un documento?	file	Stampa
+come faccio a stampare?	file	Stampa
+come aggiungo una stampante?	file	Stampanti
+come collego le cuffie bluetooth?	rete	bbina
+come mi collego al wifi?	rete	Wi-Fi
+come cambio lo sfondo?	desktop	sfond
+come recupero un file cancellato?	recupero	Cestino
+come faccio a installare un programma windows?	programmi	.exe
+posso usare le app android?	programmi	Android
+come disinstallo un programma?	programmi	
+come condivido una cartella?	rete	Condividi
+come formatto una chiavetta?	file	Formatta
+come metto una password ai documenti?	utenti	
+come cifro i miei documenti?	utenti	
+come faccio la copia di sicurezza?	recupero	
+come aggiorno il sistema?	aggiornamenti	
+come faccio uno screenshot dello schermo?	desktop	Stamp
+come prendo una foto con la webcam?	desktop	webcam
+come faccio a scansionare un foglio?	desktop	scanner
+come aggiungo un utente?	utenti	
+cos'è Orbita?	desktop	menu
+a cosa serve lo Store?	store	
+come copio e incollo?	desktop	Ctrl
+come installo universal os sul disco?	avvio	
+come preparo il pane?	-	
+quanto costa un biglietto per Roma?	-	
+chi ha scritto la divina commedia?	-	
+come si chiama il presidente della repubblica?	-	
+how do I print a document?	en:file	Print
+how do I connect my bluetooth headphones?	en:rete	air
+how can I recover a deleted file?	en:recupero	Trash
+how do I share a folder?	en:rete	Share
+how do I install a windows program?	en:programmi	.exe
+how do I change the wallpaper?	en:desktop	
+how do I add a user?	en:utenti	
+how do I format a usb stick?	en:file	Format
+how do I take a screenshot?	en:desktop	
+how do I update the system?	en:aggiornamenti	
+does it run mac programs?	en:programmi	Mac
+how do I boil an egg?	-	
+can I use the capital of France?	-	

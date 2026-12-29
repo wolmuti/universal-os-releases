@@ -59,6 +59,7 @@ mod rpc;
 mod smb;
 mod smp;
 mod stampa;
+mod subito;
 mod socket;
 mod store;
 mod syscall;

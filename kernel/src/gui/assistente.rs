@@ -8,11 +8,13 @@ use crate::gfx::Icon;
 use crate::ia::Answer;
 use crate::lingua::t;
 use crate::servizi::{self, Job};
+use crate::subito::{self, Now, Page};
+use super::orbita::Run;
 
 pub const SIZE: (i32, i32) = (480, 620);
 const LEFT: i32 = 20;
 /// Riga in fondo con la casella.
-const FOOT: i32 = 52;
+const FOOT: i32 = 116;
 /// Quante righe dell'uscita di un comando stanno nella risposta.
 const OUTPUT: usize = 14;
 
@@ -23,6 +25,8 @@ pub enum As {
     Stop,
     /// Un esempio: finisce nella casella.
     Example(usize),
+    /// L'inizio di una richiesta, da completare.
+    Begin(usize),
     /// Un pulsante dell'ultima risposta.
     Do(usize),
 }
@@ -37,10 +41,21 @@ enum Deed {
     Report,
     Fetch,
     Terminal,
+    /// Apre un programma, un file o una cartella.
+    Open(Run, String),
+    /// Una richiesta gia' capita: serve anche per tornare indietro.
+    Now(Now),
+    Manual(String),
+    /// Mostra un'altra risposta del manuale.
+    Page(Page),
+    /// Il manuale non basta: ci pensa il modello.
+    Think(String),
 }
 
 #[derive(Default)]
 struct Reply {
+    /// Il paragrafo del manuale da cui viene.
+    title: String,
     rows: Vec<Row>,
     say: String,
     /// Il comando, e poi la sua uscita.
@@ -87,8 +102,16 @@ pub struct State {
 
 fn examples() -> [&'static str; 4] {
     [
-        t("crea una cartella che si chiama Vacanze", "create a folder called Holidays"), t("quanta memoria sto usando?", "how much memory am I using?"),
-        t("non sento più la musica", "I can't hear the music"), t("internet non va", "the internet is not working"),
+        t("metti il tema chiaro", "switch to the light theme"), t("come si stampa un documento?", "how do I print a document?"),
+        t("quanto fa il 22% di 1500?", "what is 22% of 1500?"), t("non sento più la musica", "I can't hear the music"),
+    ]
+}
+
+/// Le frasi da completare: etichetta e inizio della richiesta.
+fn begins() -> [(&'static str, &'static str); 4] {
+    [
+        (t("Apri", "Open"), t("apri ", "open ")), (t("Trova un file", "Find a file"), t("trova il file ", "find the file ")),
+        (t("Come si fa", "How to"), t("come si ", "how do I ")), (t("Crea una cartella", "Make a folder"), t("crea una cartella che si chiama ", "create a folder called ")),
     ]
 }
 
@@ -149,6 +172,10 @@ fn reply(c: &mut Canvas, hits: &mut Vec<Hit>, y0: i32, w: i32, r: &Reply, live: 
     }
     if !r.rows.is_empty() && !r.say.is_empty() {
         y += 4;
+    }
+    if !r.title.is_empty() {
+        c.write(Font::Bold, x, y, &r.title, C_TEXT());
+        y += 22;
     }
     if !r.say.is_empty() {
         for l in dialogo::wrap(&r.say, iw) {
@@ -219,29 +246,28 @@ fn hello(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
             *y += 19;
         }
     };
-    para(c, &mut y, t("Scrivi una richiesta o racconta un problema. Lavora tutto su questo computer, senza Internet, e non faccio niente finché non premi il pulsante.", "Write a request or describe a problem. Everything runs on this computer, without the Internet, and I do nothing until you press the button."), C_DIM());
+    para(c, &mut y, t("Scrivi una richiesta o racconta un problema. Apro programmi e cambio volume e tema subito; per tutto il resto aspetto il tuo pulsante.", "Write a request or describe a problem. Everything runs on this computer, without the Internet. I open programs and change volume and theme at once; for everything else I wait for your button."), C_DIM());
     y += 12;
+    c.write(Font::Bold, x, y, t("Per esempio", "For example"), settings::accent());
+    y += 24;
+    for (i, e) in examples().iter().enumerate() {
+        c.round_rect(x, y, w - 2 * x, 32, 8, C_SIDE());
+        c.text(x + 12, y + 8, e, C_TEXT());
+        hits.push(Hit { x, y, w: w - 2 * x, h: 32, a: Action::Assistant(As::Example(i)) });
+        y += 38;
+    }
+    y += 8;
     if !st.here {
         match st.missing {
             Some(mb) => {
-                para(c, &mut y, &tf!("Per capire le frasi mi serve il modello, che non è ancora su questo disco: {} MB, una volta sola.", "To understand sentences I need the model, which is not on this disk yet: {} MB, only once.", mb), C_TEXT());
+                para(c, &mut y, &tf!("Per le altre richieste mi serve il modello, che non è ancora su questo disco: {} MB, una volta sola.", "For other requests I need the model, which is not on this disk yet: {} MB, only once.", mb), C_TEXT());
                 y = buttons(c, hits, x, y + 6, w, &[(t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Action::Assistant(As::Do(0)), true)]) + 14;
             }
             None => {
-                para(c, &mut y, t("Su questa ISO il modello non c'è: puoi comunque scegliere un problema qui sotto.", "This ISO does not have the model: you can still choose a problem below."), C_TEXT());
+                para(c, &mut y, t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni.", "This ISO does not have the model: I understand only the most common requests."), C_TEXT());
                 y += 10;
             }
         }
-    } else {
-        c.write(Font::Bold, x, y, t("Per esempio", "For example"), settings::accent());
-        y += 24;
-        for (i, e) in examples().iter().enumerate() {
-            c.round_rect(x, y, w - 2 * x, 32, 8, C_SIDE());
-            c.text(x + 12, y + 8, e, C_TEXT());
-            hits.push(Hit { x, y, w: w - 2 * x, h: 32, a: Action::Assistant(As::Example(i)) });
-            y += 38;
-        }
-        y += 8;
     }
     c.write(Font::Bold, x, y, t("Oppure scegli che cosa non va", "Or choose what is wrong"), settings::accent());
     let l: Vec<_> = choices().into_iter().enumerate().map(|(i, b)| (b.0, Action::Assistant(As::Do(i + 1)), false)).collect();
@@ -304,13 +330,41 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &mut State) {
         c.fill(0, bottom - 2, w * p as i32 / 100, 3, settings::accent());
     }
     let stop = st.busy.is_some() && st.stoppable;
-    let (label, a) = if stop { (t("Interrompi", "Stop"), As::Stop) } else { (t("Chiedi", "Ask"), As::Send) };
-    let bw = text_width(label) + 20;
-    dialogo::textbox(c, hits, LEFT, bottom + 12, w - 2 * LEFT - bw - 10, &st.text, false, true, Action::Assistant(As::Field));
-    if st.text.is_empty() {
-        c.text(LEFT + 16, bottom + 18, t("Scrivi una richiesta o un problema…", "Write a request or a problem…"), C_DIM());
+    let mut x = LEFT;
+    for (i, b) in begins().iter().enumerate() {
+        let bw = text_width(b.0) + 20;
+        if x + bw > w - LEFT {
+            break;
+        }
+        button(c, hits, x, bottom + 10, b.0, Action::Assistant(As::Begin(i)), false);
+        x += bw + 6;
     }
-    button(c, hits, w - LEFT - bw, bottom + 13, label, Action::Assistant(a), !stop);
+    // La casella: una pillola con il pulsante tondo dentro, a destra.
+    let (y, fw) = (bottom + 46, w - 2 * LEFT);
+    c.round_rect(LEFT, y, fw, 38, 19, settings::accent());
+    c.round_rect(LEFT + 1, y + 1, fw - 2, 36, 18, C_SIDE());
+    let e = if st.text.is_empty() {
+        c.text(LEFT + 18, y + 11, t("Scrivi una richiesta o un problema", "Write a request or a problem"), C_DIM());
+        0
+    } else {
+        c.text(LEFT + 16, y + 11, gfx::fit_tail(&st.text, fw - 72), C_TEXT())
+    };
+    c.fill(LEFT + 16 + e, y + 10, 1, 18, C_TEXT());
+    hits.push(Hit { x: LEFT, y, w: fw - 42, h: 38, a: Action::Assistant(As::Field) });
+    let (cx, cy) = (w - LEFT - 19, y + 19);
+    c.circle(cx * 4, cy * 4, 15 * 4, 0, settings::accent());
+    if stop {
+        c.round_rect(cx - 5, cy - 5, 10, 10, 2, ink());
+    } else {
+        c.fill(cx - 1, cy - 5, 2, 12, ink());
+        for i in 0..5 {
+            c.fill(cx - 1 - i, cy - 6 + i, 2, 2, ink());
+            c.fill(cx - 1 + i, cy - 6 + i, 2, 2, ink());
+        }
+    }
+    hits.push(Hit { x: cx - 19, y, w: 38, h: 38, a: Action::Assistant(if stop { As::Stop } else { As::Send }) });
+    c.icon_at(Icon::Lock, LEFT + 2, bottom + 91, 14, C_DIM());
+    c.write(Font::Small, LEFT + 22, bottom + 92, t("Funziona senza Internet. Niente esce dal computer.", "It works without the Internet. Nothing leaves the computer."), C_DIM());
 }
 
 impl Gui {
@@ -348,8 +402,19 @@ impl Gui {
         a.log.push(Entry::Me(s.clone()));
         // Le parole servono solo se poi si prepara una segnalazione, e li' si rileggono.
         a.case = Some(Case { kind: diagnosi::OTHER, words: s.clone(), rows: Vec::new(), notes: Vec::new(), tech: String::new() });
+        // Prima quello che si capisce senza modello: e' immediato e non consuma.
+        let files: Vec<&str> = self.orbita.files.iter().map(|f| f.0.rsplit('/').next().unwrap_or("")).collect();
+        let programs: Vec<&str> = self.orbita.all.iter().map(|i| i.name.as_str()).collect();
+        if let Some(n) = subito::understand(&s, &programs, &files) {
+            return self.assistant_now(n);
+        }
+        let how = subito::question(&s);
+        if how && self.assistant_manual(&s, true) || !self.assistant.here && self.assistant_manual(&s, false) {
+            return;
+        }
+        let a = &mut self.assistant;
         if !a.here {
-            let say = if a.missing.is_some() { t("Senza il modello non capisco le frasi. Scegli che cosa non va, oppure scaricalo.", "Without the model I do not understand sentences. Choose what is wrong, or download it.") } else { t("Su questa ISO il modello non c'è, quindi non capisco le frasi. Scegli che cosa non va.", "This ISO does not have the model, so I do not understand sentences. Choose what is wrong.") };
+            let say = if a.missing.is_some() { t("Senza il modello capisco solo le richieste più comuni, e questa no. Scegli che cosa non va, oppure scaricalo.", "Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.") };
             let mut b = choices();
             if a.missing.is_some() {
                 b.push((t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Deed::Fetch));
@@ -367,6 +432,7 @@ impl Gui {
             As::Field => {}
             As::Send => self.assistant_send(),
             As::Example(i) => st.text = examples()[i].into(),
+            As::Begin(i) => st.text = begins()[i].1.into(),
             As::Stop if st.fetching => crate::ia::stop_fetch(),
             As::Stop => crate::shell::stop(true),
             As::Do(_) if st.busy.is_some() => {}
@@ -450,7 +516,124 @@ impl Gui {
                 self.jobs.fetch = true;
             }
             Deed::Terminal => self.show(Kind::Terminal),
+            Deed::Open(r, name) => {
+                st.say(Reply { say: tf!("Apro {}.", "Opening {}.", name), ..Default::default() });
+                self.run_item(r, &name);
+            }
+            Deed::Now(n) => self.assistant_now(n),
+            Deed::Manual(url) => {
+                st.say(Reply { say: t("L'ho aperto nel Navigatore.", "I opened it in the Navigator.").into(), ..Default::default() });
+                self.browser.pending = Some((url, true));
+                self.show(Kind::Browser);
+            }
+            Deed::Page(p) => self.assistant_page(p, Vec::new()),
+            Deed::Think(s) => {
+                st.wait(t("Leggo la richiesta…", "Reading the request…"), true);
+                servizi::push(Job::Ask(s));
+            }
         }
+    }
+
+    /// Fa subito quello che si puo' rifare al contrario con un pulsante; il resto lo propone.
+    fn assistant_now(&mut self, n: Now) {
+        let back = |n: Now| alloc::vec![(String::from(t("Annulla la modifica", "Undo")), Deed::Now(n))];
+        let done = |say: String, back: Vec<(String, Deed)>| Reply { rows: alloc::vec![Row { good: true, text: say }], buttons: back, ..Default::default() };
+        let r = match n {
+            Now::Open(l) => {
+                let l: Vec<_> = l.into_iter().filter_map(|i| self.orbita.all.get(i).cloned()).collect();
+                return self.assistant_choose(l.into_iter().map(|i| (i.name, i.run)).collect());
+            }
+            Now::Files(l) => {
+                let l: Vec<_> = l.into_iter().filter_map(|i| self.orbita.files.get(i).cloned()).collect();
+                return self.assistant_choose(l.into_iter().map(|(p, dir)| (p.rsplit('/').next().unwrap_or("").into(), Run::Path(p, dir))).collect());
+            }
+            Now::Folder(p) => {
+                self.assistant.say(Reply { say: t("L'ho aperta in Esplora.", "I opened it in Files.").into(), ..Default::default() });
+                return self.open_at(p);
+            }
+            Now::Section(i) => {
+                self.assistant.say(Reply { say: t("Ho aperto il Pannello di controllo.", "I opened the Control panel.").into(), ..Default::default() });
+                self.show(Kind::Panel);
+                self.panel_section(i);
+                return self.stale(Kind::Panel);
+            }
+            Now::Theme(l) => {
+                let old = settings::light();
+                if old != l {
+                    self.act(Action::Theme(l));
+                }
+                done(if l { t("Tema chiaro.", "Light theme.") } else { t("Tema scuro.", "Dark theme.") }.into(), if old != l { back(Now::Theme(old)) } else { Vec::new() })
+            }
+            Now::Accent(i) => {
+                let old = SETTINGS.lock().accent;
+                self.act(Action::Accent(i));
+                let c = settings::ACCENTS[i % settings::ACCENTS.len()];
+                done(tf!("Colore: {}.", "Colour: {}.", t(c.0, c.1).to_lowercase()), back(Now::Accent(old)))
+            }
+            Now::Volume(v, by) => {
+                let old = SETTINGS.lock().volume as i32;
+                let v = (if by { old + v } else { v }).clamp(0, 100);
+                SETTINGS.lock().volume = v as u32;
+                crate::audio::VOLUME.store(v as u32, Ordering::Relaxed);
+                self.save_settings();
+                self.stale(Kind::Panel);
+                done(tf!("Volume al {}%.", "Volume at {}%.", v), if v != old { back(Now::Volume(old, false)) } else { Vec::new() })
+            }
+            Now::Light(v, by) => match crate::energia::light() {
+                Some(old) => {
+                    let v = (if by { old as i32 + v } else { v }).clamp(5, 100);
+                    crate::energia::set_light(v as u32);
+                    self.save_settings();
+                    done(tf!("Luminosità al {}%.", "Brightness at {}%.", v), if v != old as i32 { back(Now::Light(old as i32, false)) } else { Vec::new() })
+                }
+                None => Reply { say: t("Su questo computer la luce dello schermo non si regola da qui: usa i tasti del monitor.", "On this computer the screen brightness cannot be set from here: use the buttons of the monitor.").into(), ..Default::default() },
+            },
+            Now::Sum(s) => match calcola::compute(&s) {
+                Ok(v) => Reply { say: format!("{} = {v}", s.replace('*', " × ").replace('/', " : ").replace('+', " + ").replace(" : 100 × ", "% × ")), ..Default::default() },
+                Err(e) => Reply { rows: alloc::vec![Row { good: false, text: String::from(e) }], ..Default::default() },
+            },
+            Now::Clock => {
+                let d = crate::time::now_local();
+                Reply { say: tf!("Sono le {}:{:02}.", "It is {}:{:02}.", d.hour, d.minute), ..Default::default() }
+            }
+            Now::Day => Reply { say: tf!("Oggi è {}.", "Today is {}.", orbita::day()), ..Default::default() },
+            Now::Command(it, en) => return self.assistant_answer(Ok(Answer::Command(t(it, en).into(), crate::comandi::summary(it).unwrap_or("")))),
+            Now::Problem(i) => {
+                self.assistant.wait(t("Controllo il sistema…", "Checking the system…"), false);
+                return servizi::push(Job::Look(i));
+            }
+        };
+        self.assistant.say(r);
+    }
+
+    /// Uno solo si apre; tra piu' d'uno si sceglie.
+    fn assistant_choose(&mut self, mut l: Vec<(String, Run)>) {
+        if l.len() == 1 {
+            let (name, r) = l.remove(0);
+            return self.assistant_do(String::new(), Deed::Open(r, name));
+        }
+        let b = l.into_iter().map(|(n, r)| (String::from(gfx::fit(Font::Ui, &n, 340)), Deed::Open(r, n))).collect();
+        self.assistant.say(Reply { say: t("Ne ho trovati più di uno. Quale apro?", "I found more than one. Which one shall I open?").into(), buttons: b, ..Default::default() });
+    }
+
+    /// Risponde con il manuale, se c'e' il punto giusto.
+    fn assistant_manual(&mut self, s: &str, sure: bool) -> bool {
+        let mut l = subito::manual(s, crate::pagine::manual().0, sure);
+        if l.is_empty() {
+            return false;
+        }
+        let first = l.remove(0);
+        let mut more: Vec<(String, Deed)> = l.into_iter().map(|p| (p.title.clone(), Deed::Page(p))).collect();
+        if self.assistant.here {
+            more.push((t("Non è questo", "Not this").into(), Deed::Think(s.into())));
+        }
+        self.assistant_page(first, more);
+        true
+    }
+
+    fn assistant_page(&mut self, p: Page, mut more: Vec<(String, Deed)>) {
+        more.insert(0, (t("Apri il manuale", "Open the manual").into(), Deed::Manual(format!("{}#{}", crate::pagine::manual().1, p.anchor))));
+        self.assistant.say(Reply { title: p.title, say: p.text, buttons: more, note: t("Dal manuale di Universal OS.", "From the Universal OS manual."), ..Default::default() });
     }
 
     fn assistant_report(&mut self, solved: bool) {
@@ -472,6 +655,12 @@ impl Gui {
     }
 
     pub(super) fn assistant_answer(&mut self, r: Result<Answer, String>) {
+        let asked = self.assistant.last.clone();
+        // Se il manuale ha gia' risposto e non bastava, non lo si ripete.
+        let seen = self.assistant.log.iter().rev().take(4).any(|e| matches!(e, Entry::It(r) if !r.title.is_empty()));
+        if !matches!(r, Ok(Answer::Command(..))) && !seen && self.assistant_manual(&asked, false) {
+            return self.stale(Kind::Assistant);
+        }
         let a = &mut self.assistant;
         a.say(match r {
             Ok(Answer::Command(c, what)) => {

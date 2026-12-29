@@ -1249,7 +1249,7 @@ impl Gui {
             Kind::Scan => self.scan_opened(),
             Kind::Camera => self.camera.opened(),
             Kind::Trial => self.jobs.trial = true,
-            Kind::Assistant => self.jobs.assistant = true,
+            Kind::Assistant => (self.jobs.assistant, self.jobs.scan) = (true, true),
             _ => {}
         }
         if k == Kind::Calendar && !self.windows[i].visible {
