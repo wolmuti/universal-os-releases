@@ -677,7 +677,7 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     int argc = (int)sp[0]; u64 *av = sp + 1, *ev = av + argc + 1;
     int ne = 0; while (ev[ne]) ne++;
     g_peb = pages(0x3000, 3);
-    u8 *top = (u8 *)(((uintptr_t)(ev + ne) + 0xFFFF) & ~(uintptr_t)0xFFFF);
+    u8 *top = (u8 *)(((uintptr_t)(ev + ne) + 0xFFF) & ~(uintptr_t)0xFFF); // non oltre la pagina dell'ambiente: il motore JavaScript di Acrobat legge la pila fin qui, e piu' su puo' non esserci niente
     u8 *t = new_teb(top - 0x7F0000, top); set_teb(t); teb_id(t);
     *(HANDLE *)(g_peb + (RVA64 ? 0x30 : 0x18)) = (HANDLE)(uintptr_t)0x05B0000;
     static CRITICAL_SECTION carico; InitializeCriticalSection(&carico); *(void **)(g_peb + (RVA64 ? 0x110 : 0xA0)) = &carico; // LoaderLock
