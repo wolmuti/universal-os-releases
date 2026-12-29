@@ -2,6 +2,7 @@
 //! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
 
 mod agenda;
+mod attivita;
 mod aggiorna;
 mod blocco;
 mod bluetooth;
@@ -181,6 +182,7 @@ enum Action {
     Setup(installa::Su),
     Disks(dischi::Di),
     Devices(periferiche::Pe),
+    Tasks(attivita::At),
     Upd(crate::aggiorna::Ask),
     Reboot,
     Admin,
@@ -264,6 +266,8 @@ struct Hit {
 
 struct Window {
     kind: Kind,
+    /// Il processo che l'ha aperta, se si sa.
+    pid: u32,
     title: String,
     x: i32,
     y: i32,
@@ -435,6 +439,7 @@ pub struct Gui {
     setup: installa::Setup,
     disks: dischi::State,
     devices: periferiche::State,
+    tasks: attivita::State,
     order: Vec<usize>,
     mx: i32,
     my: i32,
@@ -551,6 +556,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
     let live = !vfs::with(|v| v.installed) && install::BOOT_SLOT.lock().is_none();
     let mk = |kind, x, y, cw: i32, ch: i32, visible| Window {
         kind,
+        pid: 0,
         title: orbita::title(kind),
         x: x + bar_x,
         y: y + top - TOPBAR,
@@ -573,7 +579,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor: 0,
     };
     let windows = alloc::vec![
-        mk(Kind::Processes, wi - 600 - bar_x, TOPBAR + 60, 540, 330, false),
+        mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
         mk(Kind::Terminal, side, TOPBAR + 40, (wi - 140).min(780), avail_h.min(460), false),
         mk(Kind::Files, side, TOPBAR + 24, fw, avail_h.min(540), false),
         mk(Kind::Panel, (wi - bar_x - pw) / 2, TOPBAR + 16, pw, avail_h.min(620), false),
@@ -620,6 +626,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         setup: Default::default(),
         disks: Default::default(),
         devices: Default::default(),
+        tasks: Default::default(),
         order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 10],
         mx: wi / 2,
         my: hi / 2,
@@ -1061,33 +1068,6 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     c.text(x0, h - 21, &gfx::fit(Font::Ui, &status, w - x0 - 12), col);
 }
 
-fn draw_processes(c: &mut Canvas) {
-    let (w, h) = (c.w as i32, c.h as i32);
-    c.fill(0, 0, w, h, C_PANEL());
-    let right = |c: &mut Canvas, x: i32, y: i32, s: &str, col: u32| {
-        c.text(x - text_width(s), y, s, col);
-    };
-    let acc = settings::accent();
-    right(c, 56, 10, "PID", acc);
-    c.text(76, 10, t("Nome", "Name"), acc);
-    c.text(w - 310, 10, t("Stato", "State"), acc);
-    right(c, w - 120, 10, "CPU", acc);
-    right(c, w - 18, 10, t("Memoria", "Memory"), acc);
-    c.fill(16, 32, w - 32, 1, C_BORDER());
-    let mut l = process::list();
-    l.sort_by(|a, b| b.cpu_ms.cmp(&a.cpu_ms));
-    for (i, p) in l.iter().take(((h - 74) / 20).max(1) as usize).enumerate() {
-        let y = 40 + i as i32 * 20;
-        right(c, 56, y, &format!("{}", p.pid), C_DIM());
-        c.text(76, y, &gfx::fit(Font::Ui, &p.name, w - 400), C_TEXT());
-        c.text(w - 310, y, &err(&format!("{}", p.state)), C_DIM());
-        right(c, w - 120, y, &format!("{}.{} s", p.cpu_ms / 1000, p.cpu_ms / 100 % 10), C_TEXT());
-        right(c, w - 18, y, &format!("{} MB", p.mem_kb / 1024), C_TEXT());
-    }
-    let foot = tf!("Processi: {}. Acceso da {} minuti.", "Processes: {}. On for {} minutes.", l.len(), interrupts::uptime_ms() / 60_000);
-    c.text(16, h - 26, &foot, C_DIM());
-}
-
 const CURSOR: [&str; 19] = [
     "X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X", "X........X",
     "X.........X", "X..........X", "X......XXXXX", "X...X..X", "X..XX..X", "X.X  X..X", "XX   X..X", "      X..X", "       XX",
@@ -1245,6 +1225,7 @@ impl Gui {
             Kind::Panel => self.panel_reload(),
             Kind::Disks => self.disks_open(),
             Kind::Devices => self.devices_open(),
+            Kind::Processes => self.tasks_open(),
             Kind::Feedback => self.feedback_open(),
             Kind::Scan => self.scan_opened(),
             Kind::Camera => self.camera.opened(),
@@ -1379,8 +1360,9 @@ impl Gui {
                         self.forget(i);
                     }
                 }
-                Msg::Title(id, t) => {
+                Msg::Title(id, t, pid) => {
                     if let Some(i) = self.app(id) {
+                        self.windows[i].pid = pid;
                         self.windows[i].title = t.replace(['\u{2013}', '\u{2014}'], "-").replace('\u{2019}', "'");
                     }
                 }
@@ -1406,7 +1388,7 @@ impl Gui {
 
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
-            kind: Kind::App, title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
+            kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
             visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0,
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
@@ -1693,6 +1675,14 @@ impl Gui {
         // Tasto Windows: menu Orbita. Alt+Tab: finestra successiva. Alt+F4: chiudi.
         if press && (code == 133 || code == 134) {
             self.toggle_orbita();
+            return true;
+        }
+        // Ctrl+Maiusc+Esc e Ctrl+Alt+Canc: Gestione attivita'.
+        let ctrl = self.keys.held(37) || self.keys.held(105);
+        if press && ctrl && (code == 9 && (self.keys.held(50) || self.keys.held(62)) || code == 119 && alt) {
+            self.show(Kind::Processes);
+            self.sync_focus();
+            DIRTY.store(true, Ordering::Release);
             return true;
         }
         // Stamp: cattura lo schermo; con Alt solo la finestra davanti.
@@ -2024,6 +2014,7 @@ impl Gui {
             Action::Setup(a) => self.setup_act(a),
             Action::Disks(a) => self.disks_act(a),
             Action::Devices(a) => self.devices_act(a),
+            Action::Tasks(a) => self.tasks_act(a),
             Action::Reboot => self.power = 2,
             Action::Admin => self.toggle_admin(),
             Action::Panel(p) => self.panel_act(p),
@@ -2594,6 +2585,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Notes)) {
                 self.note_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Processes)) {
+                self.tasks_scroll(ev.wheel * 3);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Devices)) {
                 self.devices_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -2750,7 +2744,7 @@ impl Gui {
             match self.windows[i].kind {
                 Kind::Panel => pannello::draw(&mut self.windows[i].content, &mut hits, &self.panel),
                 Kind::Files => draw_files(&mut self.windows[i].content, &mut hits, &self.files),
-                Kind::Processes => draw_processes(&mut self.windows[i].content),
+                Kind::Processes => attivita::draw(&mut self.windows[i].content, &mut hits, &self.tasks),
                 Kind::Orbita => orbita::draw(&mut self.windows[i].content, &mut hits, &self.orbita),
                 Kind::Net => tendine::draw_net(&mut self.windows[i].content, &mut hits, self.panel.radio(), self.panel.air.as_ref()),
                 Kind::Hello => tendine::draw_hello(&mut self.windows[i].content, &mut hits),
@@ -3068,9 +3062,10 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 taken = g.shop_key(key);
             } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
             } else if g.top() == Some(g.index_of(Kind::Disks)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.disks_key(key) {
-            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
+            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes | Kind::Processes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
                 match k {
                     Kind::Calc => g.calc_key(key),
+                    Kind::Processes => g.tasks_key(key),
                     Kind::Calendar => g.cal_key(key),
                     _ => g.note_key(key),
                 }
@@ -3177,6 +3172,7 @@ pub fn poll() {
     }
     let busy = install::tick();
     direct_ended();
+    attivita::sample();
     without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
@@ -3226,6 +3222,7 @@ pub fn poll() {
                 g.jobs.trial = true;
             }
             crate::conta::tick(now);
+            g.tasks_tick(now);
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Energy, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);

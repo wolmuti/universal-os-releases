@@ -89,17 +89,25 @@ static unsigned char *prop(Window w, Atom p, Atom tipo, unsigned long *n) {
     return d;
 }
 
+/* Con il titolo va il numero del processo (bit 31: c'e'), per Gestione attivita'. */
+static void manda_titolo(struct fin *f, const char *t) {
+    unsigned long n; unsigned char *d = prop(f->w, a_pid, XA_CARDINAL, &n);
+    unsigned prima = f->flag;
+    if (d) { f->flag = 0x80000000u | (unsigned)*(unsigned long *)d; XFree(d); } else f->flag = 0;
+    manda(A_TITOLO, f, t);
+    f->flag = prima;
+}
 static void titolo(struct fin *f) {
     unsigned long n; char *t = NULL; unsigned char *d = prop(f->w, a_name, a_utf8, &n);
-    if (d) { manda(A_TITOLO, f, (char *)d); XFree(d); return; }
+    if (d) { manda_titolo(f, (char *)d); XFree(d); return; }
     XTextProperty tp; char **l; int k;
     if (XGetWMName(dpy, f->w, &tp) && tp.value) {
-        if (Xutf8TextPropertyToTextList(dpy, &tp, &l, &k) >= Success && k > 0 && l) { manda(A_TITOLO, f, l[0]); XFreeStringList(l); }
+        if (Xutf8TextPropertyToTextList(dpy, &tp, &l, &k) >= Success && k > 0 && l) { manda_titolo(f, l[0]); XFreeStringList(l); }
         XFree(tp.value);
         return;
     }
     (void)t;
-    manda(A_TITOLO, f, "Applicazione");
+    manda_titolo(f, "Applicazione");
 }
 
 static int ha_protocollo(Window w, Atom p) {

@@ -43,6 +43,9 @@ pub struct Cpu {
     pub active_mm: AtomicU64,
     pub ticks_busy: AtomicU64,
     pub ticks_idle: AtomicU64,
+    /// Tempo passato a lavorare, e da quando dura il lavoro in corso (0: a riposo).
+    pub busy_ns: AtomicU64,
+    pub since: AtomicU64,
     gdt: [u64; 16],
     tss: Tss,
 }
@@ -50,7 +53,7 @@ pub struct Cpu {
 const EMPTY: Cpu = Cpu {
     this: 0, kernel_rsp: 0, user_rsp: 0, id: 0, current: 0, lapic_id: 0,
     online: AtomicBool::new(false), idle: AtomicBool::new(false), resched: AtomicBool::new(false), flush: AtomicBool::new(false),
-    active_mm: AtomicU64::new(0), ticks_busy: AtomicU64::new(0), ticks_idle: AtomicU64::new(0),
+    active_mm: AtomicU64::new(0), ticks_busy: AtomicU64::new(0), ticks_idle: AtomicU64::new(0), busy_ns: AtomicU64::new(0), since: AtomicU64::new(0),
     gdt: [0; 16],
     tss: Tss { _r0: 0, rsp: [0; 3], _r1: 0, ist: [0; 7], _r2: 0, _r3: 0, iomap: 104 },
 };

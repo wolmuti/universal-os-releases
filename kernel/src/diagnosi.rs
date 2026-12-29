@@ -247,8 +247,8 @@ fn slow(f: &mut Found) {
     } else if tight(d) || tight(s) {
         f.say = t("Libera un po' di posto: scrivimi \"il disco è pieno\" e ti aiuto.", "Free some room: write \"the disk is full\" and I will help.").into();
     } else {
-        f.say = t("Adesso niente pesa troppo. Nella finestra Processi vedi che cosa lavora quando rallenta.", "Nothing weighs too much right now. The Processes window shows what is working when it slows down.").into();
-        f.fix(Fix::Open(Kind::Processes), t("Apri Processi", "Open Processes"), "");
+        f.say = t("Adesso niente pesa troppo. In Gestione attività vedi che cosa lavora quando rallenta.", "Nothing weighs too much right now. The Task manager shows what is working when it slows down.").into();
+        f.fix(Fix::Open(Kind::Processes), t("Apri Gestione attività", "Open Task manager"), "");
     }
 }
 

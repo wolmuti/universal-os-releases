@@ -25,7 +25,8 @@ pub const F_MAX: u32 = 16;
 pub enum Msg {
     Win { id: u32, x: i32, y: i32, w: i32, h: i32, flags: u32, parent: u32 },
     Gone(u32),
-    Title(u32, String),
+    /// Finestra, titolo e processo (0: non lo dice).
+    Title(u32, String, u32),
     Damage(i32, i32, i32, i32),
     Activate(u32),
     Drag(u32, u32),
@@ -122,7 +123,7 @@ pub fn write(a: u64, n: usize) -> Result<usize, i32> {
             let t = &m[32..];
             let k = t.iter().position(|&c| c == 0).unwrap_or(96);
             let t = String::from_utf8_lossy(&t[..k]);
-            Msg::Title(u(1), t.trim_end_matches('\u{FFFD}').into())
+            Msg::Title(u(1), t.trim_end_matches('\u{FFFD}').into(), if u(6) >> 31 != 0 { u(6) & 0x7FFF_FFFF } else { 0 })
         }
         4 => Msg::Damage(s(2), s(3), s(4), s(5)),
         5 => Msg::Activate(u(1)),

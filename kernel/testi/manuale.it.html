@@ -39,7 +39,7 @@
 <h3>Che cosa cambia in ogni programma di virtualizzazione</h3>
 <ul>
 <li><b>VirtualBox</b> (dalla 6.1): il mouse è preciso ed entra ed esce dalla finestra senza clic, lo schermo segue la finestra. Per copiare e incollare con il tuo computer scegli Dispositivi, Appunti condivisi, Bidirezionale. Le <b>cartelle condivise</b> di VirtualBox compaiono in <code>/condivise</code>. Non servono le Guest Additions.</li>
-<li><b>VMware</b>: mouse preciso, schermo che segue la finestra e testo copiato. Per i file usa le cartelle di rete, voce Rete di Esplora.</li>
+<li><b>VMware</b>: mouse preciso, schermo che segue la finestra e testo copiato. Per i file usa le cartelle di rete, voce Rete di Esplora. In un server <b>ESXi</b> dai alla macchina virtuale solo i processori che servono (2 bastano) e controlla che il server non sia già pieno.</li>
 <li><b>Proxmox, KVM e QEMU</b>: mouse preciso con la tavoletta USB, che è già accesa; dischi e rete virtio. Il copia e incolla con il tuo computer manca.</li>
 <li><b>Hyper-V</b>: vanno bene la <b>prima</b> e la <b>seconda generazione</b>. Nella seconda spegni l'<b>avvio protetto</b> (Secure Boot) nelle impostazioni della macchina, voce Sicurezza.</li>
 </ul>
@@ -104,6 +104,7 @@
 <li><b>Blocco note</b>: per i testi. <b>Ctrl+S</b> salva, <b>Ctrl+Z</b> annulla, <b>Ctrl+P</b> stampa. Allo spegnimento ti avvisa se c'è un testo non salvato.</li>
 <li><b>Fotocamera</b>: mostra l'immagine di una webcam USB e scatta foto, che trovi in <b>Immagini</b>. Funzionano le webcam USB comuni (UVC), anche molte di quelle dentro i portatili. La webcam sta accesa solo mentre la finestra si vede. Per ora gli altri programmi non possono usarla, quindi niente videochiamate.</li>
 <li><b>Scansione</b>: prende i fogli da uno scanner USB o di rete (eSCL, AirScan) e li salva in un PDF di più pagine o in immagini.</li>
+<li><b>Gestione attività</b> (anche con <b>Ctrl+Maiusc+Esc</b> o con il tasto destro sulla barra dei programmi): che cosa è aperto e quanto usa processore, memoria, disco e rete, i grafici dell'ultimo minuto e i programmi che si aprono quando entri. Scrivi per cercare, Canc per terminare.</li>
 <li><b>Calcolatrice</b>: scrivi anche espressioni intere, per esempio <code>(12+3)*4</code>.</li>
 <li><b>Calendario</b>: scegli il giorno e scrivi l'appuntamento. Se comincia con l'ora, per esempio <code>15:30 dentista</code>, a quell'ora compare un promemoria nella barra in alto.</li>
 </ul>
@@ -318,7 +319,7 @@
 <li><b>Non vede il disco</b>: nel BIOS metti i dischi in modalità AHCI invece di RAID, RST o VMD, con l'avvertenza del capitolo 1.</li>
 <li><b>Niente audio</b>: scegli Intel HD Audio; in VMware aggiungi al file .vmx la riga <code>sound.virtualDev = "hdaudio"</code>.</li>
 <li><b>Lo Store si ferma</b>: controlla la rete e riprova, riprende da dove era arrivato. I dettagli sono in <code>/var/log/negozio.txt</code>.</li>
-<li><b>Un programma non risponde</b>: apri Processi da Orbita e chiudilo.</li>
+<li><b>Un programma non risponde</b>: premi <b>Ctrl+Maiusc+Esc</b>, sceglilo in <b>Gestione attività</b> e premi Termina. Quello che non hai salvato lì dentro va perso.</li>
 <li><b>Il sistema nuovo non parte</b>: nel menu di avvio scegli l'altra copia.</li>
 <li><b>Poca memoria</b>: dai almeno 4 GB alla macchina virtuale, soprattutto con Firefox, e 6 GB per Android completo.</li>
 </ul>

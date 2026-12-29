@@ -121,6 +121,10 @@ impl Gui {
         // Contro il bordo si apre dall'altra parte del puntatore.
         m.x = if self.mx + 2 + m.w > w - 4 { (self.mx - m.w - 2).max(4) } else { self.mx + 2 };
         m.y = (self.my + 2).min(h - m.h - 4).max(TOPBAR + 2);
+        if self.on_dock() {
+            // Sopra la barra: un clic sulla voce non deve toccare anche il pulsante sotto.
+            m.y = self.dock_zone().1 + 44 - m.h;
+        }
         self.menu = Some(Menu { main: m, side: None });
         DIRTY.store(true, Ordering::Release);
     }
@@ -264,6 +268,11 @@ impl Gui {
                     Some(Action::Row(n)) => Some(n),
                     _ => None,
                 });
+            }
+            Kind::Processes => {
+                if let Some(Action::Tasks(attivita::At::Pick(k))) = hit {
+                    l = self.tasks_menu(k);
+                }
             }
             Kind::Notes => {
                 l.push(item(Icon::Close, t("Taglia", "Cut"), "Ctrl+X", Action::Note(blocco::No::Cut)));

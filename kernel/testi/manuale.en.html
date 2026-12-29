@@ -39,7 +39,7 @@
 <h3>What changes in each virtualization program</h3>
 <ul>
 <li><b>VirtualBox</b> (6.1 or later): the mouse is precise and moves in and out of the window without a click, and the screen follows the window. To copy and paste with your computer choose Devices, Shared Clipboard, Bidirectional. VirtualBox <b>shared folders</b> appear in <code>/condivise</code>. Guest Additions are not needed.</li>
-<li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Files.</li>
+<li><b>VMware</b>: precise mouse, a screen that follows the window, and copied text. For files use network folders, in the Network section of Files. On an <b>ESXi</b> server give the virtual machine only the processors it needs (2 are enough) and check that the server is not already full.</li>
 <li><b>Proxmox, KVM and QEMU</b>: precise mouse with the USB tablet, which is on by default; virtio disks and network. Copy and paste with your computer is missing.</li>
 <li><b>Hyper-V</b>: both <b>generation 1</b> and <b>generation 2</b> work. For generation 2 turn off <b>Secure Boot</b> in the settings of the machine, Security section.</li>
 </ul>
@@ -104,6 +104,7 @@
 <li><b>Notepad</b>: for texts. <b>Ctrl+S</b> saves, <b>Ctrl+Z</b> undoes, <b>Ctrl+P</b> prints. At shutdown it warns you about unsaved text.</li>
 <li><b>Camera</b>: shows the picture of a USB webcam and takes photos, which you find in <b>Pictures</b>. Common USB webcams (UVC) work, including many of those inside laptops. The webcam is on only while the window can be seen. For now other programs cannot use it, so no video calls.</li>
 <li><b>Scan</b>: takes sheets from a USB or network scanner (eSCL, AirScan) and saves them as a PDF with several pages or as pictures.</li>
+<li><b>Task manager</b> (also with <b>Ctrl+Shift+Esc</b>, or a right click on the taskbar): what is open and how much processor, memory, disk and network it uses, the charts of the last minute, and the programs that open when you sign in. Type to search, Delete to end a task.</li>
 <li><b>Calculator</b>: you can type whole expressions, for example <code>(12+3)*4</code>.</li>
 <li><b>Calendar</b>: choose the day and type the appointment. If it starts with the time, for example <code>15:30 dentist</code>, a reminder appears in the top bar at that time.</li>
 </ul>
@@ -318,7 +319,7 @@
 <li><b>The disk is not seen</b>: in the BIOS set the disks to AHCI instead of RAID, RST or VMD, with the warning of chapter 1.</li>
 <li><b>No sound</b>: choose Intel HD Audio; in VMware add the line <code>sound.virtualDev = "hdaudio"</code> to the .vmx file.</li>
 <li><b>The Store stops</b>: check the network and try again, it resumes where it was. Details are in <code>/var/log/negozio.txt</code>.</li>
-<li><b>A program does not respond</b>: open Processes from Orbit and close it.</li>
+<li><b>A program does not respond</b>: press <b>Ctrl+Shift+Esc</b>, pick it in the <b>Task manager</b> and press End task. Anything you have not saved in it is lost.</li>
 <li><b>The new system does not start</b>: choose the other copy in the boot menu.</li>
 <li><b>Little memory</b>: give the virtual machine at least 4 GB, above all with Firefox, and 6 GB for full Android.</li>
 </ul>

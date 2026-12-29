@@ -166,6 +166,8 @@ pub struct Proc {
     pub dumpable: u32,
     pub subreaper: bool,
     pub io: (u64, u64),
+    /// Byte scambiati con Internet.
+    pub net: u64,
     /// Il programma a cui appartiene, per i permessi (vedi guardia.rs).
     pub app: Option<Arc<crate::guardia::App>>,
     /// Rinuncia a nuovi privilegi: serve per i filtri di seccomp.rs.
@@ -508,6 +510,11 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
     let c = this();
     let now = mono_ns();
     prev.cpu_ns += now - prev.switched_in.min(now);
+    let rest = IDLE.g()[c.id];
+    if prev.slot != rest {
+        c.busy_ns.fetch_add(now - prev.switched_in.min(now), Ordering::Relaxed);
+    }
+    c.since.store(if next.slot != rest { now.max(1) } else { 0 }, Ordering::Relaxed);
     if prev.proc.is_some() && prev.state != State::Dead {
         prev.fpu.save();
         prev.fs_base = gdt::rdmsr(gdt::FS_BASE);
@@ -776,7 +783,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
             ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd, root: None,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
-            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE,
+            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), net: 0, app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE,
         }),
         child_wq: WaitQueue::new(),
         exit_wq: WaitQueue::new(),
@@ -1092,13 +1099,33 @@ pub struct Info {
     pub threads: usize,
     pub cpu_ms: u64,
     pub mem_kb: u64,
+    /// Il gruppo di processi: un programma con tutti i suoi aiutanti.
+    pub group: u32,
+    pub uid: u32,
+    pub droid: bool,
+    /// Il nome del programma, per quelli installati o aperti da chi usa il computer.
+    pub app: Option<String>,
+    pub exe: String,
+    /// Byte letti e scritti, e scambiati con Internet, dall'inizio.
+    pub io: u64,
+    pub net: u64,
+}
+
+/// Quanto ha lavorato ogni core dall'accensione, in nanosecondi.
+pub fn busy() -> Vec<u64> {
+    let now = mono_ns();
+    (0..gdt::NCPU.load(Ordering::Relaxed)).map(|i| {
+        let c = gdt::cpu(i);
+        let t = c.since.load(Ordering::Relaxed);
+        c.busy_ns.load(Ordering::Relaxed) + if t == 0 { 0 } else { now.saturating_sub(t) }
+    }).collect()
 }
 
 pub fn list() -> Vec<Info> {
     smp::with_bkl(|| {
         let mut v = Vec::new();
         if let Some(t) = thread(0) {
-            v.push(Info { pid: 0, ppid: 0, name: "kernel".into(), state: "in esecuzione", threads: 1, cpu_ms: t.cpu_ns / 1_000_000, mem_kb: memory::heap_used() as u64 / 1024 });
+            v.push(Info { pid: 0, ppid: 0, name: "kernel".into(), state: "in esecuzione", threads: 1, cpu_ms: t.running_ns() / 1_000_000, mem_kb: memory::heap_used() as u64 / 1024, group: 0, uid: 0, droid: false, app: None, exe: String::new(), io: 0, net: 0 });
         }
         for p in PROCS.g().values() {
             let pp = p.p.g();
@@ -1118,8 +1145,15 @@ pub fn list() -> Vec<Info> {
                 name: pp.name.clone(),
                 state,
                 threads: ts.len(),
-                cpu_ms: ts.iter().map(|t| t.cpu_ns).sum::<u64>() / 1_000_000,
+                cpu_ms: ts.iter().map(|t| t.running_ns()).sum::<u64>() / 1_000_000,
                 mem_kb: pp.mm.as_ref().map(|m| m.g().rss * 4).unwrap_or(0),
+                group: pp.pgid,
+                uid: pp.uid,
+                droid: pp.droid,
+                app: pp.app.as_ref().map(|a| a.name.clone()).filter(|n| !n.is_empty()),
+                exe: pp.exe.clone(),
+                io: pp.io.0 + pp.io.1,
+                net: pp.net,
             });
         }
         v

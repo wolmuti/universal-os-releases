@@ -75,6 +75,8 @@ pub enum What {
 
 pub struct Conn {
     id: u32,
+    /// Il processo che l'ha aperto.
+    pid: u32,
     out: Mutex<VecDeque<[i32; 8]>>,
     q: WaitQueue,
 }
@@ -104,13 +106,18 @@ pub fn conn_of(xid: u32) -> u32 {
     if mine(xid) { xid >> 17 & 0x3FFF } else { 0 }
 }
 
+/// Il processo di una finestra.
+pub fn pid_of(xid: u32) -> u32 {
+    st(|s| s.conns.iter().find(|c| mine(xid) && c.id == conn_of(xid)).map_or(0, |c| c.pid))
+}
+
 /// Apertura del dispositivo.
 pub fn open() -> Result<Arc<Conn>, i32> {
     let (w, h) = x86_64::instructions::interrupts::without_interrupts(|| *SCREEN.lock());
     if w == 0 {
         return Err(ENXIO);
     }
-    let c = Arc::new(Conn { id: NEXT.fetch_add(1, Ordering::Relaxed) & 0x3FFF, out: Mutex::new(VecDeque::new()), q: WaitQueue::new() });
+    let c = Arc::new(Conn { pid: crate::process::cur_proc().pid, id: NEXT.fetch_add(1, Ordering::Relaxed) & 0x3FFF, out: Mutex::new(VecDeque::new()), q: WaitQueue::new() });
     let a = crate::settings::accent();
     let colorref = (a & 0xFF) << 16 | a & 0xFF00 | a >> 16;
     c.out.lock().push_back([E_SCREEN, 0, w, h, colorref as i32, crate::settings::bars_packed(), 0, 0]);

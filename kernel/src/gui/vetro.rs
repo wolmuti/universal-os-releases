@@ -73,7 +73,7 @@ impl Meter {
         if now < self.at + 2000 {
             return false;
         }
-        let busy: u64 = process::list().iter().map(|p| p.cpu_ms).sum();
+        let busy = process::busy().iter().sum::<u64>() / 1_000_000;
         let span = (now - self.at) * crate::gdt::NCPU.load(Ordering::Relaxed).max(1) as u64;
         self.cpu = if self.at == 0 { 0 } else { (busy.saturating_sub(self.busy) * 100 / span.max(1)).min(100) };
         (self.at, self.busy) = (now, busy);
@@ -167,14 +167,17 @@ impl Gui {
         let i = match d {
             Dk::Pin(k) if self.windows[self.index_of(k)].visible => self.index_of(k),
             Dk::Win(i) => i,
-            _ => return,
+            _ => {
+                let l = alloc::vec![tasto::item(Icon::Pulse, t("Gestione attività", "Task manager"), t("Ctrl+Maiusc+Esc", "Ctrl+Shift+Esc"), Action::Open(Kind::Processes))];
+                return self.menu_open(l);
+            }
         };
         let l = alloc::vec![tasto::item(Icon::Grid, t("Porta davanti", "Bring to front"), "", Action::OrbOpen(i)), tasto::item(Icon::Close, t("Chiudi", "Close"), "", Action::OrbShut(i))];
         self.menu_open(l);
     }
 
     /// Icona e colore di una finestra: quelli del suo programma, se si riconosce dal titolo.
-    fn face(&self, i: usize) -> (u32, Icon) {
+    pub(super) fn face(&self, i: usize) -> (u32, Icon) {
         let w = &self.windows[i];
         if !w.is_app() {
             return look(w.kind);

@@ -41,6 +41,7 @@ pub fn program(sent: bool, len: usize) {
         return;
     }
     let p = proc();
+    p.net += len as u64;
     let (k, n) = (sent as usize * 2, len as u64);
     if p.droid {
         let u = USERS.g().entry(p.uid).or_default();

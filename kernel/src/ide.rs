@@ -354,8 +354,12 @@ fn select_lba(d: &Ide, lba: u64, count: u16) {
     outb(base + LBA2, (lba >> 16) as u8);
 }
 
+/// Byte letti e scritti su tutti i dischi dall'accensione.
+pub static MOVED: [core::sync::atomic::AtomicU64; 2] = [const { core::sync::atomic::AtomicU64::new(0) }; 2];
+
 /// Legge `buf.len() / 512` settori (a blocchi di 64).
 pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+    MOVED[0].fetch_add(buf.len() as u64, core::sync::atomic::Ordering::Relaxed);
     if d.kind != Kind::Ata {
         return Err("non e' un disco");
     }
@@ -411,6 +415,7 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
 }
 
 pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+    MOVED[1].fetch_add(buf.len() as u64, core::sync::atomic::Ordering::Relaxed);
     if d.kind != Kind::Ata {
         return Err("non e' un disco");
     }
