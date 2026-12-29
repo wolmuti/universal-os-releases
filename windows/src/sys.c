@@ -209,6 +209,7 @@ BOOL WINAPI VirtualProtect(LPVOID a, SIZE_T n, DWORD p, PDWORD old) {
     return TRUE;
 }
 BOOL WINAPI VirtualProtectEx(HANDLE h, LPVOID a, SIZE_T n, DWORD p, PDWORD o) { return VirtualProtect(a, n, p, o); }
+static BOOL readable(const void *a, UINT_PTR n);
 SIZE_T WINAPI VirtualQuery(LPCVOID a, PMEMORY_BASIC_INFORMATION m, SIZE_T n) {
     memset(m, 0, sizeof *m); u8 *pg = (u8 *)((uintptr_t)a & ~(uintptr_t)(PAGE - 1)); m->BaseAddress = pg; m->RegionSize = PAGE;
     lock(&vl); VReg *r = vfind((void *)a);
@@ -231,6 +232,8 @@ SIZE_T WINAPI VirtualQuery(LPCVOID a, PMEMORY_BASIC_INFORMATION m, SIZE_T n) {
     }
     u8 *lim = *(u8 **)(teb() + (RVA64 ? 0x10 : 8)), *top = *(u8 **)(teb() + (RVA64 ? 8 : 4));
     if ((u8 *)a >= lim && (u8 *)a < top) { m->AllocationBase = lim; m->State = MEM_COMMIT; m->Protect = PAGE_READWRITE; m->Type = MEM_PRIVATE; m->RegionSize = top - pg; m->AllocationProtect = PAGE_READWRITE; }
+    // La memoria di malloc e HeapAlloc non passa da VirtualAlloc: se si legge, e' in uso.
+    else if (readable(a, 1)) { m->AllocationBase = (void *)((uintptr_t)a & ~(uintptr_t)0xFFFF); m->State = MEM_COMMIT; m->Protect = m->AllocationProtect = PAGE_READWRITE; m->Type = MEM_PRIVATE; }
     else { m->State = MEM_FREE; m->Protect = PAGE_NOACCESS; m->RegionSize = 0x10000; }
     return sizeof *m;
 }

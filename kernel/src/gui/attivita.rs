@@ -4,7 +4,6 @@ use super::*;
 use crate::gfx::Icon;
 use crate::lingua::t;
 use crate::process::Info;
-use crate::tf;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec;
 use core::sync::atomic::AtomicU64;

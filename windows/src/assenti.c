@@ -18,7 +18,7 @@ void __stdcall SetLastError(unsigned long);
 // bcrypt
 H(BCryptDecrypt, 10, 0xC00000BB) H(BCryptDestroyKey, 1, 0xC00000BB) H(BCryptEncrypt, 10, 0xC00000BB) H(BCryptExportKey, 7, 0xC00000BB) H(BCryptFinalizeKeyPair, 2, 0xC00000BB) H(BCryptGenerateKeyPair, 4, 0xC00000BB) H(BCryptGenerateSymmetricKey, 7, 0xC00000BB) H(BCryptImportKey, 9, 0xC00000BB) H(BCryptImportKeyPair, 7, 0xC00000BB) H(BCryptVerifySignature, 7, 0xC00000BB) 
 // crypt32
-N(CertAddCRLContextToStore, 4, 0x80092004) N(CertAddCertificateContextToStore, 4, 0x80092004) N(CertAddStoreToCollection, 4, 0x80092004) N(CertCompareCertificate, 3, 0x80092004) N(CertCompareCertificateName, 3, 0x80092004) N(CertCreateCRLContext, 3, 0x80092004) N(CertDuplicateCertificateContext, 1, 0x80092004) N(CertDuplicateStore, 1, 0x80092004) N(CertEnumCRLsInStore, 2, 0x80092004) N(CertFindCertificateInCRL, 5, 0x80092004) N(CertFindExtension, 3, 0x80092004) N(CertFreeCRLContext, 1, 0x80092004) N(CertGetNameStringA, 6, 0x80092004) N(CertGetPublicKeyLength, 2, 0x80092004) N(CertGetSubjectCertificateFromStore, 3, 0x80092004) N(CertStrToNameW, 7, 0x80092004) N(CertVerifySubjectCertificateContext, 3, 0x80092004) 
+N(CertAddCRLContextToStore, 4, 0x80092004) N(CertAddStoreToCollection, 4, 0x80092004) N(CertCreateCRLContext, 3, 0x80092004) N(CertEnumCRLsInStore, 2, 0x80092004) N(CertFindCertificateInCRL, 5, 0x80092004) N(CertFindExtension, 3, 0x80092004) N(CertFreeCRLContext, 1, 0x80092004) N(CertGetPublicKeyLength, 2, 0x80092004) N(CertGetSubjectCertificateFromStore, 3, 0x80092004) N(CertStrToNameW, 7, 0x80092004) N(CertVerifySubjectCertificateContext, 3, 0x80092004) 
 // user32
 N(CloseGestureInfoHandle, 1, 50) 
 // ole32
