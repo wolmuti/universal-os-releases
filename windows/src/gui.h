@@ -71,7 +71,7 @@ typedef struct Sm { struct Sm *next; HWND h; UINT msg; WPARAM w; LPARAM l; LRESU
 typedef struct Ge { u32 t, id; int x, y, a, b; u32 time, mods; } Ge; // evento del desktop
 typedef struct Tm_ { struct Tm_ *next; HWND h; UINT_PTR id; UINT ms; u64 due; TIMERPROC p; } Tm_;
 typedef struct Queue {
-    u32 tid; Lock l; Pm *ph, *pt; Sm *sh, *st; Tm_ *tm; int quit, qcode; Ge *ev; int en, ec; u8 ks[256]; HWND focus, active, cap, moveh, hov, menuw; int hovt; POINT cur; DWORD time; LPARAM extra; Sm *cursm; HCURSOR cu; int cuc; u32 ldt; int ldb; HWND ldw; POINT ldp; HWND caret; int cx, cy, cw, ch, chid, con; HBITMAP cbm; u64 cblink; HHOOK hooks[16]; u32 bits; int tm_leave; HWND tmh; int dblpend;
+    u32 tid; Lock l; Pm *ph, *pt; Sm *sh, *st; Tm_ *tm; int quit, qcode; Ge *ev; int en, ec; u8 ks[256]; int capfermo; /* mentre un menu e' aperto il programma non puo' togliergli il mouse */ HWND focus, active, cap, moveh, hov, menuw; int hovt; POINT cur; DWORD time; LPARAM extra; Sm *cursm; HCURSOR cu; int cuc; u32 ldt; int ldb; HWND ldw; POINT ldp; HWND caret; int cx, cy, cw, ch, chid, con; HBITMAP cbm; u64 cblink; HHOOK hooks[16]; u32 bits; int tm_leave; HWND tmh; int dblpend;
 } Queue;
 Queue *myq(void); Queue *qmake(void);
 LRESULT callproc(WNDPROC p, int punicode, HWND h, UINT m, WPARAM w, LPARAM l, int from_uni);
