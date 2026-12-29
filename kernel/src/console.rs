@@ -2,6 +2,7 @@
 
 use core::fmt::{self, Write};
 use crate::gfx::{FONT_H, FONT_W, mono_dots};
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
@@ -34,6 +35,10 @@ pub struct Console {
     text: Vec<char>,
     /// Testo scelto con il mouse: prima e ultima casella, contate dall'inizio.
     sel: Option<(usize, usize)>,
+    /// Le righe uscite in alto, quante se ne stanno guardando e i pixel da rimettere.
+    past: VecDeque<String>,
+    back: usize,
+    kept: Vec<u32>,
 }
 
 unsafe impl Send for Console {}
@@ -54,6 +59,9 @@ impl Console {
             fg: FG,
             text: Vec::new(),
             sel: None,
+            past: VecDeque::new(),
+            back: 0,
+            kept: Vec::new(),
         };
         c.clear();
         c
@@ -61,7 +69,7 @@ impl Console {
 
     /// Console che disegna in un buffer in memoria (pixel 0x00RRGGBB), per esempio una finestra.
     pub fn with_buffer(base: *mut u8, width: usize, height: usize, pitch: usize) -> Self {
-        let mut c = Console { base, width, height, pitch, bpp: 4, shifts: (16, 8, 0), col: 0, row: 0, fg: FG, text: Vec::new(), sel: None };
+        let mut c = Console { base, width, height, pitch, bpp: 4, shifts: (16, 8, 0), col: 0, row: 0, fg: FG, text: Vec::new(), sel: None, past: VecDeque::new(), back: 0, kept: Vec::new() };
         c.text = alloc::vec![' '; c.cols() * c.rows()];
         c.clear();
         c
@@ -112,7 +120,78 @@ impl Console {
         }
     }
 
+    /// Guarda le righe gia' passate: `up` positivo va indietro, `i32::MIN` torna in fondo.
+    pub fn view(&mut self, up: i32) {
+        if self.text.is_empty() {
+            return;
+        }
+        let to = if up == i32::MIN { 0 } else { (self.back as i32 + up).clamp(0, self.past.len() as i32) as usize };
+        if to == self.back {
+            return;
+        }
+        let n = self.pitch / 4 * self.height;
+        let px = self.base as *mut u32;
+        if self.back == 0 {
+            self.kept = unsafe { core::slice::from_raw_parts(px, n) }.to_vec();
+        }
+        self.back = to;
+        self.sel = None;
+        if to == 0 {
+            unsafe { core::ptr::copy_nonoverlapping(self.kept.as_ptr(), px, n) };
+            self.kept = Vec::new();
+            return;
+        }
+        let (cols, rows) = (self.cols(), self.rows());
+        let text = core::mem::take(&mut self.text);
+        let fg = core::mem::replace(&mut self.fg, FG);
+        self.text = alloc::vec![' '; text.len()];
+        let (w, h) = (self.width, self.height);
+        self.fill_rect(0, 0, w, h, BG);
+        let first = self.past.len() - to;
+        for r in 0..rows {
+            let line: Vec<char> = match self.past.get(first + r) {
+                Some(l) => l.chars().take(cols).collect(),
+                None => {
+                    let k = first + r - self.past.len();
+                    text[k * cols..(k + 1) * cols].to_vec()
+                }
+            };
+            for (c, ch) in line.into_iter().enumerate().filter(|x| x.1 != ' ') {
+                self.draw_char(ch, c, r);
+            }
+        }
+        (self.text, self.fg) = (text, fg);
+    }
+
+    /// Altri pixel, di un'altra misura: si riscrivono le ultime righe.
+    pub fn rebuffer(&mut self, base: *mut u8, width: usize, height: usize, pitch: usize) {
+        self.view(i32::MIN);
+        let cols = self.cols();
+        let mut lines: Vec<String> = self.past.drain(..).collect();
+        for r in 0..self.row {
+            lines.push(self.text[r * cols..(r + 1) * cols].iter().collect::<String>().trim_end().into());
+        }
+        let last: String = self.text[self.row * cols..self.row * cols + self.col.min(cols)].iter().collect();
+        (self.base, self.width, self.height, self.pitch) = (base, width, height, pitch);
+        self.text = alloc::vec![' '; self.cols() * self.rows()];
+        self.clear();
+        let fg = core::mem::replace(&mut self.fg, FG);
+        for l in lines {
+            for c in l.chars() {
+                self.put_char(c);
+            }
+            self.put_char('\n');
+        }
+        self.fg = fg;
+        for c in last.chars() {
+            self.put_char(c);
+        }
+    }
+
     pub fn clear(&mut self) {
+        self.back = 0;
+        self.kept = Vec::new();
+        self.past.clear();
         let (w, h) = (self.width, self.height);
         self.fill_rect(0, 0, w, h, BG);
         self.col = 0;
@@ -205,6 +284,10 @@ impl Console {
         }
         let n = self.cols();
         if self.text.len() > n {
+            self.past.push_back(self.text[..n].iter().collect::<String>().trim_end().into());
+            if self.past.len() > 2000 {
+                self.past.pop_front();
+            }
             self.text.copy_within(n.., 0);
             let l = self.text.len();
             self.text[l - n..].fill(' ');
@@ -217,6 +300,7 @@ impl Console {
     }
 
     pub fn backspace(&mut self) {
+        self.view(i32::MIN);
         if self.col == 0 && self.row > 0 {
             // La riga scritta andava a capo.
             self.row -= 1;
@@ -230,6 +314,7 @@ impl Console {
     }
 
     pub fn put_char(&mut self, ch: char) {
+        self.view(i32::MIN);
         match ch {
             '\n' => self.newline(),
             '\r' => self.col = 0,
@@ -250,6 +335,9 @@ impl Console {
     }
 
     pub fn draw_cursor(&mut self, on: bool) {
+        if self.back > 0 {
+            return;
+        }
         let x0 = MARGIN + self.col * FONT_W;
         let y0 = MARGIN + self.row * LINE_H + FONT_H;
         let c = if on { self.fg } else { BG };

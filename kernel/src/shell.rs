@@ -759,6 +759,14 @@ fn ours(cmd: &str, info: &BootInfo) {
             });
             kprintln!("{}", if now_admin { t("Ora sei amministratore: attenzione, puoi modificare i file di sistema.", "You are now an administrator: careful, you can change system files.") } else { t("Sei tornato utente normale.", "You are a normal user again.") });
         }
+        "errori" => {
+            // Lo scrive osu-windows quando un programma si chiude da solo.
+            let f = alloc::format!("{}/.programmi/errori.txt", crate::utenti::home());
+            match crate::smp::with_bkl(|| crate::fs::lookup(&f).and_then(|n| n.prepare().ok().and_then(|_| n.bytes().ok()).map(|b| b.to_vec()))) {
+                Some(b) if !b.is_empty() => kprintln!("{}", String::from_utf8_lossy(&b).trim_end()),
+                _ => say!("Nessun programma si è chiuso da solo.", "No program has closed by itself."),
+            }
+        }
         "usb" => {
             let l = crate::usb::names();
             if l.is_empty() {
@@ -777,6 +785,10 @@ fn ours(cmd: &str, info: &BootInfo) {
             }
         }
         "installa" => match crate::install::can_install() {
+            _ if arg == "aggiorna" && crate::install::BOOT_SLOT.lock().is_some() => say!(
+                "Questo sistema è già installato e in uso. Per aggiornarlo da Internet scrivi 'aggiorna'; per aggiornarlo dal CD avvia il computer dal CD e scegli Aggiorna un'installazione.",
+                "This system is already installed and running. To update it from the Internet type 'update'; to update it from the CD start the computer from the CD and choose Update an installation."
+            ),
             _ if arg == "aggiorna" => {
                 crate::install::start_upgrade();
                 install_progress();

@@ -26,6 +26,33 @@ con_wine() {
   exec "$WINELOADER" "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
 }
 
+# Un programma con finestre si e' chiuso: se non e' stata una chiusura normale si dice perche', e il
+# motivo resta in ~/.programmi/errori.txt (lo mostra il comando 'errori' del Terminale).
+chiuso() {
+  local perche= n=$(basename "$f")
+  [ $r = 126 ] && return
+  if grep -q "\[osu\] il programma si e' fermato" $registro; then
+    perche=$(t "un errore del programma" "a program error")
+  elif [ $r = 137 ]; then
+    perche=$(t "è stato chiuso dal sistema: memoria esaurita, oppure chiuso da Gestione attività" "it was closed by the system: out of memory, or closed from the Task manager")
+  elif [ $r -gt 128 ] && [ $r != 143 ]; then
+    perche=$(t "un errore (segnale $((r - 128)))" "an error (signal $((r - 128)))")
+  elif [ $r != 0 ] && [ $SECONDS -lt 30 ] && ! pgrep -f -- "$f" | grep -qvx $$; then  # con un'altra copia aperta di solito le ha passato il documento
+    perche=$(t "ha deciso di chiudersi dopo $SECONDS secondi (codice $r)" "it chose to close after $SECONDS seconds (code $r)")
+  fi
+  [ -n "$perche" ] || [ $SECONDS -lt 30 ] || return
+  mkdir -p ~/.programmi
+  {
+    echo "$(date '+%d/%m/%Y %H:%M:%S')  $n  $(t durata lasted) $SECONDS s  $(t codice code) $r  ${perche:-$(t "chiusura normale" "normal close")}"
+    sed -n 's/^MemAvailable: */  MemAvailable: /p; s/^MemTotal: */  MemTotal: /p' /proc/meminfo
+    grep "\[osu\]" $registro | tail -12 | cut -c1-200 | sed 's/^/  /'
+  } >> ~/.programmi/errori.txt
+  tail -n 400 ~/.programmi/errori.txt > ~/.programmi/errori.nuovo && mv ~/.programmi/errori.nuovo ~/.programmi/errori.txt
+  [ -z "$perche" ] && return
+  domanda "$(t "$n si è chiuso" "$n closed")" "$(t "Motivo: $perche. I dettagli sono nel Terminale, con il comando 'errori'." "Reason: $perche. The details are in the Terminal, with the command 'errori'.")" "$(t "OK|Riapri" "OK|Open again")"
+  [ $? = 1 ] && exec osu-windows "$f"
+}
+
 case ${f,,} in
   *.msi)
     # Lo installa osu-installa, che mostra l'avanzamento; Wine solo se il pacchetto non si puo' mettere a posto da qui.
@@ -66,7 +93,9 @@ elif [ "${tipo// /}" = 3 ]; then
   "$f" "$@"; r=$?
 else
   cd "$(dirname "$f")" 2>/dev/null
+  SECONDS=0
   "$f" "$@" >$registro 2>&1 </dev/null; r=$?
+  chiuso
 fi
 [ $r = 126 ] && con_wine "$f" "$@"
 exit $r

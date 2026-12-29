@@ -32,6 +32,11 @@ long fwait(volatile LONG *a, LONG v, u64 ns) {
     KTime t = { ns / 1000000000ull, ns % 1000000000ull };
     return (long)sc(S_FUTEX, P(a), 0x80, (u32)v, ns == ~0ull ? 0 : P(&t), 0, 0);
 }
+// Come fwait, ma si sveglia solo per i segni in chi (FUTEX_WAIT_BITSET, che vuole la scadenza assoluta).
+long fwait_chi(volatile LONG *a, LONG v, u64 ns, u32 chi) {
+    u64 f = ns == ~0ull ? 0 : now_ns() + ns; KTime t = { f / 1000000000ull, f % 1000000000ull };
+    return (long)sc(S_FUTEX, P(a), 0x89, (u32)v, ns == ~0ull ? 0 : P(&t), 0, chi);
+}
 void fwake(volatile LONG *a, int n) { sc(S_FUTEX, P(a), 0x81, n, 0, 0, 0); }
 void lock(Lock *l) {
     LONG c = InterlockedCompareExchange(l, 1, 0);
@@ -334,9 +339,17 @@ Obj *hget(HANDLE h, int type) {
     if (!o || (type && o->type != type)) { SetLastError(ERROR_INVALID_HANDLE); return 0; }
     return o;
 }
-void signal_all(void) { InterlockedIncrement(&g_seq); fwake(&g_seq, 0x7fffffff); }
+// Un segno per ogni oggetto: con uno solo per tutti, ogni SetEvent svegliava tutti i thread del programma (in Acrobat migliaia di volte al secondo).
+static u32 segno(Obj *o) { return o->sh ? ~0u : 1u << ((ULONG_PTR)o >> 4) % 31; }
+void segnala(u32 chi) { InterlockedIncrement(&g_seq); sc(S_FUTEX, P(&g_seq), 0x8A, 0x7fffffff, 0, 0, chi); }
+void signal_all(void) { segnala(~0u); }
 // ---- oggetti con nome visti da più programmi
-static int vivo(u32 p) { return p && sys2(S_KILL, p, 0) != -3; }
+// Un programma ucciso resta "zombie" finche' chi l'ha avviato non lo raccoglie: per gli oggetti condivisi e' gia' morto.
+static int vivo(u32 p) {
+    if (!p || sys2(S_KILL, p, 0) == -3) return 0;
+    char f[40], b[300]; sfA(f, 40, "/proc/%u/stat", p); i64 fd = sys2(S_OPEN, P(f), 0x80000), n; if (fd < 0) return 1; n = sys3(S_READ, fd, P(b), 299); sys1(S_CLOSE, fd); if (n <= 0) return 1;
+    b[n] = 0; char *q = b; for (char *k = b; *k; k++) if (*k == ')') q = k; return !(q[0] == ')' && q[1] == ' ' && (q[2] == 'Z' || q[2] == 'X'));
+}
 static void sh_lock(Sh *s) { for (int i = 0; InterlockedCompareExchange(&s->lk, 1, 0); i++) { if (i > 2000) break; if (i < 50) sys0(S_YIELD); else Sleep(1); } } // chi muore a metà non blocca gli altri
 static void sh_unlock(Sh *s) { InterlockedExchange(&s->lk, 0); }
 static int sh_usato(Sh *s) { int k = 0; for (int i = 0; i < 48; i++) if (s->pid[i]) { if (vivo(s->pid[i])) k++; else s->pid[i] = 0; } return k; }
@@ -421,11 +434,11 @@ HANDLE WINAPI OpenMutexW(DWORD a, BOOL i, LPCWSTR n) { return opn(O_MUTEX, n); }
 HANDLE WINAPI OpenSemaphoreW(DWORD a, BOOL i, LPCWSTR n) { return opn(O_SEM, n); }
 HANDLE WINAPI OpenEventA(DWORD a, BOOL i, LPCSTR n) { WCHAR *w = A2W(n); HANDLE h = opn(O_EVENT, w); xfree(w); return h; }
 HANDLE WINAPI OpenMutexA(DWORD a, BOOL i, LPCSTR n) { WCHAR *w = A2W(n); HANDLE h = opn(O_MUTEX, w); xfree(w); return h; }
-BOOL WINAPI SetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; if (o->sh) o->sh->on = 1; else o->on = 1; signal_all(); return TRUE; }
+BOOL WINAPI SetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; if (o->sh) o->sh->on = 1; else o->on = 1; segnala(segno(o)); return TRUE; }
 BOOL WINAPI ResetEvent(HANDLE h) { Obj *o = hget(h, O_EVENT); if (!o) return FALSE; if (o->sh) o->sh->on = 0; else o->on = 0; return TRUE; }
 BOOL WINAPI PulseEvent(HANDLE h) { SetEvent(h); Sleep(6); return ResetEvent(h); }
-BOOL WINAPI ReleaseMutex(HANDLE h) { Obj *o = hget(h, O_MUTEX); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; if (s->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--s->count == 0) { s->owner = 0; signal_all(); } return TRUE; } if (o->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--o->count == 0) { o->owner = 0; signal_all(); } return TRUE; }
-BOOL WINAPI ReleaseSemaphore(HANDLE h, LONG n, LPLONG p) { Obj *o = hget(h, O_SEM); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; sh_lock(s); int c = s->count, ok = n > 0 && n <= s->max - c; if (ok) s->count = c + n; sh_unlock(s); if (!ok) FAIL(ERROR_TOO_MANY_POSTS, FALSE); if (p) *p = c; signal_all(); return TRUE; } if (p) *p = o->count; if (o->count + n > o->max) FAIL(ERROR_TOO_MANY_POSTS, FALSE); InterlockedExchangeAdd((LONG *)&o->count, n); signal_all(); return TRUE; }
+BOOL WINAPI ReleaseMutex(HANDLE h) { Obj *o = hget(h, O_MUTEX); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; if (s->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--s->count == 0) { s->owner = 0; segnala(segno(o)); } return TRUE; } if (o->owner != GetCurrentThreadId()) FAIL(ERROR_NOT_OWNER, FALSE); if (--o->count == 0) { o->owner = 0; segnala(segno(o)); } return TRUE; }
+BOOL WINAPI ReleaseSemaphore(HANDLE h, LONG n, LPLONG p) { Obj *o = hget(h, O_SEM); if (!o) return FALSE; if (o->sh) { Sh *s = o->sh; sh_lock(s); int c = s->count, ok = n > 0 && n <= s->max - c; if (ok) s->count = c + n; sh_unlock(s); if (!ok) FAIL(ERROR_TOO_MANY_POSTS, FALSE); if (p) *p = c; segnala(segno(o)); return TRUE; } if (p) *p = o->count; if (o->count + n > o->max) FAIL(ERROR_TOO_MANY_POSTS, FALSE); InterlockedExchangeAdd((LONG *)&o->count, n); segnala(segno(o)); return TRUE; }
 HANDLE WINAPI CreateWaitableTimerW(LPSECURITY_ATTRIBUTES s, BOOL m, LPCWSTR n) { return mk(O_TIMER, n, m, 0, 0, 0); }
 HANDLE WINAPI CreateWaitableTimerA(LPSECURITY_ATTRIBUTES s, BOOL m, LPCSTR n) { return mk(O_TIMER, 0, m, 0, 0, 0); }
 HANDLE WINAPI CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES s, LPCWSTR n, DWORD f, DWORD a) { return mk(O_TIMER, n, f & 1, 0, 0, 0); }
@@ -469,12 +482,15 @@ int obj_try(Obj *o, u32 tid) {
     return 1;
 }
 static Lock wl;
+// In Windows un'attesa finisce al primo battito dell'orologio (15,6 ms) dopo la scadenza; timeBeginPeriod lo rende piu' fitto.
+// Con lo stesso battito per tutti, i thread che aspettano "5 ms" si svegliano insieme e tre volte di meno.
+int g_per; u64 scatto(u64 f) { u64 b = g_per ? g_per * 1000000ull : 15625000; return f == ~0ull ? f : (f + b - 1) / b * b; }
 void gui_flush(void);
 DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD ms, BOOL al) {
-    Obj *o[MAXIMUM_WAIT_OBJECTS]; int slow = 0; u32 tid = GetCurrentThreadId();
+    Obj *o[MAXIMUM_WAIT_OBJECTS]; int slow = 0; u32 chi = 0; u32 tid = GetCurrentThreadId();
     if (!n || n > MAXIMUM_WAIT_OBJECTS) FAIL(ERROR_INVALID_PARAMETER, WAIT_FAILED);
-    for (DWORD i = 0; i < n; i++) { if (h[i] == GetCurrentProcess()) { Sleep(ms); return WAIT_TIMEOUT; } if (!(o[i] = hget(h[i], 0))) return WAIT_FAILED; if (o[i]->type == O_PROC || o[i]->type == O_FILE || o[i]->type == O_TIMER || o[i]->type == O_CARTELLA || o[i]->sh) slow = 1; }
-    u64 end = ms == INFINITE ? ~0ull : now_ns() + ms * 1000000ull;
+    for (DWORD i = 0; i < n; i++) { if (h[i] == GetCurrentProcess()) { Sleep(ms); return WAIT_TIMEOUT; } if (!(o[i] = hget(h[i], 0))) return WAIT_FAILED; if (o[i]->type == O_PROC || o[i]->type == O_FILE || o[i]->type == O_TIMER || o[i]->type == O_CARTELLA || o[i]->sh) slow = 1; chi |= segno(o[i]); }
+    u64 end = ms == INFINITE ? ~0ull : !ms ? 0 : scatto(now_ns() + ms * 1000000ull); int giri = 0;
     if (ms) gui_flush();
     for (;;) {
         LONG s = g_seq;
@@ -485,15 +501,16 @@ DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD 
         } else for (DWORD i = 0; i < n; i++) if (obj_try(o[i], tid)) { unlock(&wl); return WAIT_OBJECT_0 + i; }
         unlock(&wl);
         u64 t = now_ns(); if (t >= end) return WAIT_TIMEOUT;
-        u64 w = end == ~0ull ? ~0ull : end - t; if (slow && w > 5000000) w = 5000000;
-        fwait(&g_seq, s, w);
+        u64 w = end == ~0ull ? ~0ull : end - t; if (slow) { u64 p = giri < 20 ? 5000000 : 16000000; giri++; if (w > p) w = p; } // chi aspetta a lungo guarda piu' di rado
+        fwait_chi(&g_seq, s, w, chi);
     }
 }
+u32 segni(DWORD n, const HANDLE *h) { u32 c = 0; for (DWORD i = 0; i < n; i++) { Obj *o = hget(h[i], 0); if (o) c |= segno(o); } return c; }
 DWORD WINAPI WaitForMultipleObjects(DWORD n, const HANDLE *h, BOOL all, DWORD ms) { return WaitForMultipleObjectsEx(n, h, all, ms, FALSE); }
 DWORD WINAPI WaitForSingleObject(HANDLE h, DWORD ms) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, FALSE); }
 DWORD WINAPI WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, a); }
 DWORD WINAPI SignalObjectAndWait(HANDLE a, HANDLE b, DWORD ms, BOOL al) { Obj *o = hget(a, 0); if (!o) return WAIT_FAILED; if (o->type == O_EVENT) SetEvent(a); else if (o->type == O_MUTEX) ReleaseMutex(a); else ReleaseSemaphore(a, 1, 0); return WaitForSingleObject(b, ms); }
-DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } KTime t = { ms / 1000, ms % 1000 * 1000000ull }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
+DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } u64 q = now_ns(); q = scatto(q + ms * 1000000ull) - q; KTime t = { q / 1000000000, q % 1000000000 }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
 void WINAPI Sleep(DWORD ms) { SleepEx(ms, FALSE); }
 BOOL WINAPI SwitchToThread(void) { sys0(S_YIELD); return TRUE; }
 
@@ -530,7 +547,7 @@ void WINAPI InitializeConditionVariable(PCONDITION_VARIABLE c) { c->Ptr = 0; }
 #define CV(c) ((volatile LONG *)&(c)->Ptr)
 void WINAPI WakeConditionVariable(PCONDITION_VARIABLE c) { InterlockedIncrement(CV(c)); fwake(CV(c), 1); }
 void WINAPI WakeAllConditionVariable(PCONDITION_VARIABLE c) { InterlockedIncrement(CV(c)); fwake(CV(c), 0x7fffffff); }
-static BOOL cvw(volatile LONG *a, LONG v, DWORD ms) { if (fwait(a, v, ms == INFINITE ? ~0ull : ms * 1000000ull) == -110) { SetLastError(ERROR_TIMEOUT); return FALSE; } return TRUE; }
+static BOOL cvw(volatile LONG *a, LONG v, DWORD ms) { u64 q = ms && ms != INFINITE ? now_ns() : 0; if (fwait(a, v, ms == INFINITE ? ~0ull : !ms ? 0 : scatto(q + ms * 1000000ull) - q) == -110) { SetLastError(ERROR_TIMEOUT); return FALSE; } return TRUE; }
 BOOL WINAPI SleepConditionVariableCS(PCONDITION_VARIABLE c, PCRITICAL_SECTION l, DWORD ms) { LONG v = *CV(c); LeaveCriticalSection(l); BOOL r = cvw(CV(c), v, ms); EnterCriticalSection(l); return r; }
 BOOL WINAPI SleepConditionVariableSRW(PCONDITION_VARIABLE c, PSRWLOCK l, DWORD ms, ULONG f) {
     LONG v = *CV(c); if (f & 1) ReleaseSRWLockShared(l); else ReleaseSRWLockExclusive(l); BOOL r = cvw(CV(c), v, ms); DWORD e = GetLastError(); if (f & 1) AcquireSRWLockShared(l); else AcquireSRWLockExclusive(l); SetLastError(e); return r;

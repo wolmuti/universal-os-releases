@@ -4,6 +4,7 @@
 mod agenda;
 mod attivita;
 mod aggiorna;
+mod barra;
 mod blocco;
 mod bluetooth;
 pub mod calcola;
@@ -242,6 +243,10 @@ enum Action {
     OrbLink(usize),
     TermCopy,
     TermAll,
+    /// Un comando scritto nel Terminale, e le righe gia' passate.
+    TermRun(&'static str),
+    TermView(i32),
+    Bar(barra::Ba),
     TextPaste,
 }
 
@@ -288,6 +293,10 @@ struct Window {
     surf: Option<Arc<Surf>>,
     alpha: u32,
     cursor: u32,
+    /// Posto e misure di prima, per una finestra del sistema ingrandita.
+    old: Option<(i32, i32, i32, i32)>,
+    /// Ridotta nella barra: non si vede, ma e' ancora aperta.
+    low: bool,
 }
 
 /// Opzioni oltre a quelle del ponte.
@@ -311,7 +320,13 @@ impl Window {
     fn is_app(&self) -> bool {
         self.kind == Kind::App
     }
-    /// Centri dei pulsanti "riduci" e "ingrandisci" (solo applicazioni).
+    fn can_min(&self) -> bool {
+        self.frame() && self.flags & F_NOMIN == 0 && self.kind != Kind::Dialog
+    }
+    fn can_max(&self) -> bool {
+        self.frame() && if self.is_app() { self.flags & (F_NOMAX | F_FIXED) == 0 } else { barra::wide(self.kind) }
+    }
+    /// Centri dei pulsanti "riduci" e "ingrandisci".
     fn min_center(&self) -> (i32, i32) {
         (self.x + self.w() - 64, self.y + TITLE / 2)
     }
@@ -577,6 +592,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         surf: None,
         alpha: 255,
         cursor: 0,
+        old: None,
+        low: false,
     };
     let windows = alloc::vec![
         mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
@@ -1198,7 +1215,7 @@ impl Gui {
                 if w.is_app() {
                     return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
                 }
-                w.visible && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Login | Kind::Dialog)
+                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Login | Kind::Dialog)
             })
             .collect()
     }
@@ -1209,6 +1226,7 @@ impl Gui {
             finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
         }
         self.windows[i].visible = true;
+        self.windows[i].low = false;
         self.windows[i].stale = true;
         self.raise(i);
         self.sync_focus();
@@ -1240,6 +1258,7 @@ impl Gui {
             crate::aggiorna::ask(crate::aggiorna::Ask::Search);
         }
         self.windows[i].visible = true;
+        self.windows[i].low = false;
         self.windows[i].stale = true;
         self.raise(i);
         self.sync_focus();
@@ -1391,7 +1410,7 @@ impl Gui {
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
             kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false,
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
@@ -1734,6 +1753,7 @@ impl Gui {
             self.dialog_cancel();
         } else if self.windows[i].kind != Kind::Login {
             self.windows[i].visible = false;
+            self.windows[i].low = false;
             if self.windows[i].kind == Kind::Terminal {
                 crate::shell::CLOSED.store(true, Ordering::Release);
             }
@@ -1743,6 +1763,7 @@ impl Gui {
 
     fn minimize(&mut self, i: usize) {
         self.windows[i].visible = false;
+        self.windows[i].low = !self.windows[i].is_app();
         if self.windows[i].is_app() {
             let id = self.windows[i].xid;
             if finestre::mine(id) {
@@ -2075,6 +2096,9 @@ impl Gui {
             Action::TermAll => {
                 term(|c| c.select_all());
             }
+            Action::TermRun(c) => crate::shell::type_command(c),
+            Action::TermView(n) => term(|c| c.view(n)),
+            Action::Bar(b) => self.bar_act(b),
             Action::TextPaste => crate::shell::PASTE.store(true, Ordering::Release),
             Action::BrCopy => crate::ospite::copy(&self.browser.current),
             Action::FileStop => {
@@ -2578,6 +2602,9 @@ impl Gui {
             if over == Some(i) {
                 self.browser_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Terminal)) {
+                term(|c| c.view(-ev.wheel * 3));
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Files)) {
                 self.files_scroll(ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
@@ -2657,7 +2684,7 @@ impl Gui {
         let win = &self.windows[i];
         let near = |(cx, cy): (i32, i32)| (self.mx - cx).pow(2) + (self.my - cy).pow(2) <= 81;
         let (wx, wy, xid, app) = (win.x, win.y, win.xid, win.is_app());
-        let (c, m, r) = (near(win.close_center()), app && win.flags & F_NOMIN == 0 && near(win.min_center()), app && win.flags & (F_NOMAX | F_FIXED) == 0 && near(win.max_center()));
+        let (c, m, r) = (win.frame() && near(win.close_center()), win.can_min() && near(win.min_center()), win.can_max() && near(win.max_center()));
         self.dismiss();
         self.raise(i);
         self.sync_focus();
@@ -2668,6 +2695,8 @@ impl Gui {
         } else if m {
             self.minimize(i);
             self.sync_focus();
+        } else if r && !app {
+            self.own_max(i);
         } else if r {
             self.toggle_max(i);
         } else if edge != 0 {
@@ -2681,8 +2710,15 @@ impl Gui {
                     self.title_click = (i, now);
                     self.start_drag(xid, 0);
                 }
+            } else if self.bar_press(i) {
+            } else if self.title_click.0 == i && now - self.title_click.1 < 400 {
+                self.title_click = (usize::MAX, 0);
+                self.own_max(i);
             } else {
-                self.drag = Some((i, self.mx - wx, self.my - wy));
+                self.title_click = (i, now);
+                if self.windows[i].old.is_none() {
+                    self.drag = Some((i, self.mx - wx, self.my - wy));
+                }
             }
         } else {
             let (cx, cy) = self.windows[i].origin();
@@ -2783,7 +2819,7 @@ impl Gui {
         if win.frame() {
             back.shadow(x, y + 7, w, h, if focused { 26 } else { 14 }, if settings::light() { 70 } else { 125 });
             back.glass(soft, x, y, w, h, 14, C_PANEL(), if focused { vetro::veil() } else { 215 }, vetro::edge());
-            let title = gfx::fit(Font::Bold, &win.title, (w - if win.is_app() { 120 } else { 70 }).max(20));
+            let title = gfx::fit(Font::Bold, &win.title, (w - 120).max(20));
             back.write(Font::Bold, x + 18, y + (TITLE - FONT_H as i32) / 2, &title, if focused { C_TEXT() } else { C_DIM() });
             let mut dot = |(cx, cy): (i32, i32), kind: u8| {
                 let red = kind == 0 && focused;
@@ -2803,12 +2839,15 @@ impl Gui {
                 }
             };
             dot(win.close_center(), 0);
-            if win.is_app() {
-                if win.flags & F_NOMIN == 0 {
-                    dot(win.min_center(), 1);
-                }
-                if win.flags & (F_FIXED | F_NOMAX) == 0 {
-                    dot(win.max_center(), 2);
+            if win.can_min() {
+                dot(win.min_center(), 1);
+            }
+            if win.can_max() {
+                dot(win.max_center(), 2);
+            }
+            if !win.is_app() {
+                for (_, s, px, _) in barra::places(win) {
+                    back.text(x + px + 9, y + (TITLE - FONT_H as i32) / 2, s, if focused { C_TEXT() } else { C_DIM() });
                 }
             }
         }
@@ -3135,6 +3174,11 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 return true;
             }
             let i = g.index_of(Kind::Terminal);
+            if let (true, DecodedKey::RawKey(k @ (KeyCode::PageUp | KeyCode::PageDown))) = (g.top() == Some(i), key) {
+                term(|c| c.view(if *k == KeyCode::PageUp { 12 } else { -12 }));
+                DIRTY.store(true, Ordering::Release);
+                return true;
+            }
             // Ctrl, Maiusc e gli altri tasti che da soli non scrivono non aprono niente.
             let writes = matches!(key, DecodedKey::Unicode(c) if !c.is_control());
             if g.top() != Some(i) {
@@ -3349,6 +3393,7 @@ pub fn resize(w: usize, h: usize) -> bool {
         }
         (g.mx, g.my) = (g.mx.min(wi - 1), g.my.min(hi - 1));
         g.menu = None;
+        g.own_fit();
         g.desk_arrange();
         g.jobs.wallpaper = true;
         g.jobs.bars = true;

@@ -89,6 +89,7 @@ HANDLE tubo_apri(LPCWSTR n, DWORD fl) { // CreateFile su un canale
 BOOL WINAPI ConnectNamedPipe(HANDLE h, LPOVERLAPPED ov) {
     TUBO(FALSE); if (!o->tu->srv) FAIL(ERROR_INVALID_FUNCTION, FALSE); int e;
     if (ov && o->tu->ov) { inizia(ov); lock(&tl); e = attendi(o, DW); if (e < 0) return sospendi(o, ATTENDI, 0, 0, 0, ov); unlock(&tl); ov->Internal = 0; FAIL(e ? e : ERROR_PIPE_CONNECTED, FALSE); }
+    e = attendi(o, DW); if (e >= 0) FAIL(e ? e : ERROR_PIPE_CONNECTED, FALSE); // l'altro capo si era collegato prima: Windows risponde cosi'
     while ((e = attendi(o, 0)) < 0); if (e) FAIL(e, FALSE); return TRUE;
 }
 BOOL WINAPI DisconnectNamedPipe(HANDLE h) { TUBO(FALSE); annulla(o, 0); int fd = o->fd; o->fd = -1; o->tu->rn = 0; if (fd >= 0) sys1(S_CLOSE, fd); return TRUE; }

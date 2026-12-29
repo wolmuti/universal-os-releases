@@ -319,6 +319,12 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
 }
 
 impl Gui {
+    /// La finestra ha cambiato misura.
+    pub(super) fn note_fit(&mut self) {
+        self.note.cols = self.note_cols();
+        self.note.wrap();
+    }
+
     fn note_cols(&self) -> usize {
         ((self.windows[self.index_of(Kind::Notes)].cw - 32) / 8).max(20) as usize
     }

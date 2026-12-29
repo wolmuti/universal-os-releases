@@ -62,7 +62,7 @@ typedef struct Cls { struct Cls *next; WCHAR *name; WNDPROC proc; int uni, style
 typedef struct Wnd {
     HWND h; struct Wnd *par, *kid, *next, *own; Cls *c; WNDPROC proc; int uni; DWORD st, ex; RECT r, cr; // r: rispetto al genitore; cr: area utente rispetto a r
     WCHAR *txt; HINSTANCE inst; UINT_PTR id; LONG_PTR ud; u8 *ext; int cbw; struct Queue *q; Rg_ inv; int erase, ncp, dead, inpaint; Prop *props; SCROLLINFO si[2]; int sbh[2]; HMENU menu, sysm;
-    int gid, mapped, zoom, icon, active; Surf s; char *path; size_t mapn; RECT dirty; RECT norm; void *data; HFONT font; HICON hic, hics; struct Subc *sub; HRGN rgn; int dlg; int alpha; HWND lastact; WCHAR *title; HDC odc; int shown, maxed, mined, perpx; int bits_clip; DWORD helpid; struct Tt *tips;
+    int gid, mapped, zoom, icon, active; Surf s; char *path; size_t mapn; RECT dirty; RECT norm; void *data; HFONT font; HICON hic, hics; struct Subc *sub; HRGN rgn; int dlg; int alpha; HWND lastact; WCHAR *title; HDC odc; int shown, maxed, mined, perpx, inhit; int bits_clip; DWORD helpid; struct Tt *tips;
 } Wnd;
 Wnd *wget(HWND h); Wnd *wtop(Wnd *w); void worg(Wnd *w, int client, int *x, int *y); // origine nella superficie della finestra principale
 void wscr(Wnd *w, int client, int *x, int *y); // origine sullo schermo

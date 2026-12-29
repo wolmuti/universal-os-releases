@@ -120,7 +120,7 @@ typedef struct Obj {
 HANDLE hnew(Obj *o);
 Obj *hget(HANDLE h, int type); // type 0 = qualsiasi
 Obj *onew(int type);
-void signal_all(void);
+void signal_all(void); void segnala(u32 chi); long fwait_chi(volatile LONG *a, LONG v, u64 ns, u32 chi); enum { CODA = (int)0x80000000 }; // si sveglia solo chi aspetta: un segno per oggetto, uno per le code dei messaggi
 int cartella_cambiata(Obj *o);
 int sh_apri(Obj *o, const WCHAR *n, int crea); // 0 non c'è, 1 c'era, 2 nuovo, -1 non si può condividere
 void porta_manda(HANDLE p, DWORD n, ULONG_PTR k, LPOVERLAPPED ov, DWORD err); void ov_fine(Obj *o, LPOVERLAPPED ov, DWORD n, DWORD err);
@@ -128,7 +128,7 @@ int e_tubo(LPCWSTR n); HANDLE tubo_apri(LPCWSTR n, DWORD fl); BOOL tubo_leggi(Ob
 extern volatile LONG g_seq;
 int obj_try(Obj *o, u32 tid); // prova ad acquisire
 int obj_ready(Obj *o, u32 tid);
-u64 now_ns(void); u64 real_100ns(void);
+u64 now_ns(void); u64 scatto(u64 fine); extern int g_per; /* attese al battito dell'orologio, come in Windows (sys.c) */ u64 real_100ns(void);
 
 // ---- percorsi
 char *upath(const WCHAR *w);          // percorso Windows -> Unix (UTF-8), da liberare

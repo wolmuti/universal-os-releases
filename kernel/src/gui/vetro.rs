@@ -143,7 +143,7 @@ impl Gui {
                 self.close_orbita();
                 let i = self.index_of(k);
                 if self.windows[i].visible && self.top() == Some(i) {
-                    self.windows[i].visible = false;
+                    self.minimize(i);
                     self.sync_focus();
                 } else {
                     self.act(Action::Open(k));
@@ -152,7 +152,7 @@ impl Gui {
             Dk::Win(i) => {
                 self.close_orbita();
                 if self.windows[i].visible && self.top() == Some(i) {
-                    if self.windows[i].is_app() { self.minimize(i) } else { self.windows[i].visible = false }
+                    self.minimize(i);
                     self.sync_focus();
                 } else {
                     self.bring(i);
@@ -220,7 +220,7 @@ impl Gui {
                 Dk::Pin(k) => {
                     let (c, i) = look(k);
                     let n = self.index_of(k);
-                    open = self.windows[n].visible;
+                    open = self.windows[n].visible || self.windows[n].low;
                     self.back.tile(i, bx, ty - lift, TILE, c);
                     if open {
                         self.back.round_rect(bx + TILE / 2 - if top == Some(n) { 8 } else { 3 }, y + h - 6, if top == Some(n) { 16 } else { 6 }, 3, 1, acc);

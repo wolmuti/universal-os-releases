@@ -43,7 +43,9 @@ if ($msp) {
     my $q; for my $d (glob "\Q$x\E/nuovo/*") { next if $d =~ m#/\##; my $i = leggi("$d/[5]SummaryInformation"); $q = $d if index($i, ($p{ProductCode} // '?') . ($p{ProductVersion} // '?')) == 0 || $i =~ /\Q$p{ProductCode}\E\Q$p{ProductVersion}\E[;\0]/; }
     if ($q && -d "$x/base") {
         my ($v) = -d $q ? $q =~ m#([^/]+)$# : (); apri_db("$x/base"); exit 1 unless $db{File}; cambia($q); my ($ok, $no) = (0, 0);
-        opendir(my $h, $dp); for my $k (sort grep { -f "$dp/$_" } readdir $h) {
+        opendir(my $h, $dp); my @k = sort grep { -f "$dp/$_" } readdir $h; my $n = 0; for my $k (@k) {
+            # A che punto e': lo dice alla finestra dell'installazione (vedi 'va' in osu-installa).
+            if ($ENV{OSU_K} && $n++ % 5 == 0 && open my $a, '>', '/dev/progresso') { print $a join("\t", 'va', $ENV{OSU_K}, int($n * 100 / (@k + 1)), ($ENV{OSU_EN} ? 'Updating the files' : 'Aggiornamento dei file') . ", $n / " . @k), "\n"; close $a }
             open(my $g, '<:raw', "$dp/$k") or next; read $g, my $m, 4; close $g;
             if ($m eq 'PA19') { next unless -f "$da/$k"; if (system('osu-differenze', "$da/$k", "$dp/$k", "$x/n") == 0) { rename "$x/n", "$da/$k"; $ok++ } else { unlink "$da/$k"; $no++; print STDERR "non aggiornato, tolto: $k\n" if $ENV{OSU_PROVA} } }
             else { rename "$dp/$k", "$da/$k" or system('mv', '-f', '--', "$dp/$k", "$da/$k"); $ok++ }

@@ -163,7 +163,7 @@ S
       done
       va -1 "$(t "Aggiornamento dei file" "Updating the files")"
     fi
-    if r=$(osu-msi "$f" "$T/r" "$W" "${agg[@]}"); then
+    if r=$(OSU_K=${OSU_K:-$K} OSU_EN=$(t "" 1) osu-msi "$f" "$T/r" "$W" "${agg[@]}"); then
       pro fase $K 3; [ -n "${r#*$'\t'}" ] || fine "$(t "$nome è installato." "$nome is installed.")"   # solo librerie
       apre=(osu-windows "${r#*$'\t'}"); [ -z "$zitto" ] || printf '%s\n' "$r"
       fine "$(t "${r%%$'\t'*} è installato: lo trovi nel menu Orbita." "${r%%$'\t'*} is installed: find it in the Orbit menu.")"
@@ -184,7 +184,7 @@ S
       pro fase $K 2 "$bene"
       sette "$T/i" "$f" -i"!$msi" ${msp:+-i"!$msp"} -i@"$T/cab" || errore "$rotto"
       [ -f "$T/i/$msi" ] || errore "$rotto"
-      OSU_MSP=${msp:+$T/i/$msp} osu-installa --zitto "$T/i/$msi" > "$T/esito" || errore "$(t "$nome: il pacchetto $msi non si è installato." "$nome: the package $msi was not installed.")"
+      OSU_K=$K OSU_MSP=${msp:+$T/i/$msp} osu-installa --zitto "$T/i/$msi" > "$T/esito" || errore "$(t "$nome: il pacchetto $msi non si è installato." "$nome: the package $msi was not installed.")"
       IFS= read -r r < "$T/esito"; nome=${r%%$'\t'*}; nome=${nome:-${n%.*}}; pro nome $K "$nome"
       pro fase $K 3; [ -z "${r#*$'\t'}" ] || apre=(osu-windows "${r#*$'\t'}")
       fine "$(t "$nome è installato: lo trovi nel menu Orbita." "$nome is installed: find it in the Orbit menu.")"

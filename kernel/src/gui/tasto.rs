@@ -129,6 +129,15 @@ impl Gui {
         DIRTY.store(true, Ordering::Release);
     }
 
+    /// Il menu appena aperto va sotto la sua voce della barra del titolo.
+    pub(super) fn menu_put(&mut self, x: i32, y: i32) {
+        let (w, h) = (self.fb.w as i32, self.fb.h as i32);
+        if let Some(m) = &mut self.menu {
+            m.main.x = x.min(w - m.main.w - 4).max(4);
+            m.main.y = y.min(h - m.main.h - 4).max(TOPBAR + 2);
+        }
+    }
+
     pub(super) fn menu_close(&mut self) {
         if self.menu.take().is_some() {
             DIRTY.store(true, Ordering::Release);

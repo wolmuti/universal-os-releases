@@ -10,6 +10,9 @@ case $f in
   /usr/*|/opt/*) exit 0 ;;                              # viene dallo Store, con la firma gia' controllata
   "$HOME"/Windows/*|"$HOME"/.wine/*|"$HOME"/Applicazioni/*) exit 0 ;;  # gia' controllato all'installazione
 esac
+# Su un file grande il controllo dura: si dice subito che il doppio clic e' arrivato. Un secondo doppio clic intanto non conta.
+exec 8>"/tmp/verifica-$(printf %s "$f" | cksum | cut -d' ' -f1)"; flock -n 8 || exit 1
+[ "$(stat -c %s "$f")" -gt 20000000 ] && avviso "$(t "Controllo la firma di $n, un momento..." "Checking the signature of $n, one moment...")"
 h=$(sha256sum < "$f" | cut -d' ' -f1)
 grep -qs "^$h" ~/.programmi/accettati && exit 0
 
@@ -22,6 +25,8 @@ case ${f,,} in
       exit 0
     elif grep -qiE 'digest.*mismatch|MISMATCH' <<<"$r"; then
       stato=$(t "è stato MODIFICATO dopo la firma: potrebbe contenere un virus" "was CHANGED after being signed: it may contain a virus")
+    elif [ -n "$chi" ] && grep -q 'CURL failure' <<<"$r"; then
+      stato=$(t "è integro e firmato da \"$chi\", ma non è stato possibile finire il controllo della firma, che passa da Internet" "is intact and signed by \"$chi\", but the signature check, which needs the Internet, could not be completed")
     elif [ -n "$chi" ]; then
       stato=$(t "è firmato da \"$chi\", ma non è stato possibile confermare la firma" "is signed by \"$chi\", but the signature could not be confirmed")
     fi ;;

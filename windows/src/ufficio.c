@@ -134,20 +134,76 @@ HRESULT WINAPI CoMarshalInterThreadInterfaceInStream(REFIID i, LPUNKNOWN u, LPST
 HRESULT WINAPI CoGetInterfaceAndReleaseStream(LPSTREAM s, REFIID i, LPVOID *o) { HRESULT r = CoUnmarshalInterface(s, i, o); IStream_Release(s); return r; }
 DWORD WINAPI CoGetCurrentProcess(void) { return GetCurrentThreadId(); }
 
-// ---------------- DDE: nomi e dati ci sono, altri programmi con cui parlare no ----------------
-typedef struct { LONG refs; WCHAR s[1]; } Nome; typedef struct { u8 *p; DWORD n; } Dato; static LONG g_dde; static UINT g_ddeerr;
-UINT WINAPI DdeInitializeW(LPDWORD i, PFNCALLBACK f, DWORD c, DWORD r) { if (!*i) *i = InterlockedIncrement(&g_dde); return DMLERR_NO_ERROR; } UINT WINAPI DdeInitializeA(LPDWORD i, PFNCALLBACK f, DWORD c, DWORD r) { return DdeInitializeW(i, f, c, r); }
-BOOL WINAPI DdeUninitialize(DWORD i) { return TRUE; } UINT WINAPI DdeGetLastError(DWORD i) { UINT e = g_ddeerr; g_ddeerr = 0; return e; }
-HSZ WINAPI DdeCreateStringHandleW(DWORD i, LPCWSTR s, int c) { if (!s || !*s) return 0; Nome *n = xalloc(sizeof *n + wcslen(s) * 2); n->refs = 1; wcscpy(n->s, s); return (HSZ)n; } HSZ WINAPI DdeCreateStringHandleA(DWORD i, LPCSTR s, int c) { WCHAR *w = A2W(s); HSZ h = DdeCreateStringHandleW(i, w, 0); xfree(w); return h; }
-BOOL WINAPI DdeKeepStringHandle(DWORD i, HSZ h) { if (!h) return FALSE; InterlockedIncrement(&((Nome *)h)->refs); return TRUE; } BOOL WINAPI DdeFreeStringHandle(DWORD i, HSZ h) { if (!h) return FALSE; if (!InterlockedDecrement(&((Nome *)h)->refs)) xfree(h); return TRUE; }
+// ---------------- DDE ----------------
+typedef struct Nome { struct Nome *next; LONG refs; WCHAR s[1]; } Nome; static Nome *g_nomi; static Lock g_nl; typedef struct { u8 *p; DWORD n; } Dato; static LONG g_dde; static UINT g_ddeerr;
+// DDE: chi offre un servizio ascolta su un canale con nome; chi chiama ci scrive la richiesta e legge la risposta. La risposta la
+// prepara il programma nel thread che ha chiamato DdeInitialize, tramite una finestra nascosta (cosi' fa Acrobat per aprire un secondo PDF).
+enum { D_COLLEGA = 1, D_ESEGUI, D_CHIEDI, D_SCRIVI, D_CHIUDI, D_MAX = 200000 };
+HSZ WINAPI DdeCreateStringHandleW(DWORD i, LPCWSTR s, int c); HDDEDATA WINAPI DdeCreateDataHandle(DWORD i, LPBYTE p, DWORD n, DWORD at, HSZ h, UINT f, UINT c);
+typedef struct { DWORD id; PFNCALLBACK f; HWND w; int uni; HSZ nomi[8]; int n; } Ist; static Ist g_ist[16];
+typedef struct { HANDLE h; HSZ serv, topic; DWORD id; int uni; } Conv;
+typedef struct { DWORD tipo, fmt, uni, a, b; } Capo; // a e b: lunghezza del nome della cosa richiesta e dei dati, che seguono
+typedef struct { Capo *c; Conv *v; DWORD ris; Dato *d; } Rich;
+static Ist *ist(DWORD id) { for (int i = 0; i < 16; i++) if (id && g_ist[i].id == id) return &g_ist[i]; return 0; }
+static LRESULT CALLBACK dde_fin(HWND h, UINT m, WPARAM a, LPARAM l) {
+    if (m != WM_APP + 77) return DefWindowProcW(h, m, a, l); Rich *r = (void *)l; Ist *s = ist((DWORD)a); if (!s || !s->f) return 0; Capo *c = r->c; Conv *v = r->v; u8 *p = (u8 *)(c + 1);
+    if (c->tipo == D_COLLEGA) { v->topic = DdeCreateStringHandleW(s->id, (WCHAR *)p, 0); r->ris = s->f(XTYP_CONNECT, 0, 0, v->topic, v->serv, 0, 0, 0) != 0; if (r->ris) s->f(XTYP_CONNECT_CONFIRM, 0, (HCONV)v, v->topic, v->serv, 0, 0, 0); return 0; }
+    if (c->tipo == D_CHIUDI) { s->f(XTYP_DISCONNECT, 0, (HCONV)v, 0, 0, 0, 0, 0); return 0; }
+    HSZ cosa = c->a ? DdeCreateStringHandleW(s->id, (WCHAR *)p, 0) : 0; u8 *q = p + c->a; HDDEDATA d = 0; WCHAR *t = 0; char *k = 0;
+    if (c->tipo != D_CHIEDI) { // il testo di un comando segue la lingua (A o W) di chi lo riceve
+        if (c->tipo == D_ESEGUI && c->uni && !s->uni) { k = W2A((WCHAR *)q); d = DdeCreateDataHandle(s->id, (u8 *)k, strlen(k) + 1, 0, 0, 0, 0); } else if (c->tipo == D_ESEGUI && !c->uni && s->uni) { t = A2W((char *)q); d = DdeCreateDataHandle(s->id, (u8 *)t, wcslen(t) * 2 + 2, 0, 0, 0, 0); } else d = DdeCreateDataHandle(s->id, q, c->b, 0, 0, 0, 0);
+        xfree(t); xfree(k); r->ris = (DWORD)(ULONG_PTR)s->f(c->tipo == D_ESEGUI ? XTYP_EXECUTE : XTYP_POKE, c->fmt, (HCONV)v, v->topic, cosa, d, 0, 0); DdeFreeDataHandle(d);
+    } else { r->d = (Dato *)s->f(XTYP_REQUEST, c->fmt, (HCONV)v, v->topic, cosa, 0, 0, 0); r->ris = r->d ? DDE_FACK : 0; }
+    if (cosa) DdeFreeStringHandle(s->id, cosa); return 0;
+}
+typedef struct { DWORD id; HSZ nome; HANDLE h; } Serv;
+static void canale_dde(HSZ n, WCHAR *o) { wcscpy(o, L"\\\\.\\pipe\\osu-dde-"); lstrcpynW(o + wcslen(o), ((Nome *)n)->s, 200); }
+static DWORD WINAPI dde_uno(void *x) { // una conversazione
+    Serv *s = x; Capo *c = xalloc(D_MAX + 8); DWORD k; Conv v = { s->h, s->nome, 0, s->id, 0 };
+    for (;;) { memset(c, 0, 4096); Rich r = { c, &v, 0, 0 }; int fine = !ReadFile(s->h, c, D_MAX, &k, 0) || k < sizeof *c || c->a > D_MAX || c->b > D_MAX || sizeof *c + c->a + c->b > k; if (!fine) memset((u8 *)c + k, 0, 4); if (fine) { memset(c, 0, sizeof *c); c->tipo = D_CHIUDI; if (!v.topic) break; }
+        Ist *i = ist(s->id); if (!i) break; SendMessageW(i->w, WM_APP + 77, s->id, (LPARAM)&r); if (fine) break;
+        DWORD n = r.d ? MINI(r.d->n, D_MAX - 8) : 0; u8 *o = xalloc(n + 4); memcpy(o, &r.ris, 4); if (n) memcpy(o + 4, r.d->p, n); BOOL ok = WriteFile(s->h, o, n + 4, &k, 0); xfree(o); if (r.d) DdeFreeDataHandle((HDDEDATA)r.d); if (!ok) break; }
+    CloseHandle(s->h); xfree(c); xfree(s); return 0;
+}
+static DWORD WINAPI dde_ascolta(void *x) {
+    Serv *s = x; WCHAR p[260]; canale_dde(s->nome, p);
+    while (ist(s->id)) { HANDLE h = CreateNamedPipeW(p, PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 255, 0, 0, 0, 0); if (h == INVALID_HANDLE_VALUE) { Sleep(2000); continue; } // il nome e' di un altro programma: si riprova quando si chiude
+        if (!ConnectNamedPipe(h, 0) && GetLastError() != ERROR_PIPE_CONNECTED) { CloseHandle(h); Sleep(200); continue; } Serv *u = xalloc(sizeof *u); *u = *s; u->h = h; CloseHandle(CreateThread(0, 65536, dde_uno, u, 0, 0)); }
+    xfree(s); return 0;
+}
+// Una richiesta e la sua risposta: quanti byte sono arrivati (in o, dopo l'esito), o -1.
+static int dde_parla(Conv *v, DWORD tipo, DWORD fmt, const void *a, DWORD na, const void *b, DWORD nb, DWORD ms, DWORD *ris, u8 *o) {
+    if (na + nb + sizeof(Capo) > D_MAX) return -1; Capo *c = xalloc(sizeof *c + na + nb); *c = (Capo) { tipo, fmt, v->uni, na, nb }; memcpy(c + 1, a, na); memcpy((u8 *)(c + 1) + na, b, nb); DWORD k = 0; BOOL ok = WriteFile(v->h, c, sizeof *c + na + nb, &k, 0); xfree(c); if (!ok) return -1;
+    u64 f = now_ns() + ms * 1000000ull; for (;;) { DWORD q = 0; if (!PeekNamedPipe(v->h, 0, 0, 0, &q, 0)) return -1; if (q) break; if (now_ns() > f) return -2; Sleep(5); }
+    if (!ReadFile(v->h, o, D_MAX, &k, 0) || k < 4) return -1; memcpy(ris, o, 4); return (int)k - 4;
+}
+static UINT dde_apri(LPDWORD i, PFNCALLBACK f, DWORD c, int uni) {
+    if (*i) return DMLERR_NO_ERROR; Ist *s = 0; for (int k = 0; k < 16 && !s; k++) if (!g_ist[k].id) s = &g_ist[k]; if (!s) return DMLERR_SYS_ERROR;
+    static int reg; if (!reg) { reg = 1; WNDCLASSEXW w = { sizeof w }; w.lpfnWndProc = dde_fin; w.lpszClassName = L"DDEMLEvent"; RegisterClassExW(&w); } memset(s, 0, sizeof *s); s->f = f; s->uni = uni;
+    if (!(c & APPCMD_CLIENTONLY)) s->w = CreateWindowExW(0, L"DDEMLEvent", L"", WS_POPUP, 0, 0, 0, 0, 0, 0, 0, 0); s->id = InterlockedIncrement(&g_dde); *i = s->id; return DMLERR_NO_ERROR;
+}
+UINT WINAPI DdeInitializeW(LPDWORD i, PFNCALLBACK f, DWORD c, DWORD r) { return dde_apri(i, f, c, 1); } UINT WINAPI DdeInitializeA(LPDWORD i, PFNCALLBACK f, DWORD c, DWORD r) { return dde_apri(i, f, c, 0); }
+BOOL WINAPI DdeUninitialize(DWORD i) { Ist *s = ist(i); if (!s) return FALSE; s->id = 0; if (s->w) DestroyWindow(s->w); return TRUE; } UINT WINAPI DdeGetLastError(DWORD i) { UINT e = g_ddeerr; g_ddeerr = 0; return e; }
+HSZ WINAPI DdeCreateStringHandleW(DWORD i, LPCWSTR s, int c) { if (!s || !*s) return 0; Nome *n; lock(&g_nl); for (n = g_nomi; n; n = n->next) if (!_wcsicmp(n->s, s)) { n->refs++; unlock(&g_nl); return (HSZ)n; } /* stesso testo, stesso nome: c'e' chi confronta i numeri */ n = xalloc(sizeof *n + wcslen(s) * 2); n->refs = 1; wcscpy(n->s, s); n->next = g_nomi; g_nomi = n; unlock(&g_nl); return (HSZ)n; } HSZ WINAPI DdeCreateStringHandleA(DWORD i, LPCSTR s, int c) { WCHAR *w = A2W(s); HSZ h = DdeCreateStringHandleW(i, w, 0); xfree(w); return h; }
+BOOL WINAPI DdeKeepStringHandle(DWORD i, HSZ h) { if (!h) return FALSE; InterlockedIncrement(&((Nome *)h)->refs); return TRUE; } BOOL WINAPI DdeFreeStringHandle(DWORD i, HSZ h) { if (!h) return FALSE; InterlockedDecrement(&((Nome *)h)->refs); /* resta: chi lo libera una volta di troppo non rompe niente */ return TRUE; }
 int WINAPI DdeCmpStringHandles(HSZ a, HSZ b) { if (a == b) return 0; if (!a || !b) return a ? 1 : -1; int c = _wcsicmp(((Nome *)a)->s, ((Nome *)b)->s); return c < 0 ? -1 : c > 0; }
 DWORD WINAPI DdeQueryStringW(DWORD i, HSZ h, LPWSTR o, DWORD n, int c) { if (!h) { if (o && n) *o = 0; return 0; } WCHAR *s = ((Nome *)h)->s; DWORD l = wcslen(s); if (!o) return l; if (!n) return 0; if (l >= n) l = n - 1; memcpy(o, s, l * 2); o[l] = 0; return l; }
 HDDEDATA WINAPI DdeCreateDataHandle(DWORD i, LPBYTE p, DWORD n, DWORD at, HSZ h, UINT f, UINT c) { Dato *d = xalloc(sizeof *d); d->p = xalloc(n + at + 1); d->n = n + at; if (p) memcpy(d->p + at, p, n); return (HDDEDATA)d; }
 LPBYTE WINAPI DdeAccessData(HDDEDATA h, LPDWORD n) { Dato *d = (void *)h; if (!d) return 0; if (n) *n = d->n; return d->p; } BOOL WINAPI DdeUnaccessData(HDDEDATA h) { return h != 0; } BOOL WINAPI DdeFreeDataHandle(HDDEDATA h) { Dato *d = (void *)h; if (!d) return FALSE; xfree(d->p); xfree(d); return TRUE; }
 DWORD WINAPI DdeGetData(HDDEDATA h, LPBYTE o, DWORD m, DWORD at) { Dato *d = (void *)h; if (!d || at > d->n) return 0; if (!o) return d->n - at; m = MINI(m, d->n - at); memcpy(o, d->p + at, m); return m; }
-HCONV WINAPI DdeConnect(DWORD i, HSZ a, HSZ b, PCONVCONTEXT c) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } HCONV WINAPI DdeReconnect(HCONV h) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } BOOL WINAPI DdeDisconnect(HCONV h) { return h != 0; }
-HDDEDATA WINAPI DdeClientTransaction(LPBYTE p, DWORD n, HCONV h, HSZ s, UINT f, UINT t, DWORD ms, LPDWORD r) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } BOOL WINAPI DdeAbandonTransaction(DWORD i, HCONV h, DWORD t) { return FALSE; }
-HDDEDATA WINAPI DdeNameService(DWORD i, HSZ a, HSZ b, UINT c) { return (HDDEDATA)1; } BOOL WINAPI DdePostAdvise(DWORD i, HSZ a, HSZ b) { return TRUE; } UINT WINAPI DdeQueryConvInfo(HCONV h, DWORD t, PCONVINFO c) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; }
+HCONV WINAPI DdeConnect(DWORD i, HSZ a, HSZ b, PCONVCONTEXT c) {
+    WCHAR p[260]; Ist *s = ist(i); if (!a || !b || !s) { g_ddeerr = DMLERR_INVALIDPARAMETER; return 0; } canale_dde(a, p); HANDLE h = CreateFileW(p, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0); if (h == INVALID_HANDLE_VALUE) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; }
+    Conv *v = xalloc(sizeof *v); *v = (Conv) { h, a, b, i, s->uni }; DWORD r = 0; u8 *o = xmalloc(D_MAX); const WCHAR *t = ((Nome *)b)->s; int k = dde_parla(v, D_COLLEGA, 0, t, wcslen(t) * 2 + 2, "", 0, 10000, &r, o); xfree(o); if (k < 0 || !r) { CloseHandle(h); xfree(v); g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } g_ddeerr = 0; return (HCONV)v;
+}
+HCONV WINAPI DdeReconnect(HCONV h) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } BOOL WINAPI DdeDisconnect(HCONV h) { Conv *v = (Conv *)h; if (!v) return FALSE; CloseHandle(v->h); xfree(v); return TRUE; }
+HDDEDATA WINAPI DdeClientTransaction(LPBYTE p, DWORD n, HCONV h, HSZ s, UINT f, UINT t, DWORD ms, LPDWORD r) {
+    Conv *v = (Conv *)h; if (r) *r = 0; if (!v) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } if (n == 0xFFFFFFFF) { Dato *d = (void *)p; p = d->p; n = d->n; }
+    int tipo = t == XTYP_EXECUTE ? D_ESEGUI : t == XTYP_POKE ? D_SCRIVI : t == XTYP_REQUEST ? D_CHIEDI : 0; if (!tipo) { g_ddeerr = DMLERR_NOTPROCESSED; return 0; }
+    const WCHAR *c = s ? ((Nome *)s)->s : 0; u8 *o = xmalloc(D_MAX); DWORD e = 0; int k = dde_parla(v, tipo, f, c ? (void *)c : "", c ? wcslen(c) * 2 + 2 : 0, p ? (void *)p : "", p ? n : 0, ms == TIMEOUT_ASYNC ? 10000 : ms, &e, o); HDDEDATA d = 0;
+    if (k < 0) g_ddeerr = k == -2 ? tipo == D_ESEGUI ? DMLERR_EXECACKTIMEOUT : DMLERR_DATAACKTIMEOUT : DMLERR_SERVER_DIED; else { if (r) *r = e; if (!(e & DDE_FACK)) g_ddeerr = e & DDE_FBUSY ? DMLERR_BUSY : DMLERR_NOTPROCESSED; else { g_ddeerr = 0; d = tipo == D_CHIEDI ? DdeCreateDataHandle(v->id, o + 4, k, 0, 0, 0, 0) : (HDDEDATA)1; } } xfree(o); return d;
+}
+BOOL WINAPI DdeAbandonTransaction(DWORD i, HCONV h, DWORD t) { return FALSE; }
+HDDEDATA WINAPI DdeNameService(DWORD i, HSZ a, HSZ b, UINT c) { Ist *s = ist(i); if (!s) return 0; if (a && s->w && c & DNS_REGISTER) { Serv *v = xalloc(sizeof *v); v->id = i; v->nome = a; DdeKeepStringHandle(i, a); CloseHandle(CreateThread(0, 65536, dde_ascolta, v, 0, 0)); } return (HDDEDATA)1; } BOOL WINAPI DdePostAdvise(DWORD i, HSZ a, HSZ b) { return TRUE; } UINT WINAPI DdeQueryConvInfo(HCONV h, DWORD t, PCONVINFO c) { Conv *v = (Conv *)h; if (!v || !c) { g_ddeerr = DMLERR_NO_CONV_ESTABLISHED; return 0; } DWORD n = c->cb; memset(c, 0, MINI(n, sizeof *c)); c->cb = n; c->hszSvcPartner = v->serv; c->hszTopic = v->topic; c->wStatus = ST_CONNECTED; c->wConvst = XST_CONNECTED; return n; }
 
 // ---------------- libreria C ----------------
 size_t strftime(char *, size_t, const char *, const void *); size_t wcsftime(WCHAR *, size_t, const WCHAR *, const void *);
