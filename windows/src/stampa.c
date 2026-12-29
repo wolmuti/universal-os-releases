@@ -60,7 +60,7 @@ static void scheda(Bl *z, void *o, DWORD l, int i) {
     if (l == 5) { PRINTER_INFO_5W *p = o; p->pPrinterName = nome; p->pPortName = porta; p->Attributes = at; p->DeviceNotSelectedTimeout = p->TransmissionRetryTimeout = 45000; }
 }
 static BOOL elenco(int da, int n, DWORD l, LPBYTE b, DWORD c, LPDWORD k, int a) {
-    DWORD m = misura(l); if (!m) FAIL(ERROR_INVALID_LEVEL, FALSE); u8 *tmp = xalloc(65536); Bl z = { tmp, 65536, 0, a }; for (int i = 0; i < n; i++) scheda(&z, 0, l, da + i); xfree(tmp);
+    DWORD m = misura(l); if (!m) FAIL(ERROR_INVALID_LEVEL, FALSE); u8 *tmp = xalloc(65536); Bl z = { tmp, 65536, 0, 0 }; /* come Windows: la misura e' sempre quella dei testi larghi, Acrobat la chiede con A e poi chiama W */ for (int i = 0; i < n; i++) scheda(&z, 0, l, da + i); xfree(tmp);
     DWORD serve = m * n + z.giu; *k = serve; if (!b || c < serve) FAIL(ERROR_INSUFFICIENT_BUFFER, FALSE); z = (Bl) { b, c & ~7u, 0, a }; for (int i = 0; i < n; i++) scheda(&z, b + m * i, l, da + i); return TRUE;
 }
 static BOOL enum_(DWORD f, DWORD l, LPBYTE b, DWORD c, LPDWORD k, LPDWORD r, int a) { *k = *r = 0; if (!(f & (PRINTER_ENUM_LOCAL | PRINTER_ENUM_DEFAULT | PRINTER_ENUM_NAME))) return TRUE; int n = f & PRINTER_ENUM_LOCAL || !(f & PRINTER_ENUM_DEFAULT) ? stampanti() : (stampanti(), 1); if (!elenco(0, n, l, b, c, k, a)) return FALSE; *r = n; return TRUE; }
@@ -68,6 +68,29 @@ BOOL WINAPI EnumPrintersW(DWORD f, LPWSTR n, DWORD l, LPBYTE b, DWORD c, LPDWORD
 BOOL WINAPI EnumPrintersA(DWORD f, LPSTR n, DWORD l, LPBYTE b, DWORD c, LPDWORD k, LPDWORD r) { return enum_(f, l, b, c, k, r, 1); }
 BOOL WINAPI GetPrinterW(HANDLE h, DWORD l, LPBYTE b, DWORD c, LPDWORD k) { int i = manico(h); if (i < 0) FAIL(ERROR_INVALID_HANDLE, FALSE); return elenco(i, 1, l, b, c, k, 0); }
 BOOL WINAPI GetPrinterA(HANDLE h, DWORD l, LPBYTE b, DWORD c, LPDWORD k) { int i = manico(h); if (i < 0) FAIL(ERROR_INVALID_HANDLE, FALSE); return elenco(i, 1, l, b, c, k, 1); }
+// Il "driver" e' uno solo, il nostro: i programmi ne chiedono il nome e la versione prima di stampare.
+static BOOL driver(int i, DWORD l, LPBYTE b, DWORD c, LPDWORD k, int a) {
+    static const WORD ms[] = { 0, sizeof(DRIVER_INFO_1W), sizeof(DRIVER_INFO_2W), sizeof(DRIVER_INFO_3W), sizeof(DRIVER_INFO_4W), sizeof(DRIVER_INFO_5W), sizeof(DRIVER_INFO_6W) };
+    if (i < 0) FAIL(ERROR_INVALID_HANDLE, FALSE); if (l < 1 || l > 6) FAIL(ERROR_INVALID_LEVEL, FALSE);
+    u8 *tmp = xalloc(4096); DRIVER_INFO_6W q; memset(&q, 0, sizeof q);
+    for (int g = 0; g < 2; g++) { // prima si misura, poi si scrive
+        Bl z = { g ? b : tmp, g ? c & ~7u : 4096, 0, g ? a : 0 }; LPWSTR nome = testo(&z, L"Universal OS"), amb = testo(&z, RVA64 ? L"Windows x64" : L"Windows NT x86"), lib = testo(&z, L"C:\\Windows\\System32\\winspool.drv"), vuoto = testo(&z, L"");
+        if (!g) { *k = ms[l] + z.giu; xfree(tmp); if (!b || (c & ~7u) < *k) FAIL(ERROR_INSUFFICIENT_BUFFER, FALSE); continue; }
+        q.cVersion = 3; q.pName = nome; q.pEnvironment = amb; q.pDriverPath = q.pDataFile = q.pConfigFile = lib; q.pHelpFile = q.pMonitorName = q.pDefaultDataType = vuoto; q.dwlDriverVersion = 1;
+        memset(b, 0, ms[l]); if (l == 1) ((DRIVER_INFO_1W *)b)->pName = nome; else memcpy(b, &q, l == 5 ? sizeof(DRIVER_INFO_2W) : ms[l]);
+    }
+    return TRUE;
+}
+BOOL WINAPI GetPrinterDriverW(HANDLE h, LPWSTR e, DWORD l, LPBYTE b, DWORD c, LPDWORD k) { return driver(manico(h), l, b, c, k, 0); }
+BOOL WINAPI GetPrinterDriverA(HANDLE h, LPSTR e, DWORD l, LPBYTE b, DWORD c, LPDWORD k) { return driver(manico(h), l, b, c, k, 1); }
+// win.ini, sezioni "windows", "devices" e "printerports": il vecchio modo di chiedere le stampanti. -1 = non e' una di queste.
+int osu_ini_stampa(const WCHAR *s, const WCHAR *k, const WCHAR *d, WCHAR *o, DWORD n) {
+    if (!s || !n) return -1; int w = !_wcsicmp(s, L"windows"), v = !_wcsicmp(s, L"devices"), p = !_wcsicmp(s, L"printerports"); if (!w && !v && !p) return -1; stampanti(); WCHAR t[200];
+    if (w) { if (!k || _wcsicmp(k, L"device")) return -1; sfW(t, 200, L"%s,winspool,OSU:", g_st[0]); }
+    else if (!k) { DWORD j = 0; for (int i = 0; i < g_nst; i++) { DWORD m = lstrlenW(g_st[i]) + 1; if (j + m + 1 > n) break; memcpy(o + j, g_st[i], m * 2); j += m; } o[j] = 0; return j; }
+    else { int i = quale(k); if (i < 0) lstrcpynW(t, d ? d : L"", 200); else lstrcpyW(t, v ? L"winspool,OSU:" : L"winspool,OSU:,15,45"); }
+    lstrcpynW(o, t, n); return lstrlenW(o);
+}
 BOOL WINAPI EnumJobsW(HANDLE h, DWORD a, DWORD n, DWORD l, LPBYTE b, DWORD c, LPDWORD k, LPDWORD r) { *k = *r = 0; return TRUE; }
 // I dati grezzi per una stampante precisa non passano: serve il suo programma.
 DWORD WINAPI StartDocPrinterA(HANDLE h, DWORD l, LPBYTE d) { FAIL(ERROR_NOT_SUPPORTED, 0); } DWORD WINAPI StartDocPrinterW(HANDLE h, DWORD l, LPBYTE d) { FAIL(ERROR_NOT_SUPPORTED, 0); } BOOL WINAPI EndDocPrinter(HANDLE h) { return FALSE; } BOOL WINAPI StartPagePrinter(HANDLE h) { return FALSE; } BOOL WINAPI EndPagePrinter(HANDLE h) { return FALSE; } BOOL WINAPI WritePrinter(HANDLE h, LPVOID b, DWORD n, LPDWORD k) { return FALSE; }

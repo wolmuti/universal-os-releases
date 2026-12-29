@@ -104,8 +104,10 @@ static HRESULT fabbrica(REFCLSID c, REFIID i, void **o) {
     DWORD n = sizeof f - 2; memset(f, 0, sizeof f); if (RegGetValueW(HKEY_CLASSES_ROOT, k, 0, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, 0, f, &n) || !f[0]) return REGDB_E_CLASSNOTREG;
     if (!ExpandEnvironmentStringsW(f, t, 1024)) return REGDB_E_CLASSNOTREG; WCHAR *p = t; if (*p == '"') { p++; WCHAR *q = wcschr(p, '"'); if (q) *q = 0; }
     HMODULE m = LoadLibraryExW(p, 0, LOAD_WITH_ALTERED_SEARCH_PATH); if (!m) return 0x8007007E; HRESULT (WINAPI *g)(REFCLSID, REFIID, void **) = (void *)GetProcAddress(m, "DllGetClassObject");
-    return g ? g(c, i, o) : 0x800401F9;
+    if (!g) return 0x800401F9; HRESULT r = g(c, i, o); return r >= 0 && !*o ? E_NOINTERFACE : r;
 }
+// Le librerie che trasportano le chiamate fra processi: qui non hanno classi da dare.
+HRESULT WINAPI NdrDllGetClassObject(REFCLSID c, REFIID i, void **o, const void **l, const CLSID *p, void *f) { if (o) *o = 0; return CLASS_E_CLASSNOTAVAILABLE; }
 static const GUID IID_fab = { 1, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
 // Le classi che un programma mette a disposizione da se'.
 static struct { CLSID c; IUnknown *u; } reg[64]; static Lock regl;
@@ -117,7 +119,7 @@ HRESULT WINAPI CoGetClassObject(REFCLSID c, DWORD x, LPVOID s, REFIID i, LPVOID 
 }
 HRESULT osu_crea(REFCLSID c, LPUNKNOWN est, DWORD x, REFIID i, void **p) {
     if (uguali(c, 0x00021401)) return est ? CLASS_E_NOAGGREGATION : collegamento(i, p);
-    IClassFactory *f; HRESULT r = CoGetClassObject(c, x, 0, &IID_fab, (void **)&f); if (r < 0) return r; r = IClassFactory_CreateInstance(f, est, i, p); IClassFactory_Release(f); return r;
+    IClassFactory *f = 0; HRESULT r = CoGetClassObject(c, x, 0, &IID_fab, (void **)&f); if (r < 0) return r; if (!f) return REGDB_E_CLASSNOTREG; r = IClassFactory_CreateInstance(f, est, i, p); IClassFactory_Release(f); return r;
 }
 
 // ---------------- pacchetti .msi ----------------

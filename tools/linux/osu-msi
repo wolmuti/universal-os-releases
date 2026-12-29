@@ -135,6 +135,8 @@ for my $r (tab('Registry')) {
     if (!defined $x) { my $u = $v; utf8::decode($u) or $u = $v; $x = unpack 'H*', pack 'v*', map({ $_ > 0xFFFF ? 0xFFFD : $_ } unpack 'W*', $u), 0 }
     $reg .= "$n\t$t\t$x\n";
 }
+# Acrobat si chiude in una sua gabbia fatta con parti interne di Windows che qui non ci sono: la si spegne con l'impostazione prevista da Adobe per gli amministratori.
+$reg .= "[HKLM\\SOFTWARE\\Policies\\Adobe\\$_\\DC\\FeatureLockDown]\nbProtectedMode\t4\t00000000\n" for $nome =~ /^Adobe Acrobat/ ? ('Adobe Acrobat', 'Acrobat Reader') : ();
 if ($reg ne '') { open(my $h, '>>:raw', "$win/registro.txt"); print $h $reg; close $h; chmod 0600, "$win/registro.txt"; } # chi lo legge tiene l'ultimo valore
 if ($solo) { print "$nome\t\n"; exit 0; }
 # Le voci del menu Start che aprono un programma, senza argomenti.
@@ -144,7 +146,7 @@ for my $s (tab('Shortcut')) {
     if ($t =~ /^\[#(.+)\]$/) { $p = $file{$1} }
     elsif ($t =~ /^\[([^\]!#]+)\]\\?(.*)$/) { my ($d, $r) = ($1, $2); $r =~ tr#\\#/#; $p = dove($d) . "/$r" }
     elsif ($t !~ /[\[\\]/) { my $c = $comp{$s->[3]}; $p = $file{$c->[5]} if $c } # voce "pubblicizzata": il file e' quello del componente
-    next unless $p && $p =~ /\.exe$/i; $p = vero($p); my $n = lungo($s->[2]); $n =~ tr#\t##d;
+    next unless $p && $p =~ /\.exe$/i; $p = vero($p); my $n = lungo($s->[2]); $n =~ tr#\t##d; $n = 'Adobe Acrobat' if $nome =~ /^Adobe Acrobat/ && $n =~ /^Adobe Acrobat/; # il pacchetto ha un nome interno, che il suo installatore cambia
     next if $n =~ /uninstall|disinstalla|readme/i || !-f "$win/$p" || $v{lc $p}++; push @voci, [$n, $p];
 }
 if (!@voci) { # nessuna voce: il programma piu' grande

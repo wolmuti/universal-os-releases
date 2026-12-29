@@ -38,7 +38,7 @@ passa() {
 }
 # 7z dice da se' la percentuale.
 sette() {
-  7z x -y -bso0 -bse0 -bsp1 -o"$1" "$2" 2>/dev/null </dev/null | tr '\r\b' '\n\n' | while read -r p; do
+  7z x -y -bso0 -bse0 -bsp1 -o"$1" "${@:2}" 2>/dev/null </dev/null | tr '\r\b' '\n\n' | while read -r p; do
     p=${p%%%*}; case $p in ''|*[!0-9]*) ;; *) [ "$p" = "$u" ] || va "$p"; u=$p ;; esac
   done
   return "${PIPESTATUS[0]}"
@@ -151,12 +151,21 @@ S
               else msiinfo extract "$f" "${c#?}" > "$T/c" && sette "$T/r" "$T/c" || errore "$rotto"; rm -f "$T/c"; fi ;;
         *) c=$(find "$(dirname "$f")" -maxdepth 1 -iname "$c" | head -1)
            [ -n "$c" ] || errore "$(t "Manca un file che deve stare accanto a $n: copiali tutti nella stessa cartella." "A file that belongs next to $n is missing: copy them all into the same folder.")"
-           sette "$T/r" "$c" || errore "$rotto" ;;
+           sette "$T/r" "$c" || errore "$rotto"; [ -z "$OSU_MSP" ] || rm -f "$c" ;;
       esac
     done
-    if r=$(osu-msi "$f" "$T/r" "$W"); then
+    # L'aggiornamento che accompagna il pacchetto: le differenze stanno in archivi con questo nome.
+    agg=()
+    if [ -n "$OSU_MSP" ]; then
+      mkdir "$T/p"; agg=("$OSU_MSP" "$T/p")
+      for c in $(msiinfo streams "$OSU_MSP" 2>/dev/null | tr -d '\r' | grep '^PCW_CAB'); do
+        msiinfo extract "$OSU_MSP" "$c" > "$T/c" && sette "$T/p" "$T/c" || errore "$rotto"; rm -f "$T/c"
+      done
+      va -1 "$(t "Aggiornamento dei file" "Updating the files")"
+    fi
+    if r=$(osu-msi "$f" "$T/r" "$W" "${agg[@]}"); then
       pro fase $K 3; [ -n "${r#*$'\t'}" ] || fine "$(t "$nome è installato." "$nome is installed.")"   # solo librerie
-      apre=(osu-windows "${r#*$'\t'}")
+      apre=(osu-windows "${r#*$'\t'}"); [ -z "$zitto" ] || printf '%s\n' "$r"
       fine "$(t "${r%%$'\t'*} è installato: lo trovi nel menu Orbita." "${r%%$'\t'*} is installed: find it in the Orbit menu.")"
     fi
     if [ -z "$zitto" ] && command -v wine >/dev/null && ! scelta wine 0; then
@@ -165,6 +174,21 @@ S
     fi
     errore "$(t "$nome ha un'installazione che non so ancora eseguire. Se c'è, usa il programma di installazione .exe." "$nome has an installer I cannot run yet. If there is one, use the .exe installer.")" ;;
   *.exe)
+    # Un archivio con dentro setup.ini, un pacchetto .msi e forse il suo aggiornamento .msp: cosi' fa Adobe.
+    if ! osu-burn "$f" >/dev/null; then
+      apri "${n%.*}" windows "$tre"; mkdir -p "$HOME/Windows"; rm -rf "$T"; T=$(mktemp -d "$HOME/Windows/.exe.XXXX") || exit 1
+      7z e -y -bso0 -bse0 -bsp0 -o"$T" "$f" setup.ini 2>/dev/null </dev/null
+      ini() { tr -d '\r' < "$T/setup.ini" 2>/dev/null | sed -n "/^\[Product\]/I,/^\[/s/^$1 *= *//Ip" | head -1; }
+      msi=$(ini msi); msp=$(ini patch); case $msi$msp in ''|*/*|*'\'*) errore "$rotto" ;; esac
+      7z l -ba -slt "$f" 2>/dev/null </dev/null | sed -n 's/^Path = //p' | grep -iE '^[^/\\]*\.cab$' > "$T/cab"
+      pro fase $K 2 "$bene"
+      sette "$T/i" "$f" -i"!$msi" ${msp:+-i"!$msp"} -i@"$T/cab" || errore "$rotto"
+      [ -f "$T/i/$msi" ] || errore "$rotto"
+      OSU_MSP=${msp:+$T/i/$msp} osu-installa --zitto "$T/i/$msi" > "$T/esito" || errore "$(t "$nome: il pacchetto $msi non si è installato." "$nome: the package $msi was not installed.")"
+      IFS= read -r r < "$T/esito"; nome=${r%%$'\t'*}; nome=${nome:-${n%.*}}; pro nome $K "$nome"
+      pro fase $K 3; [ -z "${r#*$'\t'}" ] || apre=(osu-windows "${r#*$'\t'}")
+      fine "$(t "$nome è installato: lo trovi nel menu Orbita." "$nome is installed: find it in the Orbit menu.")"
+    fi
     nome=$(osu-burn "$f") || errore "$rotto"; nome=${nome:-${n%.*}}
     apri "$nome" windows "$tre"; mkdir -p "$HOME/Windows"; rm -rf "$T"; T=$(mktemp -d "$HOME/Windows/.msi.XXXX") || exit 1
     mapfile -t l < <(osu-burn "$f" "$T/b"); [ ${#l[@]} -gt 0 ] || errore "$rotto"

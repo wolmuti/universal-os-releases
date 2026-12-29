@@ -10,6 +10,7 @@ mkdir -p $R/usr/local/bin $R/usr/lib/osu-windows $R/usr/share/osu $R/usr/share/f
 
 gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixes
 gcc -O2 -s -o $R/usr/local/bin/osu-apk $QUI/osu-apk.c
+gcc -O2 -s -o $R/usr/local/bin/osu-differenze $QUI/osu-differenze.c
 gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete,attributi}.c -Wl,--no-as-needed -lgcc_s -lm
 [ ! -d /opt/mac ] || bash $O/tools/mac/componenti.sh $R      # GNUstep compilato con tools/mac/gnustep
 gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c

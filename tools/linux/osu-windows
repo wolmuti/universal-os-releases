@@ -52,6 +52,10 @@ f=$(realpath "$f")
 
 # Un installatore che contiene dei pacchetti .msi: li mettiamo a posto noi.
 if LC_ALL=C grep -qaFm1 .wixburn < <(head -c 1024 "$f") && osu-burn "$f" >/dev/null; then exec osu-installa ${figlio:+--zitto} "$f"; fi
+# Un archivio che si apre da solo, con un setup.ini che dice quale .msi installare (Adobe). I programmi gia' installati non si guardano.
+case $f in "$HOME/Windows/"*|/usr/lib/osu-windows/*) ;; *)
+  if [ $(stat -c %s "$f") -gt 3000000 ] && 7z e -so -bd "$f" setup.ini 2>/dev/null </dev/null | tr -d '\r' | sed -n '/^\[Product\]/I,/^\[/p' | grep -qi '^msi *='; then exec osu-installa ${figlio:+--zitto} "$f"; fi ;;
+esac
 
 # Tipo di programma: 3 = da terminale.
 pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)
