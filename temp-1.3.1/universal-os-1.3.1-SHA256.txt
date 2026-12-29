@@ -1,0 +1,3 @@
+c2b7e729c06e2fdf07e5b796d1153f403fd3c60a88dfc1f6b40a056b46ab6a93  universal-os-1.3.1.iso
+9e18f4619dae421176cb2e5d9997297e2f44bee2e6cf1c9f3078ae2e75e372b6  universal-os-1.3.1-sorgenti.zip
+497a2975a8ae006dd3ece508823b0b5b7a901f48f48480735e0166d569794bd1  universal-os-1.3.1-componenti-sorgenti.tar
