@@ -206,8 +206,11 @@ fn reply(c: &mut Canvas, hits: &mut Vec<Hit>, y0: i32, w: i32, r: &Reply, live: 
         let l: Vec<_> = r.buttons.iter().enumerate().map(|(i, b)| (b.0.clone(), Action::Assistant(As::Do(i)), i == 0 && !list)).collect();
         y = buttons(c, hits, x, y + 6, iw, &l) + 4;
         if !r.note.is_empty() {
-            c.write(Font::Small, x, y + 2, r.note, C_DIM());
-            y += 18;
+            // L'avviso va a capo: in certe lingue e' piu' largo del riquadro.
+            for l in dialogo::wrap(r.note, iw + 40) {
+                c.write(Font::Small, x, y + 2, &l, C_DIM());
+                y += 17;
+            }
         }
     }
     y + 8

@@ -2051,7 +2051,7 @@ Navigator
 > Navigateur
 
 Needs UEFI startup: this computer now uses the BIOS.
-> Il faut le démarrage UEFI : cet ordinateur utilise en ce moment le BIOS.
+> Il faut l'UEFI : cet ordinateur a démarré avec le BIOS.
 
 Network
 > Réseau
