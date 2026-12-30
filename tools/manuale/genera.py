@@ -11,7 +11,7 @@ from pypdf.generic import NameObject, TextStringObject
 
 QUI = pathlib.Path(__file__).resolve().parents[2]
 SCHERMATE, USCITA = map(pathlib.Path, sys.argv[1:3])
-VERSIONE = sys.argv[3] if len(sys.argv) > 3 else "1.4.0"
+VERSIONE = sys.argv[3] if len(sys.argv) > 3 else "1.4.1"
 
 LINGUE = ("it", "en", "fr", "pt", "es")
 INSTALLA = (222, 78, 1060, 700)

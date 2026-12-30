@@ -38,7 +38,7 @@ pub fn env() -> Vec<Vec<u8>> {
     let mut v: Vec<String> = [
         "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/games",
         "SHELL=/bin/bash", "TERM=xterm-256color",
-        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CURRENT_DESKTOP=UniversalOS",
+        "DISPLAY=:0", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_CURRENT_DESKTOP=WolmutiOS",
         "NO_AT_BRIDGE=1", "PULSE_SERVER=unix:/run/user/1000/pulse/native", "LIBGL_ALWAYS_SOFTWARE=1",
     ]
     .iter()

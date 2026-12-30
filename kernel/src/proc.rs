@@ -372,7 +372,7 @@ pub fn content(path: &str) -> Vec<u8> {
         "loadavg" => s.push_str("0.10 0.10 0.05 1/100 1000\n"),
         "version" => s.push_str("Linux version 6.8.0-osu (Wolmuti OS) #1 SMP PREEMPT\n"),
         "filesystems" => s.push_str("nodev\tproc\nnodev\ttmpfs\n\text4\n\texfat\n"),
-        "cmdline" => s.push_str("universalos\n"),
+        "cmdline" => s.push_str("wolmutios\n"),
         "partitions" => s.push_str("major minor  #blocks  name\n\n"),
         "swaps" => s.push_str("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"),
         "devices" => s.push_str("Character devices:\n  1 mem\n  5 /dev/tty\n136 pts\n\nBlock devices:\n  8 sd\n"),

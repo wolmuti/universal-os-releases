@@ -110,7 +110,7 @@ for my $k (keys %file) {
     rename("$da/$k", $a) or system('mv', '-f', '--', "$da/$k", $a) == 0 or exit 2; chmod 0755, $a;
 }
 # ---- registro ----
-my %fissi = (VersionNT => 603, VersionNT64 => 603, WindowsBuild => 9600, ServicePackLevel => 0, MsiNTProductType => 1, MsiAMD64 => 6, Intel => 6, Privileged => 1, AdminUser => 1, ALLUSERS => 1, UILevel => 5, REMOVE => '', Installed => '', LogonUser => 'utente', USERNAME => 'utente', ComputerName => 'UNIVERSALOS', UserLanguageID => $pr{ProductLanguage} // 1033,
+my %fissi = (VersionNT => 603, VersionNT64 => 603, WindowsBuild => 9600, ServicePackLevel => 0, MsiNTProductType => 1, MsiAMD64 => 6, Intel => 6, Privileged => 1, AdminUser => 1, ALLUSERS => 1, UILevel => 5, REMOVE => '', Installed => '', LogonUser => 'utente', USERNAME => 'utente', ComputerName => 'WOLMUTIOS', UserLanguageID => $pr{ProductLanguage} // 1033,
     APP_LANG => {1040 => 'it_IT', 1036 => 'fr_FR', 1031 => 'de_DE', 1034 => 'es_ES', 1046 => 'pt_BR', 1043 => 'nl_NL'}->{$pr{ProductLanguage} // ''} // 'en_US'); # lingua chiesta da Acrobat
 sub winp { my ($p) = @_; $p =~ tr#/#\\#; return "C:\\$p"; }
 sub propr { my ($k) = @_; return $fissi{$k} if exists $fissi{$k};

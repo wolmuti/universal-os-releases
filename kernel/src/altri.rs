@@ -197,7 +197,7 @@ fn percent(s: &str) -> String {
                     "USERNAME" => out.push_str("${USER}"),
                     "COMPUTERNAME" => out.push_str("${HOSTNAME}"),
                     "CD" => out.push_str("$PWD"),
-                    "OS" => out.push_str("UniversalOS"),
+                    "OS" => out.push_str("WolmutiOS"),
                     n => out.push_str(&format!("${{{n}}}")),
                 }
                 rest = &rest[j + 1..];

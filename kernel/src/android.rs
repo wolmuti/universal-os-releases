@@ -28,7 +28,7 @@ static INPUTS: Bkl<Vec<Weak<Input>>> = Bkl::new(Vec::new());
 
 /// Dito sullo schermo e tastiera.
 pub const TOUCH: u8 = 0;
-const NAMES: [&[u8]; 2] = [b"Universal OS touch\0", b"Universal OS keyboard\0"];
+const NAMES: [&[u8]; 2] = [b"Wolmuti OS touch\0", b"Wolmuti OS keyboard\0"];
 
 pub fn allowed() -> bool {
     proc().droid || FB.g().as_ref().is_none_or(|s| s.uid == proc().uid)

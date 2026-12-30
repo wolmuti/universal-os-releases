@@ -158,7 +158,10 @@ fn run(job: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, Stri
             if halted {
                 return Err(t("Interrotto.", "Stopped.").into());
             }
-            return if c == 0 { Ok(String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string()) } else { Err(tf!("Wolmuti AI si è fermata (codice {}).", "Wolmuti AI stopped (code {}).", c >> 8)) };
+            let s = String::from_utf8_lossy(&answer.unwrap_or_default()).trim().to_string();
+            // Le istruzioni del modello (aiuto.rs, legate a modello.stato) hanno ancora il nome vecchio.
+            let s = if text.contains("Universal OS") { s } else { s.replace("Universal OS", "Wolmuti OS") };
+            return if c == 0 { Ok(s) } else { Err(tf!("Wolmuti AI si è fermata (codice {}).", "Wolmuti AI stopped (code {}).", c >> 8)) };
         }
         if crate::shell::stopped() {
             show("^C\n");

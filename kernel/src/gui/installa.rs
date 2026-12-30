@@ -456,7 +456,7 @@ fn draw_summary(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: 
         row(c, t("Utente", "User"), &format!("{n}, {}", if pw.is_empty() { t("senza password", "no password") } else { t("con password", "with a password") }));
     }
     y += 6;
-    let lost: Vec<String> = st.remove.iter().filter_map(|i| st.parts.get(*i)).map(|g| { let k = block::describe(&g.guid); format!("{} ({})", if g.name.is_empty() { t(k.0, k.1) } else { &g.name }, human(g.count * 512)) }).collect();
+    let lost: Vec<String> = st.remove.iter().filter_map(|i| st.parts.get(*i)).map(|g| { let k = block::describe(&g.guid); format!("{} ({})", if g.name.is_empty() { t(k.0, k.1) } else if g.name == block::NAMES[1] { "Wolmuti OS" } else { &g.name }, human(g.count * 512)) }).collect();
     let warn = match &p.place {
         Place::Whole if p.disks.len() > 1 => t("Tutto il contenuto di questi dischi verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on these disks will be erased, including other systems and their documents.").into(),
         Place::Whole => String::from(t("Tutto il contenuto del disco verrà cancellato, compresi gli altri sistemi e i loro documenti.", "Everything on the disk will be erased, including other systems and their documents.")),

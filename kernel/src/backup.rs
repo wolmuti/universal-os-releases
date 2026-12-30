@@ -77,7 +77,9 @@ pub fn places(open: &str) -> Vec<String> {
 
 fn folder(c: &Config) -> String {
     let who = utenti::current().dir;
-    vfs::join(&c.place, &format!("Universal OS - {who}"))
+    // Fino alla 1.4.0 la cartella aveva il nome vecchio: chi ce l'ha continua li', senza rifare tutto.
+    let old = vfs::join(&c.place, &format!("Universal OS - {who}"));
+    if vfs::with(|v| v.exists(&old)) { old } else { vfs::join(&c.place, &format!("Wolmuti OS - {who}")) }
 }
 
 pub fn running() -> bool {

@@ -2,7 +2,11 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.4.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.4.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
+
+## What is new in 1.4.1
+
+- **Last old names**: backup folders, system information and the devices Android sees now say Wolmuti OS. If you already have a "Universal OS - …" folder it is still found: backups continue there.
 
 ## What is new in 1.4.0
 

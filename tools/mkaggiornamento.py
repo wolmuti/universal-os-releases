@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepara un aggiornamento: scrive aggiornamento.txt, da firmare con firma-universal-os.exe.
+"""Prepara un aggiornamento: scrive aggiornamento.txt, da firmare con firma-wolmuti-os.exe.
 
 Uso: mkaggiornamento.py <cartella> <numero> [--sistema VERSIONE FILE] [--app VERSIONE FILE]
         [--critico] [--nota-it TESTO] [--nota-en TESTO] [--avviso "FINO|IT|EN"]... [--tag TAG]

@@ -488,7 +488,7 @@ int main(void) {
     XMapWindow(dpy, segnale);
     XChangeProperty(dpy, root, a_check, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&segnale, 1);
     XChangeProperty(dpy, segnale, a_check, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&segnale, 1);
-    XChangeProperty(dpy, segnale, a_name, a_utf8, 8, PropModeReplace, (unsigned char *)"UniversalOS", 11);
+    XChangeProperty(dpy, segnale, a_name, a_utf8, 8, PropModeReplace, (unsigned char *)"WolmutiOS", 9);
     Atom sup[] = {a_state, a_name, a_type, a_active, a_clients, a_moveresize, a_extents, a_check, a_workarea, s_full, s_maxv, s_maxh, s_focused, s_modal, t_normal, t_dialog, t_menu, t_popup, t_dropdown, t_tooltip, t_splash, t_utility};
     XChangeProperty(dpy, root, a_supported, XA_ATOM, 32, PropModeReplace, (unsigned char *)sup, sizeof sup / sizeof *sup);
     area_libera();

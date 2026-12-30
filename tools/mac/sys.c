@@ -472,7 +472,7 @@ static int cpu(const char *n) {
 static int m_sysctlbyname(const char *n, void *o, size_t *on, void *nw, size_t nn) {
     (void)nw; (void)nn; const char *s = 0; long v = -1; int wide = 0;
     if (!strcmp(n, "kern.ostype")) s = "Darwin"; else if (!strcmp(n, "kern.osrelease")) s = "22.6.0"; else if (!strcmp(n, "kern.osproductversion")) s = "13.6"; else if (!strcmp(n, "kern.osversion")) s = "22G120";
-    else if (!strcmp(n, "kern.version")) s = "Darwin Kernel Version 22.6.0 (Wolmuti OS)"; else if (!strcmp(n, "hw.machine")) s = "x86_64"; else if (!strcmp(n, "hw.model")) s = "UniversalOS"; else if (!strcmp(n, "machdep.cpu.brand_string")) s = "x86-64";
+    else if (!strcmp(n, "kern.version")) s = "Darwin Kernel Version 22.6.0 (Wolmuti OS)"; else if (!strcmp(n, "hw.machine")) s = "x86_64"; else if (!strcmp(n, "hw.model")) s = "WolmutiOS"; else if (!strcmp(n, "machdep.cpu.brand_string")) s = "x86-64";
     if (!strcmp(n, "kern.hostname")) { static char h[256]; gethostname(h, 256); s = h; }
     if (s) return esce(s, strlen(s) + 1, o, on);
     if (!strcmp(n, "hw.ncpu") || !strcmp(n, "hw.logicalcpu") || !strcmp(n, "hw.logicalcpu_max") || !strcmp(n, "hw.physicalcpu") || !strcmp(n, "hw.physicalcpu_max") || !strcmp(n, "hw.activecpu") || !strcmp(n, "machdep.cpu.core_count") || !strcmp(n, "machdep.cpu.thread_count")) v = get_nprocs();

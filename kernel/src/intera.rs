@@ -2,7 +2,7 @@
 //! lavora. Dopo la prima volta si scrivono solo i pezzi cambiati; ogni copia si riapre da sola.
 //!
 //! Sul disco esterno o nella cartella di rete:
-//!   Universal OS - computer/<codice del computer>/<data e ora>/0000.dat ...  i pezzi nuovi
+//!   Wolmuti OS - computer/<codice del computer>/<data e ora>/0000.dat ...  i pezzi nuovi
 //!                                                            /indice.uos   che cosa contiene la copia
 //! L'indice si scrive per ultimo: senza, la copia non e' finita e la prossima la toglie. I pezzi
 //! sono compressi (LZ4) e, con una password, cifrati (ChaCha20-Poly1305).
@@ -24,7 +24,14 @@ use sha2::{Digest, Sha256};
 use spin::Mutex;
 
 type R<T> = Result<T, &'static str>;
-const FOLDER: &str = "Universal OS - computer";
+const FOLDER: &str = "Wolmuti OS - computer";
+/// Il nome fino alla 1.4.0: chi ha gia' delle copie continua a trovarle e ad aggiungerle li'.
+const FOLDER_OLD: &str = "Universal OS - computer";
+
+fn root(place: &str) -> String {
+    let old = format!("{place}/{FOLDER_OLD}");
+    if vfs::with(|v| v.exists(&old)) { old } else { format!("{place}/{FOLDER}") }
+}
 const INDEX: &str = "indice.uos";
 const MAGIC: &[u8; 8] = b"UOSCOPIA";
 const FORMAT: u8 = 1;
@@ -62,7 +69,7 @@ impl Config {
         self.key.is_some()
     }
     fn folder(&self) -> String {
-        format!("{}/{FOLDER}/{}", self.place, self.id)
+        format!("{}/{}", root(&self.place), self.id)
     }
 }
 
@@ -356,8 +363,8 @@ fn dirs(path: &str) -> Vec<String> {
 pub fn points(places: &[String]) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::new();
     for p in places {
-        for id in dirs(&format!("{p}/{FOLDER}")) {
-            let dir = format!("{p}/{FOLDER}/{id}");
+        for id in dirs(&root(p)) {
+            let dir = format!("{}/{id}", root(p));
             for run in dirs(&dir) {
                 let Ok((n, dev)) = vfs::with(|v| v.open_extents(&format!("{dir}/{run}/{INDEX}"))) else { continue };
                 let mut b = vec![0u8; 512];
@@ -531,9 +538,9 @@ fn begin() -> Result<(), String> {
 }
 
 fn prepare(cfg: Config) -> R<Save> {
-    let dir = cfg.folder();
+    let (dir, top) = (cfg.folder(), root(&cfg.place));   // prima di vfs::with, che non si annida
     vfs::with(|v| {
-        for d in [format!("{}/{FOLDER}", cfg.place), dir.clone()] {
+        for d in [top, dir.clone()] {
             if !v.exists(&d) {
                 v.mkdir(&d)?;
             }
