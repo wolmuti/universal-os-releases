@@ -23,7 +23,7 @@ pub struct BootInfo {
 
 fn prompt() {
     set_color(ACCENT);
-    kprint!("universal ");
+    kprint!("wolmuti ");
     set_color(crate::console::DIM);
     kprint!("{}", CWD.lock());
     set_color(FG);

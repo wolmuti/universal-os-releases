@@ -6121,3 +6121,6 @@ The up and down arrows bring back the commands you typed.
 '{}' comes from the Store: type 'store install {}'.
 > '{}' adiciona-se na Store: escreve 'store install {}'.
 
+
+Guide and videos
+> Guia e vídeos

@@ -757,16 +757,29 @@ fn button_width(label: &str) -> i32 {
     width(Font::Button, label) + 20
 }
 
+/// I pulsanti che eliminano senza ritorno sono rossi, dovunque stiano.
+fn deletes(label: &str) -> bool {
+    [
+        t("Elimina", "Delete"), t("Elimina per sempre", "Delete forever"), t("Svuota il cestino", "Empty the trash"), t("Cancella", "Erase"),
+        t("Cancella e formatta", "Erase and format"), t("Cancella e aggiungi", "Erase and add"), t("Elimina partizione", "Delete partition"),
+        t("Togli tutte le partizioni", "Remove all partitions"),
+    ]
+    .contains(&label)
+}
+
+const C_DELETE: u32 = 0xA32A15;
+
 fn button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action, primary: bool) -> i32 {
-    let acc = settings::fill();
+    let red = deletes(label);
+    let acc = if red { C_DELETE } else { settings::fill() };
     let w = button_width(label);
     if primary {
         c.round_rect(x, y, w, 26, 8, acc);
-        c.write(Font::Button, x + 10, y + 5, label, ink());
+        c.write(Font::Button, x + 10, y + 5, label, if red { 0xFFFFFF } else { ink() });
     } else {
-        c.round_rect(x, y, w, 26, 8, C_EDGE());
+        c.round_rect(x, y, w, 26, 8, if red { C_ERR() } else { C_EDGE() });
         c.round_rect(x + 1, y + 1, w - 2, 24, 7, C_TITLE_OFF());
-        c.write(Font::Button, x + 10, y + 5, label, C_TEXT());
+        c.write(Font::Button, x + 10, y + 5, label, if red { C_ERR() } else { C_TEXT() });
     }
     hits.push(Hit { x, y, w, h: 26, a });
     w
@@ -3025,7 +3038,7 @@ impl Gui {
         let (x, top) = (18, settings::bars().1 + 18);
         let at = |i: i32, name, icon, a| (x, top + i * 96, name, icon, a);
         [
-            at(0, t("Manuale", "Manual"), gfx::Icon::Book, Action::Page(t("about:manuale", "about:manual"))),
+            at(0, t("Guida e video", "Guide and videos"), gfx::Icon::Book, Action::Page(t("about:manuale", "about:manual"))),
             at(1, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(2, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),
         ]
     }

@@ -106,7 +106,7 @@ impl Gui {
                 l.push(item(Icon::Close, t("Chiudi", "Close"), "Alt+F4", Bar(Ba::Close)));
             }
             (Voice::Help, _) => {
-                l.push(item(Icon::Book, t("Manuale", "Manual"), "", Page(t("about:manuale", "about:manual"))));
+                l.push(item(Icon::Book, t("Guida e video", "Guide and videos"), "", Page(t("about:manuale", "about:manual"))));
                 l.push(item(Icon::Spark, "Wolmuti AI", "", Open(Kind::Assistant)));
                 line(&mut l);
                 l.push(item(Icon::Update, t("Aggiornamenti", "Updates"), "", Open(Kind::Update)));

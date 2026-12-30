@@ -2,62 +2,17 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.3.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in Italian and English, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.4.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.3.1
+## What is new in 1.4.0
 
-- **Keyboard and mouse** on VirtualBox: no repeated letters, precise pointer.
-- **Acrobat Reader** no longer closes by itself or stops on empty windows; it opens your PDFs.
-- **Inkscape** no longer closes when you type text.
-- **Menus** in the system windows, buttons to minimize and maximize them, and **Open with**.
-- **Terminal**: clean when reopened, opens files and programs by name.
-- If a Windows program closes by itself, the system tells why.
+- **New name**: Universal OS becomes Wolmuti OS. Documents, settings and programs stay where they are.
+- **Five languages**: Italian, English, French, Portuguese and Spanish in windows, setup, manual, terms and Windows, Linux and Mac programs.
+- **Wolmuti AI**: a notice always visible next to the box. It still understands only Italian and English.
+- **Colours and typefaces** shared by all Wolmuti programs, easier to read in both themes; buttons that delete are red.
+- **Terms of use** rewritten in five languages, with the owner and how to report a security problem ([SECURITY.md](SECURITY.md)).
 
-## What is new in 1.3
-
-- **New look**: Dawn wallpaper, glass, rounded bars, programs next to Orbit, clock and panels on the desktop.
-- **More complex Windows programs**: Acrobat Reader installs from Adobe's .exe file, opens, reads and prints. Scribus, Inkscape and Audacity open too.
-- **Printing from Windows programs**, to PDF as well.
-- **64-bit ARM programs**, Windows and Linux, on an ordinary computer.
-- **Mac programs**: Sequel Pro and Transmission too.
-- **Task manager** like the one in Windows: programs, processor, memory, disk and network.
-- **Terminal**: the most used Windows, PowerShell and Mac commands, and about 200 Linux ones, even without the Internet.
-- **Wolmuti AI** answers frequent requests and questions about the manual at once, summarises a text and translates it into English.
-- **VMware ESXi**: far less idle work for the processor.
-
-## What was in 1.2.1
-
-- **64-bit LibreOffice for Windows** and **.msi** files with step-by-step progress.
-
-## What was in 1.2
-
-- **Wolmuti AI**: describe a request or a problem in your own words. It suggests a command or a fix and runs it only when you press the button. It runs entirely on your computer.
-- **Desktop**: right click, Copy, Cut and Paste, progress for every installation, a thinner typeface.
-- **Bluetooth**: mice, keyboards, headphones and speakers.
-- **USB printers, scanners and webcams.**
-- **Laptops**: battery, brightness, lid, touchpad and light suspend.
-- **Encrypted personal folder**, with a recovery code.
-- **WPA3 Wi-Fi** and **Computer check** from the USB stick, without touching the disk.
-
-## What was in 1.1
-
-- **Backup of the whole computer**: scheduled, with a password, to another disk or a network folder. You can also restore it by starting from the ISO.
-- **Windows programs**: LibreOffice opens without Wine and writes, saves and reopens documents.
-- **Mac programs**: Skim opens PDF files, searches the text and saves notes. Intel processors only.
-- **Android**: video and music, a folder shared with Wolmuti OS, faster start. Apps no longer see your personal folders in the system.
-- **32-bit Linux programs.**
-
-## What was in 1.0
-
-- **Look**: a single button at the bottom left, nine wallpapers with embossed lettering, light and dark theme, network menu at the top.
-- **Start and installation**: a single window; disk choice, software RAID 0, 1 and 10, partition choice, user creation.
-- **Full Android**, with nothing from Google, from the Store. Double-click an .apk file to open it.
-- **Windows programs**: many open with our own layer, without Wine, which stays as a fallback.
-- **Mac programs with windows**: the first ones, from .dmg, .pkg and .zip files. Intel processors only.
-- **Network**: Linux drivers for the most common wired and Wi-Fi cards.
-- **Folder sharing** with permissions, and network browsing.
-- **Disk utility, device manager, writing to NTFS.**
-- **Free software**, GNU GPL version 2.
+What was new in earlier versions is in the [releases](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
 ## Virtual machine
 
@@ -76,7 +31,8 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 
 ## Limits to know
 
-- 1.3 was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
+- It works only on 64-bit Intel and AMD processors, not on ARM.
+- The system was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
 - Wi-Fi: no company networks or USB sticks.
 - Bluetooth: no headset microphone, calls, LE Audio or file transfer.
 - The webcam works only in Camera, not in other programs.
@@ -97,4 +53,4 @@ You need Rust (the version in `rust-toolchain.toml`), xorriso, mtools, dosfstool
 
 ## Licences
 
-The code of Wolmuti OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Wolmuti OS contains no Microsoft or Apple files and is not connected to them.
+The code of Wolmuti OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, Montserrat, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Wolmuti OS contains no Microsoft or Apple files and is not connected to them.

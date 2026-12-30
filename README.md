@@ -2,62 +2,17 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.3.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in italiano e in inglese, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.4.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.3.1
+## Cosa c'è di nuovo nella 1.4.0
 
-- **Tastiera e mouse** su VirtualBox: niente lettere ripetute, puntatore preciso.
-- **Acrobat Reader** non si chiude più da solo e non resta fermo su finestre vuote; i PDF si aprono con lui.
-- **Inkscape** non si chiude più quando scrivi un testo.
-- **Menu** nelle finestre del sistema, pulsanti per ridurle e ingrandirle, e **Apri con**.
-- **Terminale**: riaperto è pulito, apre file e programmi per nome.
-- Se un programma Windows si chiude da solo, il sistema ne dice il motivo.
+- **Nome nuovo**: Universal OS diventa Wolmuti OS. Documenti, impostazioni e programmi restano dove sono.
+- **Cinque lingue**: italiano, inglese, francese, portoghese e spagnolo in finestre, installazione, manuale, condizioni e programmi Windows, Linux e Mac.
+- **Wolmuti AI**: avviso sempre visibile accanto alla casella. Capisce ancora solo italiano e inglese.
+- **Colori e caratteri** comuni ai programmi Wolmuti, più leggibili nei due temi; i pulsanti che eliminano sono rossi.
+- **Condizioni d'uso** riscritte in cinque lingue, con il titolare e come segnalare un problema di sicurezza ([SECURITY.md](SECURITY.md)).
 
-## Cosa c'è di nuovo nella 1.3
-
-- **Grafica nuova**: sfondo Alba, vetro, barre arrotondate, programmi accanto a Orbita, orologio e riquadri sulla scrivania.
-- **Programmi Windows più complessi**: Acrobat Reader si installa dal file .exe di Adobe, si apre in italiano, legge e stampa. Si aprono anche Scribus, Inkscape e Audacity.
-- **Stampa dai programmi Windows**, anche in PDF.
-- **Programmi per ARM a 64 bit**, Windows e Linux, su un computer normale.
-- **Programmi Mac**: anche Sequel Pro e Transmission.
-- **Gestione attività** come quella di Windows: programmi, processore, memoria, disco e rete.
-- **Terminale**: i comandi più usati di Windows, PowerShell e Mac, e circa 200 di Linux, anche senza Internet.
-- **Wolmuti AI** risponde subito alle richieste frequenti e alle domande sul manuale, riassume un testo e lo traduce in inglese.
-- **VMware ESXi**: molto meno lavoro a vuoto per il processore.
-
-## Cosa c'era nella 1.2.1
-
-- **LibreOffice per Windows a 64 bit** e file **.msi** con l'avanzamento.
-
-## Cosa c'era nella 1.2
-
-- **Wolmuti AI**: scrivi una richiesta o un problema con parole tue. Propone un comando o un rimedio e lo esegue solo se premi il pulsante. Gira tutta sul computer.
-- **Desktop**: tasto destro, Copia, Taglia e Incolla, avanzamento di ogni installazione, carattere più fine.
-- **Bluetooth**: mouse, tastiere, cuffie e casse.
-- **Stampanti, scanner e webcam USB.**
-- **Portatili**: batteria, luminosità, coperchio, touchpad e sospensione leggera.
-- **Cartella personale cifrata**, con codice di recupero.
-- **Wi-Fi WPA3** e **prova sul computer** dalla chiavetta, senza toccare il disco.
-
-## Cosa c'era nella 1.1
-
-- **Copia di sicurezza dell'intero computer**: a orario, con password, su un altro disco o in una cartella di rete. Si ripristina anche avviando dalla ISO.
-- **Programmi Windows**: LibreOffice si apre senza Wine e scrive, salva e riapre i documenti.
-- **Programmi Mac**: Skim apre i PDF, cerca nel testo e salva le note. Solo per processori Intel.
-- **Android**: filmati e musica, cartella in comune con Wolmuti OS, avvio più veloce. Le app non vedono più le cartelle personali del sistema.
-- **Programmi Linux a 32 bit.**
-
-## Cosa c'era nella 1.0
-
-- **Aspetto**: un solo pulsante in basso a sinistra, nove sfondi con scritte in rilievo, tema chiaro e scuro, menu della rete in alto.
-- **Avvio e installazione**: una sola finestra; scelta del disco, RAID software 0, 1 e 10, scelta delle partizioni, creazione dell'utente.
-- **Android completo**, senza niente di Google, dallo Store. I file .apk si aprono con un doppio clic.
-- **Programmi Windows**: molti si aprono con il nostro strato, senza Wine, che resta come riserva.
-- **Programmi Mac con finestre**: i primi, da file .dmg, .pkg e .zip. Solo per processori Intel.
-- **Rete**: driver di Linux per le schede via cavo e Wi-Fi più comuni.
-- **Condivisione** di cartelle con permessi e rete da sfogliare.
-- **Utilità disco, gestione periferiche, scrittura su NTFS.**
-- **Codice libero**, licenza GNU GPL versione 2.
+Le novità delle versioni precedenti sono nelle [release](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
 ## Macchina virtuale
 
@@ -76,14 +31,15 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 6 --sistema 1.3.1 kernel --app 1.3.1 applicazioni.img` prepara i file.
+1. `python3 tools/mkaggiornamento.py uscita 7 --sistema 1.4.0 kernel --app 1.4.0 applicazioni.img` prepara i file.
 2. In [wolmuti-os-releases](https://github.com/wolmuti/wolmuti-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.
 
 ## Limiti da conoscere
 
-- La 1.3 è stata provata solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
+- Funziona solo su processori Intel e AMD a 64 bit, non su ARM.
+- Il sistema è stato provato solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
 - Wi-Fi: senza reti aziendali e chiavette USB.
 - Bluetooth: senza microfono delle cuffie, chiamate, LE Audio e scambio di file.
 - La webcam si usa solo con Fotocamera, non dai programmi.
@@ -125,7 +81,7 @@ kernel/src/schermo.rs     cambio di risoluzione dal vivo
 kernel/src/gfx.rs         grafica 2D: rettangoli, trasparenze, testo
 kernel/src/gui.rs         desktop: compositore, finestre, barra, Esplora, Navigatore
 kernel/src/gui/             Orbita, Pannello di controllo, Store, dialoghi, Personalizza, Aggiorna ora
-kernel/src/lingua.rs      testi in italiano e inglese
+kernel/src/lingua.rs      testi nelle cinque lingue; francese, portoghese e spagnolo in kernel/testi/lingue
 kernel/src/sfondi.rs      sfondi disegnati dal sistema
 kernel/src/ide.rs         driver IDE/ATA e ATAPI
 kernel/src/block.rs       dispositivi a blocchi, partizioni MBR, disco in RAM
@@ -194,4 +150,8 @@ limine.conf               menu di avvio
 
 ## Licenze
 
-Il codice di Wolmuti OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter, JetBrains Mono, Liberation e DejaVu e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple e non è collegato a loro.
+Il codice di Wolmuti OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter, Montserrat, JetBrains Mono, Liberation e DejaVu e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple.
+
+I nomi di altri prodotti sono citati solo per indicare la compatibilità e appartengono ai rispettivi titolari. Wolmuti non è collegata a loro né approvata da loro.
+
+© 2026 Fly System di Toto Alex – wolmuti. Assistenza: support@wolmuti.com

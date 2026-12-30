@@ -112,7 +112,7 @@ pub fn has_key(uid: u32) -> bool {
 /// Come si chiama questo computer per gli altri: le ultime cifre lo distinguono dai suoi simili.
 pub fn computer() -> String {
     let m = net::mac();
-    format!("UNIVERSAL-{:02X}{:02X}", m[4], m[5])
+    format!("WOLMUTI-{:02X}{:02X}", m[4], m[5])
 }
 
 pub fn load() {
