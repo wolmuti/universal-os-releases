@@ -1,7 +1,7 @@
 # Wolmuti OS - build del kernel e dell'immagine ISO avviabile (BIOS + UEFI).
 
 LIMINE_BRANCH := v11.x-binary
-ISO := universal-os.iso
+ISO := wolmuti-os.iso
 # Immagine delle applicazioni (vedi tools/linux/LEGGIMI.md); senza, la ISO contiene solo il sistema.
 APP ?= applicazioni.img
 # Cartella con modello.gguf e modello.stato di Wolmuti AI (vedi ia/LEGGIMI.md); senza, la ISO non ha l'AI.
@@ -20,6 +20,7 @@ user:
 	cd user && cargo build --release
 
 kernel: user
+	python3 tools/lingue.py
 	cd kernel && cargo build --release
 
 ovmf/OVMF.fd:

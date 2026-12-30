@@ -38,13 +38,13 @@ for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install 
 [ -z "$ACPICA" ] || bash $QUI/energia/costruisci.sh $ACPICA ${TMPDIR:-/tmp}/osu-energia
 [ -z "$ACPICA" ] || install -m755 ${TMPDIR:-/tmp}/osu-energia $R/usr/local/bin/
 [ -z "$FIRMWARE" ] || cp -a $FIRMWARE $R/usr/share/osu/firmware
-install -m644 $QUI/40-universal-os.conf $R/etc/fonts/conf.d/
+install -m644 $QUI/40-wolmuti-os.conf $R/etc/fonts/conf.d/
 install -m644 $QUI/mozilla.gpg $R/usr/share/osu/     # solo la chiave pubblica con cui Mozilla firma Firefox
 install -m644 $QUI/android.css $R/usr/share/osu/
 mkdir -p $R/usr/share/osu/sfondi; install -m644 $O/sfondi/*-[abc].jpg $R/usr/share/osu/sfondi/;
 
-echo universal-os > $R/etc/hostname
-printf '127.0.0.1 localhost\n127.0.1.1 universal-os\n' > $R/etc/hosts
+echo wolmuti-os > $R/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 wolmuti-os\n' > $R/etc/hosts
 echo 'LANG=it_IT.UTF-8' > $R/etc/locale.conf
 ln -s /proc/net/pnp $R/etc/resolv.conf               # i DNS avuti dalla rete
 # PulseAudio scrive in un "tubo" che porta alla scheda audio.
@@ -72,6 +72,6 @@ XTerm*background: #10141c
 XTerm*foreground: #e6e6e6
 XTerm*saveLines: 4000
 F
-printf 'PS1="\\u@universal-os:\\w\\$ "\nalias ls="ls --color=auto"\n' > $S/.bashrc
+printf 'PS1="\\u@wolmuti-os:\\w\\$ "\nalias ls="ls --color=auto"\n' > $S/.bashrc
 printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > $S/.profile
 chown -R 0:0 $R

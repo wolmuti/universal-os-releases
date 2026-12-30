@@ -364,7 +364,9 @@ pub static MEDIA: Bkl<Weak<Node>> = Bkl::new(Weak::new());
 /// La cartella di Dati che si vede anche dentro Android, e il nome che ha nella sua memoria comune.
 /// Non sta fra i figli veri: chi cancella Android non deve portarsi via i documenti.
 pub const SHARE: &str = "/dati/Android";
-pub const COMMON: &str = "Universal OS";
+pub const COMMON: &str = "Wolmuti OS";
+/// Il nome fino alla 1.3.1: le app che se lo ricordano la trovano ancora.
+pub const COMMON_OLD: &str = "Universal OS";
 static SHARED: Bkl<Weak<Node>> = Bkl::new(Weak::new());
 pub fn common() -> Option<Arc<Node>> {
     if proc().droid { SHARED.g().upgrade() } else { None }

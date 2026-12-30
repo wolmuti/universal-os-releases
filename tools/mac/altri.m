@@ -44,7 +44,7 @@ PUB id CFXMLCreateStringByEscapingEntities(id a, NSString *s, id d) {
     NSMutableString *m = [s mutableCopy]; NSString *const k[] = { @"&", @"&amp;", @"<", @"&lt;", @">", @"&gt;", @"\"", @"&quot;", @"'", @"&apos;" };
     for (int i = 0; i < 10; i += 2) [m replaceOccurrencesOfString:k[i] withString:k[i + 1] options:NSLiteralSearch range:NSMakeRange(0, [m length])]; return m; }
 PUB id CFHostCreateWithName(id a, NSString *n) { return [[NSHost hostWithName:n] retain]; } PUB BOOL CFHostStartInfoResolution(id h, int t, void *e) { return h != nil; } PUB id CFHostGetAddressing(id h, BOOL *r) { if (r) *r = NO; return nil; }
-PUB id SCDynamicStoreCopyLocalHostName(id s) { return [[[NSHost currentHost] name] retain] ?: @"universalos"; }
+PUB id SCDynamicStoreCopyLocalHostName(id s) { return [[[NSHost currentHost] name] retain] ?: @"wolmuti-os"; }
 
 // ---------------- classi costruite a mano ----------------
 PUB id objc_constructInstance(Class c, void *p) { if (!c || !p) return nil; memset(p, 0, class_getInstanceSize(c)); object_setClass((id)p, c); return (id)p; }

@@ -25,6 +25,8 @@ jobs:
             kernel/target
             user/target
           key: cargo-${{ hashFiles('kernel/Cargo.lock', 'user/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Cinque lingue (si ferma se manca una traduzione)
+        run: python3 tools/lingue.py
       - name: Strato per i programmi (solo file nostri)
         run: |
           make -C windows
@@ -35,18 +37,18 @@ jobs:
       - name: Nome con la versione
         run: |
           V=$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)
-          mkdir dist && cp universal-os.iso "dist/Universal-OS-$V.iso"
+          mkdir dist && cp wolmuti-os.iso "dist/wolmuti-os-$V.iso"
           sha256sum dist/*.iso | tee dist/SHA256SUMS.txt
           echo "VERSIONE=$V" >> $GITHUB_ENV
       - name: Prova di avvio in QEMU (BIOS)
         run: |
           sudo apt-get install -y qemu-system-x86
-          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom universal-os.iso -boot d \
+          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom wolmuti-os.iso -boot d \
             -display none -serial file:seriale.log -no-reboot || true
           echo "--- uscita seriale ---"; head -c 4000 seriale.log || true
           test -s seriale.log
       - uses: actions/upload-artifact@v7
         with:
-          name: Universal-OS-${{ env.VERSIONE }}-iso
+          name: wolmuti-os-${{ env.VERSIONE }}-iso
           path: dist/*
           compression-level: 0

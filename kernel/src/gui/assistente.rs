@@ -14,7 +14,7 @@ use super::orbita::Run;
 pub const SIZE: (i32, i32) = (480, 620);
 const LEFT: i32 = 20;
 /// Riga in fondo con la casella.
-const FOOT: i32 = 116;
+const FOOT: i32 = 148;
 /// Quante righe dell'uscita di un comando stanno nella risposta.
 const OUTPUT: usize = 14;
 
@@ -367,8 +367,18 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &mut State) {
         }
     }
     hits.push(Hit { x: cx - 19, y, w: 38, h: 38, a: Action::Assistant(if stop { As::Stop } else { As::Send }) });
-    c.icon_at(Icon::Lock, LEFT + 2, bottom + 91, 14, C_DIM());
-    c.write(Font::Small, LEFT + 22, bottom + 92, t("Funziona senza Internet. Niente esce dal computer.", "It works without the Internet. Nothing leaves the computer."), C_DIM());
+    // L'avviso sull'intelligenza artificiale si vede sempre, accanto alla casella.
+    let (mut line, mut y) = (String::new(), bottom + 91);
+    let notice = t("Stai scrivendo a un'intelligenza artificiale. Può sbagliare: controlla la proposta prima di confermare. Quello che scrivi resta sul tuo computer.",
+        "You are writing to an artificial intelligence. It can be wrong: check the proposal before confirming. What you write stays on your computer.");
+    for word in notice.split_inclusive(' ').chain(core::iter::once("")) {
+        if word.is_empty() || width(Font::Small, &line) + width(Font::Small, word.trim_end()) > w - 2 * LEFT {
+            c.write(Font::Small, LEFT, y, line.trim_end(), C_DIM());
+            line.clear();
+            y += 17;
+        }
+        line.push_str(word);
+    }
 }
 
 impl Gui {

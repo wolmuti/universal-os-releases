@@ -69,7 +69,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     let maxw = w - x - 22;
     let mut y = 16;
     c.write(Font::Title, x, y - 2, "Store", C_TEXT());
-    let brand = "by wolmuti - beta";
+    let brand = "Wolmuti OS - beta";
     c.write(Font::Small, w - 22 - width(Font::Small, brand), y + 8, brand, C_DIM());
     y += 34;
     let note = match st.group {

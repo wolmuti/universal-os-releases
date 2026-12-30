@@ -21,7 +21,7 @@ const SYS: [(&str, &str); 32] = [
     ("sys/kernel/osrelease", "6.8.0-osu\n"),
     ("sys/kernel/ostype", "Linux\n"),
     ("sys/kernel/version", "#1 SMP PREEMPT Wolmuti OS\n"),
-    ("sys/kernel/hostname", "universal-os\n"),
+    ("sys/kernel/hostname", "wolmuti-os\n"),
     ("sys/kernel/domainname", "(none)\n"),
     ("sys/kernel/pid_max", "4194304\n"),
     ("sys/kernel/threads-max", "16384\n"),

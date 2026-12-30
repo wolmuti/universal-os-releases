@@ -1705,8 +1705,8 @@ It may be off, or have a new address. Turn it on and I will look for it again.
 It was in an old Windows format: saving turns it into UTF-8.
 > Estava num formato antigo do Windows: ao guardar passa a UTF-8.
 
-It works without the Internet. Nothing leaves the computer.
-> Funciona sem Internet. Nada sai do computador.
+You are writing to an artificial intelligence. It can be wrong: check the proposal before confirming. What you write stays on your computer.
+> Estás a escrever a uma inteligência artificial. Pode errar: verifica a proposta antes de confirmar. O que escreves fica no teu computador.
 
 Italian
 > italiano

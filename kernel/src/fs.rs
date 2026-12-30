@@ -972,7 +972,7 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
         }
         let mut next = match own {
             Some(o) if Arc::ptr_eq(&cur, o) && shared(part) => root().lookup(part),
-            Some(_) if *part == crate::android::COMMON && crate::android::shares(&cur) => crate::android::common(),
+            Some(_) if (*part == crate::android::COMMON || *part == crate::android::COMMON_OLD) && crate::android::shares(&cur) => crate::android::common(),
             Some(_) if *part == ".." && crate::android::common().is_some_and(|c| Arc::ptr_eq(&c, &cur)) => crate::android::shelf(),
             Some(o) if SHARED_ETC.contains(part) && o.lookup("etc").is_some_and(|e| Arc::ptr_eq(&e, &cur)) => root().lookup("etc").and_then(|e| e.lookup(part)),
             // Non si sale sopra la propria radice, nemmeno passando da una cartella in comune.

@@ -130,7 +130,7 @@ fn request(at: &str, op: u16) -> Vec<u8> {
     attribute(&mut o, 0x47, "attributes-charset", b"utf-8");
     attribute(&mut o, 0x48, "attributes-natural-language", t("it", "en").as_bytes());
     attribute(&mut o, 0x45, "printer-uri", (if at.starts_with("usb-") { String::from("ipp://localhost/ipp/print") } else { format!("ipp://{}", uri(at)) }).as_bytes());
-    attribute(&mut o, 0x42, "requesting-user-name", b"universal-os");
+    attribute(&mut o, 0x42, "requesting-user-name", b"wolmuti-os");
     o
 }
 
