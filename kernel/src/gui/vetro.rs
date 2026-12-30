@@ -275,7 +275,7 @@ impl Gui {
         let date_x = clock_x - 12 - text_width(&date);
         self.clock_at = date_x - 8;
         let sep_x = date_x - 14;
-        let lang = if crate::lingua::en() { "EN" } else { "IT" };
+        let lang = ["IT", "EN", "FR", "PT", "ES"][crate::lingua::code() as usize];
         let lang_x = sep_x - 14 - text_width(lang);
         self.lang_at = lang_x - 7;
         let sound_x = lang_x - 38;

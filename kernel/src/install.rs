@@ -695,7 +695,7 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     let default = if s.active == 'a' { 1 } else { 2 };
     let tag = |slot: char| if slot == s.active { "" } else { t(", versione precedente", ", previous version") };
     // I messaggi di avvio arrivano prima delle impostazioni.
-    let lang = if crate::lingua::en() { " lingua=en" } else { "" };
+    let lang = format!(" lingua={}", crate::lingua::short());
     let res = match crate::settings::RESOLUTIONS[crate::settings::SETTINGS.lock().resolution] {
         "" => String::new(),
         r => format!("    resolution: {r}\n"),

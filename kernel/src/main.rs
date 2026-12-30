@@ -207,7 +207,7 @@ extern "C" fn kmain() -> ! {
 
     // La lingua scelta nel menu di avvio vale finche' non se ne salva una nelle impostazioni.
     let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
-    lingua::ENGLISH.store(cmdline.split_whitespace().any(|w| w == "lingua=en"), core::sync::atomic::Ordering::Relaxed);
+    lingua::from_boot(cmdline);
 
     let mut resolution = (0, 0);
     if let Some(resp) = FRAMEBUFFER.response() {

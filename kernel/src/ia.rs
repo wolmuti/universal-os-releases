@@ -224,7 +224,7 @@ fn quote(s: String) -> String {
 /// Nome, misura e impronta dei file, scritti da tools/mkia.py.
 const FILES_IA: &str = include_str!("ia.txt");
 /// Il modello non cambia a ogni versione: resta quello pubblicato con la 1.2.0.
-const WEB: &str = "https://github.com/wolmuti/universal-os-releases/releases/download/v1.2.0";
+const WEB: &str = "https://github.com/wolmuti/wolmuti-os-releases/releases/download/v1.2.0";
 const PIECE: usize = 1 << 20;
 /// Quanto deve restare libero dopo averlo copiato.
 const SPARE: u64 = 1 << 30;

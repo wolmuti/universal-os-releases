@@ -152,7 +152,7 @@ pub fn load() {
             "mouse" => s.mouse_speed = n % SPEEDS.len(),
             "tastiera" => s.keyboard = n % KEYBOARDS.len(),
             "orologio" => s.real_clock = n == 1,
-            "lingua" => lingua::ENGLISH.store(n == 1, Ordering::Relaxed),
+            "lingua" => lingua::set(n as u8),
             "wine" => s.wine = n == 1,
             "controllo" => s.daily = n == 1,
             "luce" => s.light = (n as u32).min(100),
@@ -178,7 +178,7 @@ pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
         "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
-        s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::en() as u8, s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
+        s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|")
     )
 }

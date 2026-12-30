@@ -34,8 +34,8 @@ const KEY_FILE: &str = "chiave-aggiornamenti.txt";
 const STATE_PATH: &str = "/config/aggiornamento.txt";
 /// Facoltativo: un altro indirizzo da cui scaricare (per esempio una copia nella rete locale).
 const ADDRESS_PATH: &str = "/config/indirizzo-aggiornamenti.txt";
-const WEB: &str = "https://raw.githubusercontent.com/wolmuti/universal-os-releases/main";
-const WEB_FILES: &str = "https://github.com/wolmuti/universal-os-releases/releases/download";
+const WEB: &str = "https://raw.githubusercontent.com/wolmuti/wolmuti-os-releases/main";
+const WEB_FILES: &str = "https://github.com/wolmuti/wolmuti-os-releases/releases/download";
 
 const CHUNK: usize = 1 << 20;
 /// L'intestazione delle applicazioni si scrive per ultima: una copia interrotta non e' valida.

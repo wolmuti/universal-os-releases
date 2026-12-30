@@ -154,7 +154,7 @@ enum Action {
     HelloTry,
     OrbOpen(usize),
     OrbShut(usize),
-    Language(bool),
+    Language(u8),
     MouseSpeed,
     Clock,
     Keyboard,
@@ -864,6 +864,7 @@ const PLACES: [((&str, &str), (&str, &str), &str); 8] = [
 
 /// Le cartelle standard hanno un nome italiano sul disco; in inglese si mostrano tradotte.
 fn shown_name<'a>(cwd: &str, name: &'a str) -> &'a str {
+    // lingue
     const NAMES: [(&str, &str, &str); 13] = [
         ("/dati", "Scrivania", "Desktop"),
         ("/dati", "Documenti", "Documents"), ("/dati", "Immagini", "Pictures"), ("/dati", "Musica", "Music"), ("/dati", "Scaricati", "Downloads"), ("/dati", "Cestino", "Trash"),
@@ -873,7 +874,7 @@ fn shown_name<'a>(cwd: &str, name: &'a str) -> &'a str {
     if !crate::lingua::en() {
         return name;
     }
-    NAMES.iter().find(|n| n.0 == cwd && n.1 == name).map(|n| n.2).unwrap_or(name)
+    NAMES.iter().find(|n| n.0 == cwd && n.1 == name).map(|n| t(n.1, n.2)).unwrap_or(name)
 }
 
 /// Il testo del Terminale. Se in quel momento ci sta scrivendo un altro processore si lascia stare.
@@ -1961,7 +1962,7 @@ impl Gui {
                             ponte::send(Ev::Keyboard(s.keyboard as i32));
                         }
                         Action::Daily => s.daily = !s.daily,
-                        Action::Language(en) => crate::lingua::ENGLISH.store(en, Ordering::Relaxed),
+                        Action::Language(n) => crate::lingua::set(n),
                         _ => s.real_clock = !s.real_clock,
                     }
                 }
@@ -2692,7 +2693,8 @@ impl Gui {
                 return self.show(Kind::Panel);
             }
             if self.my < TOPBAR && (self.lang_at..self.lang_at + 30).contains(&self.mx) {
-                return self.act(Action::Language(!crate::lingua::en()));
+                self.panel_section(0);
+                return self.show(Kind::Panel);
             }
             if self.my < TOPBAR && self.mx >= self.clock_at {
                 return self.show(Kind::Calendar);

@@ -1,5 +1,45 @@
+/// Francese, portoghese e spagnolo di testi/lingue in un blocco solo, in ordine di testo inglese (vedi lingua.rs).
+fn languages(dir: &str) {
+    println!("cargo:rerun-if-changed=testi/lingue");
+    let mut all = std::collections::BTreeMap::<String, [String; 3]>::new();
+    for (i, l) in ["fr", "pt", "es"].iter().enumerate() {
+        println!("cargo:rerun-if-changed=testi/lingue/{l}.txt");
+        let mut key = String::new();
+        for line in std::fs::read_to_string(format!("{dir}/testi/lingue/{l}.txt")).unwrap_or_default().lines() {
+            match line.strip_prefix("> ") {
+                Some(v) => all.entry(plain(&key)).or_insert_with(|| [plain(&key), plain(&key), plain(&key)])[i] = plain(v),
+                None => key = line.into(),
+            }
+        }
+    }
+    // Quelli con i segnaposto stanno gia' nelle macro.
+    all.retain(|k, _| !k.contains('{'));
+    let text: String = all.iter().map(|(k, v)| format!("{k}\0{}\0{}\0{}\0", v[0], v[1], v[2])).collect();
+    assert!(text.len() < 480 << 10 && all.len() < 2600, "testi/lingue non entra: allargare ROOM e LINES in lingua.rs");
+    let mut out = (all.len() as u32).to_le_bytes().to_vec();
+    out.extend(miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 10));
+    std::fs::write(format!("{}/lingue.bin", std::env::var("OUT_DIR").unwrap()), out).unwrap();
+}
+
+/// Scioglie \\n, \\" e \\\\ come fa Rust.
+fn plain(s: &str) -> String {
+    let (mut o, mut it) = (String::new(), s.chars());
+    while let Some(c) = it.next() {
+        match c {
+            '\\' => match it.next() {
+                Some('n') => o.push('\n'),
+                Some(x) => o.push(x),
+                None => {}
+            },
+            c => o.push(c),
+        }
+    }
+    o
+}
+
 fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    languages(&dir);
     println!("cargo:rustc-link-arg=-T{dir}/linker.ld");
     println!("cargo:rerun-if-changed=linker.ld");
     println!("cargo:rerun-if-changed=zstd");

@@ -77,7 +77,7 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 ## Aggiornamenti firmati
 
 1. `python3 tools/mkaggiornamento.py uscita 6 --sistema 1.3.1 kernel --app 1.3.1 applicazioni.img` prepara i file.
-2. In [universal-os-releases](https://github.com/wolmuti/universal-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
+2. In [wolmuti-os-releases](https://github.com/wolmuti/wolmuti-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.
 

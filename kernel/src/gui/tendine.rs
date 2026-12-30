@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::gfx::Icon;
-use crate::lingua::{en, t};
+use crate::lingua::{point, t};
 
 /// Misure del menu della rete: piu' alto se c'e' il Wi-Fi, senza grafico sugli schermi bassi.
 fn net_size(air: bool, sh: i32) -> (i32, i32) {
@@ -27,7 +27,7 @@ pub fn rate(n: u64) -> String {
     if n >= 99_500 {
         return format!("{} {unit}", (n + 500) / 1000);
     }
-    format!("{}{}{} {unit}", n / 1000, if en() { "." } else { "," }, n % 1000 / 100)
+    format!("{}{}{} {unit}", n / 1000, point(), n % 1000 / 100)
 }
 
 /// L'ultimo minuto: la ricezione e' piena, l'invio solo una linea.
@@ -75,7 +75,7 @@ pub fn draw_net(c: &mut Canvas, hits: &mut Vec<Hit>, cards: (&[String], &[String
         Some(n) if !n.link => (t("Cavo scollegato", "Cable unplugged").into(), C_WARN()),
         Some(n) if n.ip.is_none() => (t("Chiedo un indirizzo…", "Asking for an address…").into(), C_DIM()),
         Some(n) => {
-            let speed = if n.speed >= 1000 { format!("{}{} Gbit/s", n.speed / 1000, if n.speed % 1000 >= 100 { format!("{}{}", if en() { "." } else { "," }, n.speed % 1000 / 100) } else { String::new() }) } else { format!("{} Mbit/s", n.speed) };
+            let speed = if n.speed >= 1000 { format!("{}{} Gbit/s", n.speed / 1000, if n.speed % 1000 >= 100 { format!("{}{}", point(), n.speed % 1000 / 100) } else { String::new() }) } else { format!("{} Mbit/s", n.speed) };
             (format!("{}, {}, {speed}", t("Collegata", "Connected"), n.ip.map(|i| format!("{}", i.address())).unwrap_or_default()), C_OK())
         }
     };
@@ -166,9 +166,11 @@ pub fn draw_hello(c: &mut Canvas, hits: &mut Vec<Hit>) {
     let e = c.write(Font::Title, 30, 24, "Wolmuti OS", C_TEXT());
     c.text(30 + e + 8, 34, "BETA", C_DIM());
     c.text(30, 60, t("Che cosa vuoi fare?", "What would you like to do?"), C_DIM());
-    let x = w - 30 - big_width("English");
-    big_button(c, hits, x, 26, "English", Action::Language(true), en());
-    big_button(c, hits, x - 8 - big_width("Italiano"), 26, "Italiano", Action::Language(false), !en());
+    let mut x = w - 22;
+    for (i, l) in crate::lingua::ALL.iter().enumerate().rev() {
+        x -= big_width(l.1) + 8;
+        big_button(c, hits, x, 26, l.1, Action::Language(i as u8), i as u8 == crate::lingua::code());
+    }
     let cw = (w - 60 - 16) / 2;
     let cards = [
         (Icon::Disk, t("Installa sul computer", "Install on this computer"), t("Scegli il disco e segui i passaggi. Prima di scrivere vedi un riepilogo.", "Choose the disk and follow the steps. You see a summary before anything is written."), Action::HelloInstall),

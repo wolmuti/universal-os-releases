@@ -50,7 +50,7 @@ pub fn env() -> Vec<Vec<u8>> {
         format!("TZ={}", crate::time::posix_zone(crate::settings::SETTINGS.lock().zone)), String::from("HOSTNAME=universal-os"),
         format!("OSU_IMPOSTAZIONI=/sistema{}", crate::settings::file()),
     ]);
-    let (lang, short) = if crate::lingua::en() { ("en_US", "en") } else { ("it_IT", "it") };
+    let (short, _, lang) = crate::lingua::ALL[crate::lingua::code() as usize];
     v.push(format!("LANG={lang}.UTF-8"));
     v.push(format!("LANGUAGE={short}"));
     v.into_iter().map(|s| s.into_bytes()).collect()

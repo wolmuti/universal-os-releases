@@ -433,7 +433,7 @@ pub const FEEDBACK_URL: &str = "https://wolmuti.com/wp-json/wolmuti/v1/feedback"
 fn send(f: &Feedback) -> Result<(), String> {
     let body = format!(
         "{{\"app\":\"universal-os\",\"versione\":{},\"arch\":\"x86_64\",\"lingua\":\"{}\",\"tipo\":\"{}\",\"nome\":{},\"email\":{},\"messaggio\":{},\"testo\":{}}}",
-        json(crate::install::VERSION), if crate::lingua::en() { "en" } else { "it" }, f.kind, json(&f.name), json(&f.mail), json(&f.message), json(&f.text)
+        json(crate::install::VERSION), crate::lingua::short(), f.kind, json(&f.name), json(&f.mail), json(&f.message), json(&f.text)
     );
     // Per le prove si puo' indicare un altro indirizzo in /sistema/config/feedback.txt.
     let url = vfs::with(|v| v.system.as_ref().and_then(|s| s.read("/config/feedback.txt", crate::ufs::ROOT_CRED).ok())).and_then(|b| String::from_utf8(b).ok());

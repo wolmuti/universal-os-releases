@@ -1,0 +1,11 @@
+[package]
+name = "lingue"
+version = "1.0.0"
+edition = "2024"
+license-file = "../../LICENZA.txt"
+publish = false
+
+[lib]
+proc-macro = true
+
+[workspace]

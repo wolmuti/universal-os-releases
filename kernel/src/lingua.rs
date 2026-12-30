@@ -1,52 +1,127 @@
-//! Italiano e inglese. I testi stanno accanto al codice che li usa: `t("italiano", "english")`.
-//! Gli errori dei livelli bassi restano in italiano e si traducono quando si mostrano, con `err`.
+//! Le cinque lingue. Italiano e inglese stanno accanto al codice che li usa: `t("italiano", "english")`.
+//! Francese, portoghese e spagnolo stanno in testi/lingue, una coppia per testo: `t` li cerca con il testo
+//! inglese, le macro con segnaposto li hanno gia' dentro (kernel/lingue). tools/lingue.py controlla che non
+//! ne manchi nessuno. Gli errori dei livelli bassi restano in italiano e si traducono con `err`.
 
 use alloc::string::String;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
 
-pub static ENGLISH: AtomicBool = AtomicBool::new(false);
+pub const IT: u8 = 0;
+pub const EN: u8 = 1;
+/// Sigla, nome, lingua dei programmi Linux; nell'ordine dei numeri salvati nelle impostazioni.
+pub const ALL: [(&str, &str, &str); 5] = [
+    ("it", "Italiano", "it_IT"),
+    ("en", "English", "en_US"),
+    ("fr", "Français", "fr_FR"),
+    ("pt", "Português", "pt_PT"),
+    ("es", "Español", "es_ES"),
+];
 
+static NOW: AtomicU8 = AtomicU8::new(IT);
+
+pub fn code() -> u8 {
+    NOW.load(Ordering::Relaxed)
+}
+
+pub fn set(n: u8) {
+    NOW.store(if n < ALL.len() as u8 { n } else { EN }, Ordering::Relaxed);
+}
+
+/// La sigla: it, en, fr, pt, es.
+pub fn short() -> &'static str {
+    ALL[code() as usize].0
+}
+
+/// La lingua scelta nel menu di avvio: `lingua=fr`.
+pub fn from_boot(cmdline: &str) {
+    if let Some(n) = cmdline.split_whitespace().find_map(|w| w.strip_prefix("lingua=")).and_then(|w| ALL.iter().position(|l| l.0 == w)) {
+        set(n as u8);
+    }
+}
+
+/// Non italiano: comandi, cartelle e Wolmuti AI allora parlano inglese.
 pub fn en() -> bool {
-    ENGLISH.load(Ordering::Relaxed)
+    code() != IT
+}
+
+/// Il segno dei decimali.
+pub fn point() -> char {
+    if code() == EN { '.' } else { ',' }
 }
 
 pub fn t<'a>(it: &'a str, en_: &'a str) -> &'a str {
-    if en() { en_ } else { it }
+    match code() {
+        IT => it,
+        EN => en_,
+        n => find(en_, n as usize - 1).unwrap_or(en_),
+    }
+}
+
+/// I testi compressi da build.rs: numero, lunghezza, poi righe "inglese\0francese\0portoghese\0spagnolo\0" in ordine.
+static PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lingue.bin"));
+const ROOM: usize = 480 << 10;
+const LINES: usize = 2600;
+
+struct Table {
+    text: &'static str,
+    starts: &'static [u32],
+}
+
+/// Si apre una volta sola, senza heap: i messaggi arrivano anche prima.
+fn table() -> &'static Table {
+    static READY: spin::Once<Table> = spin::Once::new();
+    static mut OUT: [u8; ROOM] = [0; ROOM];
+    static mut STARTS: [u32; LINES] = [0; LINES];
+    static mut WORK: core::mem::MaybeUninit<miniz_oxide::inflate::core::DecompressorOxide> = core::mem::MaybeUninit::zeroed();
+    READY.call_once(|| {
+        let count = u32::from_le_bytes(PACKED[..4].try_into().unwrap()) as usize;
+        // Solo qui dentro, una volta sola.
+        let (out, starts, work) = unsafe { (&mut *(&raw mut OUT), &mut *(&raw mut STARTS), (*(&raw mut WORK)).write(Default::default())) };
+        let flags = miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+        let (_, _, len) = miniz_oxide::inflate::core::decompress(work, &PACKED[4..], out, 0, flags);
+        let text = core::str::from_utf8(&out[..len]).unwrap_or("");
+        let (mut n, mut zeros) = (0, 0);
+        for (i, b) in text.bytes().enumerate() {
+            if zeros % 4 == 0 && n < LINES && (i == 0 || text.as_bytes()[i - 1] == 0) {
+                starts[n] = i as u32;
+                n += 1;
+            }
+            zeros += (b == 0) as usize;
+        }
+        Table { text, starts: &starts[..n.min(count)] }
+    })
+}
+
+fn find(en_: &str, column: usize) -> Option<&'static str> {
+    let t = table();
+    let line = |i: usize| t.text[t.starts[i] as usize..].split('\0');
+    let at = t.starts.binary_search_by(|&s| t.text[s as usize..].split('\0').next().unwrap_or("").cmp(en_)).ok()?;
+    line(at).nth(column)
 }
 
 /// Come `format!`, con i due testi.
 #[macro_export]
 macro_rules! tf {
-    ($it:literal, $en:literal $(, $a:expr)* $(,)?) => {
-        if $crate::lingua::en() { alloc::format!($en $(, $a)*) } else { alloc::format!($it $(, $a)*) }
-    };
+    ($($x:tt)*) => { lingue::tf!($($x)*) };
 }
 
 /// Come `kprintln!`, con i due testi.
 #[macro_export]
 macro_rules! say {
-    ($it:literal, $en:literal $(, $a:expr)* $(,)?) => {
-        if $crate::lingua::en() { $crate::kprintln!($en $(, $a)*) } else { $crate::kprintln!($it $(, $a)*) }
-    };
+    ($($x:tt)*) => { lingue::say!($($x)*) };
 }
 
 /// Come `status`, con i due testi. Non usa l'heap: serve anche all'inizio dell'avvio.
 #[macro_export]
 macro_rules! boot {
-    ($ok:expr, $it:literal, $en:literal $(, $a:expr)* $(,)?) => {
-        if $crate::lingua::en() {
-            $crate::print::status($ok, format_args!($en $(, $a)*))
-        } else {
-            $crate::print::status($ok, format_args!($it $(, $a)*))
-        }
-    };
+    ($($x:tt)*) => { lingue::boot!($($x)*) };
 }
 
 /// Traduce un errore dei livelli bassi. In italiano mette gli accenti, che nel codice sono apostrofi.
 pub fn err(e: &str) -> String {
     if en() {
         if let Some(x) = ERRORS.iter().find(|x| x.0 == e) {
-            return x.1.into();
+            return t(x.0, x.1).into();
         }
         return e.into();
     }
@@ -57,6 +132,7 @@ pub fn err(e: &str) -> String {
     s
 }
 
+// lingue
 const ERRORS: &[(&str, &str)] = &[
     ("abbinamento rifiutato", "pairing refused"),
     ("abbinamento annullato", "pairing cancelled"),

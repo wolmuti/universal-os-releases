@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::gfx::{Font, width};
-use crate::lingua::{en, t};
+use crate::lingua::{point, t};
 
 /// `m` per dieci alla `e`, con al massimo 18 cifre.
 #[derive(Clone, Copy, PartialEq)]
@@ -134,7 +134,7 @@ impl Dec {
             d.e += 1;
         }
         d = Dec::new(div_round(d.m, cut), d.e).unwrap_or(Dec::ZERO);
-        let point = if en() { '.' } else { ',' };
+        let point = point();
         let mut s = format!("{}", d.m.abs());
         let first = s.len() as i32 + d.e;
         let mut o = String::new();
@@ -378,7 +378,7 @@ fn shown(s: &str) -> String {
         match c {
             'A' => o += "Ans",
             '-' => o.push('−'),
-            ',' | '.' => o.push(if en() { '.' } else { ',' }),
+            ',' | '.' => o.push(point()),
             c => o.push(c),
         }
         o

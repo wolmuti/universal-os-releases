@@ -249,10 +249,11 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
 }
 
 fn general(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
-    let en = crate::lingua::en();
     y = heading(c, x, y, t("Lingua", "Language"));
-    let bw = button(c, hits, x, y, "Italiano", Action::Language(false), !en);
-    button(c, hits, x + bw + 8, y, "English", Action::Language(true), en);
+    let mut bx = x;
+    for (i, l) in crate::lingua::ALL.iter().enumerate() {
+        bx += button(c, hits, bx, y, l.1, Action::Language(i as u8), i as u8 == crate::lingua::code()) + 8;
+    }
     y += 44;
     let (speed, clock, kbd) = {
         let s = SETTINGS.lock();
