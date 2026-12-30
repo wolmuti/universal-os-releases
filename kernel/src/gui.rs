@@ -851,6 +851,7 @@ pub fn human(n: u64) -> String {
 // ---------------- Esplora ----------------
 
 /// Nome, percorso e descrizione dei dischi, nelle due lingue.
+// lingue
 const PLACES: [((&str, &str), (&str, &str), &str); 8] = [
     (("Scrivania", "Desktop"), ("file sullo sfondo", "files on the desktop"), scrivania::DIR),
     (("Dati", "Data"), ("exFAT, condivisa", "exFAT, shared"), "/dati"),

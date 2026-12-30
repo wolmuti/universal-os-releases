@@ -49,6 +49,11 @@ pub fn point() -> char {
     if code() == EN { '.' } else { ',' }
 }
 
+/// Per cio' che si scrive e non si traduce, come i nomi dei comandi: italiano o inglese.
+pub fn two<'a>(it: &'a str, en_: &'a str) -> &'a str {
+    if en() { en_ } else { it }
+}
+
 pub fn t<'a>(it: &'a str, en_: &'a str) -> &'a str {
     match code() {
         IT => it,

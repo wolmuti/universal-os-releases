@@ -69,6 +69,7 @@ pub enum Pa {
     NetTab(usize),
 }
 
+// lingue
 pub(super) const SECTIONS: [((&str, &str), Icon); 15] = [
     (("Generale", "General"), Icon::Gear),
     (("Utenti", "Users"), Icon::Text),

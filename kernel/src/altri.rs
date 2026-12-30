@@ -51,6 +51,7 @@ const NONE: &[(&str, usize)] = &[
     ("useradd", 5), ("adduser", 5), ("userdel", 5), ("usermod", 5), ("passwd", 5), ("groupadd", 5),
     ("tracert", 6), ("traceroute", 6), ("pathping", 6), ("mtr", 6), ("nmap", 6), ("tcpdump", 6),
 ];
+// lingue
 const WHY: [(&str, &str); 7] = [
     ("comanda una parte di Windows che in Wolmuti OS non c'è.", "controls a part of Windows that does not exist in Wolmuti OS."),
     ("comanda una parte di macOS che in Wolmuti OS non c'è.", "controls a part of macOS that does not exist in Wolmuti OS."),

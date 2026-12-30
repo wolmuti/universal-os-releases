@@ -18,6 +18,7 @@ use spin::Mutex;
 use x86_64::instructions::interrupts::without_interrupts;
 
 /// Che cosa puo' chiedere un programma.
+// lingue
 pub const PERMITS: [(&str, &str); 7] = [
     ("Documenti", "Documents"),
     ("Immagini", "Pictures"),

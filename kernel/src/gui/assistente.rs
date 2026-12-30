@@ -614,7 +614,7 @@ impl Gui {
             }
             Now::Day => Reply { say: tf!("Oggi è {}.", "Today is {}.", orbita::day()), ..Default::default() },
             Now::Text(english, from) => return self.assistant_write(english, from),
-            Now::Command(it, en) => return self.assistant_answer(Ok(Answer::Command(t(it, en).into(), crate::comandi::summary(it).unwrap_or("")))),
+            Now::Command(it, en) => return self.assistant_answer(Ok(Answer::Command(crate::lingua::two(it, en).into(), crate::comandi::summary(it).unwrap_or("")))),
             Now::Problem(i) => {
                 self.assistant.wait(t("Controllo il sistema…", "Checking the system…"), false);
                 return servizi::push(Job::Look(i));

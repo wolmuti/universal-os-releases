@@ -47,6 +47,7 @@ pub struct Item {
     pub how: How,
 }
 
+// lingue
 pub const GROUPS: [(&str, &str); 9] = [
     ("Browser", "Browsers"), ("Ufficio", "Office"), ("Video e musica", "Video and music"), ("Grafica", "Graphics"),
     ("Strumenti", "Tools"), ("Sviluppo", "Development"), ("Per Windows", "For Windows"), ("Per Mac", "For Mac"), ("App Android", "Android apps"),
@@ -59,6 +60,7 @@ const fn item(id: &'static str, group: usize, name: &'static str, about: (&'stat
     Item { id, group, name, about, maker, licence, how }
 }
 
+// lingue
 pub static CATALOG: &[Item] = &[
     item("firefox", 0, "Firefox", ("Il browser completo di Mozilla, in italiano. Pacchetto originale, sempre l'ultima versione.", "Mozilla's full browser. Original package, always the latest version."), "Mozilla", "MPL 2.0", How::Own),
     item("netsurf", 0, "NetSurf", ("Browser piccolissimo, per computer con poca memoria.", "A tiny browser, for computers with little memory."), "The NetSurf Developers", "GPL 2", How::Apt(&["netsurf-gtk"])),

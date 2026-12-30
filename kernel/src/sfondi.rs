@@ -6,6 +6,7 @@ use crate::pic::{self, Pic};
 use alloc::format;
 use alloc::vec::Vec;
 
+// lingue
 pub const NAMES: [(&str, &str); 11] = [
     ("Alba", "Dawn"),
     ("Wolmuti", "Wolmuti"), ("Wolmuti orbita", "Wolmuti orbit"), ("Aurora", "Aurora"), ("Notte", "Night"), ("Tramonto", "Sunset"),
@@ -14,6 +15,7 @@ pub const NAMES: [(&str, &str); 11] = [
 /// Posizione dell'immagine personale in `NAMES`.
 pub const OWN: usize = 10;
 /// Quanto si vede la scritta.
+// lingue
 pub const TEXTS: [(&str, &str); 3] = [("Intera", "Full"), ("Piccola", "Small"), ("Nessuna", "None")];
 
 /// Il primo sfondo sta nel nucleo, per il tema scuro e per quello chiaro: c'e' sempre, anche senza la raccolta dei programmi.

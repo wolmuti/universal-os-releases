@@ -1,2 +1,6102 @@
+  (in use)
+>   (en uso)
+
+  Address:  waiting for DHCP...
+>   Dirección: esperando al DHCP...
+
+  Address:  {}
+>   Dirección: {}
+
+  Cable:    {}
+>   Cable:    {}
+
+  Card:     {}
+>   Tarjeta:  {}
+
+  Example
+>   Ejemplo
+
+  Examples
+>   Ejemplos
+
+  Packets:  {} received, {} sent
+>   Paquetes: {} recibidos, {} enviados
+
+  Replace <...> with your own value; what is inside [ ] can be left out.
+>   En lugar de <...> pon tu valor; lo que está entre [ ] se puede omitir.
+
+  Tab key                       complete commands and file names
+>   tecla Tab                     completa comandos y nombres de archivos
+
+  This works too: {}
+>   También funciona: {}
+
+  Total context switches: {}
+>   Cambios de contexto en total: {}
+
+  [installed]
+>   [instalado]
+
+  help copy                     explain a command, with examples
+>   help copy                     explica un comando, con ejemplos
+
+  help how do I delete a file   find the command in your own words
+>   help how do I delete a file   encuentra el comando a partir de una pregunta en inglés
+
+  help technical                more commands, for developers
+>   help technical                más comandos, para desarrolladores
+
+  reply from {}: seq={} time={} ms
+>   respuesta de {}: seq={} tiempo={} ms
+
+  seq={}: no reply
+>   seq={}: sin respuesta
+
+  source not reachable: {}
+>   fuente no accesible: {}
+
+  up arrow                      bring back earlier commands
+>   flecha arriba                 recupera los comandos anteriores
+
+ (network password missing)
+>  (falta la contraseña de red)
+
+ (sources not reachable: {})
+>  (fuentes no accesibles: {})
+
+'{name}' can now be read by everyone
+> Ahora todos pueden leer '{name}'
+
+'{name}' is not installed
+> '{name}' no está instalado
+
+'{name}' is now private
+> '{name}' ahora es privado
+
+'{prog}': program not found
+> '{prog}': programa no encontrado
+
+'{}' is large ({}) and of a type I cannot open.
+> '{}' es grande ({}) y de un tipo que no sé abrir.
+
+'{}' is now in the trash
+> '{}' está ahora en la papelera
+
+'{}' is queued, but {} is out of paper.
+> '{}' está en cola, pero {} no tiene papel.
+
+'{}' sent to {}.
+> '{}' enviado a {}.
+
+'{}' works as in its own system, in its most common forms. 'help windows' shows the others.
+> '{}' funciona como en su sistema, en las formas más comunes. 'help windows' muestra los otros.
+
++ Folder
+> + Carpeta
+
++ New user
+> + Usuario nuevo
+
++ Pick a folder in the file manager
+> + Elegir una carpeta en Archivos
+
+, apps in copy {}
+> , aplicaciones en la copia {}
+
+, previous version
+> , version anterior
+
+, read only
+> , solo lectura
+
+, the pointer speed is
+> , el puntero se mueve a velocidad
+
+, with a password
+> , con contraseña
+
+. Only signed updates are installed, and you can go back to the previous version.
+> . Solo se instalan actualizaciones firmadas, y puedes volver a la versión de antes.
+
+1 event
+> 1 cita
+
+1 hour {} min
+> 1 hora {} min
+
+4 KiB physical frame: {:#x} (returned at once)
+> Página física de 4 KiB: {:#x} (devuelta enseguida)
+
+60 seconds
+> 60 segundos
+
+<KiB>
+> <KiB>
+
+<address>
+> <dirección>
+
+<address> <file>
+> <dirección> <archivo>
+
+<command>
+> <comando>
+
+<computer>
+> <ordenador>
+
+<disk>
+> <disco>
+
+<file>
+> <archivo>
+
+<file> <destination>
+> <archivo> <destino>
+
+<file> <folder>
+> <archivo> <carpeta>
+
+<file> <new name>
+> <archivo> <nombre nuevo>
+
+<file> <text>
+> <archivo> <texto>
+
+<file>|add <address>
+> <archivo>|add <dirección>
+
+<folder>
+> <carpeta>
+
+<name>
+> <nombre>
+
+<number>
+> <número>
+
+<number> <file>
+> <número> <archivo>
+
+<request>
+> <petición>
+
+<sum>
+> <cuenta>
+
+<text not UTF-8>
+> <texto no UTF-8>
+
+<text>
+> <texto>
+
+<words>
+> <palabras>
+
+A copy is already running.
+> Ya hay una copia en marcha.
+
+A disk is missing
+> Falta un disco
+
+A disk no longer responds. Your data is safe, but another failure would lose it: shut down, replace the disk and come back here.
+> Un disco ya no responde. Tus datos están a salvo, pero otra avería los perdería: apaga, cambia el disco y vuelve aquí.
+
+A key or the power button wakes it
+> Una tecla o el botón de encendido lo despierta
+
+A light PDF reader, with tabs.
+> Lector de PDF ligero, con pestañas.
+
+A network password has 8 to 63 characters.
+> La contraseña de una red tiene de 8 a 63 caracteres.
+
+A new operating system, with its own kernel written in Rust, that opens Linux, Windows, Android and Mac programs.
+> Un sistema operativo nuevo, con núcleo propio escrito en Rust, que abre programas de Linux, Windows, Android y Mac.
+
+A new version is available: open Update now.
+> Hay una versión nueva: abre Actualizar ahora.
+
+A problem
+> Un problema
+
+A program
+> Un programa
+
+A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days.
+> Un programa que cambia muchos documentos en poco tiempo se detiene hasta que decidas. Antes de cada cambio o borrado se guarda una copia del documento durante 30 días.
+
+A tiny browser, for computers with little memory.
+> Un navegador muy pequeño, para ordenadores con poca memoria.
+
+A whole Android in a window, without Google: most apps run in it. Downloads 1 GB, takes 2, needs 6 GB of memory.
+> Un Android entero en una ventana, sin Google: la mayoría de las apps funcionan en él. Descarga 1 GB, ocupa 2, necesita 6 GB de memoria.
+
+ARM64 programs can be opened: use arm64 .deb and .AppImage files from Files.
+> Los programas ARM64 ya se abren: usa los archivos .deb y .AppImage arm64 desde Archivos.
+
+About
+> Información
+
+About {} left
+> Quedan unos {}
+
+Add
+> Añadir
+
+Add a computer
+> Añade un ordenador
+
+Add a printer
+> Añade una impresora
+
+Add a printer first: Control panel, Printers.
+> Añade antes una impresora: Panel de control, Impresoras.
+
+Add a sheet
+> Añadir una hoja
+
+Add by address…
+> Añadir por dirección…
+
+Add computer
+> Añadir ordenador
+
+Add technical data (version, memory, cards: no documents)
+> Añadir datos técnicos (versión, memoria, tarjetas: ningún documento)
+
+Add to desktop
+> Añadir al escritorio
+
+Add {} to the RAID
+> Añadir {} al RAID
+
+Added: {n}
+> Añadida: {n}
+
+Address
+> Dirección
+
+Address received
+> Dirección recibida
+
+Administrator
+> Administrador
+
+After restarting you find your user and the desktop as you left it.
+> Después de reiniciar encuentras tu usuario y el escritorio como lo dejaste.
+
+Aligning the copies: {}%. You can use the computer.
+> Alineando las copias: {} %. Puedes usar el ordenador.
+
+All
+> Todos
+
+All day
+> Todo el día
+
+All devices have their driver
+> Todos los dispositivos tienen su controlador
+
+All have their driver
+> Todos tienen su controlador
+
+All programs
+> Todos los programas
+
+All right, I did nothing.
+> De acuerdo, no he hecho nada.
+
+Allocated and checked {} KiB at {:p}; freeing them now.
+> Reservados y comprobados {} KiB en {:p}; ahora los libero.
+
+Allow
+> Permitir
+
+American
+> americano
+
+An administrator is needed.
+> Hace falta un administrador.
+
+An administrator is needed: the copy contains everyone's documents.
+> Hace falta un administrador: la copia contiene los documentos de todos.
+
+An idea
+> Una idea
+
+An important security update is available: open Update now.
+> Hay una actualización de seguridad importante: abre Actualizar ahora.
+
+An opinion
+> Una opinión
+
+Android app, from the file {}
+> App Android, del archivo {}
+
+Android apps
+> Apps Android
+
+Android apps take a lot of space: install the system on the disk first, or give the virtual machine at least 6 GB.
+> Las apps Android ocupan mucho espacio: instala antes el sistema en el disco, o da al menos 6 GB a la máquina virtual.
+
+Android is ready: find it in the Orbit menu. Your .apk files open there.
+> Android está listo: lo encuentras en el menú Órbita. Tus archivos .apk se abren ahí.
+
+Another ({} of {})
+> Otro ({} de {})
+
+Another webcam
+> Otra webcam
+
+Appearance
+> Aspecto
+
+Applications
+> Aplicaciones
+
+Applications only
+> Solo aplicaciones
+
+Applications {}
+> Aplicaciones {}
+
+Applies from the next start. If the screen cannot show it, another one is chosen.
+> Vale desde el próximo arranque. Si la pantalla no puede mostrarla, se elige otra.
+
+Apps in use: {}
+> Aplicaciones en uso: {}
+
+Apr
+> abr
+
+April
+> abril
+
+Architecture: x86_64, long mode, 4-level paging
+> Arquitectura: x86_64, modo de 64 bits, paginación de 4 niveles
+
+Archive
+> Archivo comprimido
+
+Archive {}
+> Archivo comprimido {}
+
+Arrange icons
+> Ordenar los iconos
+
+As administrator you can also change system files. Type your password.
+> Como administrador también puedes cambiar archivos del sistema. Escribe tu contraseña.
+
+Ask for an address
+> Pedir una dirección
+
+Asking for an address…
+> Pidiendo una dirección…
+
+Asking for the time…
+> Pidiendo la hora…
+
+Asking the network for an address…
+> Pidiendo una dirección a la red…
+
+Asking the printer…
+> Preguntando a la impresora…
+
+At sign-in
+> Al entrar
+
+Athens, Helsinki
+> Atenas, Helsinki
+
+Aug
+> ago
+
+August
+> agosto
+
+Aurora
+> Aurora
+
+Automatic address
+> Dirección automática
+
+BREAKPOINT exception handled at {:#x}: the kernel keeps running.
+> Excepción BREAKPOINT tratada en {:#x}: el núcleo sigue.
+
+Back
+> Atrás
+
+Back to menu
+> Volver al menú
+
+Back up now
+> Hacer copia ahora
+
+Backing up to {}…
+> Copiando en {}…
+
+Backup
+> Copia de seguridad
+
+Backup done: {} new or changed files ({}), {} already up to date.
+> Copia hecha: {} archivos nuevos o cambiados ({}), {} ya al día.
+
+Bangkok, Jakarta
+> Bangkok, Yakarta
+
+Battery
+> Batería
+
+Battery and suspend
+> Batería y suspensión
+
+Battery at {}%: plug in the charger.
+> Batería al {} %: conecta el cargador.
+
+Battery at {}%: save your work and plug in the charger.
+> Batería al {} %: guarda tu trabajo y conecta el cargador.
+
+Battery empty: shutting down in one minute.
+> Batería agotada: el ordenador se apaga en un minuto.
+
+Battery {}
+> Batería {}
+
+Battery {}%
+> Batería {} %
+
+Before opening a downloaded program without a valid signature, the system asks you to confirm.
+> Antes de abrir un programa descargado sin firma válida, el sistema te pide confirmación.
+
+Beijing, Singapore
+> Pekín, Singapur
+
+Beta version, for study and testing only.
+> Versión beta, solo para estudio y pruebas.
+
+Binary file, {}.
+> Archivo binario, {}.
+
+Blue
+> Azul
+
+Bluetooth is off.
+> El Bluetooth está apagado.
+
+Bluetooth on
+> Bluetooth encendido
+
+Boot
+> Arranque
+
+Boot (EFI)
+> Arranque (EFI)
+
+Booted by {} {} on {} firmware
+> Arrancado por {} {} con firmware {}
+
+Both (RAID 10)
+> Ambos (RAID 10)
+
+Brightness
+> Brillo
+
+Brightness at {}%.
+> Brillo al {} %.
+
+Brightness {}%
+> Brillo {} %
+
+Bring to front
+> Traer al frente
+
+Brisbane
+> Brisbane
+
+Browser, office and other programs are not inside Wolmuti OS: you download them yourself from the Store. The system does include components by other authors under open source licences, and the firmware of Wi-Fi cards, which manufacturers allow to be distributed unchanged. Here are the full texts, readable without Internet too. The source code can be downloaded from the Wolmuti OS page on wolmuti.com.
+> El navegador, la ofimática y otros programas no están dentro de Wolmuti OS: los descargas tú desde la Store. El sistema sí contiene componentes de otros autores con licencias de código abierto, y el firmware de las tarjetas Wi-Fi, que los fabricantes permiten distribuir sin cambios. Aquí están los textos completos, que se leen también sin Internet. El código fuente se descarga desde la página de Wolmuti OS en wolmuti.com.
+
+Browsers
+> Navegadores
+
+Built-in keyboard and mouse
+> Teclado y ratón integrados
+
+By date
+> Por fecha
+
+By name
+> Por nombre
+
+By type
+> Por tipo
+
+C and C++ compiler (`gcc`, `g++`, `make` commands).
+> Compilador de C y C++ (comandos `gcc`, `g++`, `make`).
+
+CD
+> CD
+
+CD '{}' mounted on /cd
+> CD '{}' montado en /cd
+
+CD and DVD drive
+> Unidad de CD y DVD
+
+CD and local copy: {e}
+> CD y copia local: {e}
+
+CD drive
+> Unidad de CD
+
+CD in the drive
+> CD en la unidad
+
+CD or USB stick, trial mode
+> CD o memoria USB, en prueba
+
+Cable unplugged
+> Cable desconectado
+
+Cable unplugged: check that it is plugged in, or the network settings of the virtual machine.
+> Cable desconectado: comprueba que esté metido, o los ajustes de red de la máquina virtual.
+
+Calculations on several lines, like on a sheet.
+> Cuentas en varias líneas, como en una hoja.
+
+Calculator
+> Calculadora
+
+Calculator that shows the result as you type.
+> Calculadora que muestra el resultado mientras escribes.
+
+Calendar
+> Calendario
+
+Camera
+> Cámara
+
+Can you hear the sound now?
+> ¿Oyes ahora el sonido?
+
+Can you save now?
+> ¿Puedes guardar ahora?
+
+Cancel
+> Cancelar
+
+Cannot download the components: {last}
+> No puedo descargar los componentes: {last}
+
+Cannot open '{}': {}
+> No puedo abrir '{}': {}
+
+Cannot open {}: {}
+> No puedo abrir {}: {}
+
+Cannot start '{}': {}
+> No puedo iniciar '{}': {}
+
+Card
+> Tarjeta
+
+Card drivers
+> Controladores de las tarjetas
+
+Center
+> Centrar
+
+Change name
+> Cambiar el nombre
+
+Change server…
+> Cambiar de servidor…
+
+Change the password…
+> Cambiar la contraseña…
+
+Change wallpaper
+> Cambiar el fondo
+
+Changed: {:02}/{:02}/{} {:02}:{:02}\n
+> Cambiado: {:02}/{:02}/{} {:02}:{:02}\n
+
+Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.
+> Cambia al momento, y se queda para los próximos arranques si el sistema está en el disco. En VirtualBox y VMware la pantalla también sigue a la ventana.
+
+Charging: full in {}
+> Cargando: llena en {}
+
+Check again
+> Comprobar otra vez
+
+Check before writing
+> Comprueba antes de escribir
+
+Check it and press Enter, or change or delete it.
+> Compruébalo y pulsa Intro, o cámbialo o bórralo.
+
+Check the cable at both ends, computer and router, then answer below.
+> Comprueba el cable en los dos extremos, ordenador y router, y luego responde aquí abajo.
+
+Check the command: I can be wrong. I run nothing until you press Run.
+> Comprueba el comando: puedo equivocarme. No ejecuto nada hasta que pulses Ejecutar.
+
+Check the latest
+> Comprobar la última
+
+Checking in the Wolmuti AI window.
+> Compruebo en la ventana de Wolmuti AI.
+
+Checking the copy: {}%.
+> Comprobando la copia: {} %.
+
+Checking the system…
+> Comprobando el sistema…
+
+Checks
+> Comprobaciones
+
+Chicago
+> Chicago
+
+Chipset component
+> Componente del chipset
+
+Choose a network
+> Elige una red
+
+Choose a network below
+> Elige una red abajo
+
+Choose the copy to bring back. The most recent ones are at the top.
+> Elige la copia que recuperar. Las más recientes están arriba.
+
+Choose the disk and follow the steps. You see a summary before anything is written.
+> Elige el disco y sigue los pasos. Antes de escribir ves un resumen.
+
+Choose the partitions
+> Elegir las particiones
+
+Choose your network from the list and type its password.
+> Elige tu red en la lista y escribe su contraseña.
+
+Chosen
+> Elegido
+
+Chosen.
+> Elegido.
+
+Clear
+> Borrar
+
+Clear all
+> Borrar todo
+
+Clear calculator with a unit converter.
+> Calculadora clara con conversor de unidades.
+
+Click a folder, then Share.
+> Haz clic en una carpeta y luego en Compartir.
+
+Click a name to change it: no access, reads, reads and writes.
+> Haz clic en un nombre para cambiarlo: sin acceso, lee, lee y escribe.
+
+Click the coloured words to change them.
+> Haz clic en las palabras de color para cambiarlas.
+
+Clock and cards
+> Reloj y tarjetas
+
+Close
+> Cerrar
+
+Close the program
+> Cerrar el programa
+
+Close the window
+> Cerrar la ventana
+
+Close {}
+> Cerrar {}
+
+Code
+> Código
+
+Colour
+> Color
+
+Colour: {}.
+> Color: {}.
+
+Colours
+> Colores
+
+Command
+> Comando
+
+Company network: not possible yet
+> Red de empresa: aún no se puede
+
+Components by other authors
+> Componentes de otros autores
+
+Compress to .zip
+> Comprimir en .zip
+
+Compressing to {}…
+> Comprimiendo en {}…
+
+Compressing: {} files, {}
+> Comprimiendo: {} archivos, {}
+
+Computer
+> Ordenador
+
+Computer check
+> Comprobación del ordenador
+
+Computer check: {}
+> Comprobación del ordenador: {}
+
+Computer copy done: {} in all, {} new.
+> Copia del ordenador hecha: {} en total, {} nuevos.
+
+Computer disks
+> Discos del ordenador
+
+Computers and shared folders open from Files, under Network.
+> Los ordenadores y las carpetas compartidas se abren desde Archivos, en Red.
+
+Confirm
+> Confirmar
+
+Connect
+> Conectar
+
+Connect four, with 15 levels.
+> Cuatro en raya, con 15 niveles.
+
+Connect to {}
+> Conectar a {}
+
+Connected
+> Conectado
+
+Connected disks
+> Discos conectados
+
+Connected now
+> Conectados ahora
+
+Connected to the network.
+> Conectado a la red.
+
+Connected to {n}
+> Conectado a {n}
+
+Connecting to {n}…
+> Conectando a {n}…
+
+Connecting…
+> Conectando…
+
+Connection
+> Conexión
+
+Connection active
+> Conexión activa
+
+Connection to {n} lost, trying again
+> Conexión con {n} perdida, probando otra vez
+
+Connects to remote computers with SSH.
+> Se conecta a ordenadores remotos con SSH.
+
+Contains
+> Contiene
+
+Continue
+> Continuar
+
+Continue in background
+> Continuar en segundo plano
+
+Control panel
+> Panel de control
+
+Controllers
+> Controladores
+
+Copied {} files ({}).
+> Copiados {} archivos ({}).
+
+Copied {} files ({}); {} failed: {}.
+> Copiados {} archivos ({}); {} han fallado: {}.
+
+Copied: paste it wherever you like with Ctrl+V.
+> Copiado: pégalo donde quieras con Ctrl+V.
+
+Copies and speed, with at least 4 disks.
+> Copias y velocidad, con al menos 4 discos.
+
+Copies the system, programs, settings and documents of all users while you keep working. If the disk breaks, start from the CD and bring everything back to a new one.
+> Copia el sistema, los programas, los ajustes y los documentos de todos los usuarios mientras sigues trabajando. Si se estropea el disco, arranca desde el CD y recupera todo en uno nuevo.
+
+Copies your documents to a USB stick, an external disk or a network folder. After the first time it copies only what changed, and it also keeps the previous version of each changed file.
+> Copia tus documentos en una memoria USB, un disco externo o una carpeta de red. Después de la primera vez copia solo lo que ha cambiado, y guarda también la versión anterior de cada archivo cambiado.
+
+Copy
+> Copiar
+
+Copy address
+> Copiar la dirección
+
+Copy now
+> Copiar ahora
+
+Copy stopped.
+> Copia detenida.
+
+Copy the result
+> Copiar el resultado
+
+Copy {}-{:02}-{:02} {:02}.{:02}
+> Copia {}-{:02}-{:02} {:02}.{:02}
+
+Copying Wolmuti AI: {} of {} MB
+> Copiando Wolmuti AI: {} de {} MB
+
+Copying the computer to {}…
+> Copiando el ordenador en {}…
+
+Copying the computer: {}%, {} written.
+> Copiando el ordenador: {} %, {} escritos.
+
+Copying the program layer: {} of {} MB
+> Copiando la capa para los programas: {} de {} MB
+
+Copying the system to the disk
+> Copiando el sistema en el disco
+
+Copying: {} files, {}. {}
+> Copiando: {} archivos, {}. {}
+
+Cores
+> Núcleos
+
+Counting the programs…
+> Contando los programas…
+
+Counts the days between two dates, works out ages and more.
+> Cuenta los días entre dos fechas, calcula edades y más.
+
+Create
+> Crear
+
+Create partition
+> Crear partición
+
+Created '{name}'
+> Creado: '{name}'
+
+Creating the partitions
+> Creando las particiones
+
+Crosswords for people who know regular expressions.
+> Crucigramas para quien conoce las expresiones regulares.
+
+Ctrl+Shift+Esc
+> Ctrl+Mayús+Esc
+
+Current resolution
+> Resolución actual
+
+Cut
+> Cortar
+
+Dark
+> Oscuro
+
+Dark theme.
+> Tema oscuro.
+
+Data
+> Datos
+
+Data partition not mounted: {e}
+> Partición de datos no montada: {e}
+
+Date and time
+> Fecha y hora
+
+Dawn
+> Alba
+
+Daylight saving time changes by itself.
+> El horario de verano cambia solo.
+
+Dec
+> dic
+
+December
+> diciembre
+
+Default - {}
+> Predeterminada - {}
+
+Del
+> Supr
+
+Delete
+> Eliminar
+
+Delete forever
+> Eliminar para siempre
+
+Delete partition
+> Eliminar partición
+
+Delete user
+> Eliminar usuario
+
+Deleted '{}'
+> Eliminado '{}'
+
+Deleted {} items
+> Eliminados {} elementos
+
+Deleted.
+> Eliminado.
+
+Denver
+> Denver
+
+Deny
+> Denegar
+
+Desktop
+> Escritorio
+
+Details
+> Detalles
+
+Development
+> Desarrollo
+
+Device
+> Dispositivo
+
+Device manager
+> Administrador de dispositivos
+
+Devices
+> Dispositivos
+
+Devices without a driver: {}
+> Dispositivos sin controlador: {}
+
+Did it wake up?
+> ¿Se ha despertado?
+
+Did you mean '{}'?
+> ¿Querías decir '{}'?
+
+Disconnect
+> Desconectar
+
+Disk
+> Disco
+
+Disk added: data is copied while you use the computer.
+> Disco añadido: los datos se copian mientras usas el ordenador.
+
+Disk erased: it is now all free space.
+> Disco borrado: ahora está todo libre.
+
+Disk space
+> Espacio en disco
+
+Disk utility
+> Utilidad de discos
+
+Disks
+> Discos
+
+Disks and drives
+> Discos y unidades
+
+Display
+> Monitor
+
+Display settings
+> Ajustes de pantalla
+
+Do not turn off the computer. Meanwhile you can keep using the other windows.
+> No apagues el ordenador. Mientras tanto puedes usar las otras ventanas.
+
+Do they respond well?
+> ¿Responden bien?
+
+Do you hear two notes?
+> ¿Oyes dos notas?
+
+Document copies
+> Copias de los documentos
+
+Documenti
+> Documenti
+
+Documents
+> Documentos
+
+Documents live in an exFAT part that Windows, Mac and Linux can read too.
+> Los documentos están en una parte exFAT que también pueden leer Windows, Mac y Linux.
+
+Documents restored: {n}.
+> Documentos restaurados: {n}.
+
+Documents, spreadsheets and slides; opens Word, Excel and PowerPoint files.
+> Textos, hojas de cálculo y presentaciones; abre archivos de Word, Excel y PowerPoint.
+
+Documents: {}
+> Documentos: {}
+
+Documents: {} free of {}
+> Documentos: {} libres de {}
+
+Does it change?
+> ¿Cambia?
+
+Does it look right?
+> ¿Se ve bien?
+
+Does it print now?
+> ¿Imprime ahora?
+
+Does the Internet work now?
+> ¿Funciona ahora Internet?
+
+Does the program open now?
+> ¿Se abre ahora el programa?
+
+Does the update work now?
+> ¿Funciona ahora la actualización?
+
+Does “{name}” show the same number?
+> ¿Muestra «{name}» el mismo número?
+
+Don't save
+> No guardar
+
+Done.
+> Hecho.
+
+Done: remove the CD or USB stick and restart
+> Terminado: quita el CD o la memoria USB y reinicia
+
+Download
+> Descargar
+
+Download Wolmuti AI
+> Descargar Wolmuti AI
+
+Downloading the Linux components from Ubuntu
+> Descargando de Ubuntu los componentes de Linux
+
+Downloading {name}
+> Descargando {name}
+
+Downloading {}...
+> Descargando {}...
+
+Downloads
+> Descargas
+
+Driver active
+> Controlador activo
+
+Driver missing
+> Falta el controlador
+
+Dubai
+> Dubái
+
+Dunes
+> Dunas
+
+Each program only sees the folders you allow. Click to change: green allowed, red denied, grey asks next time.
+> Cada programa solo ve las carpetas que permites. Haz clic para cambiar: verde permitido, rojo denegado, gris te pregunta.
+
+Each user has their own documents, settings and programs. Other systems can read the Data partition too: there, user folders are not protected by a password unless they are encrypted.
+> Cada usuario tiene sus documentos, ajustes y programas. La partición Datos también se lee desde otros sistemas: allí las carpetas de los usuarios no están protegidas por la contraseña, salvo que estén cifradas.
+
+Earlier lines
+> Líneas anteriores
+
+Edit
+> Editar
+
+Edits photos and pictures.
+> Edita fotos e imágenes.
+
+Eject
+> Expulsar
+
+Email to get an answer (optional)
+> Correo para recibir respuesta (opcional)
+
+Empty the Trash forever
+> Vaciar la Papelera para siempre
+
+Empty the trash
+> Vaciar la papelera
+
+Encrypt documents
+> Cifrar documentos
+
+Encrypt the documents
+> Cifrar los documentos
+
+Encrypting your documents: {p}%. Do not turn off.
+> Cifrando tus documentos: {p} %. No apagues.
+
+End anyway
+> Finalizar de todos modos
+
+End task
+> Finalizar
+
+Enter
+> Intro
+
+Erase
+> Borrar
+
+Erase and add
+> Borrar y añadir
+
+Erase and format
+> Borrar y formatear
+
+Erase and format the whole disk
+> Borrar y formatear todo el disco
+
+Erases what it contains. The simplest choice.
+> Borra lo que contiene. Es la opción más sencilla.
+
+Error {}
+> Error {}
+
+Error: {}
+> Error: {}
+
+Everything has its driver
+> Todo tiene su controlador
+
+Everything looks right from here. I can play two notes: if you do not hear them, check that speakers or headphones are on and in the right socket.
+> Desde aquí todo parece bien. Puedo tocar dos notas: si no las oyes, comprueba que los altavoces o los auriculares estén encendidos y en la toma correcta.
+
+Everything looks right from here. Look at the printer: paper, ink and error lights.
+> Desde aquí todo parece bien. Mira la impresora: papel, tinta y luces de error.
+
+Everything on disk {} ({}) will be erased.
+> Se borrará todo lo que hay en el disco {} ({}).
+
+Everything on the disk will be erased, including other systems and their documents.
+> Se borrará todo lo que hay en el disco, incluidos otros sistemas y sus documentos.
+
+Everything on these disks will be erased, including other systems and their documents.
+> Se borrará todo lo que hay en estos discos, incluidos otros sistemas y sus documentos.
+
+Everything on {} ({}) will be erased.
+> Se borrará todo lo que hay en {} ({}).
+
+Everything on {} will be erased.
+> Se borrará todo lo que hay en {}.
+
+Exact time from the internet
+> Hora exacta por Internet
+
+External
+> Externos
+
+Extracting {}
+> Extrayendo {}
+
+FAT, read only
+> FAT, solo lectura
+
+Failed: {e}
+> Ha fallado: {e}
+
+Failed: {}
+> Ha fallado: {}
+
+Failed: {}. The system in use has not changed.
+> Ha fallado: {}. El sistema en uso no ha cambiado.
+
+Fallback for Windows programs that our own layer cannot open yet.
+> Reserva para los programas de Windows que nuestra capa aún no abre.
+
+Fast (RAID 0)
+> Rápido (RAID 0)
+
+Favorites
+> Favoritos
+
+Features:   {}
+> Funciones:  {}
+
+Feb
+> feb
+
+February
+> febrero
+
+Feeder
+> Alimentador
+
+File cache:       {} MiB (freed when needed)
+> Caché archivos:   {} MiB (se libera si hace falta)
+
+File name:
+> Nombre del archivo:
+
+File not found
+> Archivo no encontrado
+
+File to download
+> Archivo que descargar
+
+Files
+> Archivos
+
+Files and folders
+> Archivos y carpetas
+
+Files kept ready
+> Archivos preparados
+
+Find a file
+> Buscar un archivo
+
+Find computers
+> Buscar ordenadores
+
+Firmware
+> Firmware
+
+First choose a password: without one, encryption is useless.
+> Elige antes una contraseña: sin ella el cifrado no sirve de nada.
+
+First choose where to save.
+> Primero elige dónde guardar.
+
+First select the text, with the mouse or with Shift and the arrows.
+> Primero selecciona el texto, con el ratón o con Mayús y las flechas.
+
+Fixed address
+> Dirección fija
+
+Fixed address…
+> Dirección fija…
+
+Folder
+> Carpeta
+
+Folder shared. Now choose who can open it.
+> Carpeta compartida. Ahora elige quién puede abrirla.
+
+Folders
+> Carpetas
+
+Folders and ISO files in Data
+> Carpetas y archivos ISO en Datos
+
+For Mac
+> Para Mac
+
+For Windows
+> Para Windows
+
+For car radios and old TVs, files up to 4 GB
+> Para radios de coche y televisores antiguos, archivos de hasta 4 GB
+
+For example
+> Por ejemplo
+
+For example address 192.168.1.50, mask 255.255.255.0, gateway 192.168.1.1.
+> Por ejemplo dirección 192.168.1.50, máscara 255.255.255.0, puerta de enlace 192.168.1.1.
+
+For other requests I need the model, which is not on this disk yet: {} MB, only once.
+> Para otras peticiones necesito el modelo, que aún no está en este disco: {} MB, una sola vez.
+
+Forget
+> Olvidar
+
+Format
+> Formatear
+
+Format the partition
+> Formatear la partición
+
+Found {n}.
+> He encontrado {n}.
+
+Found {} of {} files.
+> Encontrados {} de {} archivos.
+
+Found: /rete/{n}
+> Encontrado: /rete/{n}
+
+Found: {n}.
+> Encontrados: {n}.
+
+Found: {}
+> Encontrada: {}
+
+Found: {}. Press Up to go back to the folder.
+> Encontrados: {}. Pulsa Subir para volver a la carpeta.
+
+Free
+> Libre
+
+Free apps from F-Droid that we have tried. You can open other .apk files too, but some apps do not work, such as those tied to Google.
+> Apps libres de F-Droid que hemos probado. También puedes abrir otros archivos .apk, pero algunas apps no funcionan, por ejemplo las ligadas a Google.
+
+Free examples. You can also open Windows programs from other sites: you choose them and their licences apply.
+> Ejemplos gratuitos. También puedes abrir programas de Windows de otros sitios: los eliges tú y valen sus licencias.
+
+Free memory: {}
+> Memoria libre: {}
+
+Free some room: write \"the disk is full\" and I will help.
+> Libera algo de espacio: escribe «the disk is full» y te ayudo.
+
+Free space
+> Espacio libre
+
+Free:             {} MiB
+> Libre:            {} MiB
+
+Fri
+> vie
+
+Friday
+> viernes
+
+From Mac and Linux
+> Desde Mac y Linux
+
+From Windows, in File Explorer
+> Desde Windows, en el Explorador de archivos
+
+From a file I can read only plain text (.txt). In other programs copy the text with Ctrl+C and ask me to summarize the copied text.
+> De un archivo solo leo texto simple (.txt). En los otros programas copia el texto con Ctrl+C y pídeme que resuma el texto copiado.
+
+From the Wolmuti OS manual.
+> Del manual de Wolmuti OS.
+
+Full
+> Entera
+
+Full, on mains power
+> Llena, conectado a la corriente
+
+GNU GPL version 2, free software
+> GNU GPL versión 2, software libre
+
+GPT table
+> tabla GPT
+
+General
+> General
+
+Generic display
+> Pantalla genérica
+
+Get a document back from a copy
+> Recuperar un documento de una copia
+
+Getting ready…
+> Preparando…
+
+Getting started
+> Para empezar
+
+Getting the Bluetooth radio ready… If it stays like this, this radio does not respond to the drivers in this version.
+> Preparando la radio Bluetooth… Si se queda así, esta radio no responde a los controladores de esta versión.
+
+Getting the card ready…
+> Preparando la tarjeta…
+
+Getting the scanner ready…
+> Preparando el escáner…
+
+Glass
+> Cristal
+
+Go
+> Ir
+
+Go back
+> Volver
+
+Go back to system {}
+> Volver al sistema {}
+
+Go back to the previous applications
+> Volver a las aplicaciones anteriores
+
+Go to the end
+> Ir al final
+
+Good! I prepared the feedback with the problem and the solution: read it and press Send, if you want to send it.
+> ¡Bien! He preparado el mensaje con el problema y la solución: léelo y pulsa Enviar, si quieres mandarlo.
+
+Graphical desktop not available: staying in text mode
+> Escritorio gráfico no disponible: sigo en modo texto
+
+Graphics
+> Gráficos
+
+Graphics card
+> Tarjeta gráfica
+
+Graphics screen {} x {}
+> Pantalla gráfica {} x {}
+
+Green
+> Verde
+
+Greys
+> Grises
+
+Headphones or speaker
+> Auriculares o altavoz
+
+Help
+> Ayuda
+
+Help us improve
+> Ayúdanos a mejorar
+
+Here is the start of the answer: the rest is in the Terminal.
+> Aquí está el principio de la respuesta: el resto está en el Terminal.
+
+Hidden
+> Ocultos
+
+Hide from menu
+> Quitar del menú
+
+Holds {}% of what it did when new
+> Aguanta el {} % de lo que aguantaba nueva
+
+Home
+> Inicio
+
+Home page
+> Página de inicio
+
+How much space and where
+> Cuánto espacio y dónde
+
+How to
+> Cómo se hace
+
+I am sorry, I cannot solve it by myself. I can prepare a report for wolmuti with the checks made: you read it before sending.
+> Lo siento, no puedo resolverlo solo. Puedo preparar para wolmuti un informe con las comprobaciones hechas: lo lees antes de enviarlo.
+
+I can ask for it again. If that is not enough, turn the router off and on.
+> Puedo pedirla otra vez. Si no basta, apaga y enciende el router.
+
+I can be wrong: check names, dates and numbers.
+> Puedo equivocarme: comprueba nombres, fechas y números.
+
+I can look for it among those plugged into the computer and in the home network. Turn it on first.
+> Puedo buscarla entre las conectadas al ordenador y en la red de casa. Enciéndela antes.
+
+I can look for updates again: the window tells you how it went.
+> Puedo buscar otra vez actualizaciones: la ventana te dice cómo ha ido.
+
+I can't hear the music
+> no oigo la música
+
+I can't power off this machine: your data is saved, you can close it.
+> No puedo apagar esta máquina: los datos están guardados, puedes cerrarla.
+
+I cannot do that. I can use files, programs, the network and basic settings. If something does not work, choose what:
+> Eso no sé hacerlo. Sé usar archivos, programas, la red y los ajustes básicos. Si algo no funciona, elige qué:
+
+I cannot save the programs' data: {e}
+> No puedo guardar los datos de los programas: {e}
+
+I cannot solve this one by myself. I can prepare a report with what you wrote and the technical data: you read it before sending.
+> Este no lo puedo resolver solo. Puedo preparar un informe con lo que has escrito y los datos técnicos: lo lees antes de enviarlo.
+
+I don't know the command '{}'.
+> No conozco el comando '{}'.
+
+I found more than one. Which one shall I open?
+> He encontrado más de uno. ¿Cuál abro?
+
+I found no command for '{}'. Type 'help' to see them all.
+> No he encontrado ningún comando para '{}'. Escribe 'help' para verlos todos.
+
+I found no compatible network card. In the VM settings choose an Intel PRO/1000 (e1000) card connected through NAT.
+> No he encontrado ninguna tarjeta de red compatible. En los ajustes de la máquina virtual elige una tarjeta Intel PRO/1000 (e1000) conectada en NAT.
+
+I found nothing to write.
+> No he encontrado nada que escribir.
+
+I have no command for that. I can use files, programs, the network and basic settings.
+> No tengo un comando para eso. Sé usar archivos, programas, la red y los ajustes básicos.
+
+I opened it in Files.
+> Lo he abierto en Archivos.
+
+I opened it in the Navigator.
+> Lo he abierto en el Navegador.
+
+I opened the Control panel.
+> He abierto el Panel de control.
+
+I opened the window. When you are done come back here: is it solved?
+> He abierto la ventana. Cuando acabes vuelve aquí: ¿está resuelto?
+
+I played two notes.
+> He tocado dos notas.
+
+I understand, erase this disk.
+> Entendido, borra este disco.
+
+I understand. I accept that this beta version is for study and testing only, without warranty, and may lose data.
+> Entendido. Acepto que esta versión beta es solo para estudio y pruebas, sin garantía, y que puede perder datos.
+
+IP address
+> Dirección IP
+
+ISA or LPC bridge
+> Puente ISA o LPC
+
+ISO, read only
+> ISO, solo lectura
+
+If a disk breaks you lose nothing.
+> Si se estropea un disco no pierdes nada.
+
+If something does not work you can choose what: the checks do not need the AI.
+> Si algo no funciona puedes elegir qué: las comprobaciones no necesitan la IA.
+
+Image
+> Imagen
+
+Images: {} of {}
+> Imágenes: {} de {}
+
+Important security update
+> Actualización de seguridad importante
+
+In the BIOS settings choose AHCI instead of RAID (RST or VMD): the disks will show up.
+> En los ajustes de la BIOS elige AHCI en lugar de RAID (RST o VMD): los discos aparecerán.
+
+In the virtual machine choose an Intel HD Audio card.
+> En la máquina virtual elige una tarjeta Intel HD Audio.
+
+In use
+> En uso
+
+India
+> India
+
+Install
+> Instalar
+
+Install Wolmuti OS
+> Instalar Wolmuti OS
+
+Install here
+> Instalar aquí
+
+Install on this computer
+> Instalar en el ordenador
+
+Install the components
+> Instalar los componentes
+
+Installation
+> Instalación
+
+Installation cancelled: nothing was left on the computer.
+> Instalación cancelada: no ha quedado nada en el ordenador.
+
+Installation failed: {}
+> Instalación fallida: {}
+
+Installed {} {}. Start it with: run {}
+> Instalado {} {}. Inícialo con: run {}
+
+Installing on {} ({} MiB)...
+> Instalando en {} ({} MiB)...
+
+Installing {}
+> Instalando {}
+
+Installing {}...
+> Instalando {}...
+
+Internet
+> Internet
+
+Internet or Wi-Fi
+> Internet o Wi-Fi
+
+Interrupts on: {} timer at {} Hz
+> Interrupciones activas: temporizador {} a {} Hz
+
+Invalid addresses: check the numbers.
+> Direcciones no válidas: revisa los números.
+
+Is it better now?
+> ¿Va mejor ahora?
+
+Is the problem still there?
+> ¿Sigue el problema?
+
+It can be large: turn it off to save space.
+> Puede ser grande: desactívala para ahorrar espacio.
+
+It comes without warranty: use it on test computers or virtual machines.
+> Se ofrece sin garantía: úsalo en ordenadores de prueba o máquinas virtuales.
+
+It encrypts copies from now on and is needed to restore them: if you lose it they cannot be recovered. Copies already made stay as they are. Empty: no encryption.
+> Cifra las copias desde ahora y hace falta para recuperarlas: si la pierdes no se recuperan. Las copias ya hechas se quedan como están. Vacía: sin cifrado.
+
+It had already closed.
+> Ya se había cerrado.
+
+It has no network names, serial numbers or documents.
+> No tiene nombres de redes, números de serie ni documentos.
+
+It is fine, continue
+> Está bien, continuar
+
+It is inside an extended partition: to change it, erase the whole disk.
+> Está dentro de una partición extendida: para cambiarla, borra todo el disco.
+
+It is now safe to unplug it.
+> Ya puedes desconectarlo.
+
+It is now the default.
+> Ahora es la predeterminada.
+
+It is only used to open shared folders from another computer. Choose one different from your sign-in password, at least 8 characters long. Empty: no access from the network.
+> Solo sirve para abrir las carpetas compartidas desde otro ordenador. Elige una distinta de la de entrada, de al menos 8 caracteres. Vacía: sin acceso por la red.
+
+It is {}:{:02}.
+> Son las {}:{:02}.
+
+It may be off, or have a new address. Turn it on and I will look for it again.
+> Puede estar apagada, o tener una dirección nueva. Enciéndela y la busco otra vez.
+
+It was in an old Windows format: saving turns it into UTF-8.
+> Estaba en un formato antiguo de Windows: al guardar pasa a UTF-8.
+
+It works without the Internet. Nothing leaves the computer.
+> Funciona sin Internet. Nada sale del ordenador.
+
+Italian
+> italiano
+
+Items: {}. Double-click to open.
+> Elementos: {}. Doble clic para abrir.
+
+Its files are read-only here. Formatting lets you write to it, but erases its content.
+> Sus archivos aquí solo se pueden leer. Si lo formateas puedes escribir en él, pero borras su contenido.
+
+Its files are read-only here: Windows did not close this disk properly. Start Windows, check the disk and shut down completely (no hibernation or fast startup).
+> Sus archivos aquí solo se pueden leer: Windows no cerró bien este disco. Inicia Windows, revisa el disco y apaga del todo (sin hibernación ni inicio rápido).
+
+Jan
+> ene
+
+January
+> enero
+
+Journal and commit written ({} blocks) without updating the file system. Restart: the journal will be replayed and /sistema/registro/prova.txt will appear.
+> Diario y confirmación escritos ({} bloques) sin actualizar el sistema de archivos. Reinicia: el diario se aplicará y aparecerá /sistema/registro/prova.txt.
+
+Journal: recovered {} blocks of an interrupted write
+> Diario: recuperados {} bloques de una escritura interrumpida
+
+Jul
+> jul
+
+July
+> julio
+
+Jun
+> jun
+
+June
+> junio
+
+Just this once
+> Solo esta vez
+
+Keep other systems and use a free space.
+> Conservar otros sistemas y usar un espacio libre.
+
+Keep {} copies
+> Guardar {} copias
+
+Keeps the history of projects (`git` command).
+> Guarda el historial de los proyectos (comando `git`).
+
+Kernel tests, with 'run': {}
+> Pruebas del núcleo, con 'run': {}
+
+Keyboard
+> Teclado
+
+Keyboard and pointer
+> Teclado y puntero
+
+Keyboard or remote
+> Teclado o mando
+
+Keyboard, mouse and top bar
+> Teclado, ratón y barra
+
+Keyboards and mice
+> Teclados y ratones
+
+Lagoon
+> Laguna
+
 Language
-> Langue
+> Idioma
+
+Large stopwatch, with laps.
+> Cronómetro grande, con vueltas.
+
+Last backup
+> Última copia de seguridad
+
+Last copy
+> Última copia
+
+Last minute
+> Último minuto
+
+Later lines
+> Líneas siguientes
+
+Layer for Linux, Windows and Mac programs: version {}
+> Capa para programas Linux, Windows y Mac: versión {}
+
+Leave empty to remove the password.
+> Déjalo vacío para quitar la contraseña.
+
+Leave empty to use only the computer clock.
+> Déjalo vacío para usar solo el reloj del ordenador.
+
+Legal notice
+> Aviso legal
+
+Level {}
+> Nivel {}
+
+Libraries to open Linux programs made for 64-bit ARM processors (arm64 .deb and .AppImage). Slower: they are translated as they run.
+> Bibliotecas para abrir programas de Linux hechos para procesadores ARM de 64 bits (.deb y .AppImage arm64). Más lentos: se traducen mientras funcionan.
+
+Licence
+> Licencia
+
+Light
+> Claro
+
+Light theme.
+> Tema claro.
+
+Lighter, 700 MB: they open one app per window and run fewer apps.
+> Más ligeros, 700 MB: abren una app por ventana y funcionan menos apps.
+
+Line {}, column {}. Lines: {}. Ctrl+S saves, Ctrl+Z undoes.
+> Línea {}, columna {}. Líneas: {}. Ctrl+S guarda, Ctrl+Z deshace.
+
+Linux
+> Linux
+
+Linux RAID
+> RAID de Linux
+
+Linux drivers, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, Rust libraries, Limine, zstd, mingw-w64, firmware and the Inter typeface
+> Controladores de Linux, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, bibliotecas de Rust, Limine, zstd, mingw-w64, firmware y los tipos de letra Inter y Montserrat
+
+Linux program, from the file {}
+> Programa de Linux, del archivo {}
+
+Linux programs use Ubuntu components: about 100 MB, downloaded only once with the first program.
+> Los programas de Linux usan componentes de Ubuntu: unos 100 MB, que se descargan una sola vez con el primer programa.
+
+Linux shell
+> Shell de Linux
+
+Linux swap
+> Memoria de Linux (swap)
+
+Linux window manager
+> Gestor de las ventanas Linux
+
+Linux windows bridge
+> Puente de las ventanas Linux
+
+Linux, Windows and Mac programs need the components from the Store: they are downloaded only once.
+> Los programas de Linux, Windows y Mac necesitan los componentes de la Store: se descargan una sola vez.
+
+List updated.
+> Lista actualizada.
+
+Loading {}...
+> Cargando {}...
+
+Location
+> Ubicación
+
+Lock
+> Bloquear
+
+Log in on the desktop first.
+> Entra antes en el escritorio.
+
+London, Lisbon
+> Londres, Lisboa
+
+Look again
+> Mirar otra vez
+
+Look for devices
+> Buscar dispositivos
+
+Look for the printer
+> Buscar la impresora
+
+Looking for computers on the network...
+> Buscando ordenadores en la red...
+
+Looking for nearby devices…
+> Buscando dispositivos cercanos…
+
+Looking for networks…
+> Buscando redes…
+
+Looking for new versions…
+> Buscando versiones nuevas…
+
+Looking for printers on the network…
+> Buscando impresoras en la red…
+
+Looking for scanners that are on, also on the network…
+> Buscando escáneres encendidos, también en la red…
+
+Looking for scanners…
+> Buscando escáneres…
+
+Looking for updates.
+> Busco actualizaciones.
+
+Looking for {t}...
+> Buscando {t}...
+
+Los Angeles
+> Los Angeles
+
+MBR table
+> tabla MBR
+
+Mac app
+> App de Mac
+
+Mac program, from the file {}
+> Programa de Mac, del archivo {}
+
+Mac programs for Intel processors. Programs with windows are being tested and need the Mac components; those written with Swift do not open.
+> Programas de Mac para procesadores Intel. Los que tienen ventanas están en prueba y necesitan los componentes de Mac; los escritos en Swift no se abren.
+
+Make administrator
+> Hacer administrador
+
+Make standard
+> Hacer normal
+
+Manual
+> Manual
+
+Manufacturer
+> Fabricante
+
+Mar
+> mar
+
+March
+> marzo
+
+Master volume
+> Volumen general
+
+Maximize
+> Maximizar
+
+May
+> mayo
+
+Memory
+> Memoria
+
+Memory: {} MiB, reclaimed when programs close
+> Memoria: {} MiB, se recupera al cerrar los programas
+
+Memory: {} free of {}
+> Memoria: {} libres de {}
+
+Message
+> Mensaje
+
+Messages between programs
+> Mensajes entre programas
+
+Mice, keyboards, headphones and speakers work. Not yet: headset microphones, phones, files.
+> Funcionan ratones, teclados, auriculares y altavoces. Todavía no: micrófonos de los auriculares, teléfonos, archivos.
+
+Minimize
+> Minimizar
+
+Mirror (RAID 1)
+> Espejo (RAID 1)
+
+Model:      {}
+> Modelo:     {}
+
+Mon
+> lun
+
+Monday
+> lunes
+
+More partitions ({} in total)
+> Más particiones ({} en total)
+
+More…
+> Más…
+
+Moscow, Istanbul
+> Moscú, Estambul
+
+Motherboard
+> Placa base
+
+Move to trash
+> Mover a la papelera
+
+Moved to the Trash.
+> Movido a la Papelera.
+
+Moved {} files ({}).
+> Movidos {} archivos ({}).
+
+Moving: {} files, {}. {}
+> Moviendo: {} archivos, {}. {}
+
+Mozilla's full browser. Original package, always the latest version.
+> El navegador completo de Mozilla. Paquete original, siempre la última versión.
+
+Multimedia device
+> Dispositivo multimedia
+
+Music
+> Música
+
+NAME
+> NOMBRE
+
+NTFS version too old to write to
+> versión de NTFS demasiado antigua para escribir
+
+NVMe disk error
+> error del disco NVMe
+
+Name
+> Nombre
+
+Name (optional)
+> Nombre (opcional)
+
+Name changed.
+> Nombre cambiado.
+
+Name or IP address
+> Nombre o dirección IP
+
+Name or address
+> Nombre o dirección
+
+Naval battle against the computer.
+> Batalla naval contra el ordenador.
+
+Navigator
+> Navegador
+
+Needs UEFI startup: this computer now uses the BIOS.
+> Hace falta arranque UEFI: este ordenador usa ahora la BIOS.
+
+Network
+> Red
+
+Network and Internet
+> Red e Internet
+
+Network and Wi-Fi
+> Red y Wi-Fi
+
+Network and external disks
+> Red y discos externos
+
+Network card
+> Tarjeta de red
+
+Network card found
+> Tarjeta de red encontrada
+
+Network cards
+> Tarjetas de red
+
+Network computers
+> Ordenadores de la red
+
+Network connected
+> Red conectada
+
+Network folders
+> Carpetas de la red
+
+Network has an address typed by hand: if it is wrong, nothing gets out. Check it in the Control panel.
+> La red tiene una dirección escrita a mano: si es incorrecta, no sale nada. Compruébala en el Panel de control.
+
+Network mask
+> Máscara de red
+
+Network not connected
+> Red no conectada
+
+Network password
+> Contraseña de red
+
+Network password for {}
+> Contraseña de red de {}
+
+Network password removed.
+> Contraseña de red quitada.
+
+Network password saved.
+> Contraseña de red guardada.
+
+Network passwords
+> Contraseñas de red
+
+Network printers of recent years (AirPrint, IPP Everywhere or Mopria) work without drivers. By USB cable too: just plug them in.
+> Las impresoras de red de los últimos años (AirPrint, IPP Everywhere o Mopria) funcionan sin controladores. También por cable USB: basta conectarlas.
+
+Network, {}
+> Red, {}
+
+Network: Wi-Fi {:04x}:{:04x} without a driver
+> Red: Wi-Fi {:04x}:{:04x} sin controlador
+
+Network: card {:04x}:{:04x} handed to the Linux drivers
+> Red: tarjeta {:04x}:{:04x} entregada a los controladores de Linux
+
+Network: card {:04x}:{:04x} not supported
+> Red: tarjeta {:04x}:{:04x} no compatible
+
+Network: could not start {name}
+> Red: no se ha podido iniciar {name}
+
+Network: no network card found
+> Red: ninguna tarjeta de red encontrada
+
+Network: waiting…
+> Red: esperando…
+
+Network: {} ({}), MAC {}
+> Red: {} ({}), MAC {}
+
+New
+> Nuevo
+
+New (a time at the start sets a reminder)
+> Nuevo (una hora al principio crea un recordatorio)
+
+New York, Toronto
+> Nueva York, Toronto
+
+New address received.
+> Dirección nueva recibida.
+
+New conversation
+> Conversación nueva
+
+New document
+> Documento nuevo
+
+New folder
+> Carpeta nueva
+
+New partition
+> Partición nueva
+
+New password
+> Contraseña nueva
+
+New user
+> Usuario nuevo
+
+Next
+> Siguiente
+
+Next month
+> Mes siguiente
+
+Next start: slot {}
+> Próximo arranque: slot {}
+
+Night
+> Noche
+
+No
+> No
+
+No Bluetooth radio found. You can add one with a USB Bluetooth dongle; in a virtual machine, connect it from the USB menu.
+> Ninguna radio Bluetooth encontrada. Puedes añadir una con un adaptador USB Bluetooth; en una máquina virtual, conéctala desde el menú USB.
+
+No USB device connected.
+> Ningún dispositivo USB conectado.
+
+No Wi-Fi card found. A virtual machine has none: it uses the Wi-Fi of the computer that hosts it, shown here as a wired network.
+> Ninguna tarjeta Wi-Fi encontrada. Una máquina virtual no la tiene: usa el Wi-Fi del ordenador que la aloja, que aquí se ve como red por cable.
+
+No Wi-Fi network joined and no cable
+> Ninguna red Wi-Fi elegida y ningún cable
+
+No adapter found
+> Ningún adaptador encontrado
+
+No answer from the sites
+> Los sitios no responden
+
+No battery: on mains power
+> Sin batería: conectado a la corriente
+
+No card in this computer
+> Ninguna tarjeta en este ordenador
+
+No card in use
+> Ninguna tarjeta en uso
+
+No card that we can use
+> Ninguna tarjeta que podamos usar
+
+No computer shares folders on this network.
+> Ningún ordenador comparte carpetas en esta red.
+
+No computer shares folders on this network. With the VM in NAT use Add, or choose the Bridged network.
+> Ningún ordenador comparte carpetas en esta red. Con la máquina virtual en NAT usa Añadir, o elige la red Bridged.
+
+No computers: press Find, or Add to type a name or address.
+> Ningún ordenador: pulsa Buscar, o Añadir para escribir un nombre o una dirección.
+
+No copies found. Plug in the external disk that holds them, or open the network folder in the file manager; then go back and try again.
+> No se han encontrado copias. Conecta el disco externo que las tiene, o abre la carpeta de red en Archivos; luego vuelve atrás y prueba otra vez.
+
+No copies yet.
+> Todavía no hay copias.
+
+No copies yet. Files deleted in Files are in the Trash.
+> Todavía no hay copias. Los archivos eliminados en Archivos están en la Papelera.
+
+No copies: plug in the disk that holds them.
+> Ninguna copia: conecta el disco que las tiene.
+
+No disk found
+> Ningún disco encontrado
+
+No disk found (IDE, SATA, NVMe, SCSI, SAS and virtio are supported)
+> Ningún disco encontrado (funcionan IDE, SATA, NVMe, SCSI, SAS y virtio)
+
+No disk to install on. In a virtual machine add a disk of at least 8 GB; on a laptop check in the BIOS that disks are in AHCI mode and not RAID.
+> Ningún disco donde instalar. En una máquina virtual añade un disco de al menos 8 GB; en un portátil comprueba en la BIOS que los discos estén en modo AHCI y no RAID.
+
+No driver needed
+> No necesita controlador
+
+No installation in progress.
+> Ninguna instalación en curso.
+
+No longer shared. The files stay where they are.
+> Ya no se comparte. Los archivos se quedan donde están.
+
+No name
+> Sin nombre
+
+No network
+> Sin red
+
+No network card that we can use
+> Ninguna tarjeta de red que podamos usar
+
+No networks nearby
+> Ninguna red cercana
+
+No packages available.
+> Ningún paquete disponible.
+
+No packages installed.
+> Ningún paquete instalado.
+
+No printer added
+> Ninguna impresora añadida
+
+No printer found: check that it is on and in the same network, or type its address.
+> Ninguna impresora encontrada: comprueba que esté encendida y en la misma red, o escribe su dirección.
+
+No printers.
+> Ninguna impresora.
+
+No program found: try another word.
+> Ningún programa encontrado: prueba otra palabra.
+
+No program has asked for permissions yet.
+> Todavía ningún programa ha pedido permisos.
+
+No program has closed by itself.
+> Ningún programa se ha cerrado solo.
+
+No program is installed yet.
+> Todavía no hay ningún programa instalado.
+
+No program weighs too much
+> Ningún programa pesa demasiado
+
+No program with this name.
+> Ningún programa con este nombre.
+
+No scanner
+> Ningún escáner
+
+No shared folders. In the file manager pick one inside Data and press Share.
+> Ninguna carpeta compartida. En Archivos elige una dentro de Datos y pulsa Compartir.
+
+No sound card that we can use
+> Ninguna tarjeta de sonido que podamos usar
+
+No supported card
+> Ninguna tarjeta compatible
+
+No supported network card found: choose Intel PRO/1000 (e1000) in the virtual machine.
+> Ninguna tarjeta de red compatible: elige Intel PRO/1000 (e1000) en la máquina virtual.
+
+No user process with pid '{}'.
+> Ningún proceso de usuario con el número '{}'.
+
+No, not yet
+> No, todavía no
+
+None
+> Ninguna
+
+None found: it needs a model with AirScan or AirPrint.
+> Ninguno encontrado: hace falta un modelo con AirScan o AirPrint.
+
+Not answered
+> Sin respuesta
+
+Not connected: choose a network in the Wi-Fi tab.
+> Sin conexión: elige una red en la pestaña Wi-Fi.
+
+Not enough RAM: at least 64 MiB needed
+> RAM insuficiente: hacen falta al menos 64 MiB
+
+Not enough free memory for Wolmuti AI: it needs 1.3 GB.
+> No hay memoria libre para Wolmuti AI: hacen falta 1,3 GB.
+
+Not enough heap for {} KiB
+> Montón insuficiente para {} KiB
+
+Not enough memory for the desktop ({} MB free, {} needed): give the machine at least 1 GB of RAM
+> Memoria insuficiente para el escritorio ({} MB libres, hacen falta {}): da a la máquina al menos 1 GB de RAM
+
+Not saved: {}
+> No guardado: {}
+
+Not sent: {e}. Your message is still here.
+> No enviado: {e}. Tu mensaje sigue aquí.
+
+Not this
+> Este no
+
+Note
+> Nota
+
+Note created on {:02}/{:02}/{} at {:02}:{:02} with Wolmuti OS.\n
+> Nota creada el {:02}/{:02}/{} a las {:02}:{:02} con Wolmuti OS.\n
+
+Note.txt
+> Nota.txt
+
+Notepad
+> Bloc de notas
+
+Nothing found, {} files checked. Press Up to go back to the folder.
+> No he encontrado nada, {} archivos revisados. Pulsa Subir para volver a la carpeta.
+
+Nothing planned
+> Nada previsto
+
+Nothing planned.
+> Nada previsto.
+
+Nothing right now
+> Nada ahora mismo
+
+Nothing weighs too much right now. The Task manager shows what is working when it slows down.
+> Nada pesa demasiado ahora mismo. El Administrador de tareas muestra qué está trabajando cuando va lento.
+
+Nov
+> nov
+
+November
+> noviembre
+
+Now using Quad9.
+> Ahora uso Quad9.
+
+Number
+> Número
+
+OK
+> Aceptar
+
+Oct
+> oct
+
+October
+> octubre
+
+Off
+> Apagado
+
+Off: the computer clock is used.
+> Apagada: se usa el reloj del ordenador.
+
+Office
+> Ofimática
+
+Old and unsafe protection: not used
+> Protección antigua e insegura: no se usa
+
+On
+> Encendido
+
+On battery
+> Con batería
+
+On for
+> Encendido desde hace
+
+On for {}.{:02} seconds ({} timer ticks)
+> Encendido desde hace {}.{:02} segundos ({} pulsos del temporizador)
+
+On mains power
+> Conectado a la corriente
+
+On this computer the screen brightness cannot be set from here: use the buttons of the monitor.
+> En este ordenador el brillo de la pantalla no se ajusta desde aquí: usa los botones del monitor.
+
+On, no device in use
+> Encendido, ningún dispositivo en uso
+
+One device has no driver
+> Un dispositivo no tiene controlador
+
+One disk
+> Un disco
+
+One moment…
+> Un momento…
+
+One program alone uses almost a whole processor
+> Un solo programa usa casi todo un procesador
+
+One program takes up a lot of memory
+> Un programa ocupa mucha memoria
+
+Only a computer with Wolmuti OS installed can be copied.
+> Solo se copia un ordenador con Wolmuti OS instalado.
+
+Only an installed system can be updated: start from the disk, or use \"Install\" from this ISO.
+> Solo se actualiza un sistema instalado: arranca desde el disco, o usa «Instalar» de esta ISO.
+
+Only these
+> Solo estos
+
+Open
+> Abrir
+
+Open Bluetooth
+> Abrir Bluetooth
+
+Open Camera
+> Abrir la Cámara
+
+Open Device manager
+> Abrir el Administrador de dispositivos
+
+Open Disk utility
+> Abrir la Utilidad de discos
+
+Open Files
+> Abrir Archivos
+
+Open Task manager
+> Abrir el Administrador de tareas
+
+Open Terminal here
+> Abrir el Terminal aquí
+
+Open printers
+> Abrir Impresoras
+
+Open programs
+> Programas abiertos
+
+Open programs will close. Unsaved documents will be lost.
+> Los programas abiertos se cerrarán. Los documentos sin guardar se perderán.
+
+Open settings
+> Abrir los ajustes
+
+Open source licences
+> Licencias de código abierto
+
+Open source licences of the components
+> Licencias de código abierto de los componentes
+
+Open the Control panel
+> Abrir el Panel de control
+
+Open the Store
+> Abrir la Store
+
+Open the Terminal
+> Abrir el Terminal
+
+Open the manual
+> Abrir el manual
+
+Open them with 'start' and the name, or from the Orbita menu.
+> Se abren con 'start' y el nombre, o desde el menú Órbita.
+
+Open when you sign in
+> Abrir al entrar
+
+Open with…
+> Abrir con…
+
+Open, no password
+> Abierta, sin contraseña
+
+Open...
+> Abrir...
+
+Opening the Navigator.
+> Abro el Navegador.
+
+Opening the manual.
+> Abro el manual.
+
+Opening your encrypted documents…
+> Abriendo tus documentos cifrados…
+
+Opening {u}
+> Abriendo {u}
+
+Opening {}.
+> Abro {}.
+
+Or choose what is wrong
+> O elige qué falla
+
+Orange
+> Naranja
+
+Orbit
+> Órbita
+
+Orbits
+> Órbitas
+
+Other
+> Otro
+
+Other computers on the network will see it with this name. At first only your user can open it.
+> Los otros ordenadores de la red la verán con este nombre. Al principio solo puede abrirla tu usuario.
+
+Other files in Data
+> Otros archivos en Datos
+
+Out of physical memory
+> Memoria física agotada
+
+Outcome
+> Resultado
+
+PCI bridge
+> Puente PCI
+
+PDF reader
+> Lector de PDF
+
+Page not reachable
+> No se llega a la página
+
+Pair
+> Emparejar
+
+Pairing number
+> Número de emparejamiento
+
+Pairing…
+> Emparejando…
+
+Parent folder
+> Carpeta superior
+
+Partition deleted.
+> Partición eliminada.
+
+Parts of the system
+> Partes del sistema
+
+Password
+> Contraseña
+
+Password (optional)
+> Contraseña (opcional)
+
+Password changed.
+> Contraseña cambiada.
+
+Password for {}
+> Contraseña de {}
+
+Password needed
+> Necesita contraseña
+
+Password of the copy
+> Contraseña de la copia
+
+Password removed.
+> Contraseña quitada.
+
+Paste
+> Pegar
+
+People on your network open the folders chosen here, with their name and network password.
+> Quien está en tu red abre las carpetas elegidas aquí, con su nombre y su contraseña de red.
+
+Performance
+> Rendimiento
+
+Permission
+> Permiso
+
+Permissions
+> Permisos
+
+Permissions: {}\n
+> Permisos: {}\n
+
+Personalize
+> Personalizar
+
+PgDn
+> AvPág
+
+PgUp
+> RePág
+
+Phone
+> Teléfono
+
+Photo {}-{:02}-{:02} {:02}.{:02}.{:02}
+> Foto {}-{:02}-{:02} {:02}.{:02}.{:02}
+
+Pick a row to close it. Ctrl+Shift+Esc opens this window.
+> Elige una fila para cerrar el programa. Ctrl+Mayús+Esc abre esta ventana.
+
+Pictures
+> Imágenes
+
+Pink
+> Rosa
+
+Plans your day and your week.
+> Organiza tu día y tu semana.
+
+Play
+> Tocar
+
+Play two notes
+> Tocar dos notas
+
+Playing through
+> Suena por
+
+Plays almost any video and song.
+> Abre casi cualquier vídeo y canción.
+
+Plug in a USB stick or disk. For a network folder, open it in the file manager first, then come back here.
+> Conecta una memoria USB o un disco. Para una carpeta de red, ábrela antes en Archivos y luego vuelve aquí.
+
+Plug in a USB webcam
+> Conecta una webcam USB
+
+Plug in an external disk. For a network folder, open it in the file manager first, then come back here.
+> Conecta un disco externo. Para una carpeta de red, ábrela antes en Archivos y luego vuelve aquí.
+
+Power
+> Energía
+
+Precision touchpad
+> Panel táctil de precisión
+
+Prepare the report
+> Preparar el informe
+
+Prepare with no partitions
+> Preparar sin particiones
+
+Preparing and sending to the printer...
+> Preparando y enviando a la impresora...
+
+Preparing the data partition (exFAT)
+> Preparando la partición de datos (exFAT)
+
+Preparing the download…
+> Preparando la descarga…
+
+Preparing the system partition (UFS)
+> Preparando la partición del sistema (UFS)
+
+Press Update all in the Store, then open the program again. If that is not enough, send us the report and write the program's name.
+> Pulsa Actualizar todo en la Store y vuelve a abrir el programa. Si no basta, envíanos el informe y escribe el nombre del programa.
+
+Previous month
+> Mes anterior
+
+Print
+> Imprimir
+
+Printer
+> Impresora
+
+Printer added
+> Impresora añadida
+
+Printers
+> Impresoras
+
+Printing
+> Impresión
+
+Privacy: the message goes to wolmuti (support@wolmuti.com) through the wolmuti.com website and is used only to answer you and improve the system. Name and email are optional; to have them deleted, write to the same address.
+> Privacidad: el mensaje llega a wolmuti (support@wolmuti.com) por el sitio wolmuti.com y solo sirve para responderte y mejorar el sistema. Nombre y correo son opcionales; para que se borren, escribe a la misma dirección.
+
+Private
+> Privado
+
+Problem
+> Problema
+
+Process {} ended.
+> Proceso {} terminado.
+
+Processes
+> Procesos
+
+Processor
+> Procesador
+
+Processor at {} MHz, exceptions and interrupts set up
+> Procesador a {} MHz, excepciones e interrupciones listas
+
+Processor bridge
+> Puente del procesador
+
+Processor: {} cores in use
+> Procesador: {} núcleos en uso
+
+Program '{}' not found. Type 'programs' for the list.
+> Programa '{}' no encontrado. Escribe 'programs' para ver la lista.
+
+Program components present
+> Componentes de los programas presentes
+
+Program layer missing: no Linux, Windows and Mac programs
+> Falta la capa de los programas: sin programas de Linux, Windows y Mac
+
+Program sound
+> Sonido de los programas
+
+Program stopped
+> Programa detenido
+
+Programs
+> Programas
+
+Programs that closed by themselves
+> Programas que se han cerrado solos
+
+Programs without windows
+> Programas sin ventana
+
+Properties
+> Propiedades
+
+Protection
+> Protección
+
+Public key added: {}…
+> Clave pública añadida: {}…
+
+Purple
+> Morado
+
+Put back in {}
+> Devuelto a {}
+
+Put the device in pairing mode and keep it close.
+> Pon el dispositivo en modo de emparejamiento y tenlo cerca.
+
+Puzzle: make all nine circles the same.
+> Rompecabezas: haz iguales los nueve círculos.
+
+Quality
+> Calidad
+
+Quiz on the capital cities of Africa.
+> Preguntas sobre las capitales de África.
+
+RAID uses whole disks.
+> El RAID usa discos enteros.
+
+Ransomware defence
+> Defensa contra el ransomware
+
+Read only: {}.
+> Solo lectura: {}.
+
+Read since power on
+> Leídos desde el encendido
+
+Reading
+> Lectura
+
+Reading the list of programs…
+> Leyendo la lista de programas…
+
+Reading the request…
+> Leyendo la petición…
+
+Reading the text…
+> Leyendo el texto…
+
+Reads and transforms JSON data (Mac command-line program).
+> Lee y transforma datos JSON (programa de Mac de línea de comandos).
+
+Ready ({} ms)
+> Listo ({} ms)
+
+Ready, {ready} of {total} images
+> Listo, {ready} de {total} imágenes
+
+Ready.
+> Listo.
+
+Received since power on
+> Recibidos desde el encendido
+
+Received {} bytes ({}).
+> Recibidos {} bytes ({}).
+
+Receiving... {} KB
+> Recibiendo... {} KB
+
+Records and edits audio.
+> Graba y edita audio.
+
+Recovery code
+> Código de recuperación
+
+Refresh
+> Actualizar
+
+Reload
+> Recargar
+
+Reminder: {}
+> Recordatorio: {}
+
+Remove
+> Quitar
+
+Remove all partitions
+> Quitar todas las particiones
+
+Remove encryption
+> Quitar el cifrado
+
+Remove safely
+> Quitar con seguridad
+
+Remove the encryption
+> Quitar el cifrado de los documentos
+
+Removed {}.
+> Quitado {}.
+
+Removed.
+> Quitada.
+
+Removing the encryption: {p}%. Do not turn off.
+> Quitando el cifrado: {p} %. No apagues.
+
+Removing {}…
+> Quitando {}…
+
+Rename
+> Cambiar nombre
+
+Repeat the password
+> Repite la contraseña
+
+Report a problem
+> Informar de un problema
+
+Report a problem, send feedback or an idea to wolmuti.
+> Informa de un problema, envía una opinión o una idea a wolmuti.
+
+Reserved by Windows
+> Reservada para Windows
+
+Resolution
+> Resolución
+
+Restart
+> Reiniciar
+
+Restart now
+> Reiniciar ahora
+
+Restarting...
+> Reiniciando...
+
+Restore
+> Restaurar
+
+Restore a copy of the computer
+> Recuperar una copia del ordenador
+
+Restore a copy…
+> Recuperar una copia…
+
+Restore missing files
+> Recuperar los archivos que faltan
+
+Restore the last {wave} together
+> Restaurar los últimos {wave} juntos
+
+Restored {} files ({}); {} were already there.
+> Recuperados {} archivos ({}); {} ya estaban.
+
+Restored: {p}
+> Restaurado: {p}
+
+Result copied.
+> Resultado copiado.
+
+Rock, paper, scissors, also for two.
+> Piedra, papel, tijera, también para dos.
+
+Rome, Paris, Berlin
+> Roma, París, Berlín
+
+Room for programs is almost gone: remove the ones you do not use from the Store.
+> El espacio para programas casi se ha acabado: quita desde la Store los que no uses.
+
+Room for programs: {}
+> Espacio para programas: {}
+
+Routines to follow one step at a time.
+> Rutinas para seguir paso a paso.
+
+Run
+> Ejecutar
+
+Run by the original Linux driver.
+> La maneja el controlador original de Linux.
+
+Running…
+> Ejecutando…
+
+SATA disk error
+> error del disco SATA
+
+STATE
+> ESTADO
+
+Sao Paulo, Buenos Aires
+> São Paulo, Buenos Aires
+
+Sat
+> sáb
+
+Saturday
+> sábado
+
+Save
+> Guardar
+
+Save and go on
+> Guardar y continuar
+
+Save as
+> Guardar como
+
+Save the list
+> Guardar la lista
+
+Save to a file
+> Guardar en un archivo
+
+Saved
+> Guardada
+
+Saved in Documenti/Scans
+> Guardado en Documenti/Scans
+
+Saved in Documents.
+> Guardado en Documentos.
+
+Saved in Documents: copy it to another USB stick.
+> Guardado en Documentos: cópialo en otra memoria USB.
+
+Saved in Pictures: {}
+> Guardado en Imágenes: {}
+
+Saved in memory: until you install the system it is lost at shutdown.
+> Guardado en memoria: hasta que instales el sistema se pierde al apagar.
+
+Saved in {p}: you can email it to support@wolmuti.com.
+> Guardado en {p}: puedes enviarlo por correo a support@wolmuti.com.
+
+Saved in {}
+> Guardado en {}
+
+Saved.
+> Guardado.
+
+Saved: the next copy starts from the beginning.
+> Guardado: la próxima copia empieza desde el principio.
+
+Saving data and shutting down...
+> Guardando los datos y apagando...
+
+Scale: {}
+> Escala: {}
+
+Scan
+> Escanear
+
+Scans
+> Scans
+
+Scientific calculator.
+> Calculadora científica.
+
+Screen
+> Pantalla
+
+Screen:       {} x {}
+> Pantalla:     {} x {}
+
+Screenshot not saved: {}
+> Captura no guardada: {}
+
+Screenshot saved in Pictures: {}
+> Captura guardada en Imágenes: {}
+
+Screenshot {}-{:02}-{:02} {:02}.{:02}.{:02}
+> Captura {}-{:02}-{:02} {:02}.{:02}.{:02}
+
+Search
+> Buscar
+
+Search again
+> Buscar otra vez
+
+Search all
+> Buscar en todo
+
+Search all the programs in the Ubuntu archives. We have not tried them one by one: some may not open.
+> Busca entre todos los programas de los archivos de Ubuntu. No los hemos probado uno a uno: alguno puede no abrirse.
+
+Search for a program, a file or a command
+> Busca un programa, un archivo o un comando
+
+Search here
+> Buscar aquí
+
+Search the network
+> Buscar en la red
+
+Search this folder, inside text files too
+> Buscar en esta carpeta, también dentro de los textos
+
+Searches inside files, very fast (Mac command-line program).
+> Busca dentro de los archivos, muy rápido (programa de Mac de línea de comandos).
+
+Searching for '{t}'…
+> Buscando '{t}'…
+
+Searching... found {n}
+> Buscando... he encontrado {n}
+
+Searching… found {} of {} files.
+> Buscando… {} encontrados de {} archivos.
+
+See what is sent
+> Ver lo que se envía
+
+See what works on this computer. The disk is not touched and nothing is kept after shutdown.
+> Mira qué funciona aquí. El disco no se toca y después no queda nada.
+
+Select a picture and press Use as wallpaper.
+> Elige una imagen y pulsa Usar como fondo.
+
+Select all
+> Seleccionar todo
+
+Select an item first.
+> Elige primero un elemento.
+
+Send
+> Enviar
+
+Send feedback
+> Enviar opinión
+
+Sending '{}' to the printer…
+> Enviando '{}' a la impresora…
+
+Sending the text to the printer…
+> Enviando el texto a la impresora…
+
+Sending…
+> Enviando…
+
+Sent since power on
+> Enviados desde el encendido
+
+Sent. Thank you!
+> Enviado. ¡Gracias!
+
+Sep
+> sep
+
+September
+> septiembre
+
+Serial port COM1 at 115200 baud
+> Puerto serie COM1 a 115200 baudios
+
+Server: {server}. Not updated yet: the computer clock is used.
+> Servidor: {server}. Aún sin actualizar: se usa el reloj del ordenador.
+
+Services of Mac programs
+> Servicios de los programas Mac
+
+Set a password…
+> Poner una contraseña…
+
+Set by the system, the screen has no control
+> Lo ajusta el sistema, la pantalla no tiene control
+
+Settings
+> Ajustes
+
+Several disks together (RAID)
+> Varios discos juntos (RAID)
+
+Share
+> Compartir
+
+Share a folder
+> Compartir una carpeta
+
+Share name
+> Nombre compartido
+
+Share with other computers
+> Compartir con otros ordenadores
+
+Sharing
+> Uso compartido
+
+Sharing is off.\n
+> El uso compartido está apagado.\n
+
+Sharing is on. From other computers: \\\\{}\n
+> El uso compartido está activo. Desde los otros ordenadores: \\\\{}\n
+
+Sheet {}: the scanner is reading…
+> Hoja {}: el escáner está leyendo…
+
+Sheet {}: {} received
+> Hoja {}: {} recibidos
+
+Shortcut
+> Acceso directo
+
+Shortcut on the desktop
+> Acceso directo en el escritorio
+
+Shortcut to {}
+> Acceso directo a {}
+
+Shortcut to {} created
+> Acceso directo a {} creado
+
+Show all
+> Mostrar todo
+
+Show in Files
+> Mostrar en Archivos
+
+Show the networks
+> Mostrar las redes
+
+Show the speed in the bar
+> Mostrar la velocidad en la barra
+
+Shown
+> Visibles
+
+Shut down
+> Apagar
+
+Sign in
+> Entrar
+
+Sign in to the computer
+> Entrar en el ordenador
+
+Sign in with name and password
+> Entrar con nombre y contraseña
+
+Sign in with your password: then the documents are encrypted.
+> Entra con tu contraseña: después se cifran los documentos.
+
+Sign in with your password: then the encryption is removed.
+> Entra con tu contraseña: después se quita el cifrado.
+
+Sign out
+> Salir
+
+Signed in as {t}
+> Has entrado como {t}
+
+Signed in.
+> Has entrado.
+
+Simple notes.
+> Notas sencillas.
+
+Site names are found
+> Se encuentran los nombres de los sitios
+
+Site names are not found
+> No se encuentran los nombres de los sitios
+
+Sites answer
+> Los sitios responden
+
+Size
+> Tamaño
+
+Size in GB (up to {})
+> Tamaño en GB (hasta {})
+
+Size: more than {}, over {} files
+> Tamaño: más de {}, más de {} archivos
+
+Size: {}, {} files
+> Tamaño: {}, {} archivos
+
+Sleep
+> Suspender
+
+Sleep when I close the lid
+> Suspender cuando cierro la tapa
+
+Slow computer
+> Ordenador lento
+
+Small
+> Pequeña
+
+Snow
+> Nieve
+
+Solution
+> Solución
+
+Something else
+> Otra cosa
+
+Sound
+> Sonido
+
+Sound card
+> Tarjeta de sonido
+
+Sound card found
+> Tarjeta de sonido encontrada
+
+Sound: no known card (HD Audio, AC97, Ensoniq)
+> Sonido: ninguna tarjeta conocida (HD Audio, AC97, Ensoniq)
+
+Sound: {} card
+> Sonido: tarjeta {}
+
+Source added: {}
+> Fuente añadida: {}
+
+Space
+> Espacio
+
+Space adds up, but one broken disk takes everything.
+> El espacio se suma, pero un disco roto se lo lleva todo.
+
+Space: {}
+> Espacio: {}
+
+Speed
+> Velocidad
+
+Stack the bricks at the right moment.
+> Apila los ladrillos en el momento justo.
+
+Standard connection
+> Conexión normal
+
+Started
+> Arrancado
+
+Started from
+> Arrancado desde
+
+Started {}
+> Arrancado {}
+
+Starting {name}...
+> Iniciando {name}...
+
+Starting…
+> Iniciando…
+
+Startup
+> Inicio
+
+State
+> Estado
+
+Stay here
+> Quedarse aquí
+
+Stop
+> Detener
+
+Stop being administrator
+> Dejar de ser administrador
+
+Stopped.
+> Detenido.
+
+Stopping as soon as the scanner finishes the sheet…
+> Paro en cuanto el escáner termine la hoja…
+
+Store programs
+> Programas de la Store
+
+Submit
+> Enviar
+
+Summarize
+> Resumir
+
+Summarizing and translating need the model, which is not on this computer yet.
+> Para resumir y traducir hace falta el modelo, que aún no está en este ordenador.
+
+Summary
+> Resumen
+
+Sun
+> dom
+
+Sunday
+> domingo
+
+Sunset
+> Atardecer
+
+System
+> Sistema
+
+System and installed programs
+> Sistema y programas instalados
+
+System and programs: {}
+> Sistema y programas: {}
+
+System and programs: {} free of {}
+> Sistema y programas: {} libres de {}
+
+System call trace: {}
+> Registro de las llamadas al sistema: {}
+
+System in RAM (16 MiB): changes are lost at shutdown
+> Sistema en RAM (16 MiB): los cambios se pierden al apagar
+
+System installed on the disk
+> Sistema instalado en el disco
+
+System on trial from the ISO
+> Sistema en prueba desde la ISO
+
+System partition not mounted: {e}
+> Partición del sistema no montada: {e}
+
+System {}
+> Sistema {}
+
+System:       Wolmuti OS {} {} (kernel in Rust)
+> Sistema:      Wolmuti OS {} {} (núcleo en Rust)
+
+TLS error: {e:?}
+> error TLS: {e:?}
+
+Take a photo
+> Hacer una foto
+
+Take the sheet from
+> Tomar la hoja de
+
+Task manager
+> Administrador de tareas
+
+Technical commands
+> Comandos técnicos
+
+Terminal
+> Terminal
+
+Test the sound
+> Probar el sonido
+
+Text document
+> Documento de texto
+
+Text editor for programming.
+> Editor de texto para programar.
+
+Text of the GNU GPL version 2
+> Texto de la GNU GPL versión 2
+
+That is not the last group of the code.
+> Ese no es el último grupo del código.
+
+The Android components are ready: you can now open .apk files from Files.
+> Los componentes de Android están listos: ya puedes abrir archivos .apk desde Archivos.
+
+The Downloads folder too
+> También la carpeta Descargas
+
+The Internet is needed first: write \"the internet is not working\" and I will check it.
+> Primero hace falta Internet: escribe «the internet is not working» y lo compruebo.
+
+The Internet works from here. If only one site does not open, the fault may be theirs.
+> Desde aquí Internet funciona. Si solo un sitio no se abre, el fallo puede ser suyo.
+
+The Linux components are ready.
+> Los componentes de Linux están listos.
+
+The Mac components are ready: you can now open .dmg, .pkg and .app files from Files.
+> Los componentes de Mac están listos: ya puedes abrir archivos .dmg, .pkg y .app desde Archivos.
+
+The Trash holds {} items that take up room. Emptying it deletes them forever: look inside first if you are not sure.
+> La Papelera tiene {} elementos que ocupan espacio. Vaciarla los borra para siempre: si tienes dudas, mira antes dentro.
+
+The Trash is empty. Move large files to another disk: they are usually in Downloads and Videos.
+> La Papelera está vacía. Mueve los archivos grandes a otro disco: suelen estar en Descargas y Vídeos.
+
+The Wi-Fi drivers are the original ones from Linux: they have not been tested here on real cards yet.
+> Los controladores Wi-Fi son los originales de Linux: aquí todavía no se han probado en tarjetas reales.
+
+The answer is not an allowed command.
+> La respuesta no es un comando permitido.
+
+The card does not respond to the drivers in this version.
+> La tarjeta no responde a los controladores de esta versión.
+
+The card is there but does not start
+> La tarjeta está pero no arranca
+
+The clipboard is empty.
+> El portapapeles está vacío.
+
+The components are incomplete: try again.
+> Los componentes están incompletos: prueba otra vez.
+
+The computer does not offer a graphical screen
+> El ordenador no ofrece una pantalla gráfica
+
+The computer needs it: it cannot be closed.
+> El ordenador lo necesita: no se puede cerrar.
+
+The computer reaches the router, but the router does not reach the Internet. I can ask for a new address; if that is not enough, turn the router off and on.
+> El ordenador llega al router, pero el router no llega a Internet. Puedo pedir una dirección nueva; si no basta, apaga y enciende el router.
+
+The content of this partition on {} will be erased.
+> Se borrará el contenido de esta partición de {}.
+
+The copy is encrypted.
+> La copia está cifrada.
+
+The copy of {} is fine: {} pieces checked.
+> La copia del {} está bien: {} trozos comprobados.
+
+The daily check is
+> La comprobación diaria está
+
+The disk has changed: check the list and try again.
+> El disco ha cambiado: mira la lista y prueba otra vez.
+
+The disk has room
+> El disco tiene espacio
+
+The disk is almost full
+> El disco está casi lleno
+
+The disk is empty or has no GPT table.
+> El disco está vacío o no tiene tabla GPT.
+
+The disk is no longer connected.
+> El disco ya no está conectado.
+
+The disk is too small.
+> El disco es demasiado pequeño.
+
+The disk was written but the volume cannot be read back: the disk may be faulty.
+> El disco se ha escrito pero el volumen no se puede volver a leer: el disco puede estar defectuoso.
+
+The disk {} ({} MiB) will be completely erased.
+> El disco {} ({} MiB) se borrará por completo.
+
+The document to print is damaged.
+> El documento que imprimir está dañado.
+
+The documents are encrypted with another password: type the previous one or the recovery code.
+> Los documentos están cifrados con otra contraseña: escribe la anterior o el código de recuperación.
+
+The documents cannot be moved: {}
+> Los documentos no se pueden mover: {}
+
+The documents of the copy are in {}.
+> Los documentos de la copia están en {}.
+
+The documents stayed as they were: {}
+> Los documentos se han quedado como estaban: {}
+
+The email address is not valid.
+> La dirección de correo no es válida.
+
+The existing partitions are not touched. Back up important documents anyway.
+> Las particiones existentes no se tocan. Haz de todos modos una copia de los documentos importantes.
+
+The fewer programs are on here, the sooner the computer is ready.
+> Cuantos menos programas haya activos aquí, antes está listo el ordenador.
+
+The file is not the published one: refused.
+> El archivo no es el publicado: rechazado.
+
+The files cannot be recovered.
+> Los archivos no se pueden recuperar.
+
+The installation stopped before the end. Try again.
+> La instalación se ha detenido antes del final. Prueba otra vez.
+
+The keyboard is
+> El teclado es
+
+The name can have at most 32 characters.
+> El nombre puede tener como máximo 32 caracteres.
+
+The name can have up to 11 letters.
+> El nombre puede tener hasta 11 letras.
+
+The name cannot contain / \\ : * ? \" < > |
+> El nombre no puede contener / \\ : * ? \" < > |
+
+The network cable is unplugged
+> El cable de red está desconectado
+
+The network is there, but the service that translates site names does not answer. I can use another one (Quad9) until the restart.
+> Hay red, pero el servicio que traduce los nombres de los sitios no responde. Puedo usar otro (Quad9) hasta el reinicio.
+
+The new version starts after a restart.
+> La versión nueva arranca después de reiniciar.
+
+The next start will use applications {}.
+> El próximo arranque usará las aplicaciones {}.
+
+The next start will use version {}.
+> El próximo arranque usará la versión {}.
+
+The number shown by “{name}” is needed.
+> Hace falta el número que muestra «{name}».
+
+The password can be empty. To make them an administrator, use the button next to their name afterwards.
+> La contraseña puede quedar vacía. Para hacerlo administrador, usa después el botón junto al nombre.
+
+The password will be asked at every start. It cannot be recovered.
+> La contraseña se pedirá en cada arranque. No se puede recuperar.
+
+The picture stays on this computer.
+> La imagen se queda en este ordenador.
+
+The printer answers
+> La impresora responde
+
+The printer does not answer
+> La impresora no responde
+
+The program components are missing
+> Faltan los componentes de los programas
+
+The program is \"{}\". If I close it, anything not saved in it is lost: if it still responds, save first.
+> El programa es «{}». Si lo cierro, se pierde lo que no esté guardado: si todavía responde, guarda antes.
+
+The programs are up to date.
+> Los programas están al día.
+
+The programs close. At the next sign-in the documents become readable from other systems too.
+> Los programas se cierran. En la próxima entrada los documentos vuelven a poder leerse también desde otros sistemas.
+
+The public key that recognises genuine updates is missing. Put the file chiave-aggiornamenti.txt in Data and
+> Falta la clave pública que reconoce las actualizaciones auténticas. Pon el archivo chiave-aggiornamenti.txt en Datos e
+
+The radio has not answered the drivers yet.
+> La radio aún no ha respondido a los controladores.
+
+The report is ready: read it and press Send, if you want to send it.
+> El informe está listo: léelo y pulsa Enviar, si quieres mandarlo.
+
+The router answers
+> El router responde
+
+The router gave no address
+> El router no ha dado una dirección
+
+The router still does not answer.
+> El router sigue sin responder.
+
+The running system needs it: it cannot be changed.
+> La necesita el sistema en marcha: no se puede cambiar.
+
+The screen is {}x{} at {} bits: the desktop needs at least 800x600 at 24 bits. Give the video card more memory in the virtual machine settings
+> La pantalla está a {}x{} con {} bits: el escritorio necesita al menos 800x600 con 24 bits. Da más memoria a la tarjeta gráfica en los ajustes de la máquina virtual
+
+The shortcut '{}' can no longer find what it opened.
+> El acceso directo '{}' ya no encuentra lo que abría.
+
+The system disk needs {} MB free, it has {}.
+> Hacen falta {} MB libres en el disco del sistema, hay {}.
+
+The system has stopped. Restart the virtual machine.
+> El sistema se ha detenido. Reinicia el ordenador.
+
+The system is installed on this computer.
+> El sistema está instalado en este ordenador.
+
+The system is running from the CD or USB stick: what you save stays in memory and is lost at shutdown.
+> El sistema funciona desde el CD o la memoria USB: lo que guardas se queda en memoria y se pierde al apagar.
+
+The system started from this disk.
+> El sistema ha arrancado desde este disco.
+
+The text is too long for me: I can manage about 5000 letters. Copy one part at a time.
+> El texto es demasiado largo para mí: llego a unas 5000 letras. Copia una parte cada vez.
+
+The text of '{}' is not saved yet.
+> El texto de '{}' aún no está guardado.
+
+The two passwords are different.
+> Las dos contraseñas son diferentes.
+
+The update site answers
+> El sitio de actualizaciones responde
+
+The update site does not answer
+> El sitio de actualizaciones no responde
+
+The version you use now stays on the disk: if something is wrong, one click takes you back. Only signed updates are installed.
+> La versión que usas ahora se queda en el disco: si algo va mal, vuelves atrás con un clic. Solo se instalan actualizaciones firmadas.
+
+The volume is too low. I can set it to 60% and play two notes.
+> El volumen está demasiado bajo. Puedo ponerlo al 60 % y tocar dos notas.
+
+The wallpaper {} cannot be opened: {}
+> El fondo {} no se abre: {}
+
+The webcam does not start
+> La webcam no arranca
+
+The whole computer
+> Todo el ordenador
+
+Theme
+> Tema
+
+There are no disks. Plug in a USB stick: it will show up here by itself.
+> No hay discos. Conecta una memoria USB: aparece aquí sola.
+
+There is no backup to restore in {}.
+> No hay ninguna copia de seguridad que restaurar en {}.
+
+There is no copied text. Select it in the program, press Ctrl+C and ask me again.
+> No hay texto copiado. Selecciónalo en el programa, pulsa Ctrl+C y pídemelo otra vez.
+
+There is no driver for this card, or the card does not respond.
+> No hay controlador para esta tarjeta, o la tarjeta no responde.
+
+There is no driver for this model yet. Save the list and send it with Send feedback: it tells us which drivers to write first.
+> Todavía no hay controlador para este modelo. Guarda la lista y mándala con Enviar opinión: nos ayuda a saber cuáles escribir primero.
+
+There is no network: check it in the Control panel, under Network.
+> No hay red: compruébala en el Panel de control, en Red.
+
+There is room. If the message comes back, check whether you were saving to a USB stick: that may be the full one.
+> Hay espacio. Si el aviso vuelve, mira si estabas guardando en una memoria USB: puede que la llena sea esa.
+
+These radios have no driver yet: the ones connected over USB work, and almost all are.
+> Estas radios aún no tienen controlador: funcionan las conectadas por USB, que son casi todas.
+
+These will be erased: {}. The other partitions are not touched; back up important documents anyway.
+> Se borrarán: {}. Las otras particiones no se tocan; haz de todos modos una copia de los documentos importantes.
+
+They are not included in the system: they come unchanged from their makers' official sites.
+> No están incluidos en el sistema: llegan tal cual desde los sitios oficiales de quienes los hacen.
+
+They run Mac programs with windows (.app inside .dmg, .pkg or .zip files) for Intel processors. Being tested: many do not open yet.
+> Hacen funcionar los programas de Mac con ventanas (.app dentro de archivos .dmg, .pkg o .zip) para procesadores Intel. En prueba: muchos aún no se abren.
+
+This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.
+> Esta ISO no tiene el modelo: solo entiendo las peticiones más comunes, y esta no. Elige qué falla.
+
+This ISO does not have the model: I understand only the most common requests.
+> Esta ISO no tiene el modelo: solo entiendo las peticiones más comunes.
+
+This address holds a file of type {} ({}). To save it, type in the Terminal: download {} /dati/filename
+> En esta dirección hay un archivo de tipo {} ({}). Para guardarlo, escribe en el Terminal: download {} /dati/nombre
+
+This computer has no card that Wolmuti OS can use. Device manager shows its name: send it to us with the report.
+> Este ordenador no tiene ninguna tarjeta que Wolmuti OS pueda usar. El Administrador de dispositivos muestra su nombre: envíanoslo con el informe.
+
+This copies a computer with Wolmuti OS installed. To bring a copy back to a disk, open Install on this computer and choose Restore a copy.
+> Esto copia un ordenador con Wolmuti OS instalado. Para llevar una copia a un disco, abre Instalar en el ordenador y elige Recuperar una copia.
+
+This disk (MBR table) accepts at most four partitions.
+> Este disco (tabla MBR) admite como máximo cuatro particiones.
+
+This disk is part of the system RAID.
+> Este disco forma parte del RAID del sistema.
+
+This folder is empty.
+> Esta carpeta está vacía.
+
+This is a beta version, for study and testing only, without warranty: type 'install confirm' to accept and proceed.
+> Esta es una versión beta, solo para estudio y pruebas, sin garantía: escribe 'install confirm' para aceptar y seguir.
+
+This is everything that is sent to wolmuti
+> Esto es todo lo que se envía a wolmuti
+
+This is part of the system: open programs may close.
+> Es parte del sistema: los programas abiertos pueden cerrarse.
+
+This is the first user and manages the computer. Add other users later from the Control panel.
+> Es el primer usuario y administra el ordenador. Los demás se añaden después desde el Panel de control.
+
+This kind of file cannot be printed from here: open it with its program and save it as PDF.
+> Este tipo de archivo no se imprime desde aquí: ábrelo con su programa y guárdalo en PDF.
+
+This part of the disk is used by the running system.
+> Esta parte del disco la usa el sistema en marcha.
+
+This printer accepts none of the formats I can prepare.
+> Esta impresora no acepta ninguno de los formatos que sé preparar.
+
+This printer cannot read PDF: open the document and save it as an image.
+> Esta impresora no lee PDF: abre el documento y guárdalo como imagen.
+
+This system is already installed and running. To update it from the Internet type 'update'; to update it from the CD start the computer from the CD and choose Update an installation.
+> Este sistema ya está instalado y en marcha. Para actualizarlo por Internet escribe 'update'; para actualizarlo desde el CD arranca el ordenador desde el CD y elige Actualizar una instalación.
+
+This text is not saved. Save it, or repeat the command to discard it.
+> Este texto no está guardado. Guárdalo, o repite la orden para descartarlo.
+
+This webcam does not use the connection common to almost all of them (UVC).
+> Esta webcam no usa la conexión común a casi todas (UVC).
+
+This works only after installing the system on the disk.
+> Solo funciona después de instalar el sistema en el disco.
+
+Threads
+> Hilos
+
+Thu
+> jue
+
+Thursday
+> jueves
+
+Time comes from {server}.
+> La hora viene de {server}.
+
+Time server
+> Servidor de la hora
+
+Time updated.
+> Hora actualizada.
+
+Time zone
+> Zona horaria
+
+Timer for interval workouts.
+> Temporizador para entrenar por intervalos.
+
+To delete: {}. Restore
+> Para eliminar: {}. Restaurar
+
+To install: packages install <name>
+> Para instalar: packages install <nombre>
+
+To install: store install <name>. The Store also opens from the Orbit menu.
+> Para instalar: store install <nombre>. La Store también se abre desde el menú Órbita.
+
+To open {name} you need the Linux components: install them from the Store.
+> Para abrir {name} hacen falta los componentes de Linux: instálalos desde la Store.
+
+To print: in the file manager pick an image, a PDF or a text and press Print. From other programs, save as PDF and print that.
+> Para imprimir: en Archivos elige una imagen, un PDF o un texto y pulsa Imprimir. Desde los otros programas, guarda en PDF e imprime ese.
+
+To proceed type 'backup bring {} confirm', followed by the password if the copy has one.
+> Para seguir escribe 'backup bring {} confirm', seguido de la contraseña si la copia la tiene.
+
+To restore one: restore <number>.
+> Para recuperar una: restore <número>.
+
+Today
+> Hoy
+
+Today is {}.
+> Hoy es {}.
+
+Tokyo, Seoul
+> Tokio, Seúl
+
+Tools
+> Herramientas
+
+Total
+> Total
+
+Touch screen
+> Pantalla táctil
+
+Traffic
+> Tráfico
+
+Transfers files with FTP and SFTP.
+> Transfiere archivos con FTP y SFTP.
+
+Translate
+> Traducir
+
+Trash
+> Papelera
+
+Trash emptied
+> Papelera vaciada
+
+Trash emptied.
+> Papelera vaciada.
+
+Try again
+> Probar otra vez
+
+Try what you need and answer: the computer's disk is not touched.
+> Prueba lo que necesites y responde: el disco del ordenador no se toca.
+
+Try without installing
+> Probar sin instalar
+
+Trying…
+> Probando…
+
+Tue
+> mar
+
+Tuesday
+> martes
+
+Turn it on and press Search
+> Enciéndelo y pulsa Buscar
+
+Turn off
+> Apagar
+
+Turn on
+> Encender
+
+Turn the volume up
+> Subir el volumen
+
+Turning the webcam on…
+> Encendiendo la webcam…
+
+Two-pane file manager, in the terminal.
+> Gestor de archivos de dos columnas, en el terminal.
+
+Type 'help' for the commands, 'manual' for the full guide.
+> Escribe 'help' para los comandos, 'manual' para la guía completa.
+
+Type 'help' to see the commands.
+> Escribe 'help' para ver los comandos.
+
+Type 'update install' to proceed.
+> Escribe 'update install' para seguir.
+
+Type a name.
+> Escribe un nombre.
+
+Type a size up to {}.
+> Escribe un tamaño de hasta {}.
+
+Type digits only.
+> Escribe solo cifras.
+
+Type its network address, for example 192.168.1.20: you usually find it in its Network menu.
+> Escribe su dirección de red, por ejemplo 192.168.1.20: suele estar en su menú Red.
+
+Type the last group of five characters
+> Escribe el último grupo de cinco caracteres
+
+Type the name and password of a user of that computer.
+> Escribe el nombre y la contraseña de un usuario de ese ordenador.
+
+Type the network password: it is usually on the label of the router.
+> Escribe la contraseña de la red: suele estar en la etiqueta del router.
+
+Type the number shown by the device.
+> Escribe el número que muestra el dispositivo.
+
+Type the number…
+> Escribir el número…
+
+Type this number on “{name}”, then press Enter there:
+> Escribe este número en «{name}» y luego pulsa allí Intro:
+
+Type to search
+> Escribe para buscar
+
+Type what to remember, for example: 15:30 Dentist
+> Escribe lo que quieres recordar, por ejemplo: 15:30 Dentista
+
+Type: {}\nWhere: {}\n
+> Tipo: {}\nDónde: {}\n
+
+UFS, with permissions
+> UFS, con permisos
+
+USB
+> USB
+
+USB and other disks
+> memorias USB y discos
+
+USB cable
+> Cable USB
+
+USB devices
+> Dispositivos USB
+
+USB disk
+> Disco USB
+
+USB drive
+> Memoria USB
+
+USB hub
+> Concentrador USB
+
+USB network
+> Red USB
+
+USB printer
+> Impresora USB
+
+USB sound cards and headsets are not supported yet.
+> Las tarjetas de sonido y los auriculares USB aún no son compatibles.
+
+USB sticks and disks
+> Memorias USB y discos
+
+USB webcam
+> Webcam USB
+
+USB: keyboards {}, mice {}, precise pointers {}, disks {}
+> USB: teclados {}, ratones {}, punteros precisos {}, discos {}
+
+UTC
+> UTC
+
+Undo
+> Deshacer
+
+Uninstall
+> Desinstalar
+
+Unknown component
+> Componente desconocido
+
+Unknown content
+> Contenido desconocido
+
+Unlock
+> Desbloquear
+
+Unnamed
+> Sin nombre
+
+Unpacking the components…
+> Abriendo los componentes…
+
+Up
+> Subir
+
+Update
+> Actualización
+
+Update all
+> Actualizar todo
+
+Update all programs
+> Actualizar todos los programas
+
+Update an installation
+> Actualizar una instalación
+
+Update now
+> Actualizar ahora
+
+Update ready: restart to use it.
+> Actualización lista: reinicia para usarla.
+
+Update time now
+> Actualizar la hora ahora
+
+Updates
+> Actualizaciones
+
+Upload
+> Subida
+
+Usable RAM:       {} MiB in {} regions
+> RAM utilizable:   {} MiB en {} regiones
+
+Usage: network login <computer> <user> <password>
+> Uso: network login <ordenador> <usuario> <contraseña>
+
+Use Quad9
+> Usar Quad9
+
+Use all the chosen disks
+> Usar todos los discos elegidos
+
+Use as wallpaper
+> Usar como fondo
+
+Use the whole disk
+> Usar todo el disco
+
+Use this one
+> Usar esta
+
+Used by kernel:   {} KiB
+> Usada por núcleo: {} KiB
+
+User
+> Usuario
+
+User and permissions
+> Usuario y permisos
+
+User created.
+> Usuario creado.
+
+User deleted.
+> Usuario eliminado.
+
+User name
+> Nombre de usuario
+
+Users
+> Usuarios
+
+Using the network
+> Usan la red
+
+VMware: precise mouse
+> VMware: ratón preciso
+
+Vector drawing.
+> Dibujo vectorial.
+
+Vendor:     {}
+> Fabricante: {}
+
+Version
+> Versión
+
+Video and music
+> Vídeo y música
+
+View
+> Ver
+
+Virtual machine
+> Máquina virtual
+
+VirtualBox: no precise mouse, clipboard and shared folders ({})
+> VirtualBox: sin ratón preciso, portapapeles ni carpetas comunes ({})
+
+VirtualBox: precise mouse {}, clipboard {}, shared folders {}
+> VirtualBox: ratón preciso {}, portapapeles {}, carpetas comunes {}
+
+Volume at 60%: I played two notes.
+> Volumen al 60 %: he tocado dos notas.
+
+Volume at {}%
+> Volumen al {} %
+
+Volume at {}%.
+> Volumen al {} %.
+
+WPA3 only: this card cannot do it
+> Solo WPA3: esta tarjeta no puede
+
+Wait…
+> Espera…
+
+Wallpaper
+> Fondo
+
+Wallpaper changed
+> Fondo cambiado
+
+Wallpaper lettering
+> Letras en el fondo
+
+Wallpaper, colour and taskbar position.
+> Fondo, color y posición de la barra.
+
+Warn about unsigned programs
+> Avisar de los programas sin firma
+
+Warning: one of these parts is used to start another system. Without it, that system may no longer start.
+> Atención: una de estas partes sirve para arrancar otro sistema. Sin ella, ese sistema puede dejar de arrancar.
+
+Wed
+> mié
+
+Wednesday
+> miércoles
+
+Welcome! Type 'help' and press Enter to see the commands.
+> ¡Hola! Escribe 'help' y pulsa Intro para ver los comandos.
+
+What do you need?
+> ¿Qué necesitas?
+
+What is open
+> Lo que está abierto
+
+What would you like to do?
+> ¿Qué quieres hacer?
+
+When
+> Cuándo
+
+Where
+> Dónde
+
+Where should Wolmuti OS go?
+> ¿Dónde va Wolmuti OS?
+
+Which?
+> ¿Cuál?
+
+Who will use the computer?
+> ¿Quién usará el ordenador?
+
+Whole disk
+> Todo el disco
+
+Wi-Fi and Bluetooth
+> Wi-Fi y Bluetooth
+
+Wi-Fi card
+> Tarjeta Wi-Fi
+
+Wi-Fi cards
+> Tarjetas Wi-Fi
+
+Window
+> Ventana
+
+Windows
+> Windows
+
+Windows drives: D: and C:\\Users are your documents, Z: is the whole system.
+> Discos de Windows: D: y C:\\Users son tus documentos, Z: es todo el sistema.
+
+Windows is suspended: shut it down completely to write here
+> Windows está suspendido: apágalo del todo para escribir aquí
+
+Windows of Linux programs
+> Ventanas de los programas Linux
+
+Windows or data
+> Windows o datos
+
+Windows program, from the file {}
+> Programa de Windows, del archivo {}
+
+Windows programs open with our own layer; if it is not enough,
+> Los programas de Windows se abren con nuestra capa; si no basta,
+
+Windows recovery
+> Recuperación de Windows
+
+Windows, Mac and Linux commands are typed as on the other system:
+> Los comandos de Windows, Mac y Linux se escriben como en el otro sistema:
+
+Windows, Mac and Linux, files of any size
+> Windows, Mac y Linux, archivos de cualquier tamaño
+
+Wine is installed: it starts on its own for the Windows programs our layer cannot open.
+> Wine está instalado: arranca solo para los programas de Windows que nuestra capa no abre.
+
+Wine is tried
+> se prueba con Wine
+
+Wired network
+> Red por cable
+
+Wireless networks
+> Redes inalámbricas
+
+With FAT32: up to 11 unaccented letters, digits, spaces, - and _.
+> Con FAT32: hasta 11 letras sin acentos, cifras, espacios, - y _.
+
+Without a card that Wolmuti OS can use I cannot fix it. The report tells us its name.
+> Sin una tarjeta que Wolmuti OS pueda usar no puedo arreglarlo. El informe nos dice su nombre.
+
+Without a driver: {}
+> Sin controlador: {}
+
+Without a password the computer opens by itself at startup.
+> Sin contraseña, el ordenador se abre solo al arrancar.
+
+Without a password, whoever has the disk can read everything.
+> Sin contraseña, quien tenga el disco puede leerlo todo.
+
+Without installing, programs stay in memory, and there is little here: install the system on the disk first, or give the virtual machine at least 4 GB.
+> Sin instalar, los programas se quedan en memoria, y aquí hay poca: instala antes el sistema en el disco, o da al menos 4 GB a la máquina virtual.
+
+Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.
+> Sin el modelo solo entiendo las peticiones más comunes, y esta no. Elige qué falla, o descárgalo.
+
+Wolmuti
+> Wolmuti
+
+Wolmuti AI is not here yet: open it from the button at the bottom to download it.
+> Wolmuti AI aún no está aquí: ábrela con el botón de abajo para descargarla.
+
+Wolmuti AI is ready.
+> Wolmuti AI está lista.
+
+Wolmuti AI stopped (code {}).
+> Wolmuti AI se ha detenido (código {}).
+
+Wolmuti AI suggests: 
+> Wolmuti AI propone: 
+
+Wolmuti AI was not downloaded. The system works as before.
+> Wolmuti AI no se ha descargado. El sistema funciona como antes.
+
+Wolmuti OS
+> Wolmuti OS
+
+Wolmuti OS code
+> Código de Wolmuti OS
+
+Wolmuti OS is running from this disk.
+> Wolmuti OS está funcionando desde este disco.
+
+Wolmuti OS {} is already here: you can bring it to {} and keep documents, settings and users.
+> Wolmuti OS {} ya está aquí: puedes pasarlo a la {} conservando documentos, ajustes y usuarios.
+
+Wolmuti OS {} is already here: you can refresh it and keep documents, settings and users.
+> Wolmuti OS {} ya está aquí: puedes renovarlo conservando documentos, ajustes y usuarios.
+
+Wolmuti OS {} is already on the disk: 'install update' brings it to {} and keeps documents, settings and users.
+> Wolmuti OS {} ya está en el disco: 'install update' lo pasa a la {} y conserva documentos, ajustes y usuarios.
+
+Wolmuti orbit
+> Órbita Wolmuti
+
+Words to find
+> Palabras que buscar
+
+Work as administrator
+> Trabajar como administrador
+
+Working on the disk. Do not unplug it.
+> Trabajando en el disco. No lo desconectes.
+
+Works for the desktop and videos. 3D graphics are computed by the processor.
+> Funciona para el escritorio y los vídeos. El 3D lo calcula el procesador.
+
+Write a request or a problem
+> Escribe una petición o un problema
+
+Write a request or describe a problem.
+> Escribe una petición o describe un problema.
+
+Write a request or describe a problem. Everything runs on this computer, without the Internet. I open programs and change volume and theme at once; for everything else I wait for your button.
+> Escribe una petición o describe un problema, en italiano o en inglés. Todo ocurre en este ordenador, sin Internet. Abro programas y cambio el volumen y el tema al momento; para lo demás espero tu botón.
+
+Write at least a few words.
+> Escribe al menos unas palabras.
+
+Write this code on paper and keep it away from the computer. If you forget the password it is the only way to get the documents back: nobody, not even us, can open them without it.\n \n{c}\n \nWhen you continue, the programs close and you return to the sign-in screen.
+> Escribe este código en papel y guárdalo lejos del ordenador. Si olvidas la contraseña es la única forma de recuperar los documentos: nadie, ni siquiera nosotros, puede abrirlos sin él.\n \n{c}\n \nCuando continúes, los programas se cierran y vuelves a la pantalla de entrada.
+
+Writing
+> Escritura
+
+Writing the copy to the disk: {} of {} MB
+> Escribiendo la copia en el disco: {} de {} MB
+
+Written since power on
+> Escritos desde el encendido
+
+Wrong password
+> Contraseña incorrecta
+
+Wrong password for {n}
+> Contraseña incorrecta para {n}
+
+Wrong password.
+> Contraseña incorrecta.
+
+Yes
+> Sí
+
+Yes, it matches
+> Sí, es igual
+
+Yes, solved
+> Sí, resuelto
+
+You are a normal user again.
+> Vuelves a ser un usuario normal.
+
+You are now an administrator.
+> Ahora eres administrador.
+
+You are now an administrator: careful, you can change system files.
+> Ahora eres administrador: cuidado, puedes cambiar archivos del sistema.
+
+You are trying the system from the ISO: documents are kept in memory and room is small. Installing the system uses the whole disk.
+> Estás probando el sistema desde la ISO: los documentos se quedan en memoria y hay poco espacio. Si instalas el sistema usas todo el disco.
+
+You can change your mind in the control panel, under Permissions.
+> Puedes cambiar de idea en el Panel de control, en Permisos.
+
+You can now unplug {}.
+> Ya puedes desconectar {}.
+
+You can unplug it now.
+> Ya puedes desconectarla.
+
+You choose and install them, under your own responsibility, and they come from those who publish them (Ubuntu, Mozilla and their authors' sites). Each stays under its own licence: once installed, the text is in /usr/share/doc, in the folder with the program's name.
+> Los eliges e instalas tú, bajo tu responsabilidad, y llegan de quien los publica (Ubuntu, Mozilla y los sitios de sus autores). Cada uno conserva su licencia: una vez instalado, el texto está en /usr/share/doc, en la carpeta con el nombre del programa.
+
+You may be looking for
+> Quizá buscas
+
+You read all of it before deciding whether to send it.
+> Lo lees entero antes de decidir si lo envías.
+
+You will lose: {}.
+> Perderás: {}.
+
+Your computer
+> Tu ordenador
+
+Your documents and your programs' data will open only with your password. Anyone reading the disk from another computer will see nothing, and neither will you from Windows or macOS. First make a copy of important documents.
+> Tus documentos y los datos de tus programas solo se abrirán con tu contraseña. Quien lea el disco desde otro ordenador no verá nada, y tú tampoco desde Windows o macOS. Haz antes una copia de los documentos importantes.
+
+Your documents are no longer encrypted.
+> Tus documentos ya no están cifrados.
+
+Your documents are now encrypted.
+> Tus documentos ahora están cifrados.
+
+Your documents cannot be opened: a disk may be unplugged or its copy was not finished. What you save now is lost at shutdown. Shut down, check the disks and restart.
+> Tus documentos no se abren: puede haber un disco desconectado o su copia no había terminado. Lo que guardes ahora se pierde al apagar. Apaga, comprueba los discos y vuelve a encender.
+
+Your files are in /dati. Windows, Mac and Linux commands work too: 'help windows'.
+> Tus archivos están en /dati. También funcionan comandos de Windows, Mac y Linux: 'help windows'.
+
+Your own picture
+> Una imagen tuya
+
+Your password
+> Tu contraseña
+
+[command|topic|words]
+> [comando|tema|palabras]
+
+[folder]
+> [carpeta]
+
+[folder|password <password>|remove <name>|on|off]
+> [carpeta|password <contraseña>|remove <nombre>|on|off]
+
+[install|app|back]
+> [install|app|back]
+
+[install|remove|installed] <name>
+> [install|remove|installed] <nombre>
+
+[number]
+> [número]
+
+[process {} '{}' ended with code {}]
+> [proceso {} '{}' terminado con código {}]
+
+[process {} '{}' ended: {} ({:#x}). The kernel is protected.]
+> [proceso {} '{}' terminado: {} ({:#x}). El núcleo está protegido.]
+
+[restore | computer [folder] | copies | open <n> | check <n> | bring <n> | keep <n> | every <days>]
+> [restore | computer [carpeta] | copies | open <n> | check <n> | bring <n> | keep <n> | every <días>]
+
+[search|dns <ip>]
+> [search|dns <ip>]
+
+[search|install|remove|update|components] <name>
+> [search|install|remove|update|components] <nombre>
+
+[started '{}' as process {}]
+> ['{}' iniciado como proceso {}]
+
+[text]
+> [texto]
+
+[update]
+> [update]
+
+\n*** KERNEL PANIC ***
+> \n*** KERNEL PANIC ***
+
+a copy can only be read
+> una copia solo se puede leer
+
+a copy is already in progress
+> ya hay una copia en marcha
+
+a disk cannot be deleted
+> un disco no se puede eliminar
+
+a folder cannot go inside itself
+> una carpeta no puede ir dentro de sí misma
+
+a folder with this name already exists
+> ya existe una carpeta con este nombre
+
+a negative number has no square root
+> un número negativo no tiene raíz cuadrada
+
+about:manual
+> about:manual-es
+
+accent
+> acento
+
+access denied
+> acceso denegado
+
+access to memory not allowed
+> acceso a memoria no permitida
+
+address beyond the LBA28 limit and the disk does not support LBA48
+> dirección más allá del límite LBA28 y el disco no admite LBA48
+
+administrator
+> administrador
+
+administrator needed: turn it on in Settings, Security
+> hace falta ser administrador: actívalo en el Panel de control, Usuarios
+
+allocation bitmap missing
+> falta el mapa de asignación
+
+an administrator is needed
+> hace falta un administrador
+
+an archive is already being made
+> ya se está preparando un archivo comprimido
+
+an item with this name already exists
+> ya existe un elemento con este nombre
+
+and the top bar shows
+> y arriba veo
+
+and {} more
+> y {} más
+
+another kind
+> de otro tipo
+
+applications {}
+> aplicaciones {}
+
+apps missing
+> faltan las aplicaciones
+
+ask Wolmuti AI, which works without the Internet, for the right command; it writes it and waits for your Enter
+> pide a Wolmuti AI, que funciona sin Internet, el comando adecuado; lo escribe y espera tu Intro
+
+asked the router for a new address
+> pedida una dirección nueva al router
+
+automatic
+> automática
+
+back up your documents to the place chosen in the Control panel; 'restore' brings back missing files; 'computer' copies the whole computer, 'copies' lists the copies, 'open' shows the documents of one, 'check' reads it back, 'bring' writes it to a disk after starting from the CD, 'keep' sets how many to keep, 'every' how many days between automatic ones
+> hace la copia de seguridad de tus documentos en el lugar elegido en el Panel de control; 'restore' recupera los archivos que faltan; 'computer' copia todo el ordenador, 'copies' muestra las copias, 'open' enseña los documentos de una, 'check' la vuelve a leer, 'bring' la escribe en un disco arrancando desde el CD, 'keep' decide cuántas guardar, 'every' cada cuántos días hacerla sola
+
+become administrator, or go back to a normal user
+> pasa a administrador, o vuelve a usuario normal
+
+become an administrator from the control panel, with your password
+> hazte administrador desde el Panel de control, con tu contraseña
+
+beta, for study and testing only
+> beta, solo para estudio y pruebas
+
+boot partition missing
+> falta la partición de arranque
+
+cable connected
+> cable conectado
+
+cable disconnected
+> cable no conectado
+
+cable unplugged
+> cable desconectado
+
+cannot copy to the clipboard
+> no puedo copiar al portapapeles
+
+cannot divide by zero
+> no se puede dividir entre cero
+
+cd (folder /cd/pacchetti, copied to /sistema/pacchetti at installation)
+> cd (carpeta /cd/pacchetti, copiada en /sistema/pacchetti al instalar)
+
+change
+> cambiar
+
+change who can read and write a file in /sistema
+> cambia quién puede leer y escribir un archivo de /sistema
+
+check this disk in Windows before writing to it
+> revisa este disco en Windows antes de escribir en él
+
+check whether a computer or site answers
+> comprueba si un ordenador o un sitio responde
+
+choose…
+> elegir…
+
+clear the Terminal screen
+> limpia la pantalla del Terminal
+
+close a stuck program ('ps' gives the number)
+> cierra un programa bloqueado (el número lo da 'ps')
+
+closed the heaviest program
+> cerrado el programa más pesado
+
+command refused by the disk (ABRT)
+> orden rechazada por el disco (ABRT)
+
+compression error
+> error de compresión
+
+compression failed
+> compresión fallida
+
+compute the SHA-256 checksum, to check that two files are the same
+> calcula la huella SHA-256, para comprobar que dos archivos son iguales
+
+computer not found
+> ordenador no encontrado
+
+computes prime numbers without ever stopping
+> calcula números primos sin parar nunca
+
+connected
+> conectado
+
+connected, {} Mbit/s
+> conectado, {} Mbit/s
+
+connection closed
+> conexión cerrada
+
+connection lost
+> conexión perdida
+
+connection not possible
+> conexión imposible
+
+connection refused
+> conexión rechazada
+
+controls Linux services that do not exist in Wolmuti OS: the system has its own kernel.
+> controla servicios de Linux que no existen en Wolmuti OS: el sistema tiene su propio núcleo.
+
+controls a part of Windows that does not exist in Wolmuti OS.
+> controla una parte de Windows que no existe en Wolmuti OS.
+
+controls a part of macOS that does not exist in Wolmuti OS.
+> controla una parte de macOS que no existe en Wolmuti OS.
+
+copy
+> copia
+
+copy a file or folder to another folder, also on a USB stick
+> copia un archivo o una carpeta en otra carpeta, también en una memoria USB
+
+copy stopped
+> copia detenida
+
+counts to 5, one per second
+> cuenta hasta 5, uno por segundo
+
+create a file with the given text (replaces it if it exists)
+> crea un archivo con el texto indicado (si ya existe, lo sustituye)
+
+create a folder
+> crea una carpeta
+
+damaged FAT table
+> tabla FAT dañada
+
+damaged NTFS disk
+> disco NTFS dañado
+
+damaged archive
+> archivo comprimido dañado
+
+damaged exFAT volume
+> volumen exFAT dañado
+
+damaged ext4 disk
+> disco ext4 dañado
+
+damaged file
+> archivo dañado
+
+damaged folder
+> carpeta dañada
+
+data not mounted
+> datos no montados
+
+date and time
+> fecha y hora
+
+delete a file or an empty folder without using the Trash
+> borra un archivo o una carpeta vacía sin pasar por la Papelera
+
+deleted files
+> archivos eliminados
+
+device fault (DF)
+> avería del dispositivo (DF)
+
+disconnected
+> desconectado
+
+disk
+> disco
+
+disk does not respond (timeout)
+> el disco no responde (tiempo agotado)
+
+disk error
+> error del disco
+
+disk full
+> disco lleno
+
+disk missing
+> falta el disco
+
+disk write error
+> error de escritura del disco
+
+disk {} MiB
+> disco {} MiB
+
+disk {} uses {}-byte blocks: starting the system from it needs UEFI, not BIOS
+> el disco {} usa bloques de {} bytes: para arrancar el sistema desde él hace falta UEFI, no BIOS
+
+division by zero
+> división por cero
+
+do a sum, with + - * / ^ % and brackets
+> hace una cuenta, con + - * / ^ % y paréntesis
+
+does not work here. To see whether a computer answers use 'ping'.
+> no funciona aquí. Para ver si un ordenador responde usa 'ping'.
+
+down
+> abajo
+
+download a file from the Internet
+> descarga un archivo de Internet
+
+download and install programs from official sites; alone it shows the catalogue
+> descarga e instala programas desde los sitios oficiales; solo, muestra el catálogo
+
+emptied the Trash
+> Papelera vaciada
+
+empty address
+> dirección vacía
+
+empty or not recognised
+> vacío o no reconocido
+
+en
+> es
+
+en-US
+> es-ES
+
+encrypted documents
+> documentos cifrados
+
+encrypted file
+> archivo cifrado
+
+encryption failed
+> cifrado fallido
+
+encryption works only after installing the system on the disk
+> el cifrado solo funciona después de instalar el sistema en el disco
+
+ended
+> terminado
+
+error
+> error
+
+exFAT (recommended)
+> exFAT (recomendado)
+
+exFAT has no permissions: they are only available in /sistema
+> exFAT no tiene permisos: solo existen en /sistema
+
+exFAT, shared
+> exFAT, compartida
+
+exited with code {}
+> terminado con el código {}
+
+failed: {e}
+> ha fallado: {e}
+
+fast
+> rápida
+
+features refused
+> funciones rechazadas
+
+file compressed by the Windows system: it cannot be read
+> archivo comprimido por Windows: no se puede leer
+
+file encrypted by Windows
+> archivo cifrado por Windows
+
+file not found
+> archivo no encontrado
+
+file table too fragmented: defragment it from Windows
+> tabla de archivos demasiado fragmentada: desfragméntala desde Windows
+
+file too large
+> archivo demasiado grande
+
+file too large for this destination
+> archivo demasiado grande para este destino
+
+file without content
+> archivo sin contenido
+
+files on the desktop
+> archivos en el escritorio
+
+find files by name, and text files by content too, from the current folder
+> busca archivos por nombre, y los textos también por contenido, desde la carpeta en la que estás
+
+find the IP address of a name
+> encuentra la dirección IP de un nombre
+
+find the file 
+> busca el archivo 
+
+first remove the encryption of the documents
+> primero quita el cifrado de los documentos
+
+folder
+> carpeta
+
+folder not found
+> carpeta no encontrada
+
+found in {}
+> encontrada en {}
+
+free software, GNU GPL version 2, no warranty
+> software libre, GNU GPL versión 2, sin garantía
+
+from CD or USB stick
+> del CD o la memoria USB
+
+from disk, slot {}
+> del disco, slot {}
+
+from the CD or USB stick (trial mode)
+> del CD o la memoria USB (en prueba)
+
+from the CD or USB stick, install Wolmuti OS on the disk (asks first); 'update' renews the installed one and keeps the files
+> desde el CD o la memoria USB, instala Wolmuti OS en el disco (pregunta antes); 'update' renueva el instalado y conserva los archivos
+
+from the disk
+> del disco
+
+get a USB stick or external disk ready to be unplugged
+> prepara una memoria USB o un disco externo para desconectarlo
+
+getting ready…
+> preparándose…
+
+how do I 
+> cómo 
+
+how do I print a document?
+> ¿cómo imprimo un documento?
+
+how long it has been on
+> cuánto lleva encendido
+
+how long the computer has been on
+> cuánto tiempo lleva encendido el ordenador
+
+image missing
+> falta la imagen
+
+import it
+> impórtala
+
+in Documents
+> en Documentos
+
+incomplete expression
+> cuenta incompleta
+
+installed
+> instalado
+
+invalid ELF file
+> archivo ELF no válido
+
+invalid GIF
+> GIF no válido
+
+invalid JPEG
+> JPEG no válido
+
+invalid PNG
+> PNG no válido
+
+invalid answer from the computer
+> respuesta no válida del ordenador
+
+invalid answer from the server
+> respuesta no válida del servidor
+
+invalid image
+> imagen no válida
+
+invalid inode
+> inodo no válido
+
+invalid instruction
+> instrucción no válida
+
+invalid message signature
+> firma del mensaje no válida
+
+invalid name
+> nombre no válido
+
+invalid partition table
+> tabla de particiones no válida
+
+invalid port
+> puerto no válido
+
+invalid redirect
+> redirección no válida
+
+invalid request
+> petición no válida
+
+invalid site name
+> nombre del sitio no válido
+
+is done in Disk utility here, which asks before erasing. 'disks' shows the disks.
+> se hace aquí en Utilidad de discos, que pregunta antes de borrar. 'disks' muestra los discos.
+
+is done in the Control panel here, under Users.
+> se hace aquí en el Panel de control, en Usuarios.
+
+is not needed here: external disks appear in Files by themselves. 'eject' gets them ready to be unplugged.
+> no hace falta aquí: los discos externos aparecen solos en Archivos. 'eject' los prepara para desconectarlos.
+
+it already exists
+> ya existe
+
+it is a folder
+> es una carpeta
+
+it is not a mouse or a keyboard
+> no es un ratón ni un teclado
+
+it is older than an update already seen: refused
+> es más antigua que una actualización ya vista: rechazada
+
+level {} on {} disks
+> nivel {} en {} discos
+
+limine.conf missing
+> falta limine.conf
+
+list disks and drives
+> muestra los discos y las unidades
+
+list the automatic copies of documents and restore one; 'all' restores the last ones changed together
+> muestra las copias automáticas de los documentos y recupera una; 'all' recupera los últimos cambiados juntos
+
+list the connected cards
+> muestra las tarjetas conectadas
+
+list the running programs, with their number
+> muestra los programas en marcha, con su número
+
+list the small demo programs
+> muestra los pequeños programas de prueba
+
+list, install or remove packages
+> muestra, instala o quita los paquetes
+
+look for updates; 'install' installs them
+> busca actualizaciones; 'install' las instala
+
+looked for the printer again
+> buscada otra vez la impresora
+
+macOS (APFS)
+> macOS (APFS)
+
+macOS (HFS+)
+> macOS (HFS+)
+
+mass storage controller
+> controlador de discos
+
+memory above 4 GB
+> memoria por encima de 4 GB
+
+memory map given by the firmware
+> mapa de la memoria dado por el firmware
+
+missing
+> faltan
+
+missing port
+> falta el puerto
+
+more free space is needed: delete or move the largest files
+> hace falta más espacio libre: elimina o mueve los archivos más grandes
+
+move a file or folder; names with spaces go in quotes
+> mueve un archivo o una carpeta; los nombres con espacios van entre comillas
+
+move a file to the Trash, from where you can get it back
+> mueve un archivo a la Papelera, de donde se puede recuperar
+
+move to a folder ('cd ..' goes back)
+> va a una carpeta ('cd ..' vuelve atrás)
+
+name
+> nombre
+
+name not found (DNS)
+> nombre no encontrado (DNS)
+
+name not valid for Windows
+> nombre no válido para Windows
+
+network card
+> tarjeta de red
+
+network status; 'search' finds nearby computers
+> estado de la red; 'search' encuentra los ordenadores cercanos
+
+never
+> nunca
+
+no CD
+> sin CD
+
+no Wolmuti OS on this disk
+> no hay Wolmuti OS en este disco
+
+no access
+> sin acceso
+
+no address
+> sin dirección
+
+no address from DHCP (is the VM connected to the network?)
+> sin dirección del DHCP (¿está la máquina virtual conectada a la red?)
+
+no answer
+> sin respuesta
+
+no content
+> sin contenido
+
+no disk
+> ningún disco
+
+no disk found
+> ningún disco encontrado
+
+no disk found: this computer uses Intel RAID mode (RST or VMD). Choose AHCI in the BIOS settings. If Windows is there, first look up how to do it without breaking its startup
+> ningún disco encontrado: este ordenador usa el modo RAID de Intel (RST o VMD). Elige AHCI en los ajustes de la BIOS. Si está Windows, mira antes cómo hacerlo sin estropear su arranque
+
+no file or program is called {}
+> ningún archivo ni programa se llama {}
+
+no network
+> sin red
+
+no network card
+> ninguna tarjeta de red
+
+no partitions
+> sin particiones
+
+no password
+> sin contraseña
+
+no supported network card
+> ninguna tarjeta de red compatible
+
+no supported network card (in VirtualBox/VMware use an Intel PRO/1000 or e1000 card)
+> ninguna tarjeta de red compatible (en VirtualBox/VMware usa una tarjeta Intel PRO/1000 o e1000)
+
+no update found
+> ninguna actualización encontrada
+
+none
+> ninguna
+
+none installed
+> ninguno instalado
+
+none recognised
+> ninguna reconocida
+
+normal
+> normal
+
+not a CD drive
+> no es una unidad de CD
+
+not a UFS volume
+> no es un volumen UFS
+
+not a disk
+> no es un disco
+
+not a folder
+> no es una carpeta
+
+not an exFAT volume
+> no es un volumen exFAT
+
+not enough disk space
+> espacio insuficiente en el disco
+
+not enough space ({} MiB, at least 2048 are needed)
+> espacio insuficiente ({} MiB, hacen falta al menos 2048)
+
+not solved
+> sin resolver
+
+not supported
+> no compatible
+
+nothing can be created or changed here
+> aquí no se puede crear ni cambiar nada
+
+nothing new
+> nada nuevo
+
+now
+> ahora
+
+number not in the list: type 'restore' to see it
+> el número no está en la lista: escribe 'restore' para verla
+
+number too large
+> número demasiado grande
+
+off
+> desactivado
+
+on
+> activado
+
+on for
+> encendido desde hace
+
+only http:// and https:// addresses
+> solo direcciones http:// y https://
+
+only the administrator can change the owner
+> solo el administrador puede cambiar el dueño
+
+only the owner can change permissions
+> solo el dueño puede cambiar los permisos
+
+open a file with the right program
+> abre un archivo con el programa adecuado
+
+open a page in the Navigator
+> abre una página en el Navegador
+
+open a text file in the Notepad
+> abre un archivo de texto en el Bloc de notas
+
+open the full manual
+> abre el manual completo
+
+opened the list of Wi-Fi networks
+> abierta la lista de redes Wi-Fi
+
+other computers
+> otros ordenadores
+
+out of low memory
+> memoria baja agotada
+
+out of memory
+> memoria agotada
+
+out of space
+> espacio agotado
+
+outside the RAM disk
+> fuera del disco en RAM
+
+outside the encrypted folder
+> fuera de la carpeta cifrada
+
+package '{name}' not found
+> paquete '{name}' no encontrado
+
+page not found
+> página no encontrada
+
+pairing cancelled
+> emparejamiento cancelado
+
+pairing failed
+> emparejamiento fallido
+
+pairing refused
+> emparejamiento rechazado
+
+partition too small
+> partición demasiado pequeña
+
+permission denied
+> permiso denegado
+
+played two test notes
+> tocadas dos notas de prueba
+
+previous
+> anterior
+
+print a text, a picture or a PDF; 'add' adds a network printer
+> imprime un texto, una imagen o un PDF; 'add' añade una impresora de red
+
+processor model and features
+> modelo y funciones del procesador
+
+program error
+> error del programa
+
+program not found
+> programa no encontrado
+
+put the file chiave-aggiornamenti.txt in Data and try again
+> pon el archivo chiave-aggiornamenti.txt en Datos y prueba otra vez
+
+queue missing
+> falta la cola
+
+read only
+> solo lectura
+
+read outside the file
+> lectura fuera del archivo
+
+read past the end of the file
+> lectura más allá del archivo
+
+read past the end of the partition
+> lectura más allá de la partición
+
+reads
+> lee
+
+reads and writes
+> lee y escribe
+
+ready
+> listo
+
+receive error
+> error de recepción
+
+recognised, no driver
+> reconocida, sin controlador
+
+registers not found
+> registros no encontrados
+
+rename a file or folder
+> cambia el nombre de un archivo o una carpeta
+
+repeat the text
+> repite el texto
+
+restart the computer
+> reinicia el ordenador
+
+run a Linux command (usually typing it alone is enough); Ctrl+C stops it
+> ejecuta un comando de Linux (normalmente basta escribirlo solo); Ctrl+C lo detiene
+
+running
+> en marcha
+
+save a picture of the screen in the Pictures folder (like the Print Screen key)
+> guarda una imagen de la pantalla en la carpeta Imágenes (como la tecla Impr Pant)
+
+says hello from user space
+> saluda desde el espacio de usuario
+
+scan cancelled
+> escaneo cancelado
+
+searched for updates again
+> buscadas otra vez las actualizaciones
+
+sector not found (IDNF)
+> sector no encontrado (IDNF)
+
+secure
+> seguro
+
+send error
+> error de envío
+
+serial bus
+> bus serie
+
+server error
+> error del servidor
+
+share a Data folder with the other computers on the network; alone it lists the shared ones
+> comparte una carpeta de Datos con los otros ordenadores de la red; solo, muestra las compartidas
+
+share list not available
+> lista de carpetas compartidas no disponible
+
+shared folder not found
+> carpeta compartida no encontrada
+
+show the contents of a text file
+> muestra el contenido de un archivo de texto
+
+show the copied text, or copy the given one; Ctrl+V pastes it
+> muestra el texto copiado, o copia el indicado; Ctrl+V lo pega
+
+show the two copies of the system, in use and spare
+> muestra las dos copias del sistema, en uso y de reserva
+
+show this help or that of a command
+> muestra esta ayuda o la de un comando
+
+show what is in a folder
+> muestra lo que hay en una carpeta
+
+simulate a power cut to test the disk journal
+> simula un corte de luz para probar el diario del disco
+
+sleeping
+> dormido
+
+slot missing
+> falta el slot
+
+slots.txt missing
+> falta slots.txt
+
+slow
+> lenta
+
+solved, confirmed by the user
+> resuelto, confirmado por el usuario
+
+some files are in use
+> algunos archivos están en uso
+
+special Windows file: it cannot be changed
+> archivo especial de Windows: no se puede cambiar
+
+start a demo program or an installed package
+> inicia un programa de prueba o un paquete instalado
+
+stopped
+> detenido
+
+stopped by signal {}
+> detenido por la señal {}
+
+summarize the copied text
+> resume el texto copiado
+
+switch to the light theme
+> pon el tema claro
+
+system not mounted
+> sistema no montado
+
+system version and information
+> versión e información del sistema
+
+system {}
+> sistema {}
+
+system {}, documents {}
+> sistema {}, documentos {}
+
+take and give back a page of memory
+> toma y devuelve una página de memoria
+
+tell which folder you are in
+> dice en qué carpeta estás
+
+tell which user you are signed in as
+> dice con qué usuario has entrado
+
+test the Terminal colours
+> prueba los colores del Terminal
+
+test the error handler
+> prueba la gestión de errores
+
+test the kernel memory
+> prueba la memoria del núcleo
+
+text
+> texto
+
+the CD drive sends no data
+> la unidad de CD no manda datos
+
+the CD is read only
+> el CD solo se puede leer
+
+the Linux apps are not installed
+> las aplicaciones de Linux no están instaladas
+
+the NVMe disk does not respond
+> el disco NVMe no responde
+
+the SATA disk does not respond
+> el disco SATA no responde
+
+the Store stopped (code {})
+> la Store se ha detenido (código {})
+
+the USB disk does not respond
+> el disco USB no responde
+
+the USB printer does not answer
+> la impresora USB no responde
+
+the USB printer is already doing another job
+> la impresora USB ya está haciendo otro trabajo
+
+the USB printer is unplugged or off
+> la impresora USB está desconectada o apagada
+
+the apps are not installed
+> las aplicaciones no están instaladas
+
+the apps partition is missing from the disk
+> falta en el disco la partición de las aplicaciones
+
+the apps partition is too small
+> la partición de las aplicaciones es demasiado pequeña
+
+the certificate belongs to another site: this may not be the real site
+> el certificado pertenece a otro sitio: puede no ser el sitio auténtico
+
+the computer date is earlier than the last copy: check date and time
+> la fecha del ordenador es anterior a la última copia: comprueba fecha y hora
+
+the computer refused the request
+> el ordenador ha rechazado la petición
+
+the computer uses an unsupported SMB version
+> el ordenador usa una versión de SMB no compatible
+
+the controller does not accept the queues
+> el controlador no acepta las colas
+
+the controller does not start
+> el controlador no arranca
+
+the controller does not stop
+> el controlador no se detiene
+
+the controller does not use 4 KiB pages
+> el controlador no usa páginas de 4 KiB
+
+the controller is not ready
+> el controlador no está listo
+
+the controller refuses the handshake
+> el controlador rechaza el contacto
+
+the copy comes from a newer version: use its CD
+> la copia viene de una versión más nueva: usa su CD
+
+the copy is damaged
+> la copia está dañada
+
+the copy is on this disk: choose another one
+> la copia está en este disco: elige otro
+
+the data does not fit in the space reserved for the file
+> los datos no caben en el espacio reservado al archivo
+
+the device does not respond
+> el dispositivo no responde
+
+the device does not respond: check that it is in pairing mode
+> el dispositivo no responde: comprueba que esté en modo de emparejamiento
+
+the device no longer recognises this computer: remove it and pair it again
+> el dispositivo ya no reconoce el ordenador: quítalo y emparéjalo otra vez
+
+the disk controller does not respond
+> el controlador de los discos no responde
+
+the disk did not write the copy correctly
+> el disco no ha escrito bien la copia
+
+the disk did not write the new system correctly
+> el disco no ha escrito bien el sistema nuevo
+
+the disk does not answer
+> el disco no responde
+
+the disk has no room for the programs layer: a new installation is needed
+> el disco no tiene sitio para la capa de los programas: hace falta una instalación nueva
+
+the disk is no longer connected
+> el disco ya no está conectado
+
+the disk is too small ({} MiB, at least 2048 are needed)
+> el disco es demasiado pequeño ({} MiB, hacen falta al menos 2048)
+
+the disk is too small: at least {} are needed
+> el disco es demasiado pequeño: hacen falta al menos {}
+
+the disk uses a different block size from the copied one
+> el disco usa bloques de un tamaño distinto del copiado
+
+the documents are already encrypted
+> los documentos ya están cifrados
+
+the downloaded file does not match the signed one: refused
+> el archivo descargado no corresponde al firmado: rechazado
+
+the downloaded file is not a valid program
+> el archivo descargado no es un programa válido
+
+the encrypted folder is closed
+> la carpeta cifrada está cerrada
+
+the exponent must be a whole number up to 9999
+> el exponente tiene que ser un número entero de hasta 9999
+
+the file does not contain a public key
+> el archivo no contiene una clave pública
+
+the file is in use by another program
+> el archivo lo está usando otro programa
+
+the file is not the one its maker published: not saving it
+> el archivo no es el publicado por su autor: no lo guardo
+
+the file is not the one published by Ubuntu
+> el archivo no es el publicado por Ubuntu
+
+the file is shorter than expected
+> el archivo es más corto de lo previsto
+
+the folder is not empty
+> la carpeta no está vacía
+
+the installation CD or USB stick is missing
+> falta el CD o la memoria USB de instalación
+
+the key of the encrypted folder is damaged
+> la clave de la carpeta cifrada está dañada
+
+the main folder is full
+> la carpeta principal está llena
+
+the name cannot contain /
+> el nombre no puede contener /
+
+the name contains characters that are not allowed
+> el nombre contiene caracteres no permitidos
+
+the network is not ready yet
+> la red aún no está lista
+
+the new system does not fit in the reserved space
+> el sistema nuevo no cabe en el espacio reservado
+
+the new system is not valid
+> el sistema nuevo no es válido
+
+the path does not exist
+> la ruta no existe
+
+the printer answered {}
+> la impresora ha respondido {}
+
+the printer asks for a sign-in: turn it off in its settings
+> la impresora pide iniciar sesión: desactívalo en sus ajustes
+
+the printer does not accept this kind of document
+> la impresora no acepta este tipo de documento
+
+the printer gave an answer I do not understand
+> la impresora ha dado una respuesta que no entiendo
+
+the printer is busy or not accepting jobs
+> la impresora está ocupada o no acepta trabajos
+
+the printer is out of paper
+> la impresora no tiene papel
+
+the printer refused the job (error {:04x})
+> la impresora ha rechazado el trabajo (error {:04x})
+
+the printer reports a problem: check its lights
+> la impresora avisa de un problema: mira sus luces
+
+the program does not start
+> el programa no arranca
+
+the programs' files cannot be saved
+> los archivos de los programas no se pueden guardar
+
+the public key is missing: without it I cannot check the signature
+> falta la clave pública: sin ella no puedo comprobar la firma
+
+the root cannot be deleted
+> la raíz no se puede eliminar
+
+the root of the disk cannot be changed
+> no se puede cambiar la raíz del disco
+
+the scanner answered {}
+> el escáner ha respondido {}
+
+the scanner does not accept these choices
+> el escáner no acepta estas opciones
+
+the scanner gave an answer I do not understand
+> el escáner ha dado una respuesta que no entiendo
+
+the scanner is busy: wait for it to finish
+> el escáner está ocupado: espera a que termine
+
+the scanner sent a damaged picture
+> el escáner ha mandado una imagen dañada
+
+the scanner sent nothing: try again
+> el escáner no ha mandado nada: prueba otra vez
+
+the server answered {s}
+> el servidor ha respondido {s}
+
+the server answered {} {}
+> el servidor ha respondido {} {}
+
+the server closed the connection
+> el servidor ha cerrado la conexión
+
+the server does not respond
+> el servidor no responde
+
+the server only offers security that is too old
+> el servidor solo ofrece una seguridad demasiado antigua
+
+the server refused the secure connection ({a:?})
+> el servidor ha rechazado la conexión segura ({a:?})
+
+the signature cannot be read
+> la firma no se puede leer
+
+the signature is not valid: update refused
+> la firma no es válida: actualización rechazada
+
+the site's certificate has expired: I do not trust it. Also check that the computer's date and time are right
+> el certificado del sitio ha caducado: no me fío. Comprueba también que la fecha y la hora del ordenador sean correctas
+
+the site's certificate is not valid ({c:?})
+> el certificado del sitio no es válido ({c:?})
+
+the site's certificate is not valid yet. Check that the computer's date and time are right
+> el certificado del sitio aún no es válido. Comprueba que la fecha y la hora del ordenador sean correctas
+
+the site's certificate is signed by an unknown authority: this may not be the real site
+> el certificado del sitio está firmado por una autoridad desconocida: puede no ser el sitio auténtico
+
+the site's certificate was revoked
+> el certificado del sitio ha sido revocado
+
+the system is not installed on a disk
+> el sistema no está instalado en un disco
+
+the trash is full
+> la papelera está llena
+
+the update file cannot be read
+> el archivo de la actualización no se puede leer
+
+the update is not signed: refused
+> la actualización no está firmada: rechazada
+
+the virtio disk does not respond
+> el disco virtio no responde
+
+the webcam does not accept this size
+> la webcam no acepta este tamaño
+
+the webcam does not send pictures
+> la webcam no manda imágenes
+
+the webcam is no longer connected
+> la webcam ya no está conectada
+
+the webcam is plugged into a port that cannot carry pictures: try a USB 3 port
+> la webcam está en un puerto que no puede con las imágenes: prueba un puerto USB 3
+
+there are no sheets in the feeder
+> no hay hojas en el alimentador
+
+there is no previous copy of the apps
+> no hay copia anterior de las aplicaciones
+
+there is no printer at this address
+> no hay ninguna impresora en esta dirección
+
+there is no scanner at this address
+> no hay ningún escáner en esta dirección
+
+these headphones do not accept our sound
+> estos auriculares no aceptan nuestro sonido
+
+they do not open
+> no se abren
+
+this disk is read only
+> este disco solo se puede leer
+
+this system is not installed on a disk
+> este sistema no está instalado en un disco
+
+this user cannot sign in to that computer
+> este usuario no puede entrar en ese ordenador
+
+timed out
+> tiempo agotado
+
+today at {:02}:{:02}
+> hoy a las {:02}:{:02}
+
+too large for a FAT32 drive: the limit is 4 GB
+> demasiado grande para una memoria FAT32: el límite es 4 GB
+
+too large for the archive: compress fewer files at a time
+> demasiado grande para el archivo comprimido: comprime menos archivos cada vez
+
+too many files
+> demasiados archivos
+
+too many files changed during the copy: try again when the computer is less busy
+> demasiados archivos cambiados durante la copia: prueba otra vez cuando el ordenador trabaje menos
+
+too many files with the same name
+> demasiados archivos con el mismo nombre
+
+too many links
+> demasiados enlaces
+
+too many messages in an hour: try again later
+> demasiados mensajes en una hora: prueba más tarde
+
+too many redirects
+> demasiadas redirecciones
+
+too many requests
+> demasiadas peticiones
+
+transaction too large for the test
+> operación demasiado grande para la prueba
+
+translate the copied text into English
+> traduce al inglés el texto copiado
+
+trial, not installed
+> en prueba, no instalado
+
+tries to read kernel memory
+> intenta leer la memoria del núcleo
+
+turn the computer off
+> apaga el ordenador
+
+type a number: 'backup keep 14' or 'backup every 1' (days, 0 only by hand)
+> escribe un número: 'backup keep 14' o 'backup every 1' (días, 0 solo a mano)
+
+type the name or address of the printer
+> escribe el nombre o la dirección de la impresora
+
+type the number of the copy: 'backup copies' lists them
+> escribe el número de la copia: 'backup copies' las muestra
+
+unknown
+> desconocido
+
+unknown image format
+> formato de imagen desconocido
+
+unknown program format
+> formato del programa no reconocido
+
+unknown type
+> tipo desconocido
+
+unreadable sector (UNC)
+> sector ilegible (UNC)
+
+up
+> arriba
+
+usage: chmod <octal, e.g. 640> <path>
+> uso: chmod <octal, p. ej. 640> <ruta>
+
+usage: download <url> <path>, e.g. download example.com /dati/page.html
+> uso: download <dirección> <ruta>, p. ej. download example.com /dati/page.html
+
+usage: linux <command>, for example: linux ls /usr/bin
+> uso: linux <comando>, por ejemplo: linux ls /usr/bin
+
+usage: network dns <address> [another address]
+> uso: network dns <dirección> [otra dirección]
+
+usage: packages [list|install|remove|installed|source|sources]
+> uso: packages [list|install|remove|installed|source|sources]
+
+usage: packages install <name>
+> uso: packages install <nombre>
+
+usage: ping <name or address>
+> uso: ping <nombre o dirección>
+
+usage: rename <path> <new name>
+> uso: rename <ruta> <nombre nuevo>
+
+usage: store [search|install|remove|update|components] <name>
+> uso: store [search|install|remove|update|components] <nombre>
+
+usage: update [search|install|app|back|app-back|key]
+> uso: update [search|install|app|back|app-back|key]
+
+usage: write <path> <text>
+> uso: write <ruta> <texto>
+
+use the other copy of the system at the next start
+> usa la otra copia del sistema en el próximo arranque
+
+used and free memory
+> memoria usada y libre
+
+used another name service (Quad9)
+> usado otro servicio de nombres (Quad9)
+
+used by the system
+> usado por el sistema
+
+user name and password needed
+> hacen falta el nombre y la contraseña
+
+user not found
+> usuario no encontrado
+
+version too old
+> versión demasiado antigua
+
+version {}
+> versión {}
+
+version {} {}
+> versión {} {}
+
+video card
+> tarjeta gráfica
+
+virtio disk error
+> error del disco virtio
+
+volume set to 60%
+> volumen puesto al 60 %
+
+volume too small
+> volumen demasiado pequeño
+
+waiting
+> esperando
+
+waiting for an address
+> esperando una dirección
+
+warning
+> aviso
+
+what is 22% of 1500?
+> ¿cuánto es el 22 % de 1500?
+
+with a password
+> con contraseña
+
+write error
+> error de escritura
+
+write failed
+> escritura fallida
+
+write past the end of the partition
+> escritura más allá de la partición
+
+write program requests to the serial port
+> escribe las peticiones de los programas en el puerto serie
+
+wrong password for the copy
+> contraseña de la copia incorrecta
+
+wrong user name or password
+> nombre o contraseña incorrectos
+
+yes
+> sí
+
+you
+> tú
+
+{app} changed {} documents in less than a minute. This is what ransomware does to make files unreadable.\nIf you did not ask for it, close the program: copies of the documents are in the control panel, under Protection.
+> {app} ha cambiado {} documentos en menos de un minuto. Es lo que hace el ransomware para dejar los archivos ilegibles.\nSi no lo has pedido tú, cierra el programa: las copias de los documentos están en el Panel de control, en Protección.
+
+{app} wants to connect to the internet or the network.
+> {app} quiere conectarse a Internet o a la red.
+
+{app} wants to read and change: {}.
+> {app} quiere leer y cambiar: {}.
+
+{k}, in use
+> {k}, en uso
+
+{k}, not in use now
+> {k}, no está en uso ahora
+
+{name} is in Downloads.
+> {name} está en Descargas.
+
+{name} is in Downloads. To open it, install the Linux components.
+> {name} está en Descargas. Para abrirlo, instala los componentes de Linux.
+
+{name} needs Windows features that are not ready yet: install the components and Wine from the Store, then try again.
+> {name} necesita funciones de Windows que aún no están listas: instala los componentes y Wine desde la Store y prueba otra vez.
+
+{n} (Linux)
+> {n} (Linux)
+
+{n} computers found.
+> Encontrados {n} ordenadores.
+
+{n} did not answer: move closer and try again
+> {n} no ha respondido: acércate y prueba otra vez
+
+{n} documents restored.
+> {n} documentos restaurados.
+
+{n} is connected: find it in the file manager, under External.
+> {n} está conectado: lo encuentras en Archivos, en Externos.
+
+{n} is ready to print.
+> {n} está lista para imprimir.
+
+{url}: error {} {}
+> {url}: error {} {}
+
+{} ({} program) will be deleted from this computer. Your documents are not touched.
+> {} (programa {}) se eliminará de este ordenador. Tus documentos no se tocan.
+
+{} are copied: open the destination folder and press Paste.
+> {} están copiados: abre la carpeta de destino y pulsa Pegar.
+
+{} are ready to move: open the destination folder and press Paste.
+> {} están listos para mover: abre la carpeta de destino y pulsa Pegar.
+
+{} cannot be reached: plug in the disk, or open the folder in the file manager.
+> No se llega a {}: conecta el disco, o abre la carpeta en Archivos.
+
+{} cannot be removed: {}
+> No puedo quitar {}: {}
+
+{} cores at {} MHz
+> {} núcleos a {} MHz
+
+{} created ({})
+> {} creado ({})
+
+{} cycles
+> {} ciclos
+
+{} devices have no driver
+> {} dispositivos no tienen controlador
+
+{} disk: read only.
+> Disco {}: solo lectura.
+
+{} driver
+> controlador {}
+
+{} events
+> {} citas
+
+{} file
+> archivo {}
+
+{} has no driver
+> {} no tiene controlador
+
+{} hours {} min
+> {} horas {} min
+
+{} is copied: open the destination folder and press Paste.
+> {} está copiado: abre la carpeta de destino y pulsa Pegar.
+
+{} is formatted and ready.
+> {} está formateado y listo.
+
+{} is installed: find it in the Orbit menu.
+> {} está instalado: lo encuentras en el menú Órbita.
+
+{} is installed: use it from the Terminal.
+> {} está instalado: se usa desde el Terminal.
+
+{} is part of the system: it leaves the menu but frees no space, and you can bring it back any time.
+> {} es parte del sistema: sale del menú pero no libera espacio, y puedes volver a ponerlo cuando quieras.
+
+{} is ready to move: open the destination folder and press Paste.
+> {} está listo para mover: abre la carpeta de destino y pulsa Pegar.
+
+{} is ready.
+> {} está listo.
+
+{} items
+> {} elementos
+
+{} items are now in the trash
+> {} elementos están ahora en la papelera
+
+{} items restored
+> {} elementos restaurados
+
+{} items selected
+> {} elementos elegidos
+
+{} items selected, {}
+> {} elementos elegidos, {}
+
+{} minutes
+> {} minutos
+
+{} of {}
+> {} de {}
+
+{} of {} disks healthy
+> {} de {} discos sanos
+
+{} of {} used
+> {} de {} usados
+
+{} packets received, {} sent
+> {} paquetes recibidos, {} enviados
+
+{} processes
+> {} procesos
+
+{} programs
+> {} programas
+
+{} replies out of 4
+> {} respuestas de 4
+
+{} sheets saved in Documenti/Scans
+> {} hojas guardadas en Documenti/Scans
+
+{} was closed.
+> {} se ha cerrado.
+
+{} was removed.
+> {} se ha quitado.
+
+{} will no longer be able to sign in. Their documents stay in the Utenti folder in Data.
+> {} ya no podrá entrar. Sus documentos se quedan en la carpeta Utenti de Datos.
+
+{}, with a password
+> {}, con contraseña
+
+{}, {}. Shrink Windows first from its own Disk Management.
+> {}, {}. Para reducir Windows, hazlo antes desde su Administración de discos.
+
+{}: connected
+> {}: conectada
+
+{}: copying and checking, {} of {} MB
+> {}: copiando y comprobando, {} de {} MB
+
+{}: networks found {}
+> {}: redes encontradas {}
+
+{}: no networks found yet
+> {}: aún sin redes encontradas
+
+{}: this USB printer only talks to its own driver and I cannot use it.
+> {}: esta impresora USB solo habla con su propio controlador y no sé usarla.
+

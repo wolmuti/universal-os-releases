@@ -38,7 +38,9 @@ pub enum Ca {
 }
 
 pub const SIZE: (i32, i32) = (740, 440);
+// lingue
 const WEEK: [(&str, &str); 7] = [("lun", "Mon"), ("mar", "Tue"), ("mer", "Wed"), ("gio", "Thu"), ("ven", "Fri"), ("sab", "Sat"), ("dom", "Sun")];
+// lingue
 const MONTHS: [(&str, &str); 12] = [
     ("gennaio", "January"), ("febbraio", "February"), ("marzo", "March"), ("aprile", "April"), ("maggio", "May"), ("giugno", "June"),
     ("luglio", "July"), ("agosto", "August"), ("settembre", "September"), ("ottobre", "October"), ("novembre", "November"), ("dicembre", "December"),
@@ -71,6 +73,7 @@ fn today() -> Day {
 /// La data di oggi per esteso.
 pub fn long_day() -> String {
     let d = today();
+    // lingue
     let long = [("lunedì", "Monday"), ("martedì", "Tuesday"), ("mercoledì", "Wednesday"), ("giovedì", "Thursday"), ("venerdì", "Friday"), ("sabato", "Saturday"), ("domenica", "Sunday")];
     let (w, m) = (long[weekday(d) as usize], MONTHS[d.1 as usize - 1]);
     format!("{} {} {}", t(w.0, w.1), d.2, t(m.0, m.1))

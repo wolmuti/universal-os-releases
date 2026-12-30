@@ -315,6 +315,7 @@ pub fn read_table(d: &Drive) -> Option<[MbrPart; 4]> {
 
 /// Che cosa contiene una partizione, dal tipo: (italiano, inglese).
 pub fn describe(guid: &[u8; 16]) -> (&'static str, &'static str) {
+    // lingue
     match *guid {
         ESP => ("Avvio (EFI)", "Boot (EFI)"),
         OURS => ("Wolmuti OS", "Wolmuti OS"),

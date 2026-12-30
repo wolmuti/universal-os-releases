@@ -2,7 +2,7 @@
 //! li mostra. Chi non conosce il sistema parte da `aiuto` e puo' chiedere anche con parole sue.
 
 use crate::console::{ACCENT, DIM, FG, OK, WARN};
-use crate::lingua::{en, t};
+use crate::lingua::{en, t, two};
 use crate::print::set_color;
 use crate::{kprint, kprintln, say};
 use alloc::string::String;
@@ -20,6 +20,7 @@ pub struct Cmd {
     words: &'static str,
 }
 
+// lingue
 const GROUPS: [(&str, &str, &str); 6] = [
     ("file", "File e cartelle", "Files and folders"),
     ("programmi", "Programmi", "Programs"),
@@ -102,7 +103,7 @@ cmds! {
 
 impl Cmd {
     fn name(&self) -> &'static str {
-        t(self.name.0, self.name.1)
+        two(self.name.0, self.name.1)
     }
 }
 
@@ -141,7 +142,7 @@ fn detail(c: &Cmd) {
     if !c.args.0.is_empty() {
         say!("  Al posto di <...> metti il tuo valore; ciò che sta fra [ ] si può omettere.", "  Replace <...> with your own value; what is inside [ ] can be left out.");
     }
-    let ex = t(c.example.0, c.example.1);
+    let ex = two(c.example.0, c.example.1);
     title(if ex.contains('|') { t("  Esempi", "  Examples") } else { t("  Esempio", "  Example") });
     for e in ex.split('|') {
         kprintln!("    {} {}", c.name(), e);

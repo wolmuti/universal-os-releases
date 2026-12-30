@@ -552,6 +552,7 @@ impl Gui {
 
 // ---------------- feedback ----------------
 
+// lingue
 const KINDS: [(&str, &str, &str); 3] = [("problema", "Un problema", "A problem"), ("feedback", "Un parere", "An opinion"), ("idea", "Un'idea", "An idea")];
 
 pub struct FeedState {

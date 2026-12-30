@@ -14,11 +14,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 LANGS = ("fr", "pt", "es")
 STR = r'"((?:[^"\\]|\\.)*)"'
 PAIR = STR + r'\s*,\s*' + STR
-# Elenchi di coppie fuori da t(): file, inizio, fine dell'elenco.
-LISTS = [
-    ("block.rs", "const NAMES"), ("guardia.rs", "Documents"), ("settings.rs", "italiana"), ("settings.rs", "Blu\""), ("settings.rs", "lenta"),
-]
-
 
 def unescape(s):
     s = re.sub(r'\\\n\s*', '', s)
@@ -36,7 +31,7 @@ def pairs():
     for f in sorted(glob.glob(ROOT + "/kernel/src/**/*.rs", recursive=True)):
         name = os.path.relpath(f, ROOT + "/kernel/src")
         s = code(open(f, encoding="utf-8").read())
-        found = [(m[2], m[3]) for m in re.finditer(r'(?<![\w])(t\(|tf!\(|say!\()\s*' + PAIR, s)]
+        found = [(m[2], m[3]) for m in re.finditer(r'(?<![\w])(t\(|tell\(|tf!\(|say!\()\s*' + PAIR, s)]
         found += [(m[1], m[2]) for m in re.finditer(r'boot!\([^;]*?' + PAIR, s)]
         # Coppie scelte da un if o da un match dentro t().
         for m in re.finditer(r'(?<!\w)t\(\s*(?!")', s):
@@ -50,10 +45,10 @@ def pairs():
             lits = re.findall(STR, s[m.end():i])
             if len(lits) >= 2 and len(lits) % 2 == 0:
                 found += list(zip(lits[:len(lits) // 2], lits[len(lits) // 2:]))
-        # Elenchi segnati con il commento "// lingue" sulla riga prima: tutte le coppie fino a "];" o "}".
+        # Elenchi segnati con "// lingue" sulla riga prima.
         raw = open(f, encoding="utf-8").read()
-        for m in re.finditer(r'// lingue[^\n]*\n(.*?\n?.*?)(?:\];|\n\}|\n    \};)', raw, re.S):
-            found += re.findall(r'\(\s*' + PAIR + r'\s*\)', m[1]) or re.findall(PAIR, m[1])
+        for m in re.finditer(r'// lingue\n', raw):
+            found += listed(raw, m.end())
         if name == "comandi.rs":
             for l in raw.splitlines():
                 m = re.match(r'\s+\d "', l)
@@ -62,6 +57,30 @@ def pairs():
                     # I nomi dei comandi e gli esempi restano quelli inglesi.
                     found += [(x[2], x[3]), (x[4], x[5])]
         out += [(unescape(e), unescape(i), name) for i, e in found]
+    return out
+
+
+def listed(s, i):
+    """Le coppie di un elenco: in ogni parentesi non preceduta da un nome, le ultime due stringhe."""
+    out, stack = [], []
+    while i < len(s):
+        if s[i] == '"':
+            m = re.compile(STR, re.S).match(s, i)
+            if stack:
+                stack[-1][1].append(m[1])
+            i = m.end()
+            continue
+        if s.startswith("//", i):
+            i = s.index("\n", i)
+        if s.startswith("];", i) or s.startswith("][", i) or s.startswith("\n}", i):
+            break
+        if s[i] == "(":
+            stack.append((bool(re.match(r"\w", s[i - 1])), []))
+        elif s[i] == ")":
+            called, v = stack.pop()
+            if not called and len(v) > 1:
+                out.append((v[-2], v[-1]))
+        i += 1
     return out
 
 
@@ -105,7 +124,7 @@ def main():
         d = load(sys.argv[2])
         for e in k:
             if e not in d:
-                print(e)
+                print(e if len(sys.argv) < 4 else f"{e}   <{'|'.join(k[e][0])}>")
         return 0
     bad = 0
     for lang in LANGS:

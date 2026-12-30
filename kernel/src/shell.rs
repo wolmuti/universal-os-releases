@@ -433,7 +433,19 @@ fn execute(cmd: &str, info: &BootInfo) {
         }
         Some(To::Window(w)) => crate::gui::window(w),
         Some(To::Start(w)) => start(&w),
-        Some(To::Say(it, en)) => kprintln!("{}", t(&it, &en)),
+        Some(To::Say(it, en)) => explain(&it, &en),
+    }
+}
+
+/// Una spiegazione di altri.rs. Quelle che cominciano con il nome del comando si traducono senza di lui.
+fn explain(it: &str, en: &str) {
+    if let Some((name, p)) = en.split_once("' comes from the Store: type 'store install ") {
+        let (name, p) = (name.trim_start_matches('\''), p.trim_end_matches("'."));
+        return say!("'{}' si aggiunge dallo Store: scrivi 'store installa {}'.", "'{}' comes from the Store: type 'store install {}'.", name, p);
+    }
+    match (it.split_once("' "), en.split_once("' ")) {
+        (Some((name, i)), Some((_, e))) if name.starts_with('\'') => kprintln!("{}' {}", name, t(i, e)),
+        _ => kprintln!("{}", t(it, en)),
     }
 }
 

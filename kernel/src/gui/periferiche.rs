@@ -58,6 +58,7 @@ pub struct State {
     message: (String, bool),
 }
 
+// lingue
 const GROUPS: [((&str, &str), Icon); 10] = [
     (("Dischi e lettori", "Disks and drives"), Icon::Disk),
     (("Schede di rete", "Network cards"), Icon::Cable),

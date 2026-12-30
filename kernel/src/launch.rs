@@ -209,6 +209,7 @@ const fn app(name: (&'static str, &'static str), group: (&'static str, &'static 
     App { name, group, icon, color, cmd }
 }
 /// I nostri. Tutto il resto arriva dallo Store o lo installa l'utente.
+// lingue
 pub static APPS: [App; 2] = [
     app(("Blocco note", "Notepad"), ("Windows", "Windows"), Icon::Note, 0xB08CFF, &["osu-windows", "/usr/lib/osu-windows/bloccnote.exe"]),
     app(("Shell Linux", "Linux shell"), ("Sistema", "System"), Icon::Terminal, 0xA9B2C0, &["osu-avvia", "xterm", "-ls"]),

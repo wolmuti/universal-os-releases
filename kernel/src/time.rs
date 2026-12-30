@@ -130,6 +130,7 @@ pub fn check() {
 
 /// Fusi orari: nome per i programmi, nomi mostrati, minuti da UTC, regola dell'ora legale
 /// (0 nessuna, 1 Europa, 2 Stati Uniti).
+// lingue
 pub const ZONES: [(&str, &str, &str, i32, u8); 16] = [
     ("Europe/Rome", "Roma, Parigi, Berlino", "Rome, Paris, Berlin", 60, 1),
     ("Europe/London", "Londra, Lisbona", "London, Lisbon", 0, 1),

@@ -179,6 +179,7 @@ pub fn file_look(name: &str) -> (u32, Icon) {
 }
 
 /// Le cartelle in basso.
+// lingue
 const PLACES: [((&str, &str), Icon, &str); 6] = [
     (("Documenti", "Documents"), Icon::Text, "/dati/Documenti"), (("Immagini", "Pictures"), Icon::Palette, "/dati/Immagini"), (("Musica", "Music"), Icon::Sound, "/dati/Musica"),
     (("Scaricati", "Downloads"), Icon::Folder, "/dati/Scaricati"), (("Dischi", "Disks"), Icon::Disk, "/"), (("Cestino", "Trash"), Icon::Trash, vfs::TRASH),
@@ -219,7 +220,9 @@ pub fn day() -> String {
     let d = crate::time::now_local();
     // Il 1/1/1970 era giovedi'.
     let w = (crate::time::unix(&rtc::DateTime { hour: 12, ..d }) / 86400 + 4) as usize % 7;
+    // lingue
     let week = [("dom", "Sun"), ("lun", "Mon"), ("mar", "Tue"), ("mer", "Wed"), ("gio", "Thu"), ("ven", "Fri"), ("sab", "Sat")][w];
+    // lingue
     let month = [("gen", "Jan"), ("feb", "Feb"), ("mar", "Mar"), ("apr", "Apr"), ("mag", "May"), ("giu", "Jun"), ("lug", "Jul"), ("ago", "Aug"), ("set", "Sep"), ("ott", "Oct"), ("nov", "Nov"), ("dic", "Dec")][(d.month as usize).clamp(1, 12) - 1];
     format!("{} {} {}", t(week.0, week.1), d.day, t(month.0, month.1))
 }

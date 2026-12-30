@@ -66,6 +66,7 @@ pub const CLOCK_SERVER: &str = "pool.ntp.org";
 pub const RESOLUTIONS: [&str; 7] = ["", "1024x768", "1280x720", "1280x800", "1366x768", "1600x900", "1920x1080"];
 
 /// Nome italiano, nome inglese, colore.
+// lingue
 pub const ACCENTS: [(&str, &str, u32); 5] = [
     ("Blu", "Blue", rgb(0x5B, 0xB8, 0xFF)),
     ("Verde", "Green", rgb(0x4C, 0xD1, 0x8C)),
@@ -73,7 +74,9 @@ pub const ACCENTS: [(&str, &str, u32); 5] = [
     ("Arancio", "Orange", rgb(0xFF, 0xA9, 0x4D)),
     ("Rosa", "Pink", rgb(0xFF, 0x7A, 0xB6)),
 ];
+// lingue
 pub const KEYBOARDS: [(&str, &str); 2] = [("italiana", "Italian"), ("americana", "American")];
+// lingue
 pub const SPEEDS: [(&str, &str, i32); 3] = [("lenta", "slow", 1), ("normale", "normal", 2), ("veloce", "fast", 3)];
 
 /// Tema chiaro. Sta fuori da `SETTINGS` perche' i colori si chiedono anche mentre e' bloccato.
