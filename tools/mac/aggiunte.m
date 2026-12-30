@@ -529,16 +529,17 @@ static void salva(NSDocument *d, SEL s, id a, SEL b, void *c) {
     salva_vera(d, s, a, b, c);
 }
 // Gli errori di AppKit senza testo: una frase al posto di dominio e numero.
+const char *dice(const char *it, const char *en);   // carica.c
 static NSString *(*descrive_vero)(id, SEL);
 static NSString *descrive(NSError *e, SEL s) {
-    NSString *t = nil; NSDictionary *u = [e userInfo]; BOOL it = [[[NSUserDefaults standardUserDefaults] stringForKey:@"AppleLocale"] hasPrefix:@"it"] || !strncmp(getenv("LANG") ? getenv("LANG") : "", "it", 2);
+    NSString *t = nil; NSDictionary *u = [e userInfo]; 
     if ([[e domain] isEqual:NSCocoaErrorDomain] && ![u objectForKey:NSLocalizedDescriptionKey] && ![u objectForKey:NSLocalizedFailureReasonErrorKey]) switch ([e code]) {
-        case 4: case 260: t = it ? @"Il file non esiste." : @"The file does not exist."; break;
-        case 257: t = it ? @"Non hai il permesso di aprire il file." : @"You don't have permission to open the file."; break;
-        case 256: case 259: t = it ? @"Il file non si può aprire." : @"The file couldn't be opened."; break;
-        case 513: t = it ? @"Non hai il permesso di salvare il file." : @"You don't have permission to save the file."; break;
-        case 512: t = it ? @"Il file non si può salvare." : @"The file couldn't be saved."; break;
-        case 640: t = it ? @"Non c'è più spazio sul disco." : @"There isn't enough space on the disk."; break;
+        case 4: case 260: t = [NSString stringWithUTF8String:dice("Il file non esiste.", "The file does not exist.")]; break;
+        case 257: t = [NSString stringWithUTF8String:dice("Non hai il permesso di aprire il file.", "You don't have permission to open the file.")]; break;
+        case 256: case 259: t = [NSString stringWithUTF8String:dice("Il file non si può aprire.", "The file couldn't be opened.")]; break;
+        case 513: t = [NSString stringWithUTF8String:dice("Non hai il permesso di salvare il file.", "You don't have permission to save the file.")]; break;
+        case 512: t = [NSString stringWithUTF8String:dice("Il file non si può salvare.", "The file couldn't be saved.")]; break;
+        case 640: t = [NSString stringWithUTF8String:dice("Non c'è più spazio sul disco.", "There isn't enough space on the disk.")]; break;
     }
     if (t && [u objectForKey:NSFilePathErrorKey]) t = [NSString stringWithFormat:@"%@: %@", [[u objectForKey:NSFilePathErrorKey] lastPathComponent], t];
     return t ? t : descrive_vero(e, s);

@@ -16,12 +16,22 @@ static HWND win, edit, find_box;
 static HFONT font;
 static LOGFONTW look = { .lfHeight = -15, .lfCharSet = DEFAULT_CHARSET, .lfPitchAndFamily = FIXED_PITCH | FF_MODERN, .lfFaceName = L"Consolas" };
 static WCHAR path[MAX_PATH];
-static int wrap = 1, english, encoding = UTF8;
+static int wrap = 1, lingua, encoding = UTF8;   // lingua: 0 italiano, 1 inglese, 2 francese, 3 portoghese, 4 spagnolo
 static FINDREPLACEW fr;
 static WCHAR find_text[200], repl_text[200];
 static UINT find_msg;
 
-#define T(it, en) (english ? L##en : L##it)
+#define T(it, en) testo(L##it, L##en)
+static const WCHAR *testo(const WCHAR *it, const WCHAR *en) {
+    static const WCHAR *const t[][4] = {
+#define V(e, f, p, s) { L##e, L##f, L##p, L##s },
+#define LINGUE_BLOCCO
+#include "../out/lingue_c.h"
+    };
+    if (lingua < 2) return lingua ? en : it;
+    for (int i = 0; i < sizeof t / sizeof *t; i++) if (!lstrcmpW(t[i][0], en)) return t[i][lingua - 1];
+    return en;
+}
 
 static const WCHAR *name(void) {
     const WCHAR *s = wcsrchr(path, L'\\');
@@ -173,7 +183,9 @@ static BOOL store(const WCHAR *file) {
 
 static BOOL ask_file(BOOL save, WCHAR *out) {
     OPENFILENAMEW o = { .lStructSize = sizeof o, .hwndOwner = win, .lpstrFile = out, .nMaxFile = MAX_PATH };
-    o.lpstrFilter = english ? L"Text files (*.txt)\0*.txt\0All files\0*.*\0" : L"File di testo (*.txt)\0*.txt\0Tutti i file\0*.*\0";
+    static const WCHAR *const filtri[] = { L"File di testo (*.txt)\0*.txt\0Tutti i file\0*.*\0", L"Text files (*.txt)\0*.txt\0All files\0*.*\0", L"Fichiers texte (*.txt)\0*.txt\0Tous les fichiers\0*.*\0",
+        L"Ficheiros de texto (*.txt)\0*.txt\0Todos os ficheiros\0*.*\0", L"Archivos de texto (*.txt)\0*.txt\0Todos los archivos\0*.*\0" };
+    o.lpstrFilter = filtri[lingua];
     o.lpstrDefExt = L"txt";
     o.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
     if (save && !*out) lstrcpyW(out, T("Senza titolo.txt", "Untitled.txt"));
@@ -387,7 +399,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE i, HINSTANCE prev, LPWSTR cmd, int show) {
     inst = i;
-    english = PRIMARYLANGID(GetUserDefaultUILanguage()) != LANG_ITALIAN;
+    int l = PRIMARYLANGID(GetUserDefaultUILanguage());
+    lingua = l == LANG_ITALIAN ? 0 : l == LANG_FRENCH ? 2 : l == LANG_PORTUGUESE ? 3 : l == LANG_SPANISH ? 4 : 1;
     find_msg = RegisterWindowMessageW(FINDMSGSTRINGW);
     font = CreateFontIndirectW(&look);
     WNDCLASSW c = { .lpfnWndProc = proc, .hInstance = i, .hIcon = LoadIconW(i, MAKEINTRESOURCEW(1)), .hCursor = LoadCursorW(0, IDC_ARROW), .hbrBackground = (HBRUSH)(COLOR_WINDOW + 1), .lpszClassName = L"UniversalOSBloccoNote" };

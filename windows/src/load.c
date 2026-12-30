@@ -1,7 +1,7 @@
 // Caricatore PE: sezioni, rilocazioni, importazioni, TLS, risorse.
 #include "osu.h"
 #include "riserva.h"
-int osu_en(void);
+int osu_lin(void);
 
 Mod *g_mods; u8 *g_exe, *g_self;
 static Lock ml; static int n_tls = 1; /* il posto 0 e' sempre del programma: il suo codice lo da' per scontato */ static struct { u8 *start; u32 len, zero; DWORD *idx; Mod *m; } tlsd[512];
@@ -386,9 +386,10 @@ HRSRC WINAPI FindResourceExW(HMODULE h, LPCWSTR t, LPCWSTR n, WORD lang) {
     u8 *b, *r = rroot(h, &b); if (!r) FAIL(ERROR_RESOURCE_DATA_NOT_FOUND, 0);
     RE *e = rfind(r, (RD *)r, t); if (!e || !e->DataIsDirectory) FAIL(ERROR_RESOURCE_TYPE_NOT_FOUND, 0);
     e = rfind(r, (RD *)(r + e->OffsetToDirectory), n); if (!e) FAIL(ERROR_RESOURCE_NAME_NOT_FOUND, 0);
-    if (e->DataIsDirectory) { // lingua: quella chiesta, poi italiano, neutra, inglese, la prima
+    if (e->DataIsDirectory) { // lingua: quella chiesta, poi quella del sistema, inglese, neutra, la prima
         RD *d = (RD *)(r + e->OffsetToDirectory); RE *l = (RE *)(d + 1); int c = d->NumberOfIdEntries + d->NumberOfNamedEntries, best = 0, bs = -1; if (!c) return 0;
-        for (int i = 0; i < c; i++) { int id = l[i].Id, s = id == lang && lang ? 9 : id == 0x410 ? (osu_en() ? 1 : 5) : id == 0 ? 4 : id == 0x409 ? (osu_en() ? 6 : 3) : (id & 0x3FF) == 9 ? (osu_en() ? 5 : 2) : 0; if (s > bs) { bs = s; best = i; } }
+        static const WORD lin[] = { 0x410, 0x809, 0x40C, 0x816, 0xC0A }; int qui = lin[osu_lin()];
+        for (int i = 0; i < c; i++) { int id = l[i].Id, s = id == lang && lang ? 9 : id && (id & 0x3FF) == (qui & 0x3FF) ? (id == qui || id == 0x409 || id == 0x40A ? 6 : 5) : id == 0 ? 4 : id == 0x409 ? 3 : (id & 0x3FF) == 9 ? 2 : 0; if (s > bs) { bs = s; best = i; } }
         e = l + best;
     }
     return (HRSRC)(r + e->OffsetToData);

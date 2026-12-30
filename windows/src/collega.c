@@ -126,13 +126,14 @@ HRESULT osu_crea(REFCLSID c, LPUNKNOWN est, DWORD x, REFIID i, void **p) {
 // ---------------- pacchetti .msi ----------------
 // Li installa osu-installa: qui si traducono solo i percorsi e si aspetta la fine.
 char **uenvp(void);
-int osu_en(void);
+const char *osu_ta(const char *it, const char *en);
+#define TA_(it, en) osu_ta(it, en)
 // Senza i componenti Linux il pacchetto non si puo' installare: chi usa il computer deve saperlo, perche'
 // spesso il programma di installazione principale va avanti lo stesso e poi il programma non si apre.
 static void senza_componenti(const char *nome) {
     static int detto; if (detto++) return;
     int fd = (int)sys3(S_OPEN, P("/dev/avviso"), 1, 0); if (fd < 0) return;
-    char b[500]; int k = sfA(b, sizeof b, osu_en() ? "%s is also needed: install the Linux components from the Store, then run this setup again." : "Serve anche %s: installa i componenti Linux dallo Store, poi ripeti questa installazione.", nome);
+    char b[500]; int k = sfA(b, sizeof b, TA_("Serve anche %s: installa i componenti Linux dallo Store, poi ripeti questa installazione.", "%s is also needed: install the Linux components from the Store, then run this setup again."), nome);
     sys3(S_WRITE, fd, P(b), k); sys1(S_CLOSE, fd);
 }
 static int componenti(void) { return sys2(21, P("/bin/bash"), 0) >= 0; }

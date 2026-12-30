@@ -1154,7 +1154,9 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     class_replaceMethod(object_getClass([NSBundle class]), @selector(mainBundle), (IMP)principale, "@16@0:8");
     // Le lingue del programma: "it.lproj" o "Italian.lproj", poi l'inglese e la cartella comune "Base".
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults]; const char *l = getenv("LANGUAGE");
-    NSArray *lingue = l && !strncmp(l, "en", 2) ? [NSArray arrayWithObjects:@"en", @"English", @"Base", nil] : [NSArray arrayWithObjects:@"it", @"Italian", @"en", @"English", @"Base", nil];
+    NSArray *lingue = l && !strncmp(l, "it", 2) ? [NSArray arrayWithObjects:@"it", @"Italian", @"en", @"English", @"Base", nil] : l && !strncmp(l, "fr", 2) ? [NSArray arrayWithObjects:@"fr", @"French", @"en", @"English", @"Base", nil]
+        : l && !strncmp(l, "pt", 2) ? [NSArray arrayWithObjects:@"pt-PT", @"pt_PT", @"pt", @"Portuguese", @"en", @"English", @"Base", nil] : l && !strncmp(l, "es", 2) ? [NSArray arrayWithObjects:@"es", @"Spanish", @"en", @"English", @"Base", nil]
+        : [NSArray arrayWithObjects:@"en", @"English", @"Base", nil];
     NSMutableDictionary *arg = [[[u volatileDomainForName:NSArgumentDomain] mutableCopy] autorelease]; if (!arg) arg = [NSMutableDictionary dictionary];
     [arg setObject:lingue forKey:@"NSLanguages"]; [arg setObject:lingue forKey:@"AppleLanguages"];
     [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];

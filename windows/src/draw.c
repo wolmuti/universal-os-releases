@@ -1,7 +1,39 @@
 // Testo impaginato, bordi, icone, cursori, appunti, colori e misure del sistema.
 #include "gui.h"
 
-int osu_en(void) { static int v = -1; if (v < 0) { v = 0; char *e = uenv("LANG"); if (e && e[0] == 'e' && e[1] == 'n') v = 1; int fd = (int)sys3(S_OPEN, P("/sistema/config/impostazioni.txt"), 0, 0); if (fd >= 0) { char b[2048]; i64 n = sys3(S_READ, fd, P(b), 2047); sys1(S_CLOSE, fd); if (n > 0) { b[n] = 0; char *k = strstr(b, "lingua"); if (k) { k += 6; while (*k == ' ' || *k == '=') k++; v = *k == '1' || *k == 'e' || *k == 'i' && k[1] == 'n'; } } } } return v; }
+int osu_lin(void) {
+    static int v = -1; if (v >= 0) return v;
+    static const char *const nomi[] = { "it", "en", "fr", "pt", "es" }; int r = 1; char *e = uenv("LANG");
+    if (e) for (int i = 0; i < 5; i++) if (e[0] == nomi[i][0] && e[1] == nomi[i][1]) r = i;
+    int fd = (int)sys3(S_OPEN, P("/sistema/config/impostazioni.txt"), 0, 0);
+    if (fd >= 0 && !e) { char b[2048]; i64 n = sys3(S_READ, fd, P(b), 2047); if (n > 0) { b[n] = 0; char *k = strstr(b, "lingua="); if (k && k[7] >= '0' && k[7] <= '4') r = k[7] - '0'; } }
+    if (fd >= 0) sys1(S_CLOSE, fd);
+    return v = r;
+}
+const WCHAR *osu_t(const WCHAR *it, const WCHAR *en) {
+    static const WCHAR *const t[][4] = {
+#define V(e, f, p, s) { L##e, L##f, L##p, L##s },
+#define LINGUE_FINESTRE
+#include "../out/lingue_c.h"
+#undef LINGUE_FINESTRE
+#undef V
+    };
+    int l = osu_lin(); if (l < 2) return l ? en : it;
+    for (int i = 0; i < sizeof t / sizeof *t; i++) if (!wcscmp(t[i][0], en)) return t[i][l - 1];
+    return en;
+}
+const char *osu_ta(const char *it, const char *en) {
+    static const char *const t[][4] = {
+#define V(e, f, p, s) { e, f, p, s },
+#define LINGUE_AVVISI
+#include "../out/lingue_c.h"
+#undef LINGUE_AVVISI
+#undef V
+    };
+    int l = osu_lin(); if (l < 2) return l ? en : it;
+    for (int i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i][0], en)) return t[i][l - 1];
+    return en;
+}
 
 // ================= colori e misure =================
 static COLORREF sysc[31] = { 0xCDCDCD, 0xD1B499, 0xEDE6E0, 0xF4F0EC, 0xFFFFFF, 0xFFFFFF, 0x646464, 0x1A1A1A, 0x1A1A1A, 0x1A1A1A, 0xE2D9D0, 0xF4F0EC, 0xABABAB, 0xD67F2F, 0xFFFFFF, 0xF2F0EF, 0xB0A8A0, 0x828282, 0x1A1A1A, 0x606060, 0xFFFFFF, 0x696969, 0xE3E3E3, 0x1A1A1A, 0xF5F5F5, 0, 0xC05A1E, 0xEAD1B9, 0xF2E4D7, 0xD67F2F, 0xF0F0F0 };

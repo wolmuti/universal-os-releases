@@ -11,10 +11,11 @@ mkdir -p $R/usr/local/bin $R/usr/lib/osu-windows $R/usr/share/osu $R/usr/share/f
 gcc -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c -lX11 -lXtst -lXdamage -lXfixes
 gcc -O2 -s -o $R/usr/local/bin/osu-apk $QUI/osu-apk.c
 gcc -O2 -s -o $R/usr/local/bin/osu-differenze $QUI/osu-differenze.c
+python3 $O/tools/lingue.py c $O/tools/mac/lingue_c.h
 gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete,attributi}.c -Wl,--no-as-needed -lgcc_s -lm
 [ ! -d /opt/mac ] || bash $O/tools/mac/componenti.sh $R      # GNUstep compilato con tools/mac/gnustep
 gcc -O2 -s -shared -fPIC -nostdlib -fno-stack-protector -Wl,-soname,osu-dito.so -o $R/usr/share/osu/osu-dito.so $QUI/android-dito.c
-install -m755 $QUI/osu-* $R/usr/local/bin/; rm -f $R/usr/local/bin/*.c
+for f in $QUI/osu-*[a-z]; do case $f in *.c) ;; *) python3 $O/tools/lingue.py script $f $R/usr/local/bin/${f##*/}; chmod 755 $R/usr/local/bin/${f##*/};; esac; done   # con le cinque lingue
 # Wolmuti AI (ia/LEGGIMI.md). Prima: cd ia && cargo build --release --target x86_64-unknown-linux-musl
 IA=$O/ia/target/x86_64-unknown-linux-musl/release/wolmuti-ia; [ ! -f $IA ] || install -m755 $IA $R/usr/local/bin/
 # Android completo: i nostri pezzi, da mettere nelle immagini che scarica lo Store. ANDROID = uscita di tools/android/compila.sh

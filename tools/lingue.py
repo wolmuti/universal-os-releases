@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Le cinque lingue del kernel.
+"""Le cinque lingue di Wolmuti OS.
 
 Italiano e inglese stanno nel codice, uno accanto all'altro: t("italiano", "english"). Francese, portoghese
 e spagnolo stanno in kernel/testi/lingue/{fr,pt,es}.txt: una riga con il testo inglese, una con la traduzione
 (preceduta da '> '), una vuota. Gli accapo si scrivono \\n.
 
+Lo stesso per gli script, il livello Windows e quello Mac: t "italiano" "english" (script), T_, TA_, T, dice (C),
+con le traduzioni in tools/lingue/{fr,pt,es}.txt. Qui le stringhe sono come nel sorgente, senza virgolette.
+
+  tools/lingue.py script <file> <uscita>   lo script con le cinque lingue in ogni t: t "it" "en" "fr" "pt" "es"
+  tools/lingue.py c <uscita>               le tabelle per i sorgenti C (lingue_c.h)
+  tools/lingue.py mancano fr altri         i testi di script e C ancora da tradurre
   tools/lingue.py              controlla: esce con 1 se manca o avanza una traduzione, o se i segnaposto {} non tornano
   tools/lingue.py mancano fr   scrive i testi inglesi ancora da tradurre
 """
@@ -96,9 +102,9 @@ def keys():
     return seen
 
 
-def load(lang):
+def load(lang, where="kernel/testi/lingue"):
     d, k = {}, None
-    p = f"{ROOT}/kernel/testi/lingue/{lang}.txt"
+    p = f"{ROOT}/{where}/{lang}.txt"
     if os.path.exists(p):
         for l in open(p, encoding="utf-8").read().split("\n"):
             if l.startswith("> "):
@@ -118,7 +124,92 @@ def marks(s):
     return sorted(set(out))
 
 
+def word(s, i):
+    """Dove finisce la parola di shell che comincia in s[i]: virgolette e $(...) uno dentro l'altro."""
+    quote = False
+    while i < len(s):
+        c = s[i]
+        if c == "\\":
+            i += 2
+        elif c == '"':
+            quote = not quote
+            i += 1
+        elif c == "'" and not quote:
+            i = s.index("'", i + 1) + 1
+        elif s.startswith("$(", i):
+            i, depth = i + 2, 1
+            while depth:
+                if s[i] in "\"'\\":
+                    i = word(s, i) if s[i] != "\\" else i + 2
+                    continue
+                depth += (s[i] == "(") - (s[i] == ")")
+                i += 1
+        elif not quote and c in " \t\n;|&()<>":
+            break
+        else:
+            i += 1
+    return i
+
+
+def script(s):
+    """(inizio, fine, inglese) di ogni t dello script; l'inglese senza le virgolette esterne."""
+    for m in re.finditer(r"(?:(?<=\$\()|(?<=[;{)] )|(?<=&& )|(?<=then )|(?<=\n)|(?<=\n  )|(?<=    ))(?:t|tr_) (?=\S)", s):
+        a = word(s, m.end())
+        if s[a:a + 1] != " ":
+            continue
+        b = word(s, a + 1)
+        if re.match(r" [^\s;|&)>#]", s[b:b + 2]):
+            continue    # ha gia' tutte le lingue
+        e = s[a + 1:b]
+        if e in ("en", '"$2"') or not words(re.sub(r"\$\w+|\$\{[^}]*\}", "", e)):
+            continue
+        yield a + 1, b, e[1:-1] if e[0] in "\"'" else e
+
+
+SCRIPTS = [p for p in sorted(glob.glob(ROOT + "/tools/linux/osu-*")) if not p.endswith(".c")]
+
+
+def others():
+    """I testi di script e sorgenti C: {gruppo: {inglese: file}}."""
+    out = {}
+    for f in SCRIPTS:
+        for _, _, e in script(open(f, encoding="utf-8").read()):
+            out.setdefault("SCRIPT", {})[e] = os.path.basename(f)
+    for g, fun, files in (("FINESTRE", "T_", "windows/src/*.c"), ("AVVISI", "TA_", "windows/src/*.c"),
+                          ("BLOCCO", "T", "windows/programmi/bloccnote.c"), ("MAC", "(?:dice|no|errore)", "tools/mac/*.[cm]")):
+        for f in sorted(glob.glob(f"{ROOT}/{files}")):
+            s = open(f, encoding="utf-8").read()
+            for m in re.finditer(r"(?<![\w#])" + fun + r"\(\s*" + PAIR + r"\s*\)", s):
+                if words(re.sub(r"%\S*", "", m[2])):
+                    out.setdefault(g, {})[m[2]] = os.path.basename(f)
+    return out
+
+
+def signs(s):
+    return sorted(re.findall(r"%[-0-9.]*(?:l?[sdu])|\$\w+|\$\{[^}]*\}|\$\(+[^)]*\)|\\[nt]", s))
+
+
 def main():
+    a = sys.argv[1:]
+    T = {l: load(l, "tools/lingue") for l in LANGS}
+    if a[:1] == ["script"]:
+        s, out, last = open(a[1], encoding="utf-8").read(), [], 0
+        for _, b, e in script(s):
+            out.append(s[last:b] + "".join(f' "{T[l][e]}"' for l in LANGS))
+            last = b
+        open(a[2], "w", encoding="utf-8").write("".join(out) + s[last:])
+        return 0
+    if a[:1] == ["c"]:
+        with open(a[1], "w", encoding="utf-8") as h:
+            h.write("// Fatto da tools/lingue.py: non modificare. V(inglese, francese, portoghese, spagnolo)\n")
+            for g, d in others().items():
+                if g != "SCRIPT":
+                    h.write(f"#ifdef LINGUE_{g}\n" + "".join(f'V("{e}", ' + ", ".join(f'"{T[l][e]}"' for l in LANGS) + ")\n" for e in d) + "#endif\n")
+        return 0
+    o = {e: f for d in others().values() for e, f in d.items()}
+    if a[:1] == ["mancano"] and a[2:] == ["altri"]:
+        print("\n".join(e for e in o if e not in T[a[1]]))
+        return 0
     k = keys()
     if sys.argv[1:2] == ["mancano"]:
         d = load(sys.argv[2])
@@ -141,7 +232,21 @@ def main():
             if e not in k:
                 print(f"{lang}: traduzione che non serve piu': {e}")
                 bad += 1
-    print(f"{len(k)} testi in {len(LANGS) + 2} lingue, {bad} da sistemare")
+    for lang in LANGS:
+        d = T[lang]
+        for e, f in o.items():
+            if e not in d:
+                print(f"{lang}: manca la traduzione di: {e}   ({f})")
+            elif signs(e) != signs(d[e]) or e.count("|") != d[e].count("|") or bool(re.search("&[^& ]", e)) != bool(re.search("&[^& ]", d[e])):
+                print(f"{lang}: segnaposto diversi: {e} / {d[e]}")
+            else:
+                continue
+            bad += 1
+        for e in d:
+            if e not in o:
+                print(f"{lang}: traduzione che non serve piu' (tools): {e}")
+                bad += 1
+    print(f"{len(k) + len(o)} testi in {len(LANGS) + 2} lingue, {bad} da sistemare")
     return bad > 0
 
 

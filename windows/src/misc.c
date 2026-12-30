@@ -36,7 +36,8 @@ static void defaults(void) {
     S(CV L"\\Osu64", L"ProgramFilesDir", L"C:\\Program Files"); S(CV L"\\Osu64", L"CommonFilesDir", L"C:\\Program Files\\Common Files");
     S(CV, L"ProgramFilesDir", RVA64 ? L"C:\\Program Files" : L"C:\\Program Files (x86)"); S(CV, L"CommonFilesDir", L"C:\\Program Files\\Common Files"); S(CV, L"ProgramFilesDir (x86)", L"C:\\Program Files (x86)");
     kpath(root, CV L"\\Uninstall", 1); kpath(root, CV L"\\App Paths", 1); kpath(root, CV L"\\Run", 1); kpath(root, L"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager", 1); kpath(root, L"HKLM\\SYSTEM\\CurrentControlSet\\Services", 1); kpath(root, L"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", 1); kpath(root, L"HKCU\\Software\\Classes", 1);
-    S(L"HKCU\\Control Panel\\International", L"sDecimal", L","); S(L"HKCU\\Control Panel\\International", L"sThousand", L"."); S(L"HKCU\\Control Panel\\International", L"LocaleName", L"it-IT"); S(L"HKCU\\Control Panel\\Desktop", L"FontSmoothing", L"2"); S(L"HKCU\\Control Panel\\Desktop\\WindowMetrics", L"MinAnimate", L"0");
+    WCHAR lv[40];
+    S(L"HKCU\\Control Panel\\International", L"sDecimal", (GetLocaleInfoW(0x400, LOCALE_SDECIMAL, lv, 40), lv)); S(L"HKCU\\Control Panel\\International", L"sThousand", (GetLocaleInfoW(0x400, LOCALE_STHOUSAND, lv, 40), lv)); S(L"HKCU\\Control Panel\\International", L"LocaleName", (GetLocaleInfoW(0x400, LOCALE_SNAME, lv, 40), lv)); S(L"HKCU\\Control Panel\\Desktop", L"FontSmoothing", L"2"); S(L"HKCU\\Control Panel\\Desktop\\WindowMetrics", L"MinAnimate", L"0");
     D(L"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", 1);
 }
 static void rload(void) {

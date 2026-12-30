@@ -6,8 +6,9 @@
 import glob, json, os, re, shutil, struct, subprocess, sys, tempfile, time, zipfile
 QUI = os.path.dirname(os.path.realpath(__file__)) + '/'
 DA, R = sys.argv[1].rstrip('/') + '/', sys.argv[2].rstrip('/') + '/'
-IT = os.environ.get('OSU_LINGUA', 'it') != 'en'
-def passo(p, it, en): print(f'{p}\t{it if IT else en}...', flush=True)
+LINGUA = os.environ.get('OSU_LINGUA', 'en')
+def passo(p, it, en): print(f"{p}\t{it if LINGUA == 'it' else ALTRE.get(LINGUA, en)}...", flush=True)
+ALTRE = {'fr': 'Préparation d\'Android', 'pt': 'A preparar o Android', 'es': 'Preparando Android'}
 def leggi(f):
     with open(f) as h: return h.read()
 def scrivi(f, s, modo=0o644):

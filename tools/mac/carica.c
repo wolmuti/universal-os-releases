@@ -39,7 +39,7 @@ static struct img imgs[MAXIMG];
 static int nimg;
 static char manca[65536];    // funzioni che non ci sono
 static int nmanca;
-static char motivo[2][512];
+static char motivo[5][512];   // nelle cinque lingue: it, en, fr, pt, es
 
 // La libreria per i programmi con finestre (cocoa.m), caricata solo se servono.
 static int vuole_cocoa;
@@ -47,16 +47,29 @@ static void *(*c_trova)(const char *);
 static void *(*c_nome)(const char *);
 static void (*c_registra)(const struct cocoa_img *, int);
 
-int inglese(void) {
-    const char *l = getenv("LANGUAGE");
-    return l && !strncmp(l, "en", 2);
+static int lingua(void) {
+    static const char *const nomi[] = { "it", "en", "fr", "pt", "es" }; const char *l = getenv("LANGUAGE");
+    for (int i = 0; l && i < 5; i++) if (!strncmp(l, nomi[i], 2)) return i;
+    return 1;
 }
-static void no(const char *it, const char *en) { if (!motivo[0][0]) { snprintf(motivo[0], 512, "%s", it); snprintf(motivo[1], 512, "%s", en); } }
+// Il testo nella lingua numero l; francese, portoghese e spagnolo stanno in tools/lingue.
+static const char *in_lingua(int l, const char *it, const char *en) {
+    static const char *const t[][4] = {
+#define V(e, f, p, s) { e, f, p, s },
+#define LINGUE_MAC
+#include "lingue_c.h"
+    };
+    if (l < 2) return l ? en : it;
+    for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(t[i][0], en)) return t[i][l - 1];
+    return en;
+}
+const char *dice(const char *it, const char *en) { return in_lingua(lingua(), it, en); }
+static void no(const char *it, const char *en) { if (!motivo[0][0]) { for (int l = 0; l < 5; l++) snprintf(motivo[l], 512, "%s", in_lingua(l, it, en)); } }
 
 // ---------------- simboli ----------------
 
 static void mancante(const char *n) {
-    fprintf(stderr, inglese() ? "osu-mac: this program needs the macOS function \"%s\", which is not available yet.\n" : "osu-mac: questo programma chiede la funzione di macOS \"%s\", che qui non c'e' ancora.\n", n);
+    fprintf(stderr, dice("osu-mac: questo programma chiede la funzione di macOS \"%s\", che qui non c'è ancora.\n", "osu-mac: this program needs the macOS function \"%s\", which is not available yet.\n"), n);
     _exit(126);
 }
 
@@ -576,21 +589,23 @@ int main(int argc, char **argv, char **envp) {
     struct img *m = carica(exe, 0);
     if (!m || motivo[0][0]) {
         if (!motivo[0][0]) no("il file è rovinato", "the file is damaged");
-        if (prova) printf("%s\n%s\n", motivo[0], motivo[1]);
-        else fprintf(stderr, "osu-mac: %s\n", motivo[inglese()]);
+        if (prova) for (int l = 0; l < 5; l++) puts(motivo[l]);
+        else fprintf(stderr, "osu-mac: %s\n", motivo[lingua()]);
         return 126;
     }
     char **av = argv + first; prepara_sistema(argc - first, av, envp, m->path);
     for (int i = 0; i < nimg && !vuole_cocoa; i++) { uint64_t n; for (int d = 0; d < 2; d++) if (cocoa_sezione(i, d ? "__DATA" : "__DATA_CONST", "__objc_imageinfo", &n)) vuole_cocoa = 1; }
     if (vuole_cocoa && !finestre(argc - first, av, envp, m->path)) {
-        fprintf(prova ? stdout : stderr, "%s", prova ? "serve \"Componenti Mac\", che si installa dallo Store\nit needs \"Mac components\", installed from the Store\n" : inglese() ? "osu-mac: install \"Mac components\" from the Store.\n" : "osu-mac: installa \"Componenti Mac\" dallo Store.\n");
+        no("serve \"Componenti Mac\", che si installa dallo Store", "it needs \"Mac components\", installed from the Store");
+        if (prova) for (int l = 0; l < 5; l++) puts(motivo[l]);
+        else fprintf(stderr, "osu-mac: %s\n", motivo[lingua()]);
         return 126;
     }
     prepara_thread();
     completa(0);
     if (prova) {
-        if (!m->entry) { puts("non è un programma da avviare\nit is not a program that can be started"); return 126; }
-        if (nmanca) printf("si apre, ma alcune funzioni mancano:%s\nit opens, but some functions are missing:%s\n", manca, manca);
+        if (!m->entry) { no("non è un programma da avviare", "it is not a program that can be started"); for (int l = 0; l < 5; l++) puts(motivo[l]); return 126; }
+        if (nmanca) { no("si apre, ma alcune funzioni mancano:", "it opens, but some functions are missing:"); for (int l = 0; l < 5; l++) printf("%s%s\n", motivo[l], manca); };
         return 0;
     }
     if (getenv("OSU_MAC_DIAGNOSI") && nmanca) fprintf(stderr, "osu-mac: mancano %d funzioni:%s\n", nmanca, manca);

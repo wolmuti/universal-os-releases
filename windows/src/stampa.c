@@ -187,7 +187,7 @@ int WINAPI EndDoc(HDC h) {
     ogg(l, 1); scf(l, "<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"); ogg(l, 2); scf(l, "<< /Type /Pages /Count %d /Kids [ ", tot); for (int i = 0; i < tot; i++) scf(l, "%d 0 R ", i < l->pag ? 3 + i * 3 : base + i - l->pag); scf(l, "] >>\nendobj\n");
     u32 x = l->pos; scf(l, "xref\n0 %d\n0000000000 65535 f \n", l->nog + 1); for (int i = 1; i <= l->nog; i++) scf(l, "%010u 00000 n \n", l->dove[i]); scf(l, "trailer\n<< /Size %d /Root 1 0 R >>\n%%OSU-COPIE %d\nstartxref\n%u\n%%%%EOF\n", l->nog + 1, cp, x);
     int v = l->via; char f[1100]; memcpy(f, l->file, sizeof f); chiudi(l); if (v) { sys1(87, P(f)); return SP_OUTOFDISK; }
-    if (l->salva) { const char *q = strrchr(f, '/'); avviso("/dev/avviso", osu_en() ? "Saved as PDF: %s" : "Salvato in PDF: %s", q ? q + 1 : f); } else avviso("/dev/osu-stampa", "%d\t%s\t%s", l->st, f, l->tit);
+    if (l->salva) { const char *q = strrchr(f, '/'); avviso("/dev/avviso", TA_("Salvato in PDF: %s", "Saved as PDF: %s"), q ? q + 1 : f); } else avviso("/dev/osu-stampa", "%d\t%s\t%s", l->st, f, l->tit);
     return 1;
 }
 int WINAPI SetAbortProc(HDC h, ABORTPROC p) { Lav *l = lav(h); if (l) l->ap = p; return 1; }

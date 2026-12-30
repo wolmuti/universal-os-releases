@@ -16,7 +16,11 @@ O32 = $(SRC:%.c=out/o32/%.o)
 CCA = clang --target=aarch64-w64-windows-gnu -isystem /usr/share/mingw-w64/include
 OA = $(SRC:%.c=out/oa/%.o)
 
-all: out/osu64.dll out/osu32.dll out/bloccnote.exe out/osuarm.dll out/avvia_arm
+all: out/lingue_c.h out/osu64.dll out/osu32.dll out/bloccnote.exe out/osuarm.dll out/avvia_arm
+# Francese, portoghese e spagnolo dei nostri testi.
+out/lingue_c.h: ../tools/lingue.py $(wildcard ../tools/lingue/*.txt) | out/o64
+	python3 ../tools/lingue.py c $@
+out/o64/draw.o out/o32/draw.o out/oa/draw.o out/bloccnote.exe: out/lingue_c.h
 out/o64/dw.o out/o32/dw.o: src/dw_vuoti.h
 out/o64/load.o out/o32/load.o: src/riserva.h
 out/o64/%.o: src/%.c src/osu.h src/gui.h | out/o64

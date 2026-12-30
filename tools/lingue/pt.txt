@@ -1,0 +1,755 @@
+# Traduzioni dei testi di tools/linux, windows e tools/mac: riga inglese, poi "> " e la traduzione. Controllo: tools/lingue.py
+
+A better version of Android is available: open the Store and press Update all. Apps and data stay.
+> Há uma versão melhor do Android: abre a Store e carrega em Atualizar tudo. Apps e dados ficam.
+
+Android is starting: the first time it takes a few minutes.
+> O Android está a arrancar: da primeira vez demora alguns minutos.
+
+For Android apps, install the ones you want from the Store: the components come with the first one.
+> Para as apps Android, instala as que quiseres na Store: os componentes chegam com a primeira.
+
+Android is starting: $s seconds. The first time takes longer.
+> O Android está a arrancar: $s segundos. A primeira vez é mais longa.
+
+it was already on
+> já estava ligado
+
+Android checks and prepares the app: large ones take a minute.
+> O Android verifica e prepara a app: as grandes demoram um minuto.
+
+the app is made only for phone processors (ARM)
+> a app é feita só para processadores de telemóvel (ARM)
+
+the app needs an Android newer than 13
+> a app pede um Android mais recente do que o 13
+
+there is not enough disk space
+> não há espaço suficiente no disco
+
+the same app is already there, but made by someone else: remove that one first
+> a mesma app já existe, mas feita por outra pessoa: remove antes essa
+
+a newer version is already installed
+> já está instalada uma versão mais recente
+
+the file is only a part of the app: the complete APK is needed
+> o ficheiro é só uma parte da app: é preciso o APK completo
+
+the file is damaged
+> o ficheiro está danificado
+
+Android did not install the app
+> o Android não instalou a app
+
+invalid file
+> ficheiro não válido
+
+To open $(basename "$f") install $2 from the Store.
+> Para abrir $(basename "$f") instala $2 na Store.
+
+For .$e files there is only ${a[0]}: other programs are in the Store.
+> Para os ficheiros .$e só existe ${a[0]}: há outros programas na Store.
+
+Open with
+> Abrir com
+
+Which program should open $(basename "$f")?
+> Com que programa abrir $(basename "$f")?
+
+ I will use it for other .$e files too.
+>  Vou usá-lo também para os outros ficheiros .$e.
+
+Cancel
+> Cancelar
+
+ Directory of $(cd "$D" && pwd)
+>  Pasta de $(cd "$D" && pwd)
+
+files
+> ficheiros
+
+folders
+> pastas
+
+File Not Found
+> Ficheiro não encontrado
+
+        $n file(s) copied.
+>         $n ficheiros copiados.
+
+Copy finished.
+> Cópia terminada.
+
+Moved.
+> Movido.
+
+Files deleted: $n.
+> Ficheiros eliminados: $n.
+
+No differences.
+> Nenhuma diferença.
+
+It only lasts for this line: set X=1 && command.
+> Só vale para esta linha: set X=1 && comando.
+
+The file $n is damaged or of an unknown type.
+> O ficheiro $n está danificado ou é de um tipo desconhecido.
+
+it will appear in Orbit
+> vai aparecer na Órbita
+
+Checking the file
+> A verificar o ficheiro
+
+Installing
+> A instalar
+
+Ready to open
+> Pronto a abrir
+
+file is sound
+> ficheiro íntegro
+
+$nome is not a recognised Mac application.
+> $nome não é uma aplicação Mac reconhecida.
+
+$nome cannot be opened
+> $nome não se pode abrir
+
+$nome contains no program to open.
+> $nome não contém programas para abrir.
+
+$nome is for ARM processors: first install \"ARM64 programs\" from the Store.
+> $nome é para processadores ARM: instala antes os \"Programas ARM64\" na Store.
+
+!$titolo is installed, but needs libraries missing here: $manca. It may not open.
+> !$titolo está instalado, mas pede bibliotecas que aqui faltam: $manca. Pode não abrir.
+
+A file that belongs next to $n is missing: copy them all into the same folder.
+> Falta um ficheiro que acompanha $n: copia-os todos para a mesma pasta.
+
+Updating the files
+> A atualizar os ficheiros
+
+$nome is installed.
+> $nome está instalado.
+
+${r%%$'\t'*} is installed: find it in the Orbit menu.
+> ${r%%$'\t'*} está instalado: encontra-lo no menu Órbita.
+
+$nome has a special installer: opening it with Wine.
+> $nome tem uma instalação especial: abro-o com o Wine.
+
+$nome has an installer I cannot run yet. If there is one, use the .exe installer.
+> $nome tem uma instalação que ainda não sei executar. Se houver, usa o instalador .exe.
+
+$nome: the package $msi was not installed.
+> $nome: o pacote $msi não se instalou.
+
+$nome is installed: find it in the Orbit menu.
+> $nome está instalado: encontra-lo no menu Órbita.
+
+$nome: one part was not installed ($(basename "$m")).
+> $nome: uma parte não se instalou ($(basename "$m")).
+
+Files
+> Ficheiros
+
+File checked|Android running|Installing|Ready to open
+> Ficheiro verificado|Android ligado|A instalar|Pronta a abrir
+
+To open Android apps, first install \"Android completo\" from the Store.
+> Para abrir as apps Android instala antes o \"Android completo\" na Store.
+
+The Android window was closed before the end.
+> A janela do Android foi fechada antes do fim.
+
+The app is installed and opens in the Android window. You can also find it in the Orbit menu.
+> A app está instalada e abre-se na janela do Android. Também a encontras no menu Órbita.
+
+Opening the file
+> A abrir o ficheiro
+
+$n contains no Mac program that can be opened: it must be a program for Intel processors.
+> $n não contém programas Mac que se possam abrir: é preciso um programa para processadores Intel.
+
+Extracting
+> A extrair
+
+Copying to the folder
+> A copiar para a pasta
+
+Cannot write to $d.
+> Não consigo escrever em $d.
+
+Extracted to $c
+> Extraído para $c
+
+$n is installed: find it in the Orbit menu.
+> $n está instalado: encontra-lo no menu Órbita.
+
+Cannot download: check the network and try again.
+> Não consigo descarregar: verifica a rede e tenta de novo.
+
+Downloading
+> A descarregar
+
+Reading the program lists
+> A ler as listas dos programas
+
+The computer clock is behind: correct date and time in the Control panel and try again.
+> O relógio do computador está atrasado: corrige data e hora no Painel de controlo e tenta de novo.
+
+Looking for the latest version
+> A procurar a última versão
+
+Mozilla's signature is not valid: not installing.
+> A assinatura da Mozilla não é válida: não instalo.
+
+The downloaded package is damaged: try again.
+> O pacote descarregado está danificado: tenta de novo.
+
+Android components (about 300 MB)
+> Componentes Android (cerca de 300 MB)
+
+Preparing the Android components
+> A preparar os componentes Android
+
+the Android components
+> os componentes Android
+
+The downloaded Android components are damaged: try again.
+> Os componentes Android descarregados estão danificados: tenta de novo.
+
+The downloaded app is not the one published by F-Droid: not installing it.
+> A app descarregada não é a publicada pelo F-Droid: não a instalo.
+
+Preparing
+> A preparar
+
+6.5 GB of free disk space are needed.
+> São precisos 6,5 GB livres no disco.
+
+The downloaded files are damaged: try again.
+> Os ficheiros descarregados estão danificados: tenta de novo.
+
+Removing
+> A remover
+
+Preparing languages
+> A preparar as línguas
+
+The Android components were not installed.
+> Os componentes Android não se instalaram.
+
+Done.
+> Feito.
+
+Android was not installed.
+> O Android não se instalou.
+
+Remove the Android apps first.
+> Remove antes as apps Android.
+
+Close the Android window first.
+> Fecha antes a janela do Android.
+
+Android was not updated.
+> O Android não se atualizou.
+
+Checking the signature of $n, one moment...
+> A verificar a assinatura de $n, um momento...
+
+has no digital signature: there is no way to know who made it or whether it was changed
+> não tem assinatura digital: não se pode saber quem o fez nem se foi alterado
+
+was CHANGED after being signed: it may contain a virus
+> foi ALTERADO depois da assinatura: pode conter um vírus
+
+is intact and signed by \"$chi\", but the signature check, which needs the Internet, could not be completed
+> está íntegro e assinado por \"$chi\", mas a verificação da assinatura, que precisa de Internet, não se pôde concluir
+
+is signed by \"$chi\", but the signature could not be confirmed
+> está assinado por \"$chi\", mas não foi possível confirmar a assinatura
+
+comes from a site that Wolmuti OS cannot check
+> vem de um site que o Wolmuti OS não pode verificar
+
+Open $n?
+> Abrir $n?
+
+The program $stato. Open it only if you trust the site you got it from.
+> O programa $stato. Abre-o só se confiares no site de onde o tiraste.
+
+Do not open|Open anyway
+> Não abrir|Abrir mesmo assim
+
+$(basename "$f") needs Windows features that are not ready yet (details in $registro).
+> $(basename "$f") usa funções do Windows ainda não prontas (pormenores em $registro).
+
+$(basename "$f") needs Windows features that are not ready yet. Install Wine from the Store and try again.
+> $(basename "$f") usa funções do Windows ainda não prontas. Instala o Wine na Store e tenta de novo.
+
+Preparing Wine for the first time: it may take a minute.
+> A preparar o Wine pela primeira vez: pode demorar um minuto.
+
+Wine is incomplete: remove it and install it again from the Store.
+> O Wine está incompleto: remove-o e instala-o de novo na Store.
+
+a program error
+> um erro do programa
+
+it was closed by the system: out of memory, or closed from the Task manager
+> o sistema fechou-o: memória esgotada, ou fechado no Gestor de tarefas
+
+an error (signal $((r - 128)))
+> um erro (sinal $((r - 128)))
+
+it chose to close after $SECONDS seconds (code $r)
+> escolheu fechar-se ao fim de $SECONDS segundos (código $r)
+
+lasted
+> durou
+
+code
+> código
+
+normal close
+> fecho normal
+
+$n closed
+> $n fechou-se
+
+Reason: $perche. The details are in the Terminal, with the command 'errors'.
+> Motivo: $perche. Os pormenores estão no Terminal, com o comando 'errors'.
+
+OK|Open again
+> OK|Abrir de novo
+
+Disk
+> Disco
+
+&Finish
+> &Concluir
+
+&Next >
+> &Seguinte >
+
+< &Back
+> < &Anterior
+
+&Apply
+> &Aplicar
+
+&Yes
+> &Sim
+
+&Retry
+> &Repetir
+
+Close
+> Fechar
+
+Folder
+> Pasta
+
+%s file
+> Ficheiro %s
+
+The folder does not exist.
+> A pasta não existe.
+
+The file does not exist:\n%s
+> O ficheiro não existe:\n%s
+
+The file already exists:\n%s\n\nReplace it?
+> O ficheiro já existe:\n%s\n\nSubstituir?
+
+Name
+> Nome
+
+Size
+> Tamanho
+
+Modified
+> Modificado
+
+Documents
+> Documentos
+
+Pictures
+> Imagens
+
+Music
+> Música
+
+Downloads
+> Transferências
+
+Windows (C:)
+> Windows (C:)
+
+Data (D:)
+> Dados (D:)
+
+System (Z:)
+> Sistema (Z:)
+
+New folder
+> Nova pasta
+
+New folder (%d)
+> Nova pasta (%d)
+
+Choose a folder
+> Escolhe uma pasta
+
+Save as
+> Guardar como
+
+Open
+> Abrir
+
+Folder:
+> Pasta:
+
+File name:
+> Nome do ficheiro:
+
+Save
+> Guardar
+
+Select
+> Escolher
+
+Choose a color
+> Escolhe uma cor
+
+Add to custom
+> Juntar às minhas
+
+Regular
+> Normal
+
+Bold
+> Negrito
+
+Italic
+> Itálico
+
+Bold italic
+> Negrito itálico
+
+Choose a font
+> Escolhe o tipo de letra
+
+Replace
+> Substituir
+
+Find
+> Localizar
+
+Fi&nd what:
+> &Localizar:
+
+Re&place with:
+> Substituir &por:
+
+Match &whole word
+> &Palavra inteira
+
+Match &case
+> &Maiúsculas/minúsculas
+
+Search &up
+> Para &cima
+
+&Find next
+> Localizar &seguinte
+
+&Replace
+> S&ubstituir
+
+Replace &all
+> Substituir &tudo
+
+&Undo
+> An&ular
+
+Cu&t
+> Cor&tar
+
+&Copy
+> &Copiar
+
+&Paste
+> Co&lar
+
+&Delete
+> &Eliminar
+
+Select &all
+> &Selecionar tudo
+
+&Abort
+> A&bortar
+
+&Ignore
+> &Ignorar
+
+&No
+> &Não
+
+&Try again
+> &Tentar de novo
+
+&Continue
+> &Continuar
+
+Help
+> Ajuda
+
+Error
+> Erro
+
+&Restore
+> &Restaurar
+
+&Move
+> &Mover
+
+&Size
+> &Tamanho
+
+Mi&nimize
+> Mi&nimizar
+
+Ma&ximize
+> Ma&ximizar
+
+&Close\tAlt+F4
+> &Fechar\tAlt+F4
+
+Save as PDF
+> Guardar em PDF
+
+Document
+> Documento
+
+Page setup
+> Configurar página
+
+Print
+> Imprimir
+
+Printer:
+> Impressora:
+
+All pages
+> Todas as páginas
+
+From
+> De
+
+to
+> a
+
+Copies:
+> Cópias:
+
+Paper:
+> Papel:
+
+Portrait
+> Vertical
+
+Landscape
+> Horizontal
+
+Margins in millimetres
+> Margens em milímetros
+
+Left
+> Esquerda
+
+Top
+> Cima
+
+Right
+> Direita
+
+Bottom
+> Baixo
+
+%s is also needed: install the Linux components from the Store, then run this setup again.
+> Também é preciso %s: instala os componentes Linux na Store e repete esta instalação.
+
+Saved as PDF: %s
+> Guardado em PDF: %s
+
+Untitled
+> Sem título
+
+Notepad
+> Bloco de notas
+
+The file cannot be opened:
+> Não consigo abrir o ficheiro:
+
+The file is too large (over 64 MB):
+> O ficheiro é demasiado grande (mais de 64 MB):
+
+The file cannot be read:
+> Não consigo ler o ficheiro:
+
+The file cannot be saved:
+> Não consigo guardar o ficheiro:
+
+Untitled.txt
+> Sem título.txt
+
+Do you want to save the changes to %ls?
+> Queres guardar as alterações a %ls?
+
+Nothing more found.
+> Não encontro mais nada.
+
+Replacements made: %d
+> Substituições feitas: %d
+
+&New\tCtrl+N
+> &Novo\tCtrl+N
+
+&Open...\tCtrl+O
+> &Abrir...\tCtrl+O
+
+&Save\tCtrl+S
+> &Guardar\tCtrl+S
+
+Save &as...\tCtrl+Shift+S
+> Guardar &como...\tCtrl+Shift+S
+
+E&xit
+> &Sair
+
+&Undo\tCtrl+Z
+> An&ular\tCtrl+Z
+
+Cu&t\tCtrl+X
+> Cor&tar\tCtrl+X
+
+&Copy\tCtrl+C
+> &Copiar\tCtrl+C
+
+&Paste\tCtrl+V
+> Co&lar\tCtrl+V
+
+&Delete\tDel
+> &Eliminar\tDel
+
+&Find...\tCtrl+F
+> &Localizar...\tCtrl+F
+
+Find &next\tF3
+> Localizar &seguinte\tF3
+
+&Replace...\tCtrl+H
+> S&ubstituir...\tCtrl+H
+
+Select &all\tCtrl+A
+> Selecionar tu&do\tCtrl+A
+
+Time/&date\tF5
+> Data e &hora\tF5
+
+&Word wrap
+> &Moldagem automática
+
+&Font...
+> &Tipo de letra...
+
+&About
+> &Acerca de
+
+&Edit
+> &Editar
+
+F&ormat
+> F&ormatar
+
+&Help
+> &Ajuda
+
+Wolmuti OS Notepad
+> Bloco de notas do Wolmuti OS
+
+About
+> Acerca de
+
+The file does not exist.
+> O ficheiro não existe.
+
+You don't have permission to open the file.
+> Não tens permissão para abrir o ficheiro.
+
+The file couldn't be opened.
+> O ficheiro não se pode abrir.
+
+You don't have permission to save the file.
+> Não tens permissão para guardar o ficheiro.
+
+The file couldn't be saved.
+> O ficheiro não se pode guardar.
+
+There isn't enough space on the disk.
+> Já não há espaço no disco.
+
+osu-mac: this program needs the macOS function \"%s\", which is not available yet.\n
+> osu-mac: este programa pede a função do macOS \"%s\", que aqui ainda não existe.\n
+
+file not found
+> ficheiro não encontrado
+
+too many libraries
+> demasiadas bibliotecas
+
+the file cannot be read
+> o ficheiro não se pode ler
+
+it is only for Macs with Apple Silicon: the Intel version is needed here
+> é só para Mac com Apple Silicon: aqui é precisa a versão Intel
+
+it has no part for 64-bit Intel processors
+> não tem uma parte para processadores Intel de 64 bits
+
+it is an old 32-bit program
+> é um programa antigo de 32 bits
+
+it is not a Mac program
+> não é um programa Mac
+
+it is for another kind of processor
+> é para outro tipo de processador
+
+it is not a program that can be started
+> não é um programa para arrancar
+
+there is no room in memory
+> não há espaço na memória
+
+it is written with Swift, UIKit or Electron, which are not available here yet
+> está escrito com Swift, UIKit ou Electron, que aqui ainda não existem
+
+it uses the macOS C++ library: install \"Mac components\" from the Store
+> usa a biblioteca C++ do macOS: instala os \"Componentes Mac\" na Store
+
+a library of the program is missing: open the whole folder, not just the file
+> falta uma biblioteca do programa: abre a pasta inteira, não só o ficheiro
+
+it needs \"Mac components\", installed from the Store
+> são precisos os \"Componentes Mac\", que se instalam na Store
+
+it opens, but some functions are missing:
+> abre-se, mas faltam algumas funções:
+

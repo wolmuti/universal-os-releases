@@ -116,7 +116,11 @@ int mdi_bottone(Wnd *w, int x, int y); // HTCLOSE, HTMAXBUTTON o 0
 void mdi_bottoni(Wnd *w); // li disegna
 void mdi_trascina(Wnd *w, int ht);
 HWND mdi_ingrandita(Wnd *cornice); // il documento ingrandito, se c'e'
-int osu_en(void); // 1 se la lingua scelta nel sistema e' l'inglese
-#define T_(it, en) (osu_en() ? L##en : L##it)
+int osu_lin(void); // la lingua scelta nel sistema: 0 italiano, 1 inglese, 2 francese, 3 portoghese, 4 spagnolo
+#define osu_en() (osu_lin() == 1)
+const WCHAR *osu_t(const WCHAR *it, const WCHAR *en); // il testo nella lingua scelta (tools/lingue)
+const char *osu_ta(const char *it, const char *en);
+#define T_(it, en) osu_t(L##it, L##en)
+#define TA_(it, en) osu_ta(it, en)
 RECT osu_work(void); void txt(HDC h, int x, int y, const WCHAR *s);
 Icon *icon_px(int w, int h); void icon_draw(DC_ *d, Icon *i, int x, int y, int w, int h, int gray);
