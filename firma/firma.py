@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Firma degli aggiornamenti di Universal OS su GitHub Actions. Usa solo Python e openssl.
+"""Firma degli aggiornamenti di Wolmuti OS su GitHub Actions. Usa solo Python e openssl.
 
   firma.py controlla   legge da-firmare/aggiornamento.txt e controlla che la release abbia proprio quei file
   firma.py firma       firma con CHIAVE_FIRMA e PASSWORD_FIRMA, verifica e mette i due file nella radice
@@ -11,7 +11,7 @@ import hashlib, hmac, os, re, subprocess, sys, urllib.request
 
 NUOVO, TESTO, FIRMA, PUBBLICA = "da-firmare/aggiornamento.txt", "aggiornamento.txt", "aggiornamento.firma", "firma/chiave-pubblica.txt"
 CONTESTO = b"UniversalOS-aggiornamento-v1\n"  # lo stesso testo in kernel/src/aggiorna.rs
-RELEASE = os.environ.get("INDIRIZZO_RELEASE", "https://github.com/wolmuti/universal-os-releases/releases/download")
+RELEASE = os.environ.get("INDIRIZZO_RELEASE", "https://github.com/wolmuti/wolmuti-os-releases/releases/download")
 FILE = {"sistema": "kernel", "app": "applicazioni.img"}
 
 
@@ -30,7 +30,7 @@ def campi(dati):
     except UnicodeDecodeError:
         errore("il file non e' testo UTF-8")
     if righe[0] != "UniversalOS aggiornamento 1" or righe[-1] != "" or b"\r" in dati:
-        errore("non e' un file di aggiornamento di Universal OS")
+        errore("non e' un file di aggiornamento di Wolmuti OS")
     c = {}
     for r in righe[1:-1]:
         k, uguale, v = r.partition("=")
@@ -127,12 +127,12 @@ def firma():
         errore("openssl non ha firmato")
     esa = (r.stdout.hex() + "\n").encode()
     if not verifica(dati, esa):
-        errore("la chiave privata non corrisponde alla chiave pubblica di Universal OS: non pubblico niente")
+        errore("la chiave privata non corrisponde alla chiave pubblica di Wolmuti OS: non pubblico niente")
     for nome, d in ((TESTO, dati), (FIRMA, esa)):
         with open(nome, "wb") as h:
             h.write(d)
     os.remove(NUOVO)
-    print("Firmato e verificato con la chiave pubblica di Universal OS.")
+    print("Firmato e verificato con la chiave pubblica di Wolmuti OS.")
 
 
 if __name__ == "__main__":

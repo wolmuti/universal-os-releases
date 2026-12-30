@@ -1,4 +1,4 @@
-# Firma un aggiornamento di Universal OS. Parte quando da-firmare/aggiornamento.txt arriva su main.
+# Firma un aggiornamento di Wolmuti OS. Parte quando da-firmare/aggiornamento.txt arriva su main.
 # Il primo lavoro non vede i segreti; il secondo aspetta l'ok del revisore dell'ambiente "firma".
 # Niente azioni di altri autori: solo git, Python e openssl della macchina di GitHub.
 name: Firma aggiornamento
@@ -14,7 +14,7 @@ defaults:
     shell: bash
 jobs:
   controlla:
-    if: github.repository == 'wolmuti/universal-os-releases' && !github.event.deleted
+    if: github.repository == 'wolmuti/wolmuti-os-releases' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
