@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=7
+numero=8
 data=2026-12-30
-tag=v1.4.0
+tag=v1.4.1
 critico=0
-sistema=1.4.0
+sistema=1.4.1
 sistema.file=kernel
-sistema.byte=7958848
-sistema.sha256=d98c21bc004e897640ca4fc34185eb6ff688cdb6dc38e1ab53c230d10801dee2
-app=1.4.0
+sistema.byte=7954704
+sistema.sha256=0a3dc07b2d5432961ad8bca031a22ab2dc37e8a1a1780e31633c11579607f269
+app=1.4.1
 app.file=applicazioni.img
-app.byte=91125760
-app.sha256=dd174d4789014b42ad23ef5f976547740b35669db826adaf733172dff98c81ed
-note.it=Il sistema ora si chiama Wolmuti OS e parla cinque lingue: italiano, inglese, francese, portoghese e spagnolo. Documenti e impostazioni restano.
-note.en=The system is now called Wolmuti OS and speaks five languages: Italian, English, French, Portuguese and Spanish. Documents and settings stay.
+app.byte=91127808
+app.sha256=f83627353ddfe621ea20ed36036f037c43ec76cc348b023197b947ff1e3eda36
+note.it=Via gli ultimi punti con il vecchio nome Universal OS. Documenti, impostazioni e copie di sicurezza restano.
+note.en=The last places with the old name Universal OS are gone. Documents, settings and backups stay.
