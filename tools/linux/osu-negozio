@@ -4,7 +4,7 @@
 #   base | installa <id> [pacchetti] | installa <id> --android [file impronta nome] | togli <id> | aggiorna | cerca <parole>
 # I programmi arrivano dagli archivi ufficiali (Ubuntu, Mozilla, Alpine, F-Droid), con le firme controllate
 # da apt, gpg e apk, o con l'impronta della versione che abbiamo provato.
-# Nessun programma e' ospitato o cambiato da Universal OS.
+# Nessun programma e' ospitato o cambiato da Wolmuti OS.
 . osu-lingua
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C HOME=/root PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 registro=/var/log/negozio.txt
@@ -269,7 +269,7 @@ S
     elenchi forza || fallito "$rete"
     con_barra 5 60 dist-upgrade || fallito "$(causa)"
     [ -d /opt/firefox ] && { firefox || fallito "$rete"; }
-    # Con una versione nuova di Universal OS cambiano i nostri pezzi dentro Android: si ricompone, app e dati restano.
+    # Con una versione nuova di Wolmuti OS cambiano i nostri pezzi dentro Android: si ricompone, app e dati restano.
     if [ -f $AC/.pronto ] && [ "$(cat $O/android/* | cksum)" != "$(cat $AC/.nostri 2>/dev/null)" ]; then
       pgrep -x osu-cornice >/dev/null && fallito "$(t "Chiudi prima la finestra di Android." "Close the Android window first.")"
       android_completo || fallito "$(t "Android non si è aggiornato." "Android was not updated.") $(tail -1 $registro)"

@@ -1,4 +1,4 @@
-# Universal OS: avvio di Android senza il suo nucleo. Un file solo, al posto di quelli del sistema.
+# Wolmuti OS: avvio di Android senza il suo nucleo. Un file solo, al posto di quelli del sistema.
 on early-init
     export ANDROID_BOOTLOGO 1
     export ANDROID_ROOT /system

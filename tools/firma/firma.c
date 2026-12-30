@@ -1,4 +1,4 @@
-/* Firma degli aggiornamenti di Universal OS.
+/* Firma degli aggiornamenti di Wolmuti OS.
  *
  * Crea la coppia di chiavi Ed25519 e firma il file aggiornamento.txt. La chiave privata resta nel file
  * scelto dall'utente, cifrata con la sua password; questo programma non usa la rete.
@@ -27,7 +27,7 @@ static HWND finestra;
 static int en;
 #define T(i, e) (en ? L##e : L##i)
 
-static void dico(const WCHAR *t, UINT icona) { MessageBoxW(finestra, t, L"Universal OS", MB_OK | icona); }
+static void dico(const WCHAR *t, UINT icona) { MessageBoxW(finestra, t, L"Wolmuti OS", MB_OK | icona); }
 
 /* ---------------- file ---------------- */
 
@@ -101,8 +101,8 @@ static LRESULT CALLBACK proc_pw(HWND h, UINT m, WPARAM w, LPARAM l) {
         int n = GetDlgItemTextW(h, E_P1, a, 128);
         if (due) {
             GetDlgItemTextW(h, E_P2, b, 128);
-            if (n < 10) { MessageBoxW(h, T("Usa almeno 10 caratteri: meglio alcune parole a caso.", "Use at least 10 characters: a few random words work best."), L"Universal OS", MB_ICONWARNING); return 0; }
-            if (wcscmp(a, b)) { MessageBoxW(h, T("Le due password sono diverse.", "The two passwords are different."), L"Universal OS", MB_ICONWARNING); return 0; }
+            if (n < 10) { MessageBoxW(h, T("Usa almeno 10 caratteri: meglio alcune parole a caso.", "Use at least 10 characters: a few random words work best."), L"Wolmuti OS", MB_ICONWARNING); return 0; }
+            if (wcscmp(a, b)) { MessageBoxW(h, T("Le due password sono diverse.", "The two passwords are different."), L"Wolmuti OS", MB_ICONWARNING); return 0; }
         }
         WideCharToMultiByte(CP_UTF8, 0, a, -1, password, sizeof password, 0, 0);
         SecureZeroMemory(a, sizeof a); SecureZeroMemory(b, sizeof b);
@@ -160,7 +160,7 @@ static void crea(void) {
     hmac(mac, k + 32, 32, sale, 16, cif, 32);
     char a[33], b[65], d[129], e[65], t[700];
     esa(a, sale, 16); esa(b, cif, 32); esa(d, mac, 64); esa(e, pub, 32);
-    sprintf(t, "CHIAVE PRIVATA DI UNIVERSAL OS - PRIVATE KEY - NON CONDIVIDERE / DO NOT SHARE\r\ngiri=%d\r\nsale=%s\r\nchiave=%s\r\ncontrollo=%s\r\npubblica=%s\r\n", GIRI, a, b, d, e);
+    sprintf(t, "CHIAVE PRIVATA DI WOLMUTI OS - PRIVATE KEY - NON CONDIVIDERE / DO NOT SHARE\r\ngiri=%d\r\nsale=%s\r\nchiave=%s\r\ncontrollo=%s\r\npubblica=%s\r\n", GIRI, a, b, d, e);
     int ok = scrivi(f, t);
     SecureZeroMemory(seme, 32); SecureZeroMemory(k, 64); SecureZeroMemory(password, sizeof password);
     if (!ok) { dico(T("Non riesco a scrivere il file della chiave.", "The key file could not be written."), MB_ICONERROR); return; }
@@ -175,7 +175,7 @@ static void firma(void) {
     if (!scegli(m, 0, T("File da firmare: aggiornamento.txt", "File to sign: aggiornamento.txt"), L"aggiornamento.txt\0*.txt\0")) return;
     DWORD n = 0, nk = 0;
     char *t = leggi(m, &n);
-    if (!t || strncmp(t, "UniversalOS aggiornamento 1\n", 28)) { free(t); dico(T("Questo non è un file di aggiornamento di Universal OS.", "This is not a Universal OS update file."), MB_ICONERROR); return; }
+    if (!t || strncmp(t, "UniversalOS aggiornamento 1\n", 28)) { free(t); dico(T("Questo non è un file di aggiornamento di Wolmuti OS.", "This is not a Wolmuti OS update file."), MB_ICONERROR); return; }
     if (!scegli(f, 0, T("La tua chiave privata (.key)", "Your private key (.key)"), L"Key (*.key)\0*.key\0")) { free(t); return; }
     char *k = leggi(f, &nk);
     const char *g = k ? campo(k, "giri") : 0, *s = k ? campo(k, "sale") : 0, *c = k ? campo(k, "chiave") : 0, *o = k ? campo(k, "controllo") : 0;
@@ -188,7 +188,7 @@ static void firma(void) {
     int q = wsprintfW(testo, L"%s\n\n", T("Stai per firmare questo aggiornamento:", "You are about to sign this update:"));
     q += MultiByteToWideChar(CP_UTF8, 0, t, n > 1500 ? 1500 : n, testo + q, 1500);
     testo[q] = 0;
-    int si = MessageBoxW(finestra, testo, L"Universal OS", MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
+    int si = MessageBoxW(finestra, testo, L"Wolmuti OS", MB_OKCANCEL | MB_ICONQUESTION) == IDOK;
     free(testo);
     if (!si || !chiedi_password(0)) { free(t); return; }
     HCURSOR cu = SetCursor(LoadCursor(0, IDC_WAIT));
@@ -224,7 +224,7 @@ static void firma(void) {
 
 static void testi(void) {
     SetWindowTextW(finestra, T("Firma degli aggiornamenti", "Update signing"));
-    SetDlgItemTextW(finestra, T_TITOLO, T("Firma degli aggiornamenti di Universal OS", "Universal OS update signing"));
+    SetDlgItemTextW(finestra, T_TITOLO, T("Firma degli aggiornamenti di Wolmuti OS", "Wolmuti OS update signing"));
     SetDlgItemTextW(finestra, T_1, T("1. Una volta sola: crea le tue chiavi. La privata resta a te, la pubblica va nel sistema.", "1. Just once: create your keys. The private one stays with you, the public one goes into the system."));
     SetDlgItemTextW(finestra, B_CREA, T("Crea le chiavi...", "Create the keys..."));
     SetDlgItemTextW(finestra, T_2, T("2. A ogni versione: scegli il file aggiornamento.txt e firmalo.", "2. For every release: choose the aggiornamento.txt file and sign it."));

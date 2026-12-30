@@ -574,6 +574,8 @@ pub enum Font {
     Mono,
     /// L'ora sulla scrivania: solo cifre.
     Clock,
+    /// Le scritte dei pulsanti (Montserrat).
+    Button,
 }
 
 #[derive(Clone, Copy)]
@@ -592,7 +594,22 @@ struct Table {
     pairs: &'static [u8],
     dots: &'static [u8],
 }
-static FONTS: &[u8] = include_bytes!("caratteri.bin");
+static PACKED_FONTS: &[u8] = include_bytes!("caratteri.bin");
+
+/// I caratteri, decompressi la prima volta che servono. Succede prima che ci sia l'heap: la memoria e' fissa.
+fn fonts() -> &'static [u8] {
+    const ROOM: usize = 1 << 20;
+    static READY: spin::Once<&'static [u8]> = spin::Once::new();
+    static mut OUT: [u8; ROOM] = [0; ROOM];
+    static mut WORK: [u64; 24 << 10] = [0; 24 << 10];
+    READY.call_once(|| {
+        let len = u32::from_le_bytes(PACKED_FONTS[..4].try_into().unwrap()) as usize;
+        // Solo qui dentro, una volta sola.
+        let (work, out) = unsafe { (&mut *(&raw mut WORK), &mut *(&raw mut OUT)) };
+        assert!(crate::image::unzstd(work, &PACKED_FONTS[4..], &mut out[..len]) == Some(len), "caratteri rovinati");
+        &out[..len]
+    })
+}
 static ICONS: &[u8] = include_bytes!("icone.bin");
 /// Le stesse icone in 40x40, con il tratto piu' fine.
 static BIG: &[u8] = include_bytes!("icone40.bin");
@@ -642,7 +659,8 @@ pub enum Icon {
 }
 
 fn table(f: Font) -> Table {
-    let word = |o: usize| u16::from_le_bytes([FONTS[o], FONTS[o + 1]]) as usize;
+    let all = fonts();
+    let word = |o: usize| u16::from_le_bytes([all[o], all[o + 1]]) as usize;
     let mut o = 2;
     let mut mine = 2;
     for i in 0..word(0) {
@@ -653,7 +671,7 @@ fn table(f: Font) -> Table {
     }
     let list = mine + 6;
     let pairs = list + word(mine + 2) * 12;
-    Table { line: FONTS[mine], base: FONTS[mine + 1], list: &FONTS[list..pairs], pairs: &FONTS[pairs..pairs + word(mine + 4) * 5], dots: &FONTS[o..] }
+    Table { line: all[mine], base: all[mine + 1], list: &all[list..pairs], pairs: &all[pairs..pairs + word(mine + 4) * 5], dots: &all[o..] }
 }
 
 /// Quanto pesa la copertura di un punto: chiaro su scuro le aste sembrano piu' sottili, scuro su

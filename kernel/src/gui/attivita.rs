@@ -122,7 +122,7 @@ pub fn sample() {
 /// Nomi comprensibili per i pezzi del sistema.
 fn known(name: &str) -> Option<&'static str> {
     Some(match name {
-        "kernel" => "Universal OS",
+        "kernel" => "Wolmuti OS",
         "Xvfb" | "Xorg" => t("Finestre dei programmi Linux", "Windows of Linux programs"),
         "ponte" => t("Collegamento delle finestre Linux", "Linux windows bridge"),
         "openbox" => t("Gestore delle finestre Linux", "Linux window manager"),
@@ -225,7 +225,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     for (i, (name, icon)) in tabs().into_iter().enumerate() {
         let y = 14 + i as i32 * 38;
         if st.tab == i {
-            c.round_rect(8, y, RAIL - 16, 34, 9, blend(C_SIDE(), acc, 55));
+            c.round_rect(8, y, RAIL - 16, 34, 9, C_CHOSEN());
         }
         c.icon(icon, 18, y + 5, if st.tab == i { acc } else { C_DIM() });
         c.write(if st.tab == i { Font::Bold } else { Font::Ui }, 50, y + 9, name, C_TEXT());
@@ -314,7 +314,7 @@ fn table(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State, x: i32, w: i32, h: i32
         };
         let sel = st.sel == Some(r.key);
         if sel {
-            c.round_rect(x, y + 1, edge - x, ROW - 2, 7, blend(C_PANEL(), acc, 60));
+            c.round_rect(x, y + 1, edge - x, ROW - 2, 7, C_CHOSEN());
         }
         let mut nx = x + 10;
         if !details {
@@ -360,7 +360,7 @@ fn table(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State, x: i32, w: i32, h: i32
     };
     let mut bx = edge;
     let mut put = |c: &mut Canvas, label: &str, a: At, main: bool| {
-        bx -= text_width(label) + 20;
+        bx -= button_width(label);
         button(c, hits, bx, y, label, Action::Tasks(a), main);
         bx -= 8;
     };
@@ -585,7 +585,7 @@ impl Gui {
             let old = self.tasks.before.get(&p.pid).copied().unwrap_or(if first { (p.cpu_ms, p.io, p.net) } else { (0, 0, 0) });
             let mine = wins.remove(&p.pid).unwrap_or_default();
             let row = Row {
-                key: p.pid, pid: p.pid, name: if p.pid == 0 { "Universal OS".into() } else { p.name.clone() }, kind: 0, look: (0x8A94A6, Icon::Gear),
+                key: p.pid, pid: p.pid, name: if p.pid == 0 { "Wolmuti OS".into() } else { p.name.clone() }, kind: 0, look: (0x8A94A6, Icon::Gear),
                 cpu: Some((p.cpu_ms.saturating_sub(old.0) * 1000 / span / cores).min(1000) as u32),
                 mem: p.mem_kb, disk: p.io.saturating_sub(old.1) * 1000 / span, net: p.net.saturating_sub(old.2) * 1000 / span,
                 pids: vec![(p.pid, p.name.clone())], wins: mine.clone(), path: p.exe.clone(), state: err(p.state), uid: p.uid, threads: p.threads,

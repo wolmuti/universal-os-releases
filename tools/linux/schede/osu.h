@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0 */
-/* Universal OS by wolmuti: Linux drivers in a process of their own. */
+/* Wolmuti OS: Linux drivers in a process of their own. */
 #ifndef __OSU_H
 #define __OSU_H
 

@@ -38,10 +38,10 @@ cambia('arch/um/os-Linux/start_up.c',
 cambia('init/main.c',
  ("	int ramdisk_command_access;\n","	extern int osu_fd;\n	int ramdisk_command_access;\n\n	if (osu_fd >= 0)\n		return;\n"),
  ("	do_sysctl_args();\n\n	if (ramdisk","	do_sysctl_args();\n\n	extern int osu_fd;\n	while (osu_fd >= 0)\n		schedule_timeout_uninterruptible(MAX_SCHEDULE_TIMEOUT);\n\n	if (ramdisk"))
-# gli indirizzi di Universal OS vanno gia' bene, e personality() non dice se era gia' cambiata
+# gli indirizzi di Wolmuti OS vanno gia' bene, e personality() non dice se era gia' cambiata
 cambia('arch/um/os-Linux/main.c',
  ("	ret = personality(PER_LINUX | ADDR_NO_RANDOMIZE);\n	if (ret","	ret = personality(PER_LINUX | ADDR_NO_RANDOMIZE);\n	if (access(\"/dev/osu-scheda\", F_OK) && ret"))
-# avvisi dei descrittori: un filo con epoll, senza O_ASYNC (che Universal OS non ha)
+# avvisi dei descrittori: un filo con epoll, senza O_ASYNC (che Wolmuti OS non ha)
 cambia('arch/um/os-Linux/file.c',
  ("int os_set_fd_async(int fd)\n{\n	int err, flags;\n","int os_set_fd_async(int fd)\n{\n	int err, flags;\n\n	if (osu_on) {\n		sigio_broken();\n		err = os_set_fd_block(fd, 0) ?: add_sigio_fd(fd);\n		return err == -EEXIST ? 0 : err;\n	}\n"),
  ("#include <os.h>\n","#include <os.h>\n#include <osu.h>\n#include <sigio.h>\n"))
@@ -49,7 +49,7 @@ cambia('arch/um/os-Linux/sigio.c',
  ("void __init os_check_bugs(void)\n{\n","void __init os_check_bugs(void)\n{\n	if (osu_on)\n		return;		/* no need of terminals */\n"),
  ("#include <os.h>\n","#include <os.h>\n#include <osu.h>\n"))
 cambia('arch/um/drivers/stderr_console.c',
- ("	unregister_console(&stderr_console);\n","	extern int osu_on;\n\n	if (!osu_on)			/* the log of Universal OS */\n		unregister_console(&stderr_console);\n"))
+ ("	unregister_console(&stderr_console);\n","	extern int osu_on;\n\n	if (!osu_on)			/* the log of Wolmuti OS */\n		unregister_console(&stderr_console);\n"))
 cambia('arch/um/os-Linux/process.c',
  ("	fd = create_mem_file(UM_KERN_PAGE_SIZE);\n","	if (osu_on)\n		return 0;\n	fd = create_mem_file(UM_KERN_PAGE_SIZE);\n"),
  ("#include <os.h>\n","#include <os.h>\n#include <osu.h>\n"))

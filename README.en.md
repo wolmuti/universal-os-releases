@@ -1,4 +1,4 @@
-# Universal OS by wolmuti
+# Wolmuti OS
 
 *[Versione italiana](README.md)*
 
@@ -44,7 +44,7 @@
 - **Backup of the whole computer**: scheduled, with a password, to another disk or a network folder. You can also restore it by starting from the ISO.
 - **Windows programs**: LibreOffice opens without Wine and writes, saves and reopens documents.
 - **Mac programs**: Skim opens PDF files, searches the text and saves notes. Intel processors only.
-- **Android**: video and music, a folder shared with Universal OS, faster start. Apps no longer see your personal folders in the system.
+- **Android**: video and music, a folder shared with Wolmuti OS, faster start. Apps no longer see your personal folders in the system.
 - **32-bit Linux programs.**
 
 ## What was in 1.0
@@ -97,4 +97,4 @@ You need Rust (the version in `rust-toolchain.toml`), xorriso, mtools, dosfstool
 
 ## Licences
 
-The code of Universal OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Universal OS contains no Microsoft or Apple files and is not connected to them.
+The code of Wolmuti OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Wolmuti OS contains no Microsoft or Apple files and is not connected to them.

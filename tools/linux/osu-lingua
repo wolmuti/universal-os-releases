@@ -1,4 +1,4 @@
-# Funzioni comuni agli script di Universal OS (si usa con: . osu-lingua).
+# Funzioni comuni agli script di Wolmuti OS (si usa con: . osu-lingua).
 imposta=${OSU_IMPOSTAZIONI:-/sistema/config/impostazioni.txt}
 scelta() { grep -q "^$1=$2" "$imposta" 2>/dev/null; }
 # t <italiano> <inglese>

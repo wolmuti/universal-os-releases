@@ -1,5 +1,5 @@
 // Quale programma apre un tipo di file (IApplicationAssociationRegistration): i programmi lo chiedono
-// per sapere se sono gia' quello predefinito. In Universal OS un programma che apre quel tipo di file lo
+// per sapere se sono gia' quello predefinito. In Wolmuti OS un programma che apre quel tipo di file lo
 // diventa da solo quando si installa (tools/linux/osu-tipi), quindi la risposta segue la stessa regola.
 #include "gui.h"
 #include <objbase.h>

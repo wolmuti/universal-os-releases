@@ -57,7 +57,7 @@ static void __attribute__((noreturn)) die(EXCEPTION_RECORD *r, CONTEXT *c) {
 #else
     if (uenv("OSU_PILA")) for (u32 *s = (u32 *)c->Esp, n = 0, k = 0; n < 200 && k < 24; n++) { Mod *q = mod_of((void *)s[n]); if (q || (s[n] >= P(g_self) && s[n] < P(g_self) + 0x400000)) { LOG("   %S+%x", q ? q->name : L"sistema", (u32)(s[n] - (q ? P(q->base) : P(g_self)))); k++; } }
 #endif
-    if (uenv("OSU_FINESTRA_ERRORI")) { WCHAR t[200]; sfW(t, 200, L"Il programma si e' fermato per un errore (%08X).", r->ExceptionCode); MessageBoxW(0, t, L"Universal OS", MB_ICONERROR); }
+    if (uenv("OSU_FINESTRA_ERRORI")) { WCHAR t[200]; sfW(t, 200, L"Il programma si e' fermato per un errore (%08X).", r->ExceptionCode); MessageBoxW(0, t, L"Wolmuti OS", MB_ICONERROR); }
     osu_exit(255);
 }
 static int vectored(EXCEPTION_RECORD *r, CONTEXT *c) { EXCEPTION_POINTERS p = { r, c }; for (int i = 0; i < nveh; i++) if (veh[i](&p) == EXCEPTION_CONTINUE_EXECUTION) return 1; return 0; }

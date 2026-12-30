@@ -813,7 +813,7 @@ fn ours(cmd: &str, info: &BootInfo) {
                 say!("Il disco {} ({} MiB) verrà cancellato del tutto.", "The disk {} ({} MiB) will be completely erased.", d.model, d.sectors / 2048);
                 set_color(FG);
                 if let Some((_, v)) = crate::install::installed_version() {
-                    say!("Sul disco c'è già Universal OS {}: 'installa aggiorna' lo porta alla {} tenendo documenti, impostazioni e utenti.", "Universal OS {} is already on the disk: 'install update' brings it to {} and keeps documents, settings and users.", v, crate::install::VERSION);
+                    say!("Sul disco c'è già Wolmuti OS {}: 'installa aggiorna' lo porta alla {} tenendo documenti, impostazioni e utenti.", "Wolmuti OS {} is already on the disk: 'install update' brings it to {} and keeps documents, settings and users.", v, crate::install::VERSION);
                 }
                 say!("È una versione beta, solo per studio e test, senza garanzia: scrivendo 'installa conferma' la accetti e procedi.", "This is a beta version, for study and testing only, without warranty: type 'install confirm' to accept and proceed.");
             }
@@ -1292,7 +1292,7 @@ fn fs_ls(path: &str) {
 }
 
 fn sysinfo(info: &BootInfo) {
-    say!("Sistema:      Universal OS by wolmuti {} {} (kernel in Rust)", "System:       Universal OS by wolmuti {} {} (kernel in Rust)", env!("CARGO_PKG_VERSION"), crate::pagine::tag());
+    say!("Sistema:      Wolmuti OS {} {} (kernel in Rust)", "System:       Wolmuti OS {} {} (kernel in Rust)", env!("CARGO_PKG_VERSION"), crate::pagine::tag());
     kprintln!("Bootloader:   {} {}", info.bootloader, info.bootloader_version);
     kprintln!("Firmware:     {}", info.firmware);
     say!("Schermo:      {} x {}", "Screen:       {} x {}", info.resolution.0, info.resolution.1);

@@ -10,7 +10,7 @@ void paths_init(void) {
     char *h = uenv("HOME"); if (!h) h = "/home/utente"; croot = xmalloc(strlen(h) + 16); strcpy(croot, h); strcat(croot, "/Windows");
     KStat s; char b[512]; sfA(b, sizeof b, "%s/Users/utente/AppData/Local/Temp", croot); // l'ultima: se c'e', ci sono tutte
     if (kstat(b, &s) < 0) { static const char *const d[] = { "Windows/System32", "Windows/Fonts", "Windows/Temp", "Program Files", "Program Files (x86)", "ProgramData", "Users/utente/Desktop", "Users/utente/Documents", "Users/utente/AppData/Roaming", "Users/utente/AppData/Local/Temp" }; for (int i = 0; i < LEN(d); i++) { sfA(b, sizeof b, "%s/%s", croot, d[i]); mkdirs(b); } }
-    // Documenti e le altre sono quelle di Universal OS. Una cartella vera, se non e' vuota, resta com'e'.
+    // Documenti e le altre sono quelle di Wolmuti OS. Una cartella vera, se non e' vuota, resta com'e'.
     static const char *const l[][2] = { { "Documents", "Documenti" }, { "Pictures", "Immagini" }, { "Music", "Musica" }, { "Downloads", "Scaricati" } };
     for (int i = 0; i < LEN(l); i++) { char t[64]; sfA(b, sizeof b, "%s/Users/utente/%s", croot, l[i][0]); sfA(t, sizeof t, "/dati/%s", l[i][1]); if (sys2(S_SYMLINK, P(t), P(b)) < 0 && sys1(S_RMDIR, P(b)) >= 0) sys2(S_SYMLINK, P(t), P(b)); }
     // I caratteri del sistema, con i nomi dei file di Windows: Inkscape e altri li cercano nella cartella, e senza nemmeno uno si chiudono.

@@ -1,4 +1,4 @@
-# Universal OS - build del kernel e dell'immagine ISO avviabile (BIOS + UEFI).
+# Wolmuti OS - build del kernel e dell'immagine ISO avviabile (BIOS + UEFI).
 
 LIMINE_BRANCH := v11.x-binary
 ISO := universal-os.iso

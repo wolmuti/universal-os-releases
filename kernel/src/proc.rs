@@ -20,7 +20,7 @@ const ROOT_FILES: [&str; 13] = ["cpuinfo", "meminfo", "stat", "uptime", "loadavg
 const SYS: [(&str, &str); 32] = [
     ("sys/kernel/osrelease", "6.8.0-osu\n"),
     ("sys/kernel/ostype", "Linux\n"),
-    ("sys/kernel/version", "#1 SMP PREEMPT Universal OS\n"),
+    ("sys/kernel/version", "#1 SMP PREEMPT Wolmuti OS\n"),
     ("sys/kernel/hostname", "universal-os\n"),
     ("sys/kernel/domainname", "(none)\n"),
     ("sys/kernel/pid_max", "4194304\n"),
@@ -370,7 +370,7 @@ pub fn content(path: &str) -> Vec<u8> {
             let _ = write!(s, "{}.{:02} {}.00\n", up / 1_000_000_000, up / 10_000_000 % 100, up / 1_000_000_000);
         }
         "loadavg" => s.push_str("0.10 0.10 0.05 1/100 1000\n"),
-        "version" => s.push_str("Linux version 6.8.0-osu (Universal OS) #1 SMP PREEMPT\n"),
+        "version" => s.push_str("Linux version 6.8.0-osu (Wolmuti OS) #1 SMP PREEMPT\n"),
         "filesystems" => s.push_str("nodev\tproc\nnodev\ttmpfs\n\text4\n\texfat\n"),
         "cmdline" => s.push_str("universalos\n"),
         "partitions" => s.push_str("major minor  #blocks  name\n\n"),

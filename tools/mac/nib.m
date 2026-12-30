@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: legge le finestre nel formato NIBArchive, quello dei programmi recenti.
+// Wolmuti OS - componenti Mac: legge le finestre nel formato NIBArchive, quello dei programmi recenti.
 // Le trasforma nell'archivio a chiavi di sempre (NSKeyedArchiver), che GNUstep sa gia' leggere.
 // Formato ricavato osservando i file; nessun codice di Apple. Licenza: GPL 2 o successiva.
 #import <Foundation/Foundation.h>

@@ -1,4 +1,4 @@
-# Universal OS by wolmuti
+# Wolmuti OS
 
 *[English version](README.en.md)*
 
@@ -44,7 +44,7 @@
 - **Copia di sicurezza dell'intero computer**: a orario, con password, su un altro disco o in una cartella di rete. Si ripristina anche avviando dalla ISO.
 - **Programmi Windows**: LibreOffice si apre senza Wine e scrive, salva e riapre i documenti.
 - **Programmi Mac**: Skim apre i PDF, cerca nel testo e salva le note. Solo per processori Intel.
-- **Android**: filmati e musica, cartella in comune con Universal OS, avvio più veloce. Le app non vedono più le cartelle personali del sistema.
+- **Android**: filmati e musica, cartella in comune con Wolmuti OS, avvio più veloce. Le app non vedono più le cartelle personali del sistema.
 - **Programmi Linux a 32 bit.**
 
 ## Cosa c'era nella 1.0
@@ -194,4 +194,4 @@ limine.conf               menu di avvio
 
 ## Licenze
 
-Il codice di Universal OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter, JetBrains Mono, Liberation e DejaVu e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Universal OS non contiene file di Microsoft o di Apple e non è collegato a loro.
+Il codice di Wolmuti OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter, JetBrains Mono, Liberation e DejaVu e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple e non è collegato a loro.

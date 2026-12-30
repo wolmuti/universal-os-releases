@@ -1,4 +1,4 @@
-# Deposito di pacchetti di Universal OS: nome|versione|descrizione|file
+# Deposito di pacchetti di Wolmuti OS: nome|versione|descrizione|file
 tabelline|1.0|stampa le tabelline dall'1 al 10|tabelline.elf
 dado|1.0|lancia tre dadi|dado.elf
 orologio|1.0|mostra da quanto e' acceso il sistema|orologio.elf

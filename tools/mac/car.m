@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: le immagini e i colori dentro "Assets.car", dove li tengono i programmi fatti con Xcode dal 2013 in poi.
+// Wolmuti OS - componenti Mac: le immagini e i colori dentro "Assets.car", dove li tengono i programmi fatti con Xcode dal 2013 in poi.
 // Scritto da zero osservando i file. Nessun codice di Apple. Licenza: GPL 2 o successiva. LZFSE/LZVN: libreria lzfse (BSD).
 #import <AppKit/AppKit.h>
 #include <objc/runtime.h>

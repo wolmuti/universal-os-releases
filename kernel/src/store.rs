@@ -248,7 +248,7 @@ pub fn load() {
     if let Some(m) = st.ids.iter().map(|i| i & !HIDDEN).max() {
         fs::NodeIn::bump_store(m);
     }
-    // Fino alla 0.7 i programmi stavano in una raccolta di Universal OS: di quella restano solo i
+    // Fino alla 0.7 i programmi stavano in una raccolta di Wolmuti OS: di quella restano solo i
     // file degli utenti, perche' il resto cambiava pezzi che ora non ci sono piu'.
     let old = sys_read(BASE).is_none();
     if old {

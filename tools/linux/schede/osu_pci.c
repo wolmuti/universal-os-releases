@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Universal OS by wolmuti: real PCI cards for User-Mode Linux.
+ * Wolmuti OS: real PCI cards for User-Mode Linux.
  *
  * The host kernel already filters the configuration space: BARs keep the addresses that
  * we assign here (it knows the real ones) and the message written for MSI is not sent to

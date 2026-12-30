@@ -139,7 +139,7 @@ pub fn look() -> Look {
 impl State {
     /// Il resoconto intero. Niente nomi di reti, indirizzi, numeri di serie o documenti.
     fn text(&self) -> String {
-        let mut s = format!("Universal OS {} - {}\n\n", install::VERSION, t("Prova sul computer", "Computer check"));
+        let mut s = format!("Wolmuti OS {} - {}\n\n", install::VERSION, t("Prova sul computer", "Computer check"));
         for r in &self.look.rows {
             let no = r.ask.is_some_and(|(i, _)| self.said[i] == Some(false));
             let mark = match r.sight {
@@ -195,7 +195,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let mut x = w - 28;
         if let Some((i, q)) = r.ask {
             for (s, v) in [("No", false), (t("Sì", "Yes"), true)] {
-                x -= text_width(s) + 20;
+                x -= button_width(s);
                 button(c, hits, x, y + 8, s, Action::Report(Re::Say(i, v)), said == Some(v));
                 x -= 6;
             }
@@ -209,13 +209,13 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
                 _ => &[],
             };
             for (s, a) in l {
-                x -= text_width(s) + 20;
+                x -= button_width(s);
                 button(c, hits, x, y + 8, s, Action::Report(*a), false);
                 x -= 6;
             }
         } else if r.sight == Sight::Bad && matches!(r.icon, Icon::Gear) {
             let s = t("Quali?", "Which?");
-            x -= text_width(s) + 20;
+            x -= button_width(s);
             button(c, hits, x, y + 8, s, Action::Report(Re::Devices), false);
         }
         c.write(Font::Bold, 80, y + 4, r.name, C_TEXT());

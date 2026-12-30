@@ -1,4 +1,4 @@
-// Blocco note di Universal OS: editor di testo semplice, in italiano o in inglese secondo il sistema.
+// Blocco note di Wolmuti OS: editor di testo semplice, in italiano o in inglese secondo il sistema.
 // E' un normale programma Windows: funziona anche su Windows.
 #include <windows.h>
 #include <commdlg.h>
@@ -344,7 +344,7 @@ static void command(int id) {
         DeleteObject(old);
         break;
     }
-    case M_ABOUT: MessageBoxW(win, T("Blocco note di Universal OS", "Universal OS Notepad"), T("Informazioni", "About"), MB_ICONINFORMATION); break;
+    case M_ABOUT: MessageBoxW(win, T("Blocco note di Wolmuti OS", "Wolmuti OS Notepad"), T("Informazioni", "About"), MB_ICONINFORMATION); break;
     }
 }
 

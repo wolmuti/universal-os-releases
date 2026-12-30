@@ -92,7 +92,7 @@ pub fn tick(ms: u64) {
     let t = totals();
     let apps = without_interrupts(|| core::mem::take(&mut *APPS.lock()));
     // Lo Store e gli aggiornamenti scaricano dal nucleo, senza un processo a cui dare il conto.
-    let ours = if crate::negozio::doing().is_some() { "Store" } else { "Universal OS" };
+    let ours = if crate::negozio::doing().is_some() { "Store" } else { "Wolmuti OS" };
     without_interrupts(|| {
         let mut s = SPEED.lock();
         let span = ms.saturating_sub(s.at).max(1);

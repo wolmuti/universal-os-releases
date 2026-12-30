@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: l'aspetto delle finestre dei programmi Mac, con i colori di Universal OS.
+// Wolmuti OS - componenti Mac: l'aspetto delle finestre dei programmi Mac, con i colori di Wolmuti OS.
 // Licenza: GPL 2 o successiva.
 #import <AppKit/AppKit.h>
 #import <GNUstepGUI/GSTheme.h>

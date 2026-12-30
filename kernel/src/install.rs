@@ -228,7 +228,7 @@ pub fn installed_version() -> Option<(Drive, String)> {
 pub fn start_upgrade() {
     let mut ins = INSTALLER.lock();
     let r = (|| {
-        let (d, _) = installed_version().ok_or("nessun Universal OS su questo disco")?;
+        let (d, _) = installed_version().ok_or("nessun Wolmuti OS su questo disco")?;
         let s = read_slots_of(&d).ok_or("slots.txt mancante")?;
         let apps = cd_apps().ok_or("il CD o la chiavetta di installazione non c'e'")?;
         let p = apps_of(&d).ok_or("tabella delle partizioni non valida")?;
@@ -701,7 +701,7 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
         r => format!("    resolution: {r}\n"),
     };
     let mut conf = format!(
-        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Universal OS by wolmuti - beta, solo per studio e test / for study and testing only\n\n/Universal OS {} beta (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Universal OS {} beta (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
+        "timeout: 3\ndefault_entry: {default}\ninterface_branding: Wolmuti OS - beta, solo per studio e test / for study and testing only\n\n/Wolmuti OS {} beta (A{})\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a{lang}\n{res}\n/Wolmuti OS {} beta (B{})\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b{lang}\n{res}",
         s.a,
         tag('a'),
         s.b,

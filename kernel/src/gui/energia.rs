@@ -89,8 +89,8 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>) {
         line(c, y);
         c.text(18, y + 14, t("Sospendi quando chiudo il coperchio", "Sleep when I close the lid"), C_TEXT());
         let on = settings::SETTINGS.lock().lid;
-        c.round_rect(w - 58, y + 12, 40, 22, 11, if on { acc } else { C_BORDER() });
-        c.circle((w - 58 + if on { 29 } else { 11 }) * 4, (y + 23) * 4, 32, 0, if on { 0x0B1018 } else { C_TEXT() });
+        c.round_rect(w - 58, y + 12, 40, 22, 11, if on { settings::fill() } else { C_EDGE() });
+        c.circle((w - 58 + if on { 29 } else { 11 }) * 4, (y + 23) * 4, 32, 0, if on { ink() } else { C_TEXT() });
         hits.push(Hit { x: w - 62, y: y + 8, w: 48, h: 30, a: Action::Energy(En::Lid) });
         y += 46;
     }

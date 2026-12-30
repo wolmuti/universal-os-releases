@@ -161,7 +161,7 @@ fn choice(c: &mut Canvas, hits: &mut Vec<Hit>, (x, y, w, h): (i32, i32, i32, i32
 
 /// Casella con il segno di spunta.
 fn tick(c: &mut Canvas, x: i32, y: i32, on: bool) {
-    c.round_rect(x, y, 18, 18, 5, if on { settings::accent() } else { C_DIM() });
+    c.round_rect(x, y, 18, 18, 5, if on { settings::fill() } else { C_DIM() });
     if on {
         for k in 0..4 {
             c.fill(x + 4 + k, y + 8 + k, 2, 2, ink());
@@ -183,12 +183,12 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup) {
     let running = install::working();
     let page = if running { 4 } else { st.page };
     c.icon(Icon::Disk, 22, 24, acc);
-    c.write(Font::Bold, 56, 27, "Universal OS", C_TEXT());
+    c.write(Font::Bold, 56, 27, "Wolmuti OS", C_TEXT());
     let steps = [t("Disco", "Disk"), t("Spazio", "Space"), t("Utente", "User"), t("Riepilogo", "Summary"), t("Installazione", "Installation")];
     for (i, s) in steps.iter().enumerate() {
         let y = 84 + i as i32 * 46;
         let (done, on) = (i < page, i == page);
-        c.circle(36 * 4, (y + 8) * 4, 13 * 4, 0, if done || on { acc } else { C_BORDER() });
+        c.circle(36 * 4, (y + 8) * 4, 13 * 4, 0, if done || on { settings::fill() } else { C_BORDER() });
         let n = format!("{}", i + 1);
         c.write(Font::Bold, 36 - gfx::width(Font::Bold, &n) / 2, y, &n, if done || on { ink() } else { C_DIM() });
         c.write(if on { Font::Bold } else { Font::Ui }, 60, y, s, if on { C_TEXT() } else { C_DIM() });
@@ -196,10 +196,10 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup) {
             c.fill(35, y + 24, 2, 18, if done { acc } else { C_BORDER() });
         }
     }
-    c.write(Font::Small, 22, h - 28, &format!("by wolmuti - {} beta", install::VERSION), C_DIM());
+    c.write(Font::Small, 22, h - 28, &format!("{} beta", install::VERSION), C_DIM());
     let (x, maxw) = (RAIL + 28, w - RAIL - 56);
     let title = if st.copies.is_some() && !running { t("Ripristina una copia del computer", "Restore a copy of the computer") } else { [
-        t("Dove installo Universal OS?", "Where should Universal OS go?"),
+        t("Dove installo Wolmuti OS?", "Where should Wolmuti OS go?"),
         t("Quanto spazio e dove", "How much space and where"),
         t("Chi userà il computer?", "Who will use the computer?"),
         t("Controlla prima di scrivere", "Check before writing"),
@@ -278,9 +278,9 @@ fn draw_disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i3
         let label = t("Aggiorna", "Update");
         let bw = big_width(label);
         let text = if v == install::VERSION {
-            tf!("C'è già Universal OS {}: puoi rimetterlo a nuovo tenendo documenti, impostazioni e utenti.", "Universal OS {} is already here: you can refresh it and keep documents, settings and users.", v)
+            tf!("C'è già Wolmuti OS {}: puoi rimetterlo a nuovo tenendo documenti, impostazioni e utenti.", "Wolmuti OS {} is already here: you can refresh it and keep documents, settings and users.", v)
         } else {
-            tf!("C'è già Universal OS {}: puoi portarlo alla {} tenendo documenti, impostazioni e utenti.", "Universal OS {} is already here: you can bring it to {} and keep documents, settings and users.", v, install::VERSION)
+            tf!("C'è già Wolmuti OS {}: puoi portarlo alla {} tenendo documenti, impostazioni e utenti.", "Wolmuti OS {} is already here: you can bring it to {} and keep documents, settings and users.", v, install::VERSION)
         };
         paragraph(c, x + 14, y + 12, maxw - bw - 40, &text);
         big_button(c, hits, x + maxw - bw - 12, y + 12, label, Action::Setup(Su::Upgrade), true);

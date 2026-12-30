@@ -169,9 +169,9 @@ def componi(lingua):
              ("Manuale d'uso", f"Versione {VERSIONE} beta",
               "Versione beta, solo per studio e test. Il sistema è gratuito, non si vende e arriva senza alcuna garanzia: "
               "lo usi a tuo rischio. Usalo su una macchina virtuale o su un computer di prova, e tieni altrove una copia dei tuoi dati."))
-    titolo = "User Guide Universal OS" if en else "Manuale Universal OS"
+    titolo = "User Guide Wolmuti OS" if en else "Manuale Wolmuti OS"
     return f"""<!doctype html><html lang="{lingua}"><head><meta charset="utf-8"><title>{titolo} {VERSIONE}</title><style>{STILE}</style></head><body>
-<section class="copertina"><img class="logo" src="{dati(logo)}" alt=""><h1>Universal OS</h1><p class="by">by wolmuti</p>
+<section class="copertina"><img class="logo" src="{dati(logo)}" alt=""><h1>Wolmuti OS</h1><p class="by">by wolmuti</p>
 <p class="che">{testi[0]}<br>{testi[1]}</p><img class="schermo" src="{dati(schermo)}" alt=""><p class="nota">{testi[2]}</p></section>
 {corpo}</body></html>"""
 
@@ -189,8 +189,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (tmp / "stampa.js").write_text(STAMPA)
     USCITA.mkdir(parents=True, exist_ok=True)
     arg = []
-    for l, nome, piede in (("it", f"Manuale-Universal-OS-{VERSIONE}-ITA.pdf", f"Universal OS {VERSIONE} beta by wolmuti"),
-                           ("en", f"User-Guide-Universal-OS-{VERSIONE}-ENG.pdf", f"Universal OS {VERSIONE} beta by wolmuti")):
+    for l, nome, piede in (("it", f"Manuale-Universal-OS-{VERSIONE}-ITA.pdf", f"Wolmuti OS {VERSIONE} beta by wolmuti"),
+                           ("en", f"User-Guide-Universal-OS-{VERSIONE}-ENG.pdf", f"Wolmuti OS {VERSIONE} beta by wolmuti")):
         (tmp / f"{l}.html").write_text(componi(l))
         arg += [str(tmp / f"{l}.html"), str(tmp / nome), piede]
     subprocess.run(["node", str(tmp / "stampa.js"), *arg], check=True)

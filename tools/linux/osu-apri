@@ -7,7 +7,7 @@ scegli=; solo=; case $1 in --con) scegli=1; shift ;; --scegli) scegli=1; solo=1;
 f=$1; e=${f##*.}; e=${e,,}
 # La scelta fatta con "Apri con" resta qui, una riga per tipo di file: "w" o "l" (Windows o Linux) e il programma.
 scelte=~/.programmi/apri-con
-con() {  # con "programmi Linux in ordine" "nome da proporre nello Store" [vuoto se con il doppio clic li apre Universal OS]
+con() {  # con "programmi Linux in ordine" "nome da proporre nello Store" [vuoto se con il doppio clic li apre Wolmuti OS]
   local p n v nomi= r; local -a k=() a=()
   while IFS=$'\t' read -r p n; do k+=("w	$p"); a+=("$n"); done < <(osu-tipi "$e" 2>/dev/null)
   for p in $1; do command -v "$p" >/dev/null || continue; [[ $p = soffice || $p = libreoffice ]] && n=LibreOffice || n=${p^}

@@ -158,7 +158,7 @@ fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
 }
 
 pub fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
-    c.round_rect(x, y, 40, 22, 11, if on { settings::accent() } else { C_BORDER() });
+    c.round_rect(x, y, 40, 22, 11, if on { settings::fill() } else { C_EDGE() });
     c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
 }
@@ -212,14 +212,14 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         let y = 10 + i as i32 * step;
         let on = st.section == i;
         if on {
-            c.round_rect(8, y, SIDE - 16, step - 4, 7, blend(C_SIDE(), acc, 50));
+            c.round_rect(8, y, SIDE - 16, step - 4, 7, C_CHOSEN());
         }
         c.icon(*icon, 16, y + (step - 4) / 2 - 12, if on { acc } else { C_DIM() });
         c.text(48, y + (step - 4) / 2 - 8, t(name.0, name.1), if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x: 8, y, w: SIDE - 16, h: step, a: Action::Panel(Pa::Section(i)) });
     }
-    c.write(Font::Small, 18, h - 26, &format!("by wolmuti - {}", install::VERSION), C_DIM());
-    c.write(Font::Small, 18, h - 42, "Universal OS beta", C_DIM());
+    c.write(Font::Small, 18, h - 26, install::VERSION, C_DIM());
+    c.write(Font::Small, 18, h - 42, "Wolmuti OS beta", C_DIM());
     let x = SIDE + 24;
     let maxw = w - x - 24;
     let title = SECTIONS[st.section].0;
@@ -370,7 +370,7 @@ fn programs(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, y: i32
         // Pulsanti da destra a sinistra.
         let mut bx = x + maxw;
         let mut put = |c: &mut Canvas, label: &str, a: Pa, primary: bool| {
-            bx -= text_width(label) + 20;
+            bx -= button_width(label);
             button(c, hits, bx, yy + 7, label, Action::Panel(a), primary);
             bx -= 8;
         };
@@ -637,7 +637,7 @@ fn disks(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     if let Some((text, pct)) = install::progress_text() {
         y = sentence(c, hits, x, y, maxw, &[(&text, None)], if pct == 0 { C_ERR() } else if pct == 100 { C_OK() } else { C_TEXT() });
     }
-    button(c, hits, x, y + 6, t("Installa Universal OS", "Install Universal OS"), Action::HelloInstall, true);
+    button(c, hits, x, y + 6, t("Installa Wolmuti OS", "Install Wolmuti OS"), Action::HelloInstall, true);
 }
 
 /// Lo stato del RAID e, se manca un disco, con che cosa sostituirlo.
@@ -701,8 +701,8 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
 }
 
 fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
-    let nw = c.write(Font::Title, x, y, "Universal OS", settings::accent());
-    c.text(x + nw + 10, y + 7, "by wolmuti", C_TEXT());
+    let nw = c.write(Font::Title, x, y, "Wolmuti OS", settings::accent());
+    pill(c, x + nw + 10, y + 6, "BETA", 0x5BB8FF);
     y += 34;
     c.text(x, y, crate::pagine::tag(), C_WARN());
     y += 30;
@@ -780,7 +780,7 @@ fn whole(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i3
     use crate::intera;
     let b = intera::config();
     if !vfs::with(|v| v.installed) {
-        sentence(c, hits, x, y, maxw, &[(t("Qui si copia un computer con Universal OS installato. Per riportare una copia su un disco apri Installa sul computer e scegli Ripristina una copia.", "This copies a computer with Universal OS installed. To bring a copy back to a disk, open Install on this computer and choose Restore a copy."), None)], C_TEXT());
+        sentence(c, hits, x, y, maxw, &[(t("Qui si copia un computer con Wolmuti OS installato. Per riportare una copia su un disco apri Installa sul computer e scegli Ripristina una copia.", "This copies a computer with Wolmuti OS installed. To bring a copy back to a disk, open Install on this computer and choose Restore a copy."), None)], C_TEXT());
         return;
     }
     y = sentence(c, hits, x, y, maxw, &[(t("Copia sistema, programmi, impostazioni e documenti di tutti gli utenti, mentre continui a lavorare. Se il disco si rompe riporti tutto su uno nuovo partendo dal CD.", "Copies the system, programs, settings and documents of all users while you keep working. If the disk breaks, start from the CD and bring everything back to a new one."), None)], C_TEXT()) + 4;
@@ -827,7 +827,7 @@ fn printers(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) 
         c.icon(Icon::Printer, x, y - 2, if i == 0 { settings::accent() } else { C_DIM() });
         let mut rx = x + maxw;
         let mut put = |c: &mut Canvas, s: &str, a: Pa| {
-            rx -= text_width(s) + 20;
+            rx -= button_width(s);
             button(c, hits, rx, y - 2, s, Action::Panel(a), false);
             rx -= 6;
         };
@@ -868,7 +868,7 @@ fn shares(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i
     for u in &users {
         let ok = condividi::has_key(u.uid);
         let label = format!("{}: {}", gfx::fit(Font::Ui, &u.name, 120), if ok { t("cambia", "change") } else { t("scegli…", "choose…") });
-        if bx + text_width(&label) + 20 > x + maxw {
+        if bx + button_width(&label) > x + maxw {
             (bx, y) = (x, y + 32);
         }
         bx += button(c, hits, bx, y, &label, Action::Panel(Pa::NetPassword(u.uid)), !ok) + 8;

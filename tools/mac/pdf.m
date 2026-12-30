@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: il nostro PDFKit, sopra la libreria libera Poppler (GPL 2 o successiva).
+// Wolmuti OS - componenti Mac: il nostro PDFKit, sopra la libreria libera Poppler (GPL 2 o successiva).
 // Scritto dalla documentazione pubblica di PDFKit; nessun codice di Apple. Licenza: GPL 2 o successiva.
 // Poppler arriva con i "Componenti Mac" e si carica solo quando un programma apre un PDF.
 #import <AppKit/AppKit.h>

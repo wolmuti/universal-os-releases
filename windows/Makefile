@@ -1,4 +1,4 @@
-# Costruisce il livello Windows di Universal OS: una DLL per i programmi a 64 bit e una per quelli a 32 bit.
+# Costruisce il livello Windows di Wolmuti OS: una DLL per i programmi a 64 bit e una per quelli a 32 bit.
 CC64 = x86_64-w64-mingw32-gcc
 CC32 = i686-w64-mingw32-gcc
 VUOTE = WINBASEAPI WINUSERAPI WINGDIAPI WINADVAPI WINSHELLAPI WINCOMMCTRLAPI WINCOMMDLGAPI NTSYSAPI _CRTIMP WINSOCK_API_LINKAGE WINMMAPI WINSPOOLAPI DECLSPEC_IMPORT

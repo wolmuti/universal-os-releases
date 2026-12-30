@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
-/* Universal OS by wolmuti: host side of the driver process. */
+/* Wolmuti OS: host side of the driver process. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>

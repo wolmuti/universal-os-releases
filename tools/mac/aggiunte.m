@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: funzioni di CoreFoundation e metodi di AppKit che GNUstep non ha.
+// Wolmuti OS - componenti Mac: funzioni di CoreFoundation e metodi di AppKit che GNUstep non ha.
 // Scritto dalla documentazione pubblica delle funzioni; nessun codice di Apple. Licenza: GPL 2 o successiva.
 #include <dlfcn.h>
 #import <AppKit/AppKit.h>
@@ -443,7 +443,7 @@ PIU(NSWindow)
 @end
 PIU(NSScreen)
 - (double)backingScaleFactor { return 1; } - (NSRect)convertRectToBacking:(NSRect)r { return r; } - (NSRect)convertRectFromBacking:(NSRect)r { return r; } - (id)colorSpace { return [NSColorSpace deviceRGBColorSpace]; }
-- (NSString *)localizedName { return @"Universal OS"; } + (BOOL)screensHaveSeparateSpaces { return NO; }
+- (NSString *)localizedName { return @"Wolmuti OS"; } + (BOOL)screensHaveSeparateSpaces { return NO; }
 @end
 PIU(NSApplication)
 - (BOOL)setActivationPolicy:(long)p { return YES; } - (long)activationPolicy { return 0; } - (void)disableRelaunchOnLogin { } - (void)enableRelaunchOnLogin { } - (unsigned long)occlusionState { return 2; }

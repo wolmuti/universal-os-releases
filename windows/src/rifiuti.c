@@ -22,7 +22,7 @@ DICE(WNetOpenEnumA, 1222, V a, V b, V c, V d, V e) DICE(WNetEnumResourceA, 1222,
 // Oggetti da mettere dentro i documenti di altri programmi (OLE)
 DICE(CreateOleAdviseHolder, 0x80004001, V a) DICE(OleCreateDefaultHandler, 0x80004001, V a, V b, V c, V d) DICE(OleRegGetMiscStatus, 0x80040154, V a, V b, V c) DICE(OleRegGetUserType, 0x80040154, V a, V b, V c) DICE(DispInvoke, 0x80004001, V a, V b, V c, V d, V e, V f, V g, V h) DICE(OleSaveToStream, 0x80004001, V a, V b) DICE(WriteClassStm, 0x80004001, V a, V b)
 DICE(PSCoerceToCanonicalValue, 0x80004001, V a, V b) DICE(PSCreateMemoryPropertyStore, 0x80004001, V a, V b) DICE(RegisterBindStatusCallback, 0x80004001, V a, V b, V c, V d) DICE(ADsGetObject, 0x80004001, V a, V b, V c)
-// Media Foundation: senza, i filmati nei documenti si aprono con il lettore di Universal OS
+// Media Foundation: senza, i filmati nei documenti si aprono con il lettore di Wolmuti OS
 DICE(MFStartup, 0x80004001, V a, V b) DICE(MFShutdown, 0, void) DICE(MFCreateMediaType, 0x80004001, V a) DICE(MFCreateAttributes, 0x80004001, V a, V b) DICE(MFPCreateMediaPlayer, 0x80004001, V a, V b, V c, V d, V e, V f) DICE(MFCreateSourceReaderFromURL, 0x80004001, V a, V b, V c)
 // Server web del sistema (http.sys)
 DICE(HttpInitialize, 50, V a, V b, V c) DICE(HttpTerminate, 0, V a, V b) DICE(HttpCreateServerSession, 50, V a, V b, V c) DICE(HttpCreateRequestQueue, 50, V a, V b, V c, V d, V e) DICE(HttpShutdownRequestQueue, 50, V a) DICE(HttpAddUrlToUrlGroup, 50, V a, V b, V c, V d, V e, V f) DICE(HttpRemoveUrlFromUrlGroup, 50, V a, V b, V c, V d)

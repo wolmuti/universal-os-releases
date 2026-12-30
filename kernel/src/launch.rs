@@ -286,7 +286,7 @@ pub const ORIGINS: [Origin; 5] = [Origin::Ours, Origin::Linux, Origin::Windows, 
 impl Origin {
     pub fn name(self) -> &'static str {
         match self {
-            Origin::Ours => "Universal OS",
+            Origin::Ours => "Wolmuti OS",
             Origin::Linux => "Linux",
             Origin::Windows => "Windows",
             Origin::Mac => "Mac",
@@ -308,7 +308,7 @@ impl Origin {
 pub enum Remove {
     /// Fa parte della raccolta: si puo' solo togliere dal menu.
     Hide,
-    /// Pacchetto del gestore di Universal OS.
+    /// Pacchetto del gestore di Wolmuti OS.
     Package(String),
     /// Programma dello Store.
     Shop(String),

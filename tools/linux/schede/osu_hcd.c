@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Universal OS by wolmuti: a USB controller made of messages.
+ * Wolmuti OS: a USB controller made of messages.
  *
- * Universal OS drives the real controllers and hands over single devices (Bluetooth radios):
+ * Wolmuti OS drives the real controllers and hands over single devices (Bluetooth radios):
  * here they appear on the ports of a root hub, so that the original drivers can use them.
  * One message per read or write:
  *   to us:   'A' port speed 0                 plugged in (speed: 0 low, 1 full, 2 high or more)
@@ -318,7 +318,7 @@ static int osu_frame(struct usb_hcd *h)
 
 static const struct hc_driver osu_driver = {
 	.description = "osu-usb",
-	.product_desc = "Universal OS USB",
+	.product_desc = "Wolmuti OS USB",
 	.flags = HCD_USB2,
 	.start = osu_start,
 	.stop = osu_stop,

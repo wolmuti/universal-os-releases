@@ -506,7 +506,7 @@ pub fn title(k: Kind) -> String {
         Kind::Browser => t("Navigatore", "Navigator"),
         Kind::Orbita => t("Orbita", "Orbit"),
         Kind::Custom => t("Personalizza", "Personalize"),
-        Kind::Setup => t("Installa Universal OS", "Install Universal OS"),
+        Kind::Setup => t("Installa Wolmuti OS", "Install Wolmuti OS"),
         Kind::Devices => t("Gestione periferiche", "Device manager"),
         Kind::Disks => t("Utilità disco", "Disk utility"),
         Kind::Scan => t("Scansione", "Scan"),

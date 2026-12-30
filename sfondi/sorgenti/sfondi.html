@@ -129,15 +129,15 @@ void main(){
 const W=2560,HH=1440;
 // testo: [righe:[stringa,peso,corpo,x,y,spaziatura,allineamento]]
 const TX=[
- [['Universal OS',700,300,1280,790,-6,'center'],['by wolmuti',600,62,1280,930,10,'center']],
- [['Universal OS',700,300,1280,770,-6,'center'],['by wolmuti',600,62,1280,910,10,'center']],
- [['Universal OS',700,330,1280,948,-8,'center'],['by wolmuti',600,60,1280,1290,10,'center']],
- [['Universal OS',700,370,1280,985,-10,'center'],['by wolmuti',600,60,1280,1290,10,'center']],
- [['Universal OS',700,250,170,1130,-5,'left'],['by wolmuti',600,58,184,1240,9,'left']],
- [['Universal OS',700,340,1280,770,-8,'center'],['by wolmuti',600,64,1280,915,10,'center']],
- [['Universal OS',700,290,1280,790,-6,'center'],['by wolmuti',600,66,1280,925,10,'center']],
- [['Universal OS',700,200,1280,1040,-4,'center'],['by wolmuti',600,58,1280,1150,9,'center']],
- [['Universal OS',700,190,170,1190,-4,'left'],['by wolmuti',600,56,182,1290,9,'left']]];
+ [['Wolmuti OS',700,300,1280,790,-6,'center']],
+ [['Wolmuti OS',700,300,1280,770,-6,'center']],
+ [['Wolmuti OS',700,330,1280,948,-8,'center']],
+ [['Wolmuti OS',700,370,1280,985,-10,'center']],
+ [['Wolmuti OS',700,250,170,1130,-5,'left']],
+ [['Wolmuti OS',700,340,1280,770,-8,'center']],
+ [['Wolmuti OS',700,290,1280,790,-6,'center']],
+ [['Wolmuti OS',700,200,1280,1040,-4,'center']],
+ [['Wolmuti OS',700,190,170,1190,-4,'left']]];
 function edt(m,w,h){const I=1e20,f=new Float64Array(Math.max(w,h)),v=new Int32Array(f.length),z=new Float64Array(f.length+1),o=new Float32Array(m);
  const run=(off,st,n)=>{for(let q=0;q<n;q++)f[q]=o[off+q*st];let k=0;v[0]=0;z[0]=-I;z[1]=I;for(let q=1;q<n;q++){let s;do{const r=v[k];s=(f[q]-f[r]+q*q-r*r)/(q-r)/2}while(s<=z[k]&&--k>-1);k++;v[k]=q;z[k]=s;z[k+1]=I}k=0;for(let q=0;q<n;q++){while(z[k+1]<q)k++;const r=v[k];o[off+q*st]=f[r]+(q-r)*(q-r)}};
  for(let x=0;x<w;x++)run(x,w,h);for(let y=0;y<h;y++)run(y*w,1,w);return o}

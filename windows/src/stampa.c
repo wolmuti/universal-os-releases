@@ -52,7 +52,7 @@ static LPWSTR testo(Bl *z, const WCHAR *w) { if (!z->a) return in_fondo(z, w, (l
 static DWORD misura(DWORD l) { return l == 1 ? sizeof(PRINTER_INFO_1W) : l == 2 ? sizeof(PRINTER_INFO_2W) : l == 4 ? sizeof(PRINTER_INFO_4W) : l == 5 ? sizeof(PRINTER_INFO_5W) : 0; }
 static void scheda(Bl *z, void *o, DWORD l, int i) {
     const WCHAR *n = g_st[i]; DWORD at = PRINTER_ATTRIBUTE_LOCAL | (i ? 0 : PRINTER_ATTRIBUTE_DEFAULT);
-    LPWSTR nome = testo(z, n), porta = l == 2 || l == 5 ? testo(z, L"OSU:") : 0, vuoto = l == 2 || l == 1 ? testo(z, L"") : 0, dr = l == 2 ? testo(z, L"Universal OS") : 0, pr = l == 2 ? testo(z, L"WinPrint") : 0, tipo = l == 2 ? testo(z, L"RAW") : 0;
+    LPWSTR nome = testo(z, n), porta = l == 2 || l == 5 ? testo(z, L"OSU:") : 0, vuoto = l == 2 || l == 1 ? testo(z, L"") : 0, dr = l == 2 ? testo(z, L"Wolmuti OS") : 0, pr = l == 2 ? testo(z, L"WinPrint") : 0, tipo = l == 2 ? testo(z, L"RAW") : 0;
     DEVMODEW m; dm_nuovo(&m, i); DEVMODEA ma; if (z->a) dm_ansi(&m, &ma); void *dm = l == 2 ? z->a ? in_fondo(z, &ma, sizeof ma) : in_fondo(z, &m, sizeof m) : 0; if (!o || z->giu > z->cap) return;
     if (l == 1) { PRINTER_INFO_1W *p = o; p->Flags = PRINTER_ENUM_ICON8; p->pDescription = nome; p->pName = nome; p->pComment = vuoto; }
     if (l == 2) { PRINTER_INFO_2W *p = o; memset(p, 0, sizeof *p); p->pPrinterName = nome; p->pPortName = porta; p->pDriverName = dr; p->pShareName = p->pComment = p->pLocation = p->pSepFile = p->pParameters = vuoto; p->pDevMode = dm; p->pPrintProcessor = pr; p->pDatatype = tipo; p->Attributes = at; p->Priority = 1; }
@@ -74,7 +74,7 @@ static BOOL driver(int i, DWORD l, LPBYTE b, DWORD c, LPDWORD k, int a) {
     if (i < 0) FAIL(ERROR_INVALID_HANDLE, FALSE); if (l < 1 || l > 6) FAIL(ERROR_INVALID_LEVEL, FALSE);
     u8 *tmp = xalloc(4096); DRIVER_INFO_6W q; memset(&q, 0, sizeof q);
     for (int g = 0; g < 2; g++) { // prima si misura, poi si scrive
-        Bl z = { g ? b : tmp, g ? c & ~7u : 4096, 0, g ? a : 0 }; LPWSTR nome = testo(&z, L"Universal OS"), amb = testo(&z, RVA64 ? L"Windows x64" : L"Windows NT x86"), lib = testo(&z, L"C:\\Windows\\System32\\winspool.drv"), vuoto = testo(&z, L"");
+        Bl z = { g ? b : tmp, g ? c & ~7u : 4096, 0, g ? a : 0 }; LPWSTR nome = testo(&z, L"Wolmuti OS"), amb = testo(&z, RVA64 ? L"Windows x64" : L"Windows NT x86"), lib = testo(&z, L"C:\\Windows\\System32\\winspool.drv"), vuoto = testo(&z, L"");
         if (!g) { *k = ms[l] + z.giu; xfree(tmp); if (!b || (c & ~7u) < *k) FAIL(ERROR_INSUFFICIENT_BUFFER, FALSE); continue; }
         q.cVersion = 3; q.pName = nome; q.pEnvironment = amb; q.pDriverPath = q.pDataFile = q.pConfigFile = lib; q.pHelpFile = q.pMonitorName = q.pDefaultDataType = vuoto; q.dwlDriverVersion = 1;
         memset(b, 0, ms[l]); if (l == 1) ((DRIVER_INFO_1W *)b)->pName = nome; else memcpy(b, &q, l == 5 ? sizeof(DRIVER_INFO_2W) : ms[l]);

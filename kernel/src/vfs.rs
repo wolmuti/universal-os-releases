@@ -67,7 +67,7 @@ pub fn populate_system(fs: &mut Ufs) -> Result<(), &'static str> {
     }
     let _ = fs.mkdir("/utenti/utente", root, 0o700);
     fs.chown("/utenti/utente", USER.uid, USER.gid, root)?;
-    fs.write("/config/sistema.txt", root, b"nome=Universal OS\nproprietario=sistema\n")?;
+    fs.write("/config/sistema.txt", root, b"nome=Wolmuti OS\nproprietario=sistema\n")?;
     fs.write("/utenti/utente/benvenuto.txt", USER, "Questa e' la tua cartella personale.\nSolo tu (e l'amministratore) puoi leggerla.\n".as_bytes())?;
     Ok(())
 }

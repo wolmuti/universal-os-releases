@@ -27,7 +27,7 @@ unsafe extern "C" {
 }
 
 /// Decomprime un blocco zstd.
-fn unzstd(work: &mut [u64], src: &[u8], dst: &mut [u8]) -> Option<usize> {
+pub fn unzstd(work: &mut [u64], src: &[u8], dst: &mut [u8]) -> Option<usize> {
     let n = unsafe { osu_zstd(work.as_mut_ptr(), work.len() * 8, dst.as_mut_ptr(), dst.len(), src.as_ptr(), src.len()) };
     (n <= dst.len()).then_some(n)
 }

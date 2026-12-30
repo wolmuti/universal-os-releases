@@ -1,4 +1,4 @@
-# Ogni giorno confronta i componenti di Universal OS (librerie del kernel, pacchetti Ubuntu, Firefox)
+# Ogni giorno confronta i componenti di Wolmuti OS (librerie del kernel, pacchetti Ubuntu, Firefox)
 # con le vulnerabilita' note. Se c'e' qualcosa da aggiornare tiene aperta una segnalazione (Issue)
 # in questo deposito, che arriva anche per email a chi lo segue; quando e' tutto a posto la chiude.
 name: Controllo vulnerabilità

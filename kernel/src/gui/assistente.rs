@@ -151,7 +151,7 @@ fn choices() -> Vec<(String, Deed)> {
 fn buttons(c: &mut Canvas, hits: &mut Vec<Hit>, x0: i32, mut y: i32, w: i32, l: &[(String, Action, bool)]) -> i32 {
     let mut x = x0;
     for (s, a, first) in l {
-        let bw = text_width(s) + 20;
+        let bw = button_width(s);
         if x > x0 && x + bw > x0 + w {
             (x, y) = (x0, y + 32);
         }
@@ -220,7 +220,7 @@ fn entry(c: &mut Canvas, hits: &mut Vec<Hit>, y: i32, e: &Entry, live: bool) -> 
             let l = dialogo::wrap(s, w * 6 / 10);
             let bw = l.iter().map(|l| text_width(l.trim_end())).max().unwrap_or(0) + 26;
             let h = l.len() as i32 * 19 + 14;
-            c.round_rect(w - LEFT - bw, y, bw, h, 10, settings::accent());
+            c.round_rect(w - LEFT - bw, y, bw, h, 10, settings::fill());
             for (i, l) in l.iter().enumerate() {
                 c.text(w - LEFT - bw + 13, y + 7 + i as i32 * 19, l, ink());
             }
@@ -336,7 +336,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &mut State) {
     let stop = st.busy.is_some() && st.stoppable;
     let mut x = LEFT;
     for (i, b) in begins().iter().enumerate() {
-        let bw = text_width(b.0) + 20;
+        let bw = button_width(b.0);
         if x + bw > w - LEFT {
             break;
         }
@@ -356,7 +356,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &mut State) {
     c.fill(LEFT + 16 + e, y + 10, 1, 18, C_TEXT());
     hits.push(Hit { x: LEFT, y, w: fw - 42, h: 38, a: Action::Assistant(As::Field) });
     let (cx, cy) = (w - LEFT - 19, y + 19);
-    c.circle(cx * 4, cy * 4, 15 * 4, 0, settings::accent());
+    c.circle(cx * 4, cy * 4, 15 * 4, 0, settings::fill());
     if stop {
         c.round_rect(cx - 5, cy - 5, 10, 10, 2, ink());
     } else {
@@ -695,7 +695,7 @@ impl Gui {
 
     fn assistant_page(&mut self, p: Page, mut more: Vec<(String, Deed)>) {
         more.insert(0, (t("Apri il manuale", "Open the manual").into(), Deed::Manual(format!("{}#{}", crate::pagine::manual().1, p.anchor))));
-        self.assistant.say(Reply { title: p.title, say: p.text, buttons: more, note: t("Dal manuale di Universal OS.", "From the Universal OS manual."), ..Default::default() });
+        self.assistant.say(Reply { title: p.title, say: p.text, buttons: more, note: t("Dal manuale di Wolmuti OS.", "From the Wolmuti OS manual."), ..Default::default() });
     }
 
     fn assistant_report(&mut self, solved: bool) {

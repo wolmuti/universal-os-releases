@@ -1,4 +1,4 @@
-//! Il Bluetooth di Universal OS provato fuori dal sistema: parla con `osu-schede` su un descrittore.
+//! Il Bluetooth di Wolmuti OS provato fuori dal sistema: parla con `osu-schede` su un descrittore.
 //!   dente <fd> <file delle chiavi> <azione> [nome]      azione: cerca | abbina | aspetta | suona
 //!   dente sbc                                           da stdin a 48 kHz stereo a SBC su stdout
 #![allow(dead_code)]
@@ -24,7 +24,7 @@ fn main() {
     let (keys, act, who) = (&a[2], a[3].as_str(), a.get(4).cloned().unwrap_or_default());
     let secs: u64 = a.get(5).and_then(|x| x.parse().ok()).unwrap_or(30);
     let mut st = Stack::new();
-    st.named("Universal OS", 12345);
+    st.named("Wolmuti OS", 12345);
     let old: Vec<String> = std::fs::read_to_string(keys).unwrap_or_default().lines().map(String::from).collect();
     st.load(&old);
     let t0 = Instant::now();

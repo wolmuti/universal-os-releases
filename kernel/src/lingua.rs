@@ -267,7 +267,7 @@ const ERRORS: &[(&str, &str)] = &[
     ("l'esponente deve essere un numero intero fino a 9999", "the exponent must be a whole number up to 9999"),
     ("numero troppo grande", "number too large"),
     ("non si puo' dividere per zero", "cannot divide by zero"),
-    ("nessun Universal OS su questo disco", "no Universal OS on this disk"),
+    ("nessun Wolmuti OS su questo disco", "no Wolmuti OS on this disk"),
     ("CD assente", "no CD"),
     ("sul disco manca il posto per lo strato dei programmi: serve reinstallare", "the disk has no room for the programs layer: a new installation is needed"),
     ("il disco non risponde", "the disk does not answer"),

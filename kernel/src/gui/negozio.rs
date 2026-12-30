@@ -59,7 +59,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
         let y = 12 + i as i32 * 36 + if i == SEARCH { 14 } else { 0 };
         let on = st.group == i;
         if on {
-            c.round_rect(8, y, SIDE - 16, 32, 7, blend(C_SIDE(), acc, 50));
+            c.round_rect(8, y, SIDE - 16, 32, 7, C_CHOSEN());
         }
         let name = if i == SEARCH { t("Cerca ovunque", "Search all") } else { t(GROUPS[i].0, GROUPS[i].1) };
         c.text(20, y + 8, name, if on { C_TEXT() } else { C_DIM() });
@@ -86,7 +86,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     y += 8;
     if st.group == SEARCH {
         let label = t("Cerca", "Search");
-        let bw = text_width(label) + 20;
+        let bw = button_width(label);
         textbox(c, hits, x, y, maxw - bw - 8, &st.text, false, st.typing, Action::Shop(Sh::Field));
         button(c, hits, x + maxw - bw, y + 1, label, Action::Shop(Sh::Search), true);
         y += 38;
@@ -118,7 +118,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
         } else {
             (if file { t("Scarica", "Download") } else { t("Installa", "Install") }, Action::Shop(match r { Ok(i) => Sh::Install(*i), Err(i) => Sh::Found(*i) }), true)
         };
-        let bw = text_width(label) + 20;
+        let bw = button_width(label);
         button(c, hits, x + maxw - bw - 14, yy + 20, label, a, primary);
         let room = maxw - 64 - bw - 30;
         let nw = c.write(Font::Bold, x + 62, yy + 9, &gfx::fit(Font::Bold, name, room), C_TEXT());
@@ -135,7 +135,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     // In basso: che cosa sta succedendo.
     c.fill(SIDE, bottom, w - SIDE, 1, C_BORDER());
     let up = if linux { t("Aggiorna tutto", "Update all") } else { t("Installa i componenti", "Install the components") };
-    let bw = text_width(up) + 20;
+    let bw = button_width(up);
     let room = maxw - bw - 14;
     let color = if s.failed { C_ERR() } else { C_TEXT() };
     if s.now.is_some() {

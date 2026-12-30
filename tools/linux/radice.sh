@@ -1,6 +1,6 @@
 #!/bin/bash
 # Prepara la cartella che diventa `applicazioni.img`: solo file nostri (il livello Windows, il
-# caricatore Mac, il ponte grafico, gli script) e il carattere Inter. I programmi di altri non ci sono:
+# caricatore Mac, il ponte grafico, gli script) e i caratteri Inter e Montserrat. I programmi di altri non ci sono:
 # li scarica lo Store. Servono gcc e le librerie di sviluppo di X11. Prima: make -C windows.
 # Uso: radice.sh <cartella da creare>
 set -e
@@ -28,7 +28,7 @@ B=$R/usr/lib/osu-comandi; mkdir -p $B; install -m755 ${BUSYBOX:-/usr/bin/busybox
 for c in $($B/busybox --list | grep -vxE 'busybox|init|linuxrc|reboot|poweroff|halt|mount|umount|losetup|mk(swap|dosfs|e2fs)|swapo(n|ff)|(ins|rm|dep|lsm)mod|lsmod|mod(probe|info)|sulogin|login|getty|chroot|(pivot|switch)_root|run-init|fdisk|partprobe|udhcp.*|ifup|ifdown|vconfig|brctl|tunctl|nameif|nbd-client|klogd|syslogd|logread|crond|crontab|dpkg.*|rpm.*|passwd|chpasswd|su|adjtimex|hwclock|rdate|watchdog|telnetd|httpd|static-sh|uevent|loadfont|loadkmap|setkeycodes|dumpkmap|chvt|deallocvt|openvt|fsfreeze|fstrim|blkdiscard|svc|svok|acpid|top|traceroute6?|ssl_client'); do ln -s busybox $B/$c; done
 mkdir -p $R/usr/lib/osu-arm; install -m755 /usr/bin/qemu-aarch64-static $R/usr/lib/osu-arm/qemu-aarch64   # programmi ARM64 (pacchetto qemu-user-static, GPL 2)
 install -m755 $O/windows/out/osu64.dll $O/windows/out/osu32.dll $O/windows/out/osuarm.dll $O/windows/out/avvia_arm $O/windows/out/bloccnote.exe $R/usr/lib/osu-windows/
-install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $R/usr/share/fonts/truetype/inter/
+install -m644 $O/fonts/*.ttf $O/fonts/OFL-Inter.txt $O/fonts/OFL-Montserrat.txt $R/usr/share/fonts/truetype/inter/
 # Le famiglie che i programmi Windows si aspettano (Arial, Times New Roman, Courier New e i simboli)
 for f in liberation dejavu; do mkdir -p $R/usr/share/fonts/truetype/$f; install -m644 $O/fonts/$f/* $R/usr/share/fonts/truetype/$f/; done
 # I driver Wi-Fi e di rete originali di Linux (schede/LEGGIMI.md): SCHEDE = albero di Linux compilato, FIRMWARE = uscita di firmware.sh

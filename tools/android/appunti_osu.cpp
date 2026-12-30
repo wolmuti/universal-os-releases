@@ -1,5 +1,5 @@
 // Gli appunti in comune: Android chiede al servizio vendor.waydroid.clipboard che cosa c'e' da incollare e
-// gli dice che cosa e' stato copiato. Il testo sta in /dev/appunti, lo stesso di tutto Universal OS.
+// gli dice che cosa e' stato copiato. Il testo sta in /dev/appunti, lo stesso di tutto Wolmuti OS.
 // Le classi sono quelle delle librerie delle immagini, dichiarate qui il minimo che serve: conta solo
 // l'ordine delle funzioni virtuali e la forma dei dati.
 #include <stddef.h>

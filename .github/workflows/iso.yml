@@ -1,4 +1,4 @@
-# Compila l'immagine ISO avviabile di Universal OS (BIOS + UEFI) a ogni modifica su main
+# Compila l'immagine ISO avviabile di Wolmuti OS (BIOS + UEFI) a ogni modifica su main
 # o a richiesta (Actions › Compila ISO › Run workflow).
 # La ISO si scarica dalla pagina dell'esecuzione, sezione «Artifacts».
 name: Compila ISO

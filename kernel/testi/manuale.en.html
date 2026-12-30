@@ -1,5 +1,5 @@
-<html><head><title>Universal OS manual</title></head><body>
-<h1>Universal OS by wolmuti manual</h1>
+<html><head><title>Wolmuti OS manual</title></head><body>
+<h1>Wolmuti OS manual</h1>
 <p><b>Version {versione} beta, for study and testing only.</b> The system is free, is not sold and comes without warranty. Use it on a virtual machine or a test computer, and keep a copy of what you need somewhere else. Do not use it for banking, work or important data.</p>
 <p>This manual opens from the icon on the desktop, from Orbit and from the Terminal with <code>manual</code>. It works without Internet too.</p>
 <h2>Contents</h2>
@@ -148,11 +148,11 @@
 <h3>The backup</h3>
 <p>In the <b>Control panel</b>, <b>Backup</b> section, choose a USB stick, an external disk or a network folder open in Files, and whether to do it by hand, every day or every week. After the first time only what changed is copied; of every changed file the previous version is kept too. <b>Restore missing files</b> returns those you no longer have, without touching the others. From the Terminal: <code>backup</code> and <code>backup restore</code>.</p>
 <h3>Backing up the whole computer</h3>
-<p>On the same page, under <b>The whole computer</b>, the system copies the entire disk: Universal OS, programs, settings and documents. You can keep working. From the second time it saves only what changed, and it can lock everything with a password.</p>
+<p>On the same page, under <b>The whole computer</b>, the system copies the entire disk: Wolmuti OS, programs, settings and documents. You can keep working. From the second time it saves only what changed, and it can lock everything with a password.</p>
 <ul>
 <li>The backup goes to an external disk (FAT32, exFAT or NTFS) or to a network folder, by hand or every few days. The oldest ones are removed by themselves.</li>
 <li>To get back a single document, open the backup and look for it as in a folder.</li>
-<li>If the disk breaks, start from the Universal OS CD or stick and choose to restore a backup. The new disk must be at least as big as the partitions you copied, and everything on it is erased.</li>
+<li>If the disk breaks, start from the Wolmuti OS CD or stick and choose to restore a backup. The new disk must be at least as big as the partitions you copied, and everything on it is erased.</li>
 <li>From the Terminal: <code>backup computer</code>, <code>backup copies</code>, <code>backup check 1</code>, <code>backup keep 14</code>, <code>backup every 1</code>.</li>
 </ul>
 <p>It was tried in a virtual machine, not yet on very large disks. Run a check after the first backup. If you lose the password, the backup cannot be opened.</p>
@@ -195,7 +195,7 @@
 <li>Double-click the file: installation can take several minutes.</li>
 <li>Open it from Orbit, or double-click a PDF: once installed, it opens them. You can read PDFs, print them and save a copy with <b>Save as PDF</b>.</li>
 </ol>
-<p>In Universal OS Acrobat's <b>protected mode</b>, which isolates dangerous PDFs, is off: use Acrobat only for PDFs you trust. The items that use its internal browser, which does not start here, are off too: sign-in, cloud storage, paid trials, <b>Fill &amp; Sign</b>. If one that is left, such as Computer or Add a stamp, shows a message saying that Acrobat ran into a problem, press Cancel; files open from <b>Menu, Open</b>. Confirm notes with <b>Ctrl+Enter</b>: the Post button does not respond here. Some small 32-bit helper programs are missing, including those tied to other programs. Acrobat still belongs to Adobe, under its own licence.</p>
+<p>In Wolmuti OS Acrobat's <b>protected mode</b>, which isolates dangerous PDFs, is off: use Acrobat only for PDFs you trust. The items that use its internal browser, which does not start here, are off too: sign-in, cloud storage, paid trials, <b>Fill &amp; Sign</b>. If one that is left, such as Computer or Add a stamp, shows a message saying that Acrobat ran into a problem, press Cancel; files open from <b>Menu, Open</b>. Confirm notes with <b>Ctrl+Enter</b>: the Post button does not respond here. Some small 32-bit helper programs are missing, including those tied to other programs. Acrobat still belongs to Adobe, under its own licence.</p>
 <h3>Programs for ARM processors</h3>
 <p>Windows and Linux programs made for <b>64-bit ARM</b> processors also open on an ordinary computer. For Linux ones (<code>.deb</code> and <code>.AppImage</code> for arm64) first install <b>ARM64 programs</b> from the Store. They are translated while they run, so they are slower: if there is a version for your processor, choose that one. We tried PuTTY and Notepad++ for Windows and Galculator for Linux.</p>
 <h3>Linux</h3>
@@ -209,7 +209,7 @@
 <li><b>Android components</b> is lighter: about 300 MB to download. It opens one app per window, but many do not work.</li>
 </ul>
 <p>In the <b>Android apps</b> group of the Store you find free apps from <b>F-Droid</b>. In both ways the mouse acts as your finger.</p>
-<p><b>Moving files to full Android</b>: put them in the <b>Android</b> folder of Data. Inside Android they are in the <b>Universal OS</b> folder, in the Files app; pictures and videos also appear in the Gallery. It works the other way round too.</p>
+<p><b>Moving files to full Android</b>: put them in the <b>Android</b> folder of Data. Inside Android they are in the <b>Wolmuti OS</b> folder, in the Files app; pictures and videos also appear in the Gallery. It works the other way round too.</p>
 <ul>
 <li>There is no <b>Play Store</b> and there are no Google services. Apps that depend on them and banking apps do not work. With the lighter Android components, videos do not work in many apps either.</li>
 <li>In full Android every app can read Android's shared storage and the <b>Android</b> folder of Data: do not keep private documents there. They cannot see your other documents.</li>
@@ -249,7 +249,7 @@
 <p>In <b>Users</b> press <b>Encrypt documents</b>. Your documents and your programs' data open only with your password. First make a copy of what matters.</p>
 <ul>
 <li>The system gives you a <b>recovery code</b>: write it on paper and keep it away from the computer. <b>Without password and code the documents are lost</b>, and not even we can recover them.</li>
-<li>They can no longer be read from Windows, macOS, or from Universal OS 1.1 if you go back to the previous version.</li>
+<li>They can no longer be read from Windows, macOS, or from Wolmuti OS 1.1 if you go back to the previous version.</li>
 <li>Not encrypted: settings, network passwords, the internal data of Android and the <b>names</b> of program files. What you had deleted before, and SSD disks, may keep old traces.</li>
 <li>While you are signed in, the shared folders of other users cannot be reached from the network.</li>
 <li><b>Remove encryption</b> puts everything back as it was.</li>
@@ -293,7 +293,7 @@
 <p>There is no antivirus. These defences reduce the risk, they do not remove it.</p>
 
 <h2 id="aggiornamenti">11. Updates</h2>
-<p><b>Update now</b> updates Universal OS; programs are updated from the Store.</p>
+<p><b>Update now</b> updates Wolmuti OS; programs are updated from the Store.</p>
 <ul>
 <li>It looks on the CD, in Data, in Downloads, in network folders and on the Internet.</li>
 <li>It accepts only newer files with the right signature. Nothing is installed without your yes.</li>
@@ -318,7 +318,7 @@
 </ul>
 <p>In a Windows path <code>D:</code> and <code>C:\Users\name</code> are your documents. To install a program, <code>winget</code>, <code>brew</code> and <code>apt</code> use the Store. <code>help windows</code> shows examples.</p>
 <p>Some commands work only in their most common forms. Those that control parts of Windows or macOS that do not exist here, such as <code>regedit</code> or <code>launchctl</code>, say so and do nothing. <code>nano</code> and <code>vi</code> open the Notepad.</p>
-<h3>Universal OS commands</h3>
+<h3>Wolmuti OS commands</h3>
 <p>The most useful:</p>
 <ul>
 <li><code>ls</code>, <code>cd</code>, <code>cat</code>: look at folders and files;</li>
@@ -362,6 +362,6 @@
 </ul>
 
 <h2 id="licenze">16. Licences and responsibility</h2>
-<p>Universal OS is by wolmuti and is free, for study and testing only. Its code is open, under the GPL version 2 licence; other people's components stay under their own licences. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Universal OS contains no Microsoft or Apple files and is not affiliated with them.</p>
+<p>Wolmuti OS is made by Wolmuti and is free, for study and testing only. Its code is open, under the GPL version 2 licence; other people's components stay under their own licences. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Wolmuti OS contains no Microsoft or Apple files and is not affiliated with them.</p>
 <p><a href="about:avviso">Legal notice</a> - <a href="about:licenze">Open source licences</a></p>
 </body></html>

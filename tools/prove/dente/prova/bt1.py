@@ -3,7 +3,7 @@ import socket,subprocess,sys,os,time,struct,threading
 sys.path.insert(0,'/home/user/universal-os/tools/prove/usbdente')
 from radio import Radio
 class Lato:
-    """Fa la parte di Universal OS: USB e canali."""
+    """Fa la parte di Wolmuti OS: USB e canali."""
     def __init__(s, log='/root/p/bt1.log'):
         s.a,b=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET); r,b2=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET); s.r=r
         for x in(b,b2): os.set_inheritable(x.fileno(),True)

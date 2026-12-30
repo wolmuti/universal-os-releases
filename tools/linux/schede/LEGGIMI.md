@@ -1,4 +1,4 @@
-# Driver di rete di Linux dentro Universal OS
+# Driver di rete di Linux dentro Wolmuti OS
 
 `osu-schede` è Linux 6.18.71 (GPL 2) compilato come programma (User-Mode Linux) con i suoi driver originali
 Wi-Fi e di rete. Gira sul nostro nucleo come un programma qualunque: vede le schede solo attraverso

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Universal OS by wolmuti: WPA3 (SAE, group 19 with the "hunting and pecking" loop), the part
+ * Wolmuti OS: WPA3 (SAE, group 19 with the "hunting and pecking" loop), the part
  * that wpa_supplicant usually plays. IEEE 802.11-2020, 12.4.
  */
 #include <linux/kernel.h>

@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::String;
 
 /// Nome completo e dicitura: compaiono insieme ovunque ci sia il nome del sistema.
-pub const BRAND: &str = "Universal OS by wolmuti";
+pub const BRAND: &str = "Wolmuti OS";
 pub fn tag() -> &'static str {
     t("beta, solo per studio e test", "beta, for study and testing only")
 }
@@ -46,7 +46,7 @@ pub fn get(url: &str) -> Option<Text> {
 
 /// La licenza del nostro codice, nella lingua scelta.
 fn notice() -> String {
-    let at = LICENCE.match_indices("Universal OS by wolmuti\n").nth(1).map_or(0, |x| x.0);
+    let at = LICENCE.match_indices("Wolmuti OS\n").nth(1).map_or(0, |x| x.0);
     let text = if en() { &LICENCE[at..] } else { &LICENCE[..at] };
     let title = t("Avviso legale", "Legal notice");
     let mut s = format!("<html><head><title>{title}</title></head><body><h1>{title}</h1>");
@@ -60,10 +60,10 @@ fn licences() -> String {
     let title = t("Licenze open source", "Open source licences");
     format!(
         "<html><head><title>{title}</title></head><body><h1>{title}</h1><p>{}</p><ul><li><a href=\"about:licenze-nucleo\">{}</a>: {}</li><li><a href=\"about:avviso\">{}</a>: {}</li><li><a href=\"about:gpl\">GNU GPL 2</a></li></ul><h2>{}</h2><p>{}</p></body></html>",
-        t("Browser, ufficio e gli altri programmi non sono dentro Universal OS by wolmuti: li scarichi tu dallo Store. Dentro il sistema ci sono componenti di altri autori con licenze open source, e i firmware delle schede Wi-Fi, che i produttori lasciano distribuire così come sono. Qui trovi i testi completi, leggibili anche senza Internet. I sorgenti si scaricano dalla pagina di Universal OS su wolmuti.com.", "Browser, office and other programs are not inside Universal OS by wolmuti: you download them yourself from the Store. The system does include components by other authors under open source licences, and the firmware of Wi-Fi cards, which manufacturers allow to be distributed unchanged. Here are the full texts, readable without Internet too. The source code can be downloaded from the Universal OS page on wolmuti.com."),
+        t("Browser, ufficio e gli altri programmi non sono dentro Wolmuti OS: li scarichi tu dallo Store. Dentro il sistema ci sono componenti di altri autori con licenze open source, e i firmware delle schede Wi-Fi, che i produttori lasciano distribuire così come sono. Qui trovi i testi completi, leggibili anche senza Internet. I sorgenti si scaricano dalla pagina di Wolmuti OS su wolmuti.com.", "Browser, office and other programs are not inside Wolmuti OS: you download them yourself from the Store. The system does include components by other authors under open source licences, and the firmware of Wi-Fi cards, which manufacturers allow to be distributed unchanged. Here are the full texts, readable without Internet too. The source code can be downloaded from the Wolmuti OS page on wolmuti.com."),
         t("Componenti di altri autori", "Components by other authors"),
         t("driver di Linux, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, librerie Rust, Limine, zstd, mingw-w64, firmware e il carattere Inter", "Linux drivers, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, Rust libraries, Limine, zstd, mingw-w64, firmware and the Inter typeface"),
-        t("Codice di Universal OS", "Universal OS code"),
+        t("Codice di Wolmuti OS", "Wolmuti OS code"),
         t("software libero, GNU GPL versione 2, senza garanzia", "free software, GNU GPL version 2, no warranty"),
         t("Programmi dello Store", "Store programs"),
         t("Li scegli e li installi tu, sotto la tua responsabilità, e arrivano da chi li pubblica (Ubuntu, Mozilla e i siti dei loro autori). Ognuno resta sotto la propria licenza: dopo l'installazione il testo è in /usr/share/doc, nella cartella con il nome del programma.", "You choose and install them, under your own responsibility, and they come from those who publish them (Ubuntu, Mozilla and their authors' sites). Each stays under its own licence: once installed, the text is in /usr/share/doc, in the folder with the program's name."),

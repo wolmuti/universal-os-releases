@@ -8,7 +8,7 @@ import ctypes, ctypes.util, os, struct, subprocess, sys, tempfile
 src, out = sys.argv[1:3]
 CHUNK = 512 * 1024
 d = open(src, "rb").read()
-assert d[:8] == b"OSUAPP01", "non e' una raccolta di Universal OS"
+assert d[:8] == b"OSUAPP01", "non e' una raccolta di Wolmuti OS"
 ioff, clen, ilen, coff, nchunks, _, _ = struct.unpack_from("<QIIQIIQ", d, 8)
 lz4 = ctypes.CDLL(ctypes.util.find_library("lz4") or "liblz4.so.1")
 zstd = ctypes.CDLL(ctypes.util.find_library("zstd") or "libzstd.so.1")

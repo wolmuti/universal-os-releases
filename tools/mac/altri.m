@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: funzioni e classi chieste dai programmi piu' grandi (Transmission, MacVim, Sequel Pro).
+// Wolmuti OS - componenti Mac: funzioni e classi chieste dai programmi piu' grandi (Transmission, MacVim, Sequel Pro).
 // Scritto da zero sulla documentazione pubblica. Nessun codice di Apple. Licenza: GPL 2 o successiva.
 #import <AppKit/AppKit.h>
 #include <objc/runtime.h>

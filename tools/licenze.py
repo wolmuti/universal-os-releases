@@ -20,6 +20,7 @@ def nucleo():
     parts = [
         ("Limine (programma di avvio)", "BSD-2-Clause", [QUI + "/LICENSE-LIMINE"]),
         ("Inter (carattere)", "OFL-1.1", [QUI + "/fonts/OFL-Inter.txt"]),
+        ("Montserrat (carattere dei titoli)", "OFL-1.1", [QUI + "/fonts/OFL-Montserrat.txt"]),
         ("JetBrains Mono (carattere del Terminale)", "OFL-1.1", [QUI + "/fonts/OFL-JBMono.txt"]),
         ("Liberation (caratteri per i programmi Windows)", "OFL-1.1", [QUI + "/fonts/liberation/OFL-Liberation.txt"]),
         ("DejaVu Sans (simboli)", "Bitstream Vera", [QUI + "/fonts/dejavu/LICENZA-DejaVu.txt"]),
@@ -55,7 +56,7 @@ def nucleo():
                 texts[k] = (s, [])
                 order.append(k)
             texts[k][1].append(name)
-    out = ["COMPONENTI DI ALTRI AUTORI IN UNIVERSAL OS / COMPONENTS BY OTHER AUTHORS IN UNIVERSAL OS", ""]
+    out = ["COMPONENTI DI ALTRI AUTORI IN WOLMUTI OS / COMPONENTS BY OTHER AUTHORS IN WOLMUTI OS", ""]
     out += [f"  {n}: {l}" for n, l, _ in parts]
     for k in order:
         s, names = texts[k]

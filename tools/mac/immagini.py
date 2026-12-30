@@ -1,4 +1,4 @@
-# immagini.py <cartella>: disegna i segni dei comandi (caselle, freccette) nello stile di Universal OS.
+# immagini.py <cartella>: disegna i segni dei comandi (caselle, freccette) nello stile di Wolmuti OS.
 import sys,subprocess
 from PIL import Image,ImageDraw
 D=sys.argv[1];B='#C6CFDA';A='#2B95E5';W='#FFFFFF';G='#5C6878';K=16

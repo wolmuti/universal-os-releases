@@ -97,7 +97,7 @@ fn internet(f: &mut Found) {
     let wifi = schede::wifi();
     let s = net::status();
     if !f.row(s.is_some() || wifi.is_some(), if s.is_some() || wifi.is_some() { t("Scheda di rete trovata", "Network card found") } else { t("Nessuna scheda di rete che sappiamo usare", "No network card that we can use") }) {
-        f.say = t("Questo computer non ha una scheda che Universal OS sa usare. In Gestione periferiche vedi il suo nome: mandacelo con la segnalazione.", "This computer has no card that Universal OS can use. Device manager shows its name: send it to us with the report.").into();
+        f.say = t("Questo computer non ha una scheda che Wolmuti OS sa usare. In Gestione periferiche vedi il suo nome: mandacelo con la segnalazione.", "This computer has no card that Wolmuti OS can use. Device manager shows its name: send it to us with the report.").into();
         return f.fix(Fix::Open(Kind::Devices), t("Apri Gestione periferiche", "Open Device manager"), "");
     }
     let link = s.as_ref().is_some_and(|s| s.link);
@@ -151,7 +151,7 @@ fn sound(f: &mut Found) {
     f.ask = t("Adesso senti il suono?", "Can you hear the sound now?");
     let card = audio::name();
     if !f.row(card.is_some(), if card.is_some() { t("Scheda audio trovata", "Sound card found") } else { t("Nessuna scheda audio che sappiamo usare", "No sound card that we can use") }) {
-        f.say = t("Senza una scheda che Universal OS sa usare non posso rimediare. Con la segnalazione ci arriva il suo nome.", "Without a card that Universal OS can use I cannot fix it. The report tells us its name.").into();
+        f.say = t("Senza una scheda che Wolmuti OS sa usare non posso rimediare. Con la segnalazione ci arriva il suo nome.", "Without a card that Wolmuti OS can use I cannot fix it. The report tells us its name.").into();
         return;
     }
     let v = SETTINGS.lock().volume;

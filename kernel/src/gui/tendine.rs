@@ -163,8 +163,8 @@ pub fn draw_hello(c: &mut Canvas, hits: &mut Vec<Hit>) {
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
     c.fill(0, 0, w, h, C_PANEL());
-    let e = c.write(Font::Title, 30, 24, "Universal OS", C_TEXT());
-    c.text(30 + e + 8, 34, "by wolmuti", C_DIM());
+    let e = c.write(Font::Title, 30, 24, "Wolmuti OS", C_TEXT());
+    c.text(30 + e + 8, 34, "BETA", C_DIM());
     c.text(30, 60, t("Che cosa vuoi fare?", "What would you like to do?"), C_DIM());
     let x = w - 30 - big_width("English");
     big_button(c, hits, x, 26, "English", Action::Language(true), en());

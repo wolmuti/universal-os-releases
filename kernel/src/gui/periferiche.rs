@@ -319,7 +319,7 @@ impl State {
 
     /// L'elenco come testo, da salvare o mandare a chi aiuta. Niente numeri di serie.
     fn text(&self) -> String {
-        let mut s = format!("Universal OS {} - {}\n", install::VERSION, t("Gestione periferiche", "Device manager"));
+        let mut s = format!("Wolmuti OS {} - {}\n", install::VERSION, t("Gestione periferiche", "Device manager"));
         for (g, ((it, en), _)) in GROUPS.iter().enumerate() {
             for (k, i) in self.items.iter().filter(|i| i.group == g).enumerate() {
                 if k == 0 {
@@ -377,7 +377,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
             Line::Row(i) => {
                 let it = &st.items[*i];
                 if st.sel == Some(*i) {
-                    c.round_rect(38, y + 1, side - 54, ROW - 2, 6, blend(C_PANEL(), acc, 50));
+                    c.round_rect(38, y + 1, side - 54, ROW - 2, 6, C_CHOSEN());
                 }
                 c.circle(51 * 4, (y + 14) * 4, 4 * 4, 0, state(it).1);
                 c.text(64, y + 6, &gfx::fit(Font::Ui, &it.name, side - 90), C_TEXT());

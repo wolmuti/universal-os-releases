@@ -1,4 +1,4 @@
-/* Ponte tra le applicazioni X11 e il desktop di Universal OS.
+/* Ponte tra le applicazioni X11 e il desktop di Wolmuti OS.
  *
  * Fa da gestore delle finestre per un server X senza schermo (Xvfb): racconta al kernel,
  * tramite /dev/ponte, quali finestre esistono e dove sono; il kernel ne copia i pixel nel

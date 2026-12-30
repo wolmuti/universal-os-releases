@@ -1,4 +1,4 @@
-// Livello Windows di Universal OS: dichiarazioni comuni.
+// Livello Windows di Wolmuti OS: dichiarazioni comuni.
 // Tutto il codice di questa cartella e' scritto per questo sistema; dalle intestazioni di
 // mingw-w64 arrivano solo tipi, costanti e strutture pubbliche.
 #pragma once

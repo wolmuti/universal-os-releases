@@ -1,4 +1,4 @@
-// Programmi Mac su Universal OS: dichiarazioni comuni.
+// Programmi Mac su Wolmuti OS: dichiarazioni comuni.
 #pragma once
 #define _GNU_SOURCE
 #include <errno.h>

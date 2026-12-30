@@ -201,10 +201,10 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     c.write(Font::Title, 24, 16, &format!("{} {}", t(name.0, name.1), y), C_TEXT());
     let mut x = 24 + grid;
     for (s, a) in [("→", Ca::Month(1)), (t("Oggi", "Today"), Ca::Today), ("←", Ca::Month(-1))] {
-        let bw = text_width(s) + 20;
+        let bw = button_width(s);
         x -= bw;
-        c.round_rect(x, 16, bw, 26, 6, C_TITLE_ON());
-        c.text(x + 10, 21, s, C_TEXT());
+        c.round_rect(x, 16, bw, 26, 8, C_TITLE_ON());
+        c.write(Font::Button, x + 10, 21, s, C_TEXT());
         hit(x, 16, bw, 26, a);
         x -= 6;
     }
@@ -220,12 +220,12 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let d = plus(first, i);
         let (x, y) = (24 + (i as i32 % 7) * 58, 78 + i as i32 / 7 * rh);
         if d == st.day {
-            c.round_rect(x + 2, y + 1, 54, rh - 3, 8, blend(C_PANEL(), acc, 70));
+            c.round_rect(x + 2, y + 1, 54, rh - 3, 8, C_CHOSEN());
         }
         let s = format!("{}", d.2);
         let (cx, cy) = (x + 29, y + rh / 2 - 3);
         if d == now {
-            c.circle(cx * 4, cy * 4, 14 * 4, 0, acc);
+            c.circle(cx * 4, cy * 4, 14 * 4, 0, settings::fill());
         }
         let col = if d == now { ink() } else if d.1 != m { C_BORDER() } else { C_TEXT() };
         c.write(Font::Bold, cx - width(Font::Bold, &s) / 2, cy - 8, &s, col);

@@ -86,7 +86,19 @@ pub fn light() -> bool {
 pub const TOPBAR: i32 = 46;
 pub const DOCK_H: i32 = 78;
 
+/// Il blu dei programmi Wolmuti: e' quello che c'e' se l'utente non ne sceglie un altro.
+pub fn blue() -> bool {
+    SETTINGS.lock().accent % ACCENTS.len() == 0
+}
+/// Il fondo di pulsanti e interruttori accesi. Sul blu la scritta e' sempre bianca.
+pub fn fill() -> u32 {
+    if blue() { 0x1C74BD } else { accent() }
+}
+/// Il colore di scritte e segni in evidenza: si legge sul fondo del tema.
 pub fn accent() -> u32 {
+    if blue() {
+        return if light() { 0x155C96 } else { 0x8CCBFF };
+    }
     let c = ACCENTS[SETTINGS.lock().accent % ACCENTS.len()].2;
     // Sul chiaro serve lo stesso colore piu' scuro, altrimenti le scritte non si leggono.
     if light() { crate::gfx::blend(c, 0x004A9C, 120) } else { c }

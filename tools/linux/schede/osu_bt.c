@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Universal OS by wolmuti: the Bluetooth stack of Linux without user space.
+ * Wolmuti OS: the Bluetooth stack of Linux without user space.
  *
  * Everything that bluetoothd does (searching, pairing decisions, keys, keyboards, headphones)
- * is done by Universal OS. Here are only its two doors: the management socket and L2CAP
+ * is done by Wolmuti OS. Here are only its two doors: the management socket and L2CAP
  * channels, carried by the same descriptor as osu_hcd.c, one message per read or write:
  *   both ways: 'M' 0 0 0 packet               management command, or event
  *              'L' channel 0 0 data           one packet of a channel
@@ -13,7 +13,7 @@
  *   from us:   'K' channel 0 0 mtu:2          opened
  *              'N' channel kind 0 address:6 psm:2 mtu:2   somebody called us
  *              'B' channel 0 0                a packet was lost: the radio is not keeping up
- * Channels opened by Universal OS count from 0, the incoming ones from INCOMING.
+ * Channels opened by Wolmuti OS count from 0, the incoming ones from INCOMING.
  */
 #include <linux/kthread.h>
 #include <linux/skbuff.h>

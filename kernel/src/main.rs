@@ -1,4 +1,4 @@
-//! Universal OS: kernel.
+//! Wolmuti OS: kernel.
 //!
 //! Avvio tramite Limine (BIOS e UEFI), piu' core, memoria virtuale, processi nativi e
 //! programmi Linux, dischi IDE e SATA, rete, desktop grafico.
@@ -198,7 +198,7 @@ static _END: RequestsEndMarker = RequestsEndMarker::new();
 #[unsafe(no_mangle)]
 extern "C" fn kmain() -> ! {
     serial::SERIAL.lock().init();
-    let _ = writeln!(serial::SERIAL.lock(), "\n[serial] Universal OS: avvio del kernel");
+    let _ = writeln!(serial::SERIAL.lock(), "\n[serial] Wolmuti OS: avvio del kernel");
 
     if !BASE_REVISION.is_supported() {
         let _ = writeln!(serial::SERIAL.lock(), "Revisione del protocollo Limine non supportata");
@@ -371,7 +371,7 @@ pub fn banner() {
     kprintln!("| |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | | | |_| |___) |");
     kprintln!(" \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|  \\___/|____/ ");
     set_color(FG);
-    say!("by wolmuti - versione {} {}", "by wolmuti - version {} {}", env!("CARGO_PKG_VERSION"), pagine::tag());
+    say!("versione {} {}", "version {} {}", env!("CARGO_PKG_VERSION"), pagine::tag());
     say!("Scrivi 'aiuto' per i comandi, 'manuale' per la guida completa.", "Type 'help' for the commands, 'manual' for the full guide.");
     kprintln!();
 }

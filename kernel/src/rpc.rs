@@ -152,7 +152,7 @@ fn server(d: &mut W, q: &[u8]) {
     }
     text(d, &crate::condividi::computer());
     if level == 101 {
-        text(d, "Universal OS");
+        text(d, "Wolmuti OS");
     }
     d.u32(0);
 }

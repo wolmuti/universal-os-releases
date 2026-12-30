@@ -30,7 +30,7 @@ case ${f,,} in
     elif [ -n "$chi" ]; then
       stato=$(t "è firmato da \"$chi\", ma non è stato possibile confermare la firma" "is signed by \"$chi\", but the signature could not be confirmed")
     fi ;;
-  *.apk) stato=$(t "viene da un sito che Universal OS non può controllare" "comes from a site that Universal OS cannot check") ;;
+  *.apk) stato=$(t "viene da un sito che Wolmuti OS non può controllare" "comes from a site that Wolmuti OS cannot check") ;;
 esac
 domanda "$(t "Aprire $n?" "Open $n?")" \
   "$(t "Il programma $stato. Aprilo solo se ti fidi del sito da cui l'hai preso." "The program $stato. Open it only if you trust the site you got it from.")" \

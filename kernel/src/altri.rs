@@ -52,9 +52,9 @@ const NONE: &[(&str, usize)] = &[
     ("tracert", 6), ("traceroute", 6), ("pathping", 6), ("mtr", 6), ("nmap", 6), ("tcpdump", 6),
 ];
 const WHY: [(&str, &str); 7] = [
-    ("comanda una parte di Windows che in Universal OS non c'è.", "controls a part of Windows that does not exist in Universal OS."),
-    ("comanda una parte di macOS che in Universal OS non c'è.", "controls a part of macOS that does not exist in Universal OS."),
-    ("comanda servizi di Linux che in Universal OS non ci sono: il sistema ha un nucleo suo.", "controls Linux services that do not exist in Universal OS: the system has its own kernel."),
+    ("comanda una parte di Windows che in Wolmuti OS non c'è.", "controls a part of Windows that does not exist in Wolmuti OS."),
+    ("comanda una parte di macOS che in Wolmuti OS non c'è.", "controls a part of macOS that does not exist in Wolmuti OS."),
+    ("comanda servizi di Linux che in Wolmuti OS non ci sono: il sistema ha un nucleo suo.", "controls Linux services that do not exist in Wolmuti OS: the system has its own kernel."),
     ("qui si fa da Utilità disco, che chiede conferma prima di cancellare. 'dischi' mostra i dischi.", "is done in Disk utility here, which asks before erasing. 'disks' shows the disks."),
     ("qui non serve: i dischi esterni compaiono da soli in Esplora. 'espelli' li prepara per essere staccati.", "is not needed here: external disks appear in Files by themselves. 'eject' gets them ready to be unplugged."),
     ("qui si fa dal Pannello di controllo, voce Utenti.", "is done in the Control panel here, under Users."),

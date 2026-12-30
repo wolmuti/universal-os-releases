@@ -410,12 +410,12 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     for (i, k) in KEYS.iter().enumerate() {
         let (x, y) = (14 + i as i32 % 4 * (bw + 8), 154 + i as i32 / 4 * (bh + 8));
         let digit = k.is_ascii_digit() || *k == ',';
-        let bg = if *k == '=' { acc } else if digit { C_TITLE_ON() } else { C_TITLE_OFF() };
+        let bg = if *k == '=' { settings::fill() } else if digit { C_TITLE_ON() } else { C_TITLE_OFF() };
         c.round_rect(x, y, bw, bh, 8, bg);
         let label = shown(k.encode_utf8(&mut [0; 4]));
         let f = if *k == 'A' { Font::Ui } else { Font::Title };
         let (lw, lh) = (width(f, &label), if *k == 'A' { 16 } else { 26 });
-        c.write(f, x + (bw - lw) / 2, y + (bh - lh) / 2, &label, if *k == '=' { 0x0B1018 } else if digit { C_TEXT() } else { acc });
+        c.write(f, x + (bw - lw) / 2, y + (bh - lh) / 2, &label, if *k == '=' { ink() } else if digit { C_TEXT() } else { acc });
         hits.push(Hit { x, y, w: bw, h: bh, a: Action::Calc(i) });
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confronta i componenti di Universal OS con le vulnerabilita' note che hanno gia' una correzione.
+"""Confronta i componenti di Wolmuti OS con le vulnerabilita' note che hanno gia' una correzione.
 
 Uso: vulnerabilita.py [rapporto.md]
 In vulnerabilita-escluse.txt stanno quelle gia' esaminate che non ci riguardano, con il motivo.

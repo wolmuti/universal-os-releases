@@ -1,4 +1,4 @@
-// Universal OS - componenti Mac: nomi, pezzi di sistema e classi che i programmi recenti cercano all'avvio.
+// Wolmuti OS - componenti Mac: nomi, pezzi di sistema e classi che i programmi recenti cercano all'avvio.
 // I pezzi che qui non esistono rispondono come un Mac in cui mancano. Nessun codice di Apple. Licenza: GPL 2 o successiva.
 #import <AppKit/AppKit.h>
 #include <objc/runtime.h>

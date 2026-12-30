@@ -1,4 +1,4 @@
-/* Aspetto delle app Android: barra del titolo come quella di Universal OS, pulsanti leggibili su ogni fondo. */
+/* Aspetto delle app Android: barra del titolo come quella di Wolmuti OS, pulsanti leggibili su ogni fondo. */
 @import url("resource:///org/gtk/libgtk/theme/Default/Default-light.css");
 button { background: alpha(#7f8790, .35); border: none; box-shadow: none; text-shadow: none; }
 button:hover { background: alpha(#7f8790, .5); }

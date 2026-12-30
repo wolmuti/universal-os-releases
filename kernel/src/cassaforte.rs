@@ -32,7 +32,7 @@ const PIECE: u64 = 16 * 1024;
 const PIECE_BYTES: u64 = PIECE * 512;
 const FULL: &str = "spazio su disco insufficiente";
 const SHUT: &str = "la cartella cifrata e' chiusa";
-const NOTE: &str = "Queste sono le cartelle cifrate degli utenti di Universal OS.\r\nSi aprono solo da Universal OS 1.2 o successivo, con la password dell'utente o il codice di recupero.\r\nNon cancellare e non cambiare niente qui dentro: i documenti andrebbero persi.\r\n\r\nThese are the encrypted folders of the Universal OS users.\r\nThey open only from Universal OS 1.2 or later, with the user's password or the recovery code.\r\nDo not delete or change anything in here: the documents would be lost.\r\n";
+const NOTE: &str = "Queste sono le cartelle cifrate degli utenti di Wolmuti OS.\r\nSi aprono solo da Wolmuti OS 1.2 o successivo, con la password dell'utente o il codice di recupero.\r\nNon cancellare e non cambiare niente qui dentro: i documenti andrebbero persi.\r\n\r\nThese are the encrypted folders of the Wolmuti OS users.\r\nThey open only from Wolmuti OS 1.2 or later, with the user's password or the recovery code.\r\nDo not delete or change anything in here: the documents would be lost.\r\n";
 
 // ---------------- la chiave ----------------
 

@@ -1,4 +1,4 @@
-//! Desktop di Universal OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
+//! Desktop di Wolmuti OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
 //! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
 
 mod agenda;
@@ -54,30 +54,32 @@ static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 const TITLE: i32 = 36;
 const ROW_H: i32 = 28;
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
-/// I colori del desktop: scuro, chiaro.
 /// Scritte sopra il colore scelto dall'utente.
 fn ink() -> u32 {
-    if settings::light() { 0xFFFFFF } else { 0x0B1018 }
+    if settings::light() || settings::blue() { 0xFFFFFF } else { 0x0B1018 }
 }
+/// I colori del desktop, scuro e chiaro: quelli di tutti i programmi Wolmuti (policy 11).
 macro_rules! colours {
     ($($n:ident $d:literal $l:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::light() { $l } else { $d } })* };
 }
 colours! {
-    C_TOP 0x121A2E 0xF7F9FD,
-    C_TEXT 0xF1F4FA 0x1B2233,
-    C_DIM 0xA9B4C8 0x566279,
-    C_TITLE_ON 0x2B3654 0xDCE6F5,
-    C_TITLE_OFF 0x1F2945 0xE9EEF7,
-    C_BORDER 0x36415E 0xC3CCDB,
-    C_PANEL 0x141B30 0xFAFBFF,
-    C_SIDE 0x0F1527 0xF0F3FA,
-    C_FIELD 0x0B1020 0xFFFFFF,
-    C_CLOSE 0xFF5F57 0xF0504A,
-    C_WARN 0xFFC857 0x9A5B00,
-    C_ERR 0xFF6B6B 0xC22F2F,
-    C_OK 0x6CD48A 0x1E7A43,
-    C_LINK 0x7CB8FF 0x1B67B5,
-    C_PRE 0xB8E0A0 0x3F6B1F,
+    C_TOP 0x081629 0xF3F5F8,
+    C_TEXT 0xF3F7FC 0x0B1F3A,
+    C_DIM 0xB4C6DE 0x4F5B70,
+    C_TITLE_ON 0x12305A 0xE6F2FC,
+    C_TITLE_OFF 0x0D213D 0xFFFFFF,
+    C_BORDER 0x23416B 0xDCE3EC,
+    C_EDGE 0x5B7BA6 0x8A94A6,
+    C_PANEL 0x081629 0xF3F5F8,
+    C_SIDE 0x0D213D 0xFFFFFF,
+    C_FIELD 0x0D213D 0xFFFFFF,
+    C_CHOSEN 0x12305A 0xE6F2FC,
+    C_CLOSE 0xA32A15 0xA32A15,
+    C_WARN 0xFFD08A 0x8A3A00,
+    C_ERR 0xFF9A85 0xA32A15,
+    C_OK 0x7BD6A3 0x1F7A4D,
+    C_LINK 0x8CCBFF 0x155C96,
+    C_PRE 0x7BD6A3 0x1F7A4D,
 }
 
 
@@ -745,40 +747,44 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
 fn chip(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action) -> i32 {
     let acc = settings::accent();
     let w = text_width(label) + 12;
-    c.round_rect(x, y - 2, w, 20, 6, blend(C_PANEL(), acc, 60));
+    c.round_rect(x, y - 2, w, 20, 6, C_CHOSEN());
     c.text(x + 6, y, label, acc);
     hits.push(Hit { x, y: y - 2, w, h: 20, a });
     w
 }
 
+fn button_width(label: &str) -> i32 {
+    width(Font::Button, label) + 20
+}
+
 fn button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action, primary: bool) -> i32 {
-    let acc = settings::accent();
-    let w = text_width(label) + 20;
+    let acc = settings::fill();
+    let w = button_width(label);
     if primary {
-        c.round_rect(x, y, w, 26, 13, acc);
-        c.text(x + 10, y + 5, label, ink());
+        c.round_rect(x, y, w, 26, 8, acc);
+        c.write(Font::Button, x + 10, y + 5, label, ink());
     } else {
-        c.round_rect(x, y, w, 26, 13, C_BORDER());
-        c.round_rect(x + 1, y + 1, w - 2, 24, 12, C_TITLE_OFF());
-        c.text(x + 10, y + 5, label, C_TEXT());
+        c.round_rect(x, y, w, 26, 8, C_EDGE());
+        c.round_rect(x + 1, y + 1, w - 2, 24, 7, C_TITLE_OFF());
+        c.write(Font::Button, x + 10, y + 5, label, C_TEXT());
     }
     hits.push(Hit { x, y, w, h: 26, a });
     w
 }
 
 fn big_width(label: &str) -> i32 {
-    width(Font::Bold, label) + 32
+    width(Font::Button, label) + 32
 }
 
 fn big_button(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, label: &str, a: Action, primary: bool) -> i32 {
     let w = big_width(label);
     if primary {
-        c.round_rect(x, y, w, 38, 19, settings::accent());
+        c.round_rect(x, y, w, 38, 8, settings::fill());
     } else {
-        c.round_rect(x, y, w, 38, 19, C_BORDER());
-        c.round_rect(x + 1, y + 1, w - 2, 36, 18, C_TITLE_OFF());
+        c.round_rect(x, y, w, 38, 8, C_EDGE());
+        c.round_rect(x + 1, y + 1, w - 2, 36, 7, C_TITLE_OFF());
     }
-    c.write(Font::Bold, x + 16, y + 11, label, if primary { ink() } else { C_TEXT() });
+    c.write(Font::Button, x + 16, y + 11, label, if primary { ink() } else { C_TEXT() });
     hits.push(Hit { x, y, w, h: 38, a });
     w
 }
@@ -921,7 +927,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         }
         let active = st.cwd.starts_with(path) && (i != 1 || !st.cwd.starts_with(vfs::TRASH) && !st.cwd.starts_with(scrivania::DIR));
         if active {
-            c.round_rect(6, y - 4, 138, 42, 11, blend(C_SIDE(), acc, 50));
+            c.round_rect(6, y - 4, 138, 42, 11, C_CHOSEN());
         }
         c.text(16, y, t(name.0, name.1), if active { acc } else { C_TEXT() });
         c.write(Font::Small, 16, y + 18, t(desc.0, desc.1), C_DIM());
@@ -973,7 +979,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
     let working = crate::copia::busy();
     let ro = read_only(&st.cwd);
     let mut put = |c: &mut Canvas, label: &str, a: Action, primary: bool| {
-        rx -= text_width(label) + 20;
+        rx -= button_width(label);
         button(c, hits, rx, 38, label, a, primary);
         rx -= 6;
     };
@@ -1028,7 +1034,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         for (i, e) in st.entries.iter().enumerate().skip(st.scroll).take(rows) {
             let yy = list_top + (i - st.scroll) as i32 * ROW_H;
             if st.chosen.contains(&i) {
-                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 8, blend(C_PANEL(), acc, 60));
+                c.round_rect(x0 - 4, yy - 2, w - x0 - 8, ROW_H, 8, C_CHOSEN());
             }
             let (color, icon) = if e.is_dir { (0xFFB45E, gfx::Icon::Folder) } else { orbita::file_look(&e.name) };
             c.tile(icon, x0, yy + 1, 22, color);
@@ -2237,7 +2243,7 @@ impl Gui {
                 let name = self.unique_name(t("Nota", "Note"), ".txt");
                 let path = vfs::join(&self.files.cwd, &name);
                 let t = crate::time::now_local();
-                let text = tf!("Nota creata il {:02}/{:02}/{} alle {:02}:{:02} con Universal OS.\n", "Note created on {:02}/{:02}/{} at {:02}:{:02} with Universal OS.\n", t.day, t.month, t.year, t.hour, t.minute);
+                let text = tf!("Nota creata il {:02}/{:02}/{} alle {:02}:{:02} con Wolmuti OS.\n", "Note created on {:02}/{:02}/{} at {:02}:{:02} with Wolmuti OS.\n", t.day, t.month, t.year, t.hour, t.minute);
                 let r = vfs::with(|v| v.write(&path, text.as_bytes())).map(|_| tf!("Creato '{name}'", "Created '{name}'"));
                 self.files_refresh();
                 self.files_msg(r);
@@ -3863,7 +3869,7 @@ const LINE_H: i32 = 18;
 const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
 const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
-<h1>Navigatore di Universal OS by wolmuti</h1>
+<h1>Navigatore di Wolmuti OS</h1>
 <p>Versione beta, solo per studio e test. <a href="about:manuale">Manuale</a> - <a href="about:licenze">Licenze open source</a> - <a href="about:avviso">Avviso legale</a></p>
 <p>Scrivi un indirizzo nella barra in alto (per esempio <b>example.com</b>) oppure delle parole da cercare, poi premi Invio.</p>
 <form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Cerca sul web"></form>
@@ -3890,7 +3896,7 @@ const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
 </body></html>"#;
 
 const HOME_HTML_EN: &str = r#"<html><head><title>Home</title></head><body>
-<h1>Universal OS by wolmuti Navigator</h1>
+<h1>Wolmuti OS Navigator</h1>
 <p>Beta version, for study and testing only. <a href="about:manual">Manual</a> - <a href="about:licenze">Open source licences</a> - <a href="about:avviso">Legal notice</a></p>
 <p>Type an address in the bar above (for example <b>example.com</b>) or some words to search for, then press Enter.</p>
 <form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Search the web"></form>

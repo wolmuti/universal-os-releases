@@ -1,4 +1,4 @@
-//! Lo Store di Universal OS: nella ISO non ci sono programmi di altri, si scelgono qui e arrivano
+//! Lo Store di Wolmuti OS: nella ISO non ci sono programmi di altri, si scelgono qui e arrivano
 //! dagli archivi ufficiali di chi li fa, direttamente sul computer dell'utente.
 //!
 //! I programmi Linux hanno bisogno dei "componenti": un sistema Ubuntu Base minimo, scaricato dal

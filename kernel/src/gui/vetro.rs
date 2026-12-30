@@ -323,13 +323,13 @@ impl Gui {
         };
         let (installed, admin) = vfs::with(|v| (v.installed, v.cred.uid == 0));
         let (note, nc) = if admin { (t("amministratore", "administrator"), C_WARN()) } else if !installed { (t("in prova, non installato", "trial, not installed"), C_DIM()) } else { ("", 0) };
-        let name = width(Font::Bold, "Universal OS");
+        let name = width(Font::Bold, "Wolmuti OS");
         let tail = if note.is_empty() { 0 } else { text_width(note) + 14 };
         let info = gfx::fit(Font::Ui, &info, (x - 14 - 14 - 32 - name - 14 - tail).max(40));
         let lw = 32 + name + 14 + text_width(&info) + tail;
         self.back.shadow(14, ISLE_Y + 3, lw, ISLE_H, 10, if settings::light() { 40 } else { 80 });
         self.back.glass(&self.soft, 14, ISLE_Y, lw, ISLE_H, 16, C_PANEL(), veil(), edge());
-        self.back.write(Font::Bold, 30, ty, "Universal OS", C_TEXT());
+        self.back.write(Font::Bold, 30, ty, "Wolmuti OS", C_TEXT());
         self.back.text(30 + name + 14, ty, &info, col);
         if !note.is_empty() {
             self.back.text(14 + lw - 16 - text_width(note), ty, note, nc);
@@ -350,7 +350,7 @@ impl Gui {
     /// Quello che sta sullo sfondo, sotto le finestre.
     pub(super) fn draw_back(&mut self, r: (i32, i32, i32, i32)) {
         let (w, h) = (self.fb.w as i32, self.fb.h as i32);
-        let foot = format!("Universal OS {} by wolmuti - {}", env!("CARGO_PKG_VERSION"), crate::pagine::tag());
+        let foot = format!("Wolmuti OS {} - {}", env!("CARGO_PKG_VERSION"), crate::pagine::tag());
         let fw = width(Font::Small, &foot);
         if r.3 > h - 34 && r.2 > w - fw - 40 {
             let (ink, a) = if self.bright(w - fw / 2 - 16, h - 20) { (0xFFFFFF, 120) } else { (0x080C1A, 110) };

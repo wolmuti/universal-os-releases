@@ -63,7 +63,7 @@ fn load() {
     stack(|s| {
         s.want = !text.starts_with("spento");
         s.load(&text.lines().skip(1).collect::<Vec<_>>());
-        s.named("Universal OS", key);
+        s.named("Wolmuti OS", key);
     });
 }
 /// Una radio che da un pezzo non risponde si riprova, poche volte.

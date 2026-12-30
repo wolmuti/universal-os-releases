@@ -317,7 +317,7 @@ pub fn read_table(d: &Drive) -> Option<[MbrPart; 4]> {
 pub fn describe(guid: &[u8; 16]) -> (&'static str, &'static str) {
     match *guid {
         ESP => ("Avvio (EFI)", "Boot (EFI)"),
-        OURS => ("Universal OS", "Universal OS"),
+        OURS => ("Wolmuti OS", "Wolmuti OS"),
         LINUX_RAID => ("RAID di Linux", "Linux RAID"),
         BASIC => ("Windows o dati", "Windows or data"),
         [0x16, 0xE3, 0xC9, 0xE3, ..] => ("Riservata a Windows", "Reserved by Windows"),

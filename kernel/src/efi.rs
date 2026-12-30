@@ -1,5 +1,5 @@
 //! I servizi UEFI che restano dopo l'avvio: qui solo le variabili, per dire al firmware di
-//! partire da Universal OS quando sul computer ci sono anche altri sistemi.
+//! partire da Wolmuti OS quando sul computer ci sono anche altri sistemi.
 //!
 //! Il firmware lavora con gli indirizzi fisici: durante la chiamata si usa una tabella delle pagine
 //! a parte, con le sue zone di memoria al loro posto.
@@ -107,9 +107,11 @@ fn set(rs: u64, var: &str, data: &[u8]) -> R<()> {
     if e == 0 { Ok(()) } else { Err("il firmware non accetta la voce di avvio") }
 }
 
-const LABEL: &str = "Universal OS";
+const LABEL: &str = "Wolmuti OS";
+/// Il nome fino alla 1.3: la sua voce si riusa, cosi' non ne restano due.
+const OLD_LABEL: &str = "Universal OS";
 
-/// Mette Universal OS per primo nell'elenco di avvio. Le altre voci restano, dopo.
+/// Mette Wolmuti OS per primo nell'elenco di avvio. Le altre voci restano, dopo.
 pub fn add_boot_entry(number: u32, start: u64, blocks: u64, id: &[u8; 16]) -> R<()> {
     let mut path = Vec::new();
     path.extend_from_slice(&[4, 1, 42, 0]);
@@ -124,6 +126,7 @@ pub fn add_boot_entry(number: u32, start: u64, blocks: u64, id: &[u8; 16]) -> R<
     path.extend_from_slice(&file);
     path.extend_from_slice(&[0x7F, 0xFF, 4, 0]);
     let label: Vec<u8> = name(LABEL).iter().flat_map(|c| c.to_le_bytes()).collect();
+    let old: Vec<u8> = name(OLD_LABEL).iter().flat_map(|c| c.to_le_bytes()).collect();
     let mut opt = Vec::from(1u32.to_le_bytes());
     opt.extend_from_slice(&(path.len() as u16).to_le_bytes());
     opt.extend_from_slice(&label);
@@ -135,7 +138,7 @@ pub fn add_boot_entry(number: u32, start: u64, blocks: u64, id: &[u8; 16]) -> R<
             let v = get(rs, &alloc::format!("Boot{i:04X}"))?;
             if v.is_empty() {
                 slot = slot.or(Some(i));
-            } else if v.get(6..6 + label.len()) == Some(&label[..]) {
+            } else if [&label, &old].iter().any(|l| v.get(6..6 + l.len()) == Some(&l[..])) {
                 slot = Some(i);
                 break;
             }

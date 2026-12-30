@@ -78,7 +78,7 @@ fn color(p: &Piece) -> u32 {
         return 0x8A94A6;
     }
     match p.what.as_str() {
-        "exFAT" | "FAT" => settings::accent(),
+        "exFAT" | "FAT" => settings::fill(),
         "NTFS" => 0xB08CFF,
         "ext4" | "Linux" => 0xFFA94D,
         _ => 0x4CD18C,
@@ -139,7 +139,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
             }
             let on = Some(d.id) == st.disk;
             if on {
-                c.round_rect(8, y, LEFT - 16, 46, 7, blend(C_SIDE(), acc, 50));
+                c.round_rect(8, y, LEFT - 16, 46, 7, C_CHOSEN());
             }
             c.icon(Icon::Disk, 16, y + 11, if on { acc } else { C_DIM() });
             c.text(48, y + 6, &gfx::fit(Font::Ui, &name(d), LEFT - 66), C_TEXT());
@@ -149,7 +149,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         }
         y += 10;
     }
-    c.write(Font::Small, 18, h - 26, &format!("by wolmuti - {}", install::VERSION), C_DIM());
+    c.write(Font::Small, 18, h - 26, &format!("{} beta", install::VERSION), C_DIM());
 
     let (x, maxw) = (LEFT + 26, w - LEFT - 52);
     let Some(d) = st.drive() else {
@@ -191,7 +191,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     for p in st.map.pieces.iter().skip(st.top).take(ROWS) {
         let on = Some(p.start) == st.sel;
         if on {
-            c.round_rect(x - 8, y, maxw + 16, 30, 6, blend(C_PANEL(), acc, 45));
+            c.round_rect(x - 8, y, maxw + 16, 30, 6, C_CHOSEN());
         }
         c.round_rect(x, y + 9, 12, 12, 4, color(p));
         let right = size(p.count);

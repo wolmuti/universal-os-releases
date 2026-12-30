@@ -78,7 +78,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, w: i32, v: 
         c.icon(kind(d.what).0, x, y + 8, if d.works { settings::accent() } else { C_DIM() });
         let mut r = x + w;
         let mut put = |c: &mut Canvas, s: &str, a: Bl, first: bool| {
-            r -= text_width(s) + 20;
+            r -= button_width(s);
             button(c, hits, r, y + 6, s, Action::Blue(a), first);
             r -= 8;
         };
@@ -124,7 +124,7 @@ fn ask(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, w: i32, v: &View, q:
     c.write(Font::Title, x + 8, y + 40, &big, settings::accent());
     let mut r = x + w - 8;
     let mut put = |c: &mut Canvas, s: &str, a: Bl, first: bool| {
-        r -= text_width(s) + 20;
+        r -= button_width(s);
         button(c, hits, r, y + 42, s, Action::Blue(a), first);
         r -= 8;
     };

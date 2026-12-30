@@ -79,7 +79,7 @@ pub fn locked(d: &Drive) -> Option<&'static str> {
     } else if raid::uses(d.id) {
         Some(t("Questo disco fa parte del RAID del sistema.", "This disk is part of the system RAID."))
     } else if ours(d) {
-        Some(t("Su questo disco c'è Universal OS in uso.", "Universal OS is running from this disk."))
+        Some(t("Su questo disco c'è Wolmuti OS in uso.", "Wolmuti OS is running from this disk."))
     } else {
         None
     }
@@ -141,7 +141,7 @@ pub fn map(d: &Drive) -> Map {
             used.push((p.start, p.start + count));
             if !matches!(p.kind, 5 | 0xF | 0x85) {
                 let what = match p.kind {
-                    0x7F => "Universal OS",
+                    0x7F => "Wolmuti OS",
                     0xEF => t("Avvio (EFI)", "Boot (EFI)"),
                     0x82 | 0x83 | 0x8E => "Linux",
                     0xFD => t("RAID di Linux", "Linux RAID"),

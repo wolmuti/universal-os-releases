@@ -504,7 +504,7 @@ fn begin() -> Result<(), String> {
         crate::smb::recall(pc, *ip, login.clone());
     }
     if !vfs::with(|v| v.installed) {
-        return Err(t("Si copia solo un computer con Universal OS installato.", "Only a computer with Universal OS installed can be copied.").into());
+        return Err(t("Si copia solo un computer con Wolmuti OS installato.", "Only a computer with Wolmuti OS installed can be copied.").into());
     }
     if cfg.place.is_empty() {
         return Err(t("Prima scegli dove salvare.", "First choose where to save.").into());

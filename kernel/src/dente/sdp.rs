@@ -166,7 +166,7 @@ fn ours() -> [Vec<(u16, Vec<u8>)>; 2] {
             (0x0311, n16(1)),
         ]
     };
-    [one(1, 0x110A, 25, 0x0103, 0x110D, 0x0103, "Universal OS"), one(2, 0x110C, 23, 0x0104, 0x110E, 0x0105, "Universal OS")]
+    [one(1, 0x110A, 25, 0x0103, 0x110D, 0x0103, "Wolmuti OS"), one(2, 0x110C, 23, 0x0104, 0x110E, 0x0105, "Wolmuti OS")]
 }
 
 /// Risponde a una domanda sui nostri servizi.

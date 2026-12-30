@@ -26,11 +26,11 @@ case $1 in
     pronto || exit 1
     [ "$(getprop persist.sys.locale)" = "$2" ] || setprop persist.sys.locale "$2"
     [ -z "$3" ] || [ "$(getprop persist.sys.timezone)" = "$3" ] || service call alarm 3 s16 "$3" >/dev/null
-    # Lo schermo resta acceso e senza blocco: c'e' gia' quello di Universal OS. Un'app fatta per stare
+    # Lo schermo resta acceso e senza blocco: c'e' gia' quello di Wolmuti OS. Un'app fatta per stare
     # in piedi si vede in piedi al centro, invece di girare tutto lo schermo.
     settings put system screen_off_timeout 2147483647; settings put secure lockscreen.disabled 1
     cmd window set-ignore-orientation-request true >/dev/null
-    # Il volume si regola da Universal OS: quello di Android sta al massimo.
+    # Il volume si regola da Wolmuti OS: quello di Android sta al massimo.
     cmd media_session volume --stream 3 --set 15 >/dev/null 2>&1
     input keyevent 82
     mkdir -p $E; : > /dev/osu-android-pronto

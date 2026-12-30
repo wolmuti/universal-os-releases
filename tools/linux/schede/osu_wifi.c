@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Universal OS by wolmuti: bridge between the network cards driven by this kernel and the
- * network stack of Universal OS.
+ * Wolmuti OS: bridge between the network cards driven by this kernel and the
+ * network stack of Wolmuti OS.
  *
  * One descriptor carries everything, one message per read or write:
  *   'F' card frame        an Ethernet frame
