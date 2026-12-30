@@ -3020,13 +3020,13 @@ impl Gui {
     }
 
     /// Le icone sul desktop: posizione e nome.
-    fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 4] {
+    fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 3] {
         // A sinistra: a destra ci sono i riquadri.
         let (x, top) = (18, settings::bars().1 + 18);
         let at = |i: i32, name, icon, a| (x, top + i * 96, name, icon, a);
         [
-            at(0, "Manuale", gfx::Icon::Book, Action::Page("about:manuale")), at(1, "Manual", gfx::Icon::Book, Action::Page("about:manual")),
-            at(2, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(3, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),
+            at(0, t("Manuale", "Manual"), gfx::Icon::Book, Action::Page(t("about:manuale", "about:manual"))),
+            at(1, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(2, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),
         ]
     }
 
@@ -3871,59 +3871,14 @@ const STATUS_H: i32 = 26;
 const LINE_H: i32 = 18;
 const SEARCH: &str = "https://lite.duckduckgo.com/lite/?q=";
 
-const HOME_HTML: &str = r#"<html><head><title>Inizio</title></head><body>
-<h1>Navigatore di Wolmuti OS</h1>
-<p>Versione beta, solo per studio e test. <a href="about:manuale">Manuale</a> - <a href="about:licenze">Licenze open source</a> - <a href="about:avviso">Avviso legale</a></p>
-<p>Scrivi un indirizzo nella barra in alto (per esempio <b>example.com</b>) oppure delle parole da cercare, poi premi Invio.</p>
-<form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Cerca sul web"></form>
-<h2>Siti leggeri da provare</h2>
-<ul>
-<li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">Il primo sito web della storia (CERN)</a></li>
-<li><a href="https://example.com">example.com</a></li>
-<li><a href="https://it.m.wikipedia.org/wiki/Sistema_operativo">Wikipedia: Sistema operativo</a></li>
-<li><a href="https://text.npr.org">NPR in solo testo (notizie in inglese)</a></li>
-<li><a href="https://lite.cnn.com">CNN Lite (notizie in inglese)</a></li>
-<li><a href="http://frogfind.com">FrogFind: motore di ricerca che semplifica le pagine</a></li>
-<li><a href="https://wiby.me">Wiby: motore di ricerca di siti semplici</a></li>
-</ul>
-<h2>Cosa sa fare</h2>
-<ul>
-<li>Pagine HTML: testo, titoli, elenchi, tabelle semplici, link e moduli di ricerca.</li>
-<li>Immagini PNG, JPEG e GIF.</li>
-<li>HTTPS con TLS 1.2 e 1.3: il certificato del sito viene verificato, e se non è valido la pagina non si apre.</li>
-<li>Non esegue JavaScript: per i siti moderni installa Firefox dallo Store.</li>
-<li>Apre anche i file .html con un doppio clic in Esplora.</li>
-</ul>
-<h2>Tasti</h2>
-<p>Frecce, PagSu/PagGiù, spazio e rotellina per scorrere. Backspace torna indietro. Inizia a scrivere per andare a un indirizzo. Il Terminale riprende la tastiera quando lo clicchi.</p>
-</body></html>"#;
-
-const HOME_HTML_EN: &str = r#"<html><head><title>Home</title></head><body>
-<h1>Wolmuti OS Navigator</h1>
-<p>Beta version, for study and testing only. <a href="about:manual">Manual</a> - <a href="about:licenze">Open source licences</a> - <a href="about:avviso">Legal notice</a></p>
-<p>Type an address in the bar above (for example <b>example.com</b>) or some words to search for, then press Enter.</p>
-<form action="https://lite.duckduckgo.com/lite/"><input type="text" name="q"> <input type="submit" value="Search the web"></form>
-<h2>Light sites to try</h2>
-<ul>
-<li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">The first website in history (CERN)</a></li>
-<li><a href="https://example.com">example.com</a></li>
-<li><a href="https://en.m.wikipedia.org/wiki/Operating_system">Wikipedia: Operating system</a></li>
-<li><a href="https://text.npr.org">NPR, text only news</a></li>
-<li><a href="https://lite.cnn.com">CNN Lite</a></li>
-<li><a href="http://frogfind.com">FrogFind: a search engine that simplifies pages</a></li>
-<li><a href="https://wiby.me">Wiby: a search engine for simple sites</a></li>
-</ul>
-<h2>What it can do</h2>
-<ul>
-<li>HTML pages: text, headings, lists, simple tables, links and search forms.</li>
-<li>PNG, JPEG and GIF images.</li>
-<li>HTTPS with TLS 1.2 and 1.3: the site's certificate is checked, and if it is not valid the page does not open.</li>
-<li>It does not run JavaScript: for modern sites install Firefox from the Store.</li>
-<li>It also opens .html files when you double-click them in Files.</li>
-</ul>
-<h2>Keys</h2>
-<p>Arrows, PgUp/PgDn, space and the wheel scroll the page. Backspace goes back. Start typing to go to an address. The Terminal takes the keyboard again when you click it.</p>
-</body></html>"#;
+/// La pagina iniziale del Navigatore, nell'ordine di `lingua::ALL`.
+const HOME_HTML: [&str; 5] = [
+    include_str!("../testi/inizio.it.html"),
+    include_str!("../testi/inizio.en.html"),
+    include_str!("../testi/inizio.fr.html"),
+    include_str!("../testi/inizio.pt.html"),
+    include_str!("../testi/inizio.es.html"),
+];
 
 fn browser_rows(c: &Canvas) -> usize {
     ((c.h as i32 - TOOL_H - STATUS_H - 8) / LINE_H).max(1) as usize
@@ -4133,7 +4088,7 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
         html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols, &none)
     };
     if url == HOME {
-        return (html::render(t(HOME_HTML, HOME_HTML_EN), &http::Url::parse("https://localhost/").unwrap(), cols, &none), String::from(HOME), false, None, Vec::new());
+        return (html::render(HOME_HTML[crate::lingua::code() as usize], &http::Url::parse("https://localhost/").unwrap(), cols, &none), String::from(HOME), false, None, Vec::new());
     }
     if let Some(p) = crate::pagine::get(&url) {
         let base = http::Url::parse("https://localhost/").unwrap();

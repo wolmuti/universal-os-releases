@@ -1,36 +1,123 @@
 Wolmuti OS
 Avviso legale - versione beta
-Copyright (c) 2026 wolmuti
+© 2026 Fly System di Toto Alex – wolmuti
 
-1. Licenza. Il codice scritto per Wolmuti OS (il nucleo, il desktop, lo strato per i programmi Windows, gli strumenti e i testi) è software libero: puoi usarlo, copiarlo, studiarlo, modificarlo e ridistribuirlo secondo la licenza GNU GPL versione 2. Il testo completo, in inglese, accompagna il sistema ed è l'unico che fa fede. Il codice sorgente si scarica dalla stessa pagina di wolmuti.com da cui si scarica il sistema.
+1. Titolare. Il Software è sviluppato e distribuito con il nome wolmuti da Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italia, P.IVA IT04244390284 («wolmuti», «noi»). Contatti: support@wolmuti.com – sito: wolmuti.com.
 
-2. Che cosa ti consigliamo. È una versione beta, pensata per studio e prove: può contenere errori, perdere dati o smettere di funzionare. Installala solo su computer o macchine virtuali di prova, tieni una copia di ciò che ti serve e non usarla dove un guasto può causare danni a persone, cose o dati. È un consiglio, non un limite della licenza.
+2. Licenza. Il codice scritto per Wolmuti OS (il nucleo, il desktop, lo strato per i programmi Windows, gli strumenti e i testi) è software libero: puoi usarlo, copiarlo, studiarlo, modificarlo e ridistribuirlo secondo la licenza GNU GPL versione 2. Il testo completo, in inglese, accompagna il sistema ed è l'unico che fa fede. Il codice sorgente si scarica dalla stessa pagina di wolmuti.com da cui si scarica il sistema.
 
-3. Nessuna garanzia. Il sistema è fornito "così com'è", senza garanzie di alcun tipo, espresse o implicite, comprese quelle di commerciabilità e di idoneità a uno scopo, nei limiti consentiti dalla legge.
+3. Che cosa ti consigliamo. È una versione beta, pensata per studio e prove: può contenere errori, perdere dati o smettere di funzionare. Installala solo su computer o macchine virtuali di prova, tieni una copia di ciò che ti serve e non usarla dove un guasto può causare danni a persone, cose o dati. È un consiglio, non un limite della licenza.
 
-4. Responsabilità. Nei limiti consentiti dalla legge, wolmuti e gli altri autori non rispondono dei danni causati dall'uso o dall'impossibilità di usare il sistema, compresa la perdita di dati.
+4. Nessuna garanzia. Il sistema è fornito "così com'è", senza garanzie di alcun tipo, espresse o implicite, comprese quelle di commerciabilità e di idoneità a uno scopo, nei limiti consentiti dalla legge.
 
-5. Componenti di altri autori. Le librerie, i programmi, i caratteri e i firmware di altri inclusi nel sistema restano sotto le loro licenze, che trovi nella pagina delle licenze. I firmware delle schede di rete appartengono ai produttori, che ne permettono la ridistribuzione senza modifiche. I sorgenti di Linux e di GNUstep usati, con le nostre modifiche, si scaricano dalla stessa pagina del sistema. Alcuni driver di rete sono scritti seguendo i driver di Linux, anch'essi sotto GPL versione 2.
+5. Responsabilità. Nei limiti consentiti dalla legge, wolmuti e gli altri autori non rispondono dei danni causati dall'uso o dall'impossibilità di usare il sistema, compresa la perdita di dati.
 
-6. Programmi scelti da te. Puoi installare ciò che vuoi: i programmi Windows, Mac, Linux e Android che installi li scegli tu, e rispettarne le licenze spetta a te. Wolmuti OS non contiene file di Microsoft, di Apple o di Google e non è collegato a loro, né agli autori dei programmi citati.
+6. Componenti di altri autori. Le librerie, i programmi, i caratteri e i firmware di altri inclusi nel sistema restano sotto le loro licenze, che trovi nella pagina delle licenze. I firmware delle schede di rete appartengono ai produttori, che ne permettono la ridistribuzione senza modifiche. I sorgenti di Linux e di GNUstep usati, con le nostre modifiche, si scaricano dalla stessa pagina del sistema. Alcuni driver di rete sono scritti seguendo i driver di Linux, anch'essi sotto GPL versione 2.
 
-7. Nomi e marchi. "Wolmuti OS", il nome "wolmuti" e il suo logo indicano la versione pubblicata da wolmuti: la licenza del codice non li comprende. Gli altri marchi appartengono ai rispettivi proprietari.
+7. Intelligenza artificiale. Wolmuti AI usa il modello Qwen3.5 da 0,8 miliardi di parametri (pesi a 8 bit), con licenza Apache 2.0. Lavora sul tuo computer: quello che scrivi non viene inviato. Può sbagliare: controlla la proposta prima di confermare.
+
+8. Programmi scelti da te. Puoi installare ciò che vuoi: i programmi Windows, Mac, Linux e Android che installi li scegli tu, e rispettarne le licenze spetta a te. Wolmuti OS non contiene file di Microsoft, di Apple o di Google e non è collegato a loro, né agli autori dei programmi citati.
+
+9. Nomi e marchi. "Wolmuti OS", il nome "wolmuti" e il suo logo indicano la versione pubblicata da wolmuti: la licenza del codice non li comprende. Gli altri marchi appartengono ai rispettivi proprietari. I nomi di altri prodotti sono citati solo per indicare la compatibilità e appartengono ai rispettivi titolari. Wolmuti non è collegata a loro né approvata da loro.
+
+10. Legge e lingue. Per questo avviso valgono la legge italiana e il foro di Padova; per i consumatori resta il foro di residenza. Queste righe non limitano i diritti che ti dà la GNU GPL. Se le traduzioni differiscono, vale il testo italiano.
 
 
 Wolmuti OS
 Legal notice - beta version
-Copyright (c) 2026 wolmuti
+© 2026 Fly System di Toto Alex – wolmuti
 
-1. Licence. The code written for Wolmuti OS (the kernel, the desktop, the layer for Windows programs, the tools and the texts) is free software: you may use, copy, study, modify and redistribute it under the GNU GPL version 2. The full text comes with the system and is the only binding one. The source code can be downloaded from the same wolmuti.com page as the system.
+1. Owner. The Software is developed and distributed under the name wolmuti by Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italy, VAT no. IT04244390284 (“wolmuti”, “we”). Contact: support@wolmuti.com – website: wolmuti.com.
 
-2. What we recommend. This is a beta version, meant for study and testing: it may contain errors, lose data or stop working. Install it only on test computers or virtual machines, keep a copy of what you need and do not use it where a failure may harm people, property or data. This is advice, not a limit of the licence.
+2. Licence. The code written for Wolmuti OS (the kernel, the desktop, the layer for Windows programs, the tools and the texts) is free software: you may use, copy, study, modify and redistribute it under the GNU GPL version 2. The full text comes with the system and is the only binding one. The source code can be downloaded from the same wolmuti.com page as the system.
 
-3. No warranty. The system is provided "as is", without warranty of any kind, express or implied, including the warranties of merchantability and fitness for a particular purpose, to the extent permitted by law.
+3. What we recommend. This is a beta version, meant for study and testing: it may contain errors, lose data or stop working. Install it only on test computers or virtual machines, keep a copy of what you need and do not use it where a failure may harm people, property or data. This is advice, not a limit of the licence.
 
-4. Liability. To the extent permitted by law, wolmuti and the other authors are not liable for damage caused by the use of the system or by the inability to use it, including loss of data.
+4. No warranty. The system is provided "as is", without warranty of any kind, express or implied, including the warranties of merchantability and fitness for a particular purpose, to the extent permitted by law.
 
-5. Components by other authors. The libraries, programs, typefaces and firmware by others included in the system stay under their own licences, which you find in the licences page. The firmware of the network cards belongs to the manufacturers, who allow it to be redistributed unmodified. The Linux and GNUstep sources we used, with our changes, can be downloaded from the same page as the system. Some network drivers were written by following the Linux drivers, also under GPL version 2.
+5. Liability. To the extent permitted by law, wolmuti and the other authors are not liable for damage caused by the use of the system or by the inability to use it, including loss of data.
 
-6. Programs you choose. You may install whatever you want: you choose the Windows, Mac, Linux and Android programs you install, and complying with their licences is up to you. Wolmuti OS contains no files by Microsoft, Apple or Google and is not connected with them, nor with the authors of the programs mentioned.
+6. Components by other authors. The libraries, programs, typefaces and firmware by others included in the system stay under their own licences, which you find in the licences page. The firmware of the network cards belongs to the manufacturers, who allow it to be redistributed unmodified. The Linux and GNUstep sources we used, with our changes, can be downloaded from the same page as the system. Some network drivers were written by following the Linux drivers, also under GPL version 2.
 
-7. Names and marks. "Wolmuti OS", the name "wolmuti" and its logo identify the version published by wolmuti: the licence of the code does not cover them. The other marks belong to their owners.
+7. Artificial intelligence. Wolmuti AI uses the Qwen3.5 model with 0.8 billion parameters (8-bit weights), under the Apache 2.0 licence. It runs on your computer: what you write is not sent anywhere. It can be wrong: check the proposal before confirming.
+
+8. Programs you choose. You may install whatever you want: you choose the Windows, Mac, Linux and Android programs you install, and complying with their licences is up to you. Wolmuti OS contains no files by Microsoft, Apple or Google and is not connected with them, nor with the authors of the programs mentioned.
+
+9. Names and marks. "Wolmuti OS", the name "wolmuti" and its logo identify the version published by wolmuti: the licence of the code does not cover them. The other marks belong to their owners. The names of other products are mentioned only to indicate compatibility and belong to their respective owners. Wolmuti is not connected with them or approved by them.
+
+10. Law and languages. This notice is governed by Italian law and the court of Padua; consumers keep the court of their place of residence. These lines do not limit the rights the GNU GPL gives you. If the translations differ, the Italian text prevails.
+
+
+Wolmuti OS
+Avis légal - version bêta
+© 2026 Fly System di Toto Alex – wolmuti
+
+1. Titulaire. Le Logiciel est développé et distribué sous le nom wolmuti par Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italie, TVA IT04244390284 (« wolmuti », « nous »). Contact : support@wolmuti.com – site : wolmuti.com.
+
+2. Licence. Le code écrit pour Wolmuti OS (le noyau, le bureau, la couche pour les programmes Windows, les outils et les textes) est un logiciel libre : tu peux l'utiliser, le copier, l'étudier, le modifier et le redistribuer selon la licence GNU GPL version 2. Le texte complet, en anglais, accompagne le système et il est le seul qui fait foi. Le code source se télécharge depuis la même page de wolmuti.com que le système.
+
+3. Ce que nous te conseillons. C'est une version bêta, destinée à l'étude et aux essais : elle peut contenir des erreurs, perdre des données ou cesser de fonctionner. Installe-la seulement sur des ordinateurs ou des machines virtuelles d'essai, garde une copie de ce dont tu as besoin et ne l'utilise pas là où une panne peut nuire à des personnes, des biens ou des données. C'est un conseil, pas une limite de la licence.
+
+4. Aucune garantie. Le système est fourni « tel quel », sans garantie d'aucune sorte, expresse ou implicite, y compris celles de qualité marchande et d'adéquation à un usage particulier, dans les limites permises par la loi.
+
+5. Responsabilité. Dans les limites permises par la loi, wolmuti et les autres auteurs ne répondent pas des dommages causés par l'utilisation du système ou par l'impossibilité de l'utiliser, y compris la perte de données.
+
+6. Composants d'autres auteurs. Les bibliothèques, programmes, polices et micrologiciels d'autres auteurs inclus dans le système restent sous leurs licences, que tu trouves dans la page des licences. Les micrologiciels des cartes réseau appartiennent aux fabricants, qui permettent de les redistribuer sans modification. Les sources de Linux et de GNUstep utilisées, avec nos modifications, se téléchargent depuis la même page que le système. Certains pilotes réseau ont été écrits en suivant ceux de Linux, eux aussi sous GPL version 2.
+
+7. Intelligence artificielle. Wolmuti AI utilise le modèle Qwen3.5 à 0,8 milliard de paramètres (poids sur 8 bits), sous licence Apache 2.0. Il fonctionne sur ton ordinateur : ce que tu écris n'est pas envoyé. Il peut se tromper : vérifie la proposition avant de confirmer.
+
+8. Programmes choisis par toi. Tu peux installer ce que tu veux : tu choisis les programmes Windows, Mac, Linux et Android que tu installes, et c'est à toi de respecter leurs licences. Wolmuti OS ne contient pas de fichiers de Microsoft, d'Apple ou de Google et n'est lié ni à eux ni aux auteurs des programmes cités.
+
+9. Noms et marques. « Wolmuti OS », le nom « wolmuti » et son logo désignent la version publiée par wolmuti : la licence du code ne les comprend pas. Les autres marques appartiennent à leurs propriétaires. Les noms d'autres produits sont cités seulement pour indiquer la compatibilité et appartiennent à leurs titulaires respectifs. Wolmuti n'est ni liée à eux ni approuvée par eux.
+
+10. Loi et langues. Cet avis est soumis à la loi italienne et au tribunal de Padoue ; les consommateurs gardent le tribunal de leur lieu de résidence. Ces lignes ne limitent pas les droits que te donne la GNU GPL. Si les traductions diffèrent, le texte italien prévaut.
+
+
+Wolmuti OS
+Aviso legal - versão beta
+© 2026 Fly System di Toto Alex – wolmuti
+
+1. Titular. O Software é desenvolvido e distribuído com o nome wolmuti por Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Itália, NIF/IVA IT04244390284 («wolmuti», «nós»). Contactos: support@wolmuti.com – site: wolmuti.com.
+
+2. Licença. O código escrito para o Wolmuti OS (o núcleo, o ambiente de trabalho, a camada para os programas Windows, as ferramentas e os textos) é software livre: podes usá-lo, copiá-lo, estudá-lo, modificá-lo e redistribuí-lo segundo a licença GNU GPL versão 2. O texto completo, em inglês, acompanha o sistema e é o único que faz fé. O código-fonte descarrega-se da mesma página de wolmuti.com que o sistema.
+
+3. O que te aconselhamos. É uma versão beta, pensada para estudo e testes: pode conter erros, perder dados ou deixar de funcionar. Instala-a só em computadores ou máquinas virtuais de teste, guarda uma cópia do que precisas e não a uses onde uma falha possa causar danos a pessoas, bens ou dados. É um conselho, não um limite da licença.
+
+4. Nenhuma garantia. O sistema é fornecido «tal como está», sem garantias de qualquer tipo, expressas ou implícitas, incluindo as de comercialização e de adequação a um fim, nos limites permitidos por lei.
+
+5. Responsabilidade. Nos limites permitidos por lei, a wolmuti e os outros autores não respondem pelos danos causados pelo uso ou pela impossibilidade de usar o sistema, incluindo a perda de dados.
+
+6. Componentes de outros autores. As bibliotecas, os programas, os tipos de letra e o firmware de outros incluídos no sistema ficam sob as suas licenças, que encontras na página das licenças. O firmware das placas de rede pertence aos fabricantes, que permitem redistribuí-lo sem alterações. O código-fonte de Linux e GNUstep usado, com as nossas alterações, descarrega-se da mesma página do sistema. Alguns controladores de rede foram escritos seguindo os do Linux, também sob GPL versão 2.
+
+7. Inteligência artificial. O Wolmuti AI usa o modelo Qwen3.5 de 0,8 mil milhões de parâmetros (pesos de 8 bits), com licença Apache 2.0. Trabalha no teu computador: o que escreves não é enviado. Pode enganar-se: verifica a proposta antes de confirmar.
+
+8. Programas escolhidos por ti. Podes instalar o que quiseres: os programas Windows, Mac, Linux e Android que instalas és tu que os escolhes, e cabe-te respeitar as licenças deles. O Wolmuti OS não contém ficheiros da Microsoft, da Apple ou da Google e não está ligado a elas, nem aos autores dos programas citados.
+
+9. Nomes e marcas. «Wolmuti OS», o nome «wolmuti» e o seu logótipo indicam a versão publicada pela wolmuti: a licença do código não os abrange. As outras marcas pertencem aos respetivos donos. Os nomes de outros produtos são citados só para indicar a compatibilidade e pertencem aos respetivos titulares. A wolmuti não está ligada a eles nem é aprovada por eles.
+
+10. Lei e línguas. Este aviso rege-se pela lei italiana e pelo tribunal de Pádua; para os consumidores mantém-se o tribunal do local de residência. Estas linhas não limitam os direitos que a GNU GPL te dá. Se as traduções diferirem, vale o texto italiano.
+
+
+Wolmuti OS
+Aviso legal - versión beta
+© 2026 Fly System di Toto Alex – wolmuti
+
+1. Titular. El Software lo desarrolla y distribuye con el nombre wolmuti Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italia, NIF-IVA IT04244390284 («wolmuti», «nosotros»). Contacto: support@wolmuti.com – sitio: wolmuti.com.
+
+2. Licencia. El código escrito para Wolmuti OS (el núcleo, el escritorio, la capa para los programas de Windows, las herramientas y los textos) es software libre: puedes usarlo, copiarlo, estudiarlo, modificarlo y redistribuirlo según la licencia GNU GPL versión 2. El texto completo, en inglés, acompaña al sistema y es el único que da fe. El código fuente se descarga desde la misma página de wolmuti.com que el sistema.
+
+3. Qué te aconsejamos. Es una versión beta, pensada para estudio y pruebas: puede contener errores, perder datos o dejar de funcionar. Instálala solo en ordenadores o máquinas virtuales de prueba, guarda una copia de lo que necesites y no la uses donde un fallo pueda causar daños a personas, cosas o datos. Es un consejo, no un límite de la licencia.
+
+4. Sin garantía. El sistema se ofrece «tal cual», sin garantías de ningún tipo, expresas o implícitas, incluidas las de comerciabilidad e idoneidad para un fin, en los límites que permite la ley.
+
+5. Responsabilidad. En los límites que permite la ley, wolmuti y los demás autores no responden de los daños causados por el uso o la imposibilidad de usar el sistema, incluida la pérdida de datos.
+
+6. Componentes de otros autores. Las bibliotecas, los programas, los tipos de letra y el firmware de otros incluidos en el sistema siguen bajo sus licencias, que encuentras en la página de licencias. El firmware de las tarjetas de red pertenece a los fabricantes, que permiten redistribuirlo sin cambios. Las fuentes de Linux y GNUstep usadas, con nuestros cambios, se descargan desde la misma página del sistema. Algunos controladores de red se han escrito siguiendo los de Linux, también bajo GPL versión 2.
+
+7. Inteligencia artificial. Wolmuti AI usa el modelo Qwen3.5 de 0,8 mil millones de parámetros (pesos de 8 bits), con licencia Apache 2.0. Trabaja en tu ordenador: lo que escribes no se envía. Puede equivocarse: comprueba la propuesta antes de confirmar.
+
+8. Programas elegidos por ti. Puedes instalar lo que quieras: los programas de Windows, Mac, Linux y Android que instalas los eliges tú, y te toca a ti respetar sus licencias. Wolmuti OS no contiene archivos de Microsoft, de Apple ni de Google y no está vinculado a ellos, ni a los autores de los programas citados.
+
+9. Nombres y marcas. «Wolmuti OS», el nombre «wolmuti» y su logotipo indican la versión publicada por wolmuti: la licencia del código no los incluye. Las demás marcas pertenecen a sus propietarios. Los nombres de otros productos se citan solo para indicar la compatibilidad y pertenecen a sus respectivos titulares. Wolmuti no está vinculada a ellos ni aprobada por ellos.
+
+10. Ley e idiomas. Este aviso se rige por la ley italiana y el tribunal de Padua; los consumidores conservan el tribunal de su lugar de residencia. Estas líneas no limitan los derechos que te da la GNU GPL. Si las traducciones difieren, vale el texto italiano.

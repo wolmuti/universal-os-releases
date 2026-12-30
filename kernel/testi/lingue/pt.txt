@@ -1834,7 +1834,7 @@ Linux
 Linux RAID
 > RAID do Linux
 
-Linux drivers, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, Rust libraries, Limine, zstd, mingw-w64, firmware and the Inter typeface
+Linux drivers, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, Rust libraries, Limine, zstd, mingw-w64, firmware and the Inter and Montserrat typefaces
 > Controladores do Linux, BusyBox, QEMU, GNUstep, LZFSE, ACPICA, bibliotecas Rust, Limine, zstd, mingw-w64, firmware e os tipos de letra Inter e Montserrat
 
 Linux program, from the file {}
@@ -6099,4 +6099,25 @@ you
 
 {}: this USB printer only talks to its own driver and I cannot use it.
 > {}: esta impressora USB só fala com o seu próprio controlador e não a sei usar.
+
+You are already in the right place: here you can type Windows, Mac and Linux commands.
+> Já estás no sítio certo: aqui podes escrever comandos do Windows, Mac e Linux.
+
+For administrator commands first type 'admin', then the command.
+> Para comandos de administrador escreve primeiro 'admin' e depois o comando.
+
+Not needed here: the address and the names refresh by themselves.
+> Aqui não é preciso: o endereço e os nomes atualizam-se sozinhos.
+
+Aliases are not available: 'help' shows the commands and their other names.
+> Não há alias: 'help' mostra os comandos e os seus outros nomes.
+
+Timed shutdown is not available: 'shutdown /s' turns off at once, 'shutdown /r' restarts.
+> Não há encerramento programado: 'shutdown /s' desliga logo, 'shutdown /r' reinicia.
+
+The up and down arrows bring back the commands you typed.
+> As setas para cima e para baixo trazem de volta os comandos já escritos.
+
+'{}' comes from the Store: type 'store install {}'.
+> '{}' adiciona-se na Store: escreve 'store install {}'.
 
