@@ -1,0 +1,8 @@
+10530c23eb23fc9cd9e4586d1694061f9813e56aea29239ffb95ddae2e91b257  wolmuti-os-1.4.1-x64.iso
+1d9886b060d88cdfb08c2d67ea153712a7c29e8425a5e55210f8cd087112ce36  wolmuti-os-1.4.1-sorgenti.zip
+2ce547975e5d46fd55e1742712d50d7416496c51cb9c32cf9b23ba045bd7d3ac  wolmuti-os-1.4.1-componenti-sorgenti.tar
+9c6d0bf5cee481d452b4264d943ed0432a453b3bf61df6f3b404ac24146e4b96  Manual-Wolmuti-OS-1.4.1-POR.pdf
+8ac5617025426ad6450898805e37ea0fff7831fff3bb9dd684e9736829fd614c  Manual-Wolmuti-OS-1.4.1-SPA.pdf
+f1bdd99ef53e01952737a194285b61c2171948a7755fa71b6cdc554a6188031e  Manuale-Wolmuti-OS-1.4.1-ITA.pdf
+add22f5e721275df23ce5b7e7b2ca8d2de325dd646c27cded571cffd7f98a8b2  Manuel-Wolmuti-OS-1.4.1-FRA.pdf
+7e48c479f60a60b921afcefbdb2cd44ef288b127f3867b085d9997e6d9beaa40  User-Guide-Wolmuti-OS-1.4.1-ENG.pdf
