@@ -47,7 +47,7 @@ FIGURE = [
     ("id:store:ol", "store", PANNELLO, "Lo Store.", "The Store.", "Le Store.", "A Store.", "La Store."),
     ("h3:Gestione periferiche:p", "periferiche", (218, 68, 1106, 688), "Gestione periferiche.", "Device manager.",
      "Gestionnaire de périphériques.", "Gestor de dispositivos.", "Administrador de dispositivos."),
-    ("id:rete:ul", "rete", (640, 0, 1280, 640), "Il menu della rete, in alto a destra.", "The network menu, at the top right.",
+    ("id:rete:ul", "rete", (800, 0, 1280, 640), "Il menu della rete, in alto a destra.", "The network menu, at the top right.",
      "Le menu du réseau, en haut à droite.", "O menu da rede, em cima à direita.", "El menú de la red, arriba a la derecha."),
     ("h3:Condividere una tua cartella:ol", "condivisioni", PANNELLO, "Le cartelle condivise e chi può aprirle.", "Shared folders and who can open them.",
      "Les dossiers partagés et qui peut les ouvrir.", "As pastas partilhadas e quem as pode abrir.", "Las carpetas compartidas y quién puede abrirlas."),
@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (tmp / "stampa.js").write_text(STAMPA)
     USCITA.mkdir(parents=True, exist_ok=True)
     arg = []
-    for l in LINGUE:
+    for l in (sys.argv[4:] or LINGUE):
         nome = TESTI[l][4].format(VERSIONE)
         (tmp / f"{l}.html").write_text(componi(l))
         arg += [str(tmp / f"{l}.html"), str(tmp / nome), PIEDE]
