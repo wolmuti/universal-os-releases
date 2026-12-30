@@ -365,11 +365,11 @@ pub fn welcome() {
 
 pub fn banner() {
     set_color(ACCENT);
-    kprintln!(" _   _       _                          _    ___  ____  ");
-    kprintln!("| | | |_ __ (_)_   _____ _ __ ___  __ _| |  / _ \\/ ___| ");
-    kprintln!("| | | | '_ \\| \\ \\ / / _ \\ '__/ __|/ _` | | | | | \\___ \\ ");
-    kprintln!("| |_| | | | | |\\ V /  __/ |  \\__ \\ (_| | | | |_| |___) |");
-    kprintln!(" \\___/|_| |_|_| \\_/ \\___|_|  |___/\\__,_|_|  \\___/|____/ ");
+    kprintln!("__        __    _                 _   _    ___  ____  ");
+    kprintln!("\\ \\      / /__ | |_ __ ___  _   _| |_(_)  / _ \\/ ___| ");
+    kprintln!(" \\ \\ /\\ / / _ \\| | '_ ` _ \\| | | | __| | | | | \\___ \\ ");
+    kprintln!("  \\ V  V / (_) | | | | | | | |_| | |_| | | |_| |___) |");
+    kprintln!("   \\_/\\_/ \\___/|_|_| |_| |_|\\__,_|\\__|_|  \\___/|____/ ");
     set_color(FG);
     say!("versione {} {}", "version {} {}", env!("CARGO_PKG_VERSION"), pagine::tag());
     say!("Scrivi 'aiuto' per i comandi, 'manuale' per la guida completa.", "Type 'help' for the commands, 'manual' for the full guide.");

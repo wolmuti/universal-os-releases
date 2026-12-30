@@ -155,7 +155,7 @@ impl State {
         for (p, dir) in self.files.iter().filter(|(p, _)| hit(p.rsplit('/').next().unwrap_or(""))).take(40) {
             let name = p.rsplit('/').next().unwrap_or("");
             let (color, icon) = if *dir { (0xFFB45E, Icon::Folder) } else { file_look(name) };
-            let group = if *dir { t("Cartella", "Folder") } else { "File" };
+            let group = if *dir { t("Cartella", "Folder") } else { t("File", "File") };
             self.shown.push(Item { name: name.into(), group: group.into(), color, icon, run: Run::Path(p.clone(), *dir) });
         }
         self.shown.push(Item { name: self.text.trim().into(), group: t("Comando", "Command").into(), color: 0xA9B2C0, icon: Icon::Terminal, run: Run::Command(self.text.trim().into()) });
@@ -293,7 +293,7 @@ fn draw_ring(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
         let s = 58 + z * 13 / 1000;
         c.shadow(x - s / 2, y - s / 2 + 5, s, s, 9, 60);
         c.tile(it.icon, x - s / 2, y - s / 2, s, if z < 0 { blend(it.color, C_PANEL(), 60) } else { it.color });
-        let name = gfx::fit(Font::Bold, &it.name, 150);
+        let name = gfx::fit(Font::Bold, &it.name, 176);
         c.write(Font::Bold, x - width(Font::Bold, &name) / 2, y + s / 2 + 8, &name, if z < 0 { blend(C_TEXT(), C_PANEL(), 60) } else { C_TEXT() });
         hits.push(Hit { x: x - 50, y: y - s / 2 - 4, w: 100, h: s + 34, a: Action::OrbFavorite(k) });
     };

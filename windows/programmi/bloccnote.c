@@ -297,7 +297,7 @@ static HMENU build_menu(void) {
     AppendMenuW(v, wrap ? MF_CHECKED : 0, M_WRAP, T("&A capo automatico", "&Word wrap"));
     AppendMenuW(v, 0, M_FONT, T("&Carattere...", "&Font..."));
     AppendMenuW(h, 0, M_ABOUT, T("&Informazioni", "&About"));
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)f, L"&File");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)f, T("&File", "&File"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)e, T("&Modifica", "&Edit"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)v, T("F&ormato", "F&ormat"));
     AppendMenuW(m, MF_POPUP, (UINT_PTR)h, T("&Aiuto", "&Help"));

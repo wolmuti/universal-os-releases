@@ -30,6 +30,11 @@ pub fn manual() -> (&'static str, &'static str) {
     (text, url)
 }
 
+/// Il manuale per Wolmuti AI, che capisce solo italiano e inglese.
+pub fn manual_ai() -> &'static str {
+    MANUALS[(crate::lingua::code() as usize).min(1)].1
+}
+
 pub enum Text {
     Html(String),
     Plain(String),

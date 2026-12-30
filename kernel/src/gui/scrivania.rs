@@ -233,7 +233,7 @@ impl Gui {
             } else {
                 match e.name.rsplit_once('.') {
                     Some((_, x)) => tf!("File {}", "{} file", x.to_uppercase()),
-                    None => "File".into(),
+                    None => t("File", "File").into(),
                 }
             };
             text += &tf!("Tipo: {}\nDove: {}\n", "Type: {}\nWhere: {}\n", kind, vfs::parent(p));

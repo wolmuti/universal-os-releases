@@ -6124,3 +6124,15 @@ The up and down arrows bring back the commands you typed.
 
 Guide and videos
 > Guía y vídeos
+
+File
+> Archivo
+
++ File
+> + Archivo
+
+Feedback
+> Opinión
+
+Computer
+> Ordenador

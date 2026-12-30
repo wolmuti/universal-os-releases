@@ -753,3 +753,6 @@ it needs \"Mac components\", installed from the Store
 it opens, but some functions are missing:
 > se abre, pero faltan algunas funciones:
 
+
+&File
+> &Archivo

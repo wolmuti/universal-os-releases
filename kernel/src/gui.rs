@@ -979,7 +979,7 @@ fn draw_files(c: &mut Canvas, hits: &mut Vec<Hit>, st: &FilesState) {
         c.text(bx, 13, &s, C_DIM());
     } else {
         bx += button(c, hits, bx, 8, t("+ Cartella", "+ Folder"), Action::NewFolder, false) + 8;
-        bx += button(c, hits, bx, 8, "+ File", Action::NewFile, false) + 8;
+        bx += button(c, hits, bx, 8, t("+ File", "+ File"), Action::NewFile, false) + 8;
         bx += button(c, hits, bx, 8, t("Rinomina", "Rename"), Action::Rename, false) + 8;
         bx += button(c, hits, bx, 8, t("Elimina", "Delete"), Action::Delete, false) + 8;
         let chosen = st.selected.and_then(|i| st.entries.get(i));
@@ -3036,7 +3036,7 @@ impl Gui {
     fn desktop_icons(&self) -> [(i32, i32, &'static str, gfx::Icon, Action); 3] {
         // A sinistra: a destra ci sono i riquadri.
         let (x, top) = (18, settings::bars().1 + 18);
-        let at = |i: i32, name, icon, a| (x, top + i * 96, name, icon, a);
+        let at = |i: i32, name, icon, a| (x, top + i * 108, name, icon, a);
         [
             at(0, t("Guida e video", "Guide and videos"), gfx::Icon::Book, Action::Page(t("about:manuale", "about:manual"))),
             at(1, t("Dati", "Data"), gfx::Icon::Folder, Action::Folder("/dati")), at(2, t("Cestino", "Trash"), gfx::Icon::Trash, Action::Folder(vfs::TRASH)),

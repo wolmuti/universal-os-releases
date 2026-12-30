@@ -53,4 +53,8 @@ You need Rust (the version in `rust-toolchain.toml`), xorriso, mtools, dosfstool
 
 ## Licences
 
-The code of Wolmuti OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, Montserrat, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Wolmuti OS contains no Microsoft or Apple files and is not connected to them.
+The code of Wolmuti OS is free software under the GNU GPL version 2 ([text](kernel/testi/gpl-2.txt), [notice](LICENZA.txt)), without warranty. Limine, the Inter, Montserrat, JetBrains Mono, Liberation and DejaVu typefaces and the libraries keep their own licences, with the full texts in About > Open source licences. You choose the programs you install, and they stay under their makers' licence. Wolmuti OS contains no Microsoft or Apple files.
+
+The names of other products are mentioned only to indicate compatibility and belong to their respective owners. Wolmuti is not connected to them or approved by them.
+
+© 2026 Fly System di Toto Alex – wolmuti

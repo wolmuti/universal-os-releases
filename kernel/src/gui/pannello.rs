@@ -725,7 +725,7 @@ fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     bx += button(c, hits, bx, y, t("Licenze open source", "Open source licences"), Action::Page("about:licenze"), true) + 8;
     bx += button(c, hits, bx, y, t("Avviso legale", "Legal notice"), Action::Page("about:avviso"), false) + 8;
     bx += button(c, hits, bx, y, t("Manuale", "Manual"), Action::Page(t("about:manuale", "about:manual")), false) + 8;
-    button(c, hits, bx, y, "Feedback", Action::Open(Kind::Feedback), false);
+    button(c, hits, bx, y, t("Feedback", "Feedback"), Action::Open(Kind::Feedback), false);
 }
 
 fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {

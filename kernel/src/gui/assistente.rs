@@ -690,7 +690,8 @@ impl Gui {
 
     /// Risponde con il manuale, se c'e' il punto giusto.
     fn assistant_manual(&mut self, s: &str, sure: bool) -> bool {
-        let mut l = subito::manual(s, crate::pagine::manual().0, sure);
+        // L'AI capisce solo italiano e inglese: nelle altre lingue cerca nel manuale inglese (stesse ancore).
+        let mut l = subito::manual(s, crate::pagine::manual_ai(), sure);
         if l.is_empty() {
             return false;
         }

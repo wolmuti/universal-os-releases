@@ -407,7 +407,7 @@ impl Gui {
         let (y, ch) = (y + ch + 14, if live { 133 } else { 174 });
         self.back.shadow(x, y + 5, CARD_W, ch, 16, if light { 40 } else { 80 });
         self.back.glass(&self.soft, x, y, CARD_W, ch, 20, C_PANEL(), veil(), edge());
-        self.back.write(Font::Bold, tx, y + 16, "Computer", C_TEXT());
+        self.back.write(Font::Bold, tx, y + 16, t("Computer", "Computer"), C_TEXT());
         let of = |(a, b): (u64, u64)| tf!("{} di {}", "{} of {}", gb(a), gb(b));
         let pct = |(a, b): (u64, u64)| a * 100 / b.max(1);
         let rows = [(t("Memoria", "Memory"), of(m.mem), pct(m.mem), 0x7CC4FF), (t("Disco", "Disk"), of(m.disk), pct(m.disk), 0xC3A5FF), (t("Processore", "Processor"), format!("{}%", m.cpu), m.cpu, 0x7FE3B0)];

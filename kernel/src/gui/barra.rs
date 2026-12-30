@@ -48,7 +48,7 @@ fn voices(k: Kind) -> &'static [Voice] {
 
 fn label(v: Voice) -> &'static str {
     match v {
-        Voice::File => "File",
+        Voice::File => t("File", "File"),
         Voice::Edit => t("Modifica", "Edit"),
         Voice::View => t("Visualizza", "View"),
         Voice::Go => t("Vai", "Go"),
