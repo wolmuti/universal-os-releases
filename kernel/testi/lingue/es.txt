@@ -3959,7 +3959,7 @@ USB
 > USB
 
 USB and other disks
-> memorias USB y discos
+> USB y otros discos
 
 USB cable
 > Cable USB
@@ -4811,7 +4811,7 @@ file without content
 > archivo sin contenido
 
 files on the desktop
-> archivos en el escritorio
+> en el escritorio
 
 find files by name, and text files by content too, from the current folder
 > busca archivos por nombre, y los textos también por contenido, desde la carpeta en la que estás
