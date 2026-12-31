@@ -3047,7 +3047,6 @@ impl Gui {
                     }
                 }
             }
-            self.cursor_at = (self.mx, self.my);
         }
         self.back.clip = (0, 0, w, h);
         self.present(r);
@@ -3392,6 +3391,7 @@ pub fn poll() {
             g.damage = None;
             g.last_render = now;
             g.render((0, 0, w, h));
+            g.cursor_at = (g.mx, g.my);
             return;
         }
         if let Some(d) = g.damage.take() {
@@ -3401,6 +3401,8 @@ pub fn poll() {
         let (cx, cy) = g.cursor_at;
         if (cx, cy) != (g.mx, g.my) {
             g.last_render = now;
+            // Si aggiorna solo qui: una zona ridisegnata altrove non cancella il puntatore vecchio.
+            g.cursor_at = (g.mx, g.my);
             // Vecchia e nuova posizione del puntatore: insieme se vicine, altrimenti separate.
             if (cx - g.mx).abs() < 60 && (cy - g.my).abs() < 60 {
                 g.render((cx.min(g.mx) - 12, cy.min(g.my) - 12, cx.max(g.mx) + 13, cy.max(g.my) + 19));
