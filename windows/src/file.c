@@ -385,7 +385,7 @@ i64 spawn(char **av, char **ev, int fds[3], const char *cd, int newcon) {
     sys1(S_CLOSE, p[1]); int e = 0; if (pid > 0 && sys3(S_READ, p[0], P(&e), 4) == 4) { int st; sys4(S_WAIT4, pid, P(&st), 0, 0); pid = e; } sys1(S_CLOSE, p[0]); return pid;
 }
 static char **child_env(const WCHAR *line, LPVOID env, DWORD fl) { // ambiente Windows -> variabili WIN_
-    char **o = xalloc(600 * sizeof *o); int n = 0; static const char *const keep[] = { "HOME", "DISPLAY", "XDG_RUNTIME_DIR", "USER", "LANG", "OSU_FINESTRA", "OSU_FONT", "OSU_FORZA", "TERM" }; char *p;
+    char **o = xalloc(600 * sizeof *o); int n = 0; static const char *const keep[] = { "HOME", "DISPLAY", "XDG_RUNTIME_DIR", "USER", "LANG", "OSU_FINESTRA", "OSU_FONT", "OSU_FORZA", "TERM", "OSU_AMMINISTRA", "TRACCIA", "OSU_ECC", "OSU_DEBUG" }; char *p;
     for (int i = 0; i < LEN(keep); i++) if ((p = uenv(keep[i]))) { char *t = xmalloc(strlen(p) + 32); strcpy(t, keep[i]); strcat(t, "="); strcat(t, p); o[n++] = t; } o[n++] = "PATH=/usr/local/bin:/usr/bin:/bin";
     WCHAR *w = env && fl & CREATE_UNICODE_ENVIRONMENT ? env : 0, *own = 0; if (!w && !env) own = w = GetEnvironmentStringsW(); if (!w) { char *a = env; int k = 0; while (a[k] || a[k + 1]) k++; own = w = xmalloc(k * 2 + 4); MultiByteToWideChar(0, 0, a, k + 2, w, k + 2); }
     for (; *w && n < 590; w += wcslen(w) + 1) { if (*w == '=') continue; char *a = W2U(w), *t = xmalloc(strlen(a) + 5); strcpy(t, "WIN_"); strcat(t, a); xfree(a); o[n++] = t; } xfree(own);
@@ -396,6 +396,8 @@ i64 osu_msiexec(const WCHAR *riga); int osu_burn_no(const char *u);
 BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi) {
     WCHAR f[1024], full[1024]; char *u = 0; gui_flush();
     { const WCHAR *l = cmd ? cmd : app, *q = app ? app : cmd; for (; *q; q++) if (!_wcsnicmp(q, L"msiexec", 7) && (q == (app ? app : cmd) || wcschr(L"\\/\" ", q[-1]))) { i64 pid = osu_msiexec(l); if (pid <= 0) FAIL(kerr(pid), FALSE); proc_info(pid, pi); return TRUE; } else if (!app && *q == ' ' && *cmd != '"') break; }
+    // regsvr32 registra una libreria nel sistema: qui non c'e' niente da registrare, e chi installa deve poter proseguire.
+    { const WCHAR *q = app ? app : cmd; for (; *q; q++) if (!_wcsnicmp(q, L"regsvr32", 8) && (q == (app ? app : cmd) || wcschr(L"\\/\" ", q[-1]))) { char *av[] = { "/bin/true", 0 }; int fd3[3] = { -1, -1, -1 }; i64 pid = spawn(av, uenvp(), fd3, 0, 0); if (pid <= 0) FAIL(kerr(pid), FALSE); proc_info(pid, pi); return TRUE; } else if (!app && *q == ' ' && *cmd != '"') break; }
     if (app) { wcsncpy(f, app, 1023); f[1023] = 0; if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES && !wcschr(f, '.')) wcscat(f, L".exe"); u = upath(f); }
     else { const WCHAR *p = cmd; while (*p == ' ') p++; int ok = 0;
         if (*p == '"') { const WCHAR *e = wcschr(p + 1, '"'); int n = e ? (int)(e - p - 1) : wcslen(p + 1); if (n > 1000) n = 1000; memcpy(f, p + 1, n * 2); f[n] = 0; ok = SearchPathW(0, f, L".exe", 1024, full, 0) || (wcschr(f, '\\') && GetFullPathNameW(f, 1024, full, 0)); }
