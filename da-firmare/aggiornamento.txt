@@ -1,0 +1,15 @@
+UniversalOS aggiornamento 1
+numero=9
+data=2026-12-31
+tag=v1.5.0
+critico=0
+sistema=1.5.0
+sistema.file=kernel
+sistema.byte=8003960
+sistema.sha256=a76f935adb77b35c710c482d4653cbc2683eb3304c0e76b37932d91c0a041f10
+app=1.5.0
+app.file=applicazioni.img
+app.byte=91144192
+app.sha256=7a37a416514e1dfc3a9e1a74f8cdaaedf70075e5afddf472dbe65d7ea6a600f7
+note.it=Wolmuti AI e tastiere anche in francese, portoghese e spagnolo, luce notturna, cronologia degli appunti e cambio rapido della tastiera. Documenti e impostazioni restano.
+note.en=Wolmuti AI and keyboards also in French, Portuguese and Spanish, night light, clipboard history and quick keyboard switching. Documents and settings stay.
