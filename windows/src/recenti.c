@@ -30,7 +30,6 @@ BOOL WINAPI NeedCurrentDirectoryForExePathW(LPCWSTR n) { return TRUE; } BOOL WIN
 // Le librerie si cercano comunque accanto al programma: la cartella in piu' si aggiunge al percorso dei programmi.
 
 DWORD WINAPI QueryDosDeviceA(LPCSTR n, LPSTR o, DWORD c) { SetLastError(ERROR_FILE_NOT_FOUND); return 0; }
-DWORD WINAPI K32GetMappedFileNameA(HANDLE p, LPVOID a, LPSTR o, DWORD n) { SetLastError(ERROR_NOT_SUPPORTED); return 0; }
 HFILE WINAPI OpenFile(LPCSTR n, LPOFSTRUCT o, UINT f) {
     if (o) { memset(o, 0, sizeof *o); o->cBytes = sizeof *o; } char b[MAX_PATH]; DWORD r = GetFullPathNameA(n, sizeof b, b, 0); if (o && r && r < sizeof b) strcpy(o->szPathName, b);
     if (f & 0x200) return DeleteFileA(n) ? 1 : HFILE_ERROR; int cr = f & 0x1000, acc = f & 3;
