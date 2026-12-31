@@ -50,7 +50,30 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
-opt-level = 2
-# Senza simboli: il kernel deve entrare negli 8 MB riservati sul disco.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# Senza simboli e ottimizzato per la dimensione: il kernel deve entrare negli 8 MB riservati sul disco.
+# Le parti che devono correre (grafica, immagini) chiedono la velocita con #[optimize(speed)].
 strip = "symbols"
 debug = false
+
+# Calcoli che devono correre: impronte, cifratura, compressione, immagini.
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.lz4_flex]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.zune-png]
+opt-level = 3
+[profile.release.package.zune-inflate]
+opt-level = 3

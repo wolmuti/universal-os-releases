@@ -16,6 +16,7 @@ pub struct Pic {
 
 const MAX: usize = 40_000_000;
 
+#[optimize(speed)]
 pub fn decode(d: &[u8]) -> Result<Pic, &'static str> {
     if d.starts_with(b"\x89PNG") {
         png(d)
@@ -28,6 +29,7 @@ pub fn decode(d: &[u8]) -> Result<Pic, &'static str> {
     }
 }
 
+#[optimize(speed)]
 fn pack(w: usize, h: usize, comps: usize, b: &[u8]) -> Result<Pic, &'static str> {
     if w == 0 || h == 0 || w * h > MAX || b.len() < w * h * comps {
         return Err("immagine non valida");
@@ -48,10 +50,12 @@ fn pack(w: usize, h: usize, comps: usize, b: &[u8]) -> Result<Pic, &'static str>
     Ok(Pic { w, h, px })
 }
 
+#[optimize(speed)]
 fn options() -> DecoderOptions {
     DecoderOptions::default().set_max_width(12_000).set_max_height(12_000).png_set_strip_to_8bit(true).jpeg_set_out_colorspace(ColorSpace::RGB)
 }
 
+#[optimize(speed)]
 fn png(d: &[u8]) -> Result<Pic, &'static str> {
     let mut p = zune_png::PngDecoder::new_with_options(ZCursor::new(d), options());
     let raw = p.decode_raw().map_err(|_| "PNG non valido")?;
@@ -61,12 +65,14 @@ fn png(d: &[u8]) -> Result<Pic, &'static str> {
 }
 
 /// Larghezza e altezza di un JPEG, senza aprirlo tutto.
+#[optimize(speed)]
 pub fn size(d: &[u8]) -> Option<(usize, usize)> {
     let mut p = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options());
     p.decode_headers().ok()?;
     p.dimensions().map(|(w, h)| (w as usize, h as usize)).filter(|p| p.0 > 0 && p.1 > 0)
 }
 
+#[optimize(speed)]
 fn jpeg(d: &[u8]) -> Result<Pic, &'static str> {
     let mut p = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options());
     let raw = p.decode().map_err(|_| "JPEG non valido")?;
@@ -74,6 +80,7 @@ fn jpeg(d: &[u8]) -> Result<Pic, &'static str> {
     pack(w as usize, h as usize, 3, &raw)
 }
 
+#[optimize(speed)]
 fn gif(d: &[u8]) -> Result<Pic, &'static str> {
     const E: &str = "GIF non valida";
     let u16a = |o: usize| -> Result<usize, &'static str> { Ok(*d.get(o).ok_or(E)? as usize | (*d.get(o + 1).ok_or(E)? as usize) << 8) };
@@ -151,6 +158,7 @@ fn gif(d: &[u8]) -> Result<Pic, &'static str> {
     }
 }
 
+#[optimize(speed)]
 fn lzw(d: &[u8], min: u32, want: usize) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(want.min(MAX));
     let (clear, end) = (1usize << min, (1usize << min) + 1);
@@ -207,8 +215,10 @@ fn lzw(d: &[u8], min: u32, want: usize) -> Vec<u8> {
 impl Pic {
     /// Ridimensiona pesando ogni pixel per quanto ne serve davvero: bordi netti anche quando la
     /// misura cambia di poco. Per immagini senza trasparenza.
+    #[optimize(speed)]
     pub fn smooth(&self, w: usize, h: usize) -> Vec<u32> {
         // Per ogni punto d'arrivo: primo punto di partenza e pesi, che sommano 256.
+        #[optimize(speed)]
         fn weights(from: usize, to: usize) -> Vec<(usize, Vec<u32>)> {
             (0..to)
                 .map(|i| {
@@ -256,6 +266,7 @@ impl Pic {
     }
 
     /// Ridimensiona (media dei pixel) e appoggia su uno sfondo.
+    #[optimize(speed)]
     pub fn scaled(&self, w: usize, h: usize, bg: u32) -> Vec<u32> {
         let (w, h) = (w.max(1), h.max(1));
         let mut out = Vec::with_capacity(w * h);
@@ -285,6 +296,7 @@ impl Pic {
     }
 }
 
+#[optimize(speed)]
 pub fn is_image(name: &str) -> bool {
     let n: String = name.to_ascii_lowercase();
     [".png", ".jpg", ".jpeg", ".gif"].iter().any(|e| n.ends_with(e))
