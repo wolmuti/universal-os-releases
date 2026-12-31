@@ -7,7 +7,6 @@
 //! leggono in entrambi i modi.
 
 use crate::block::BlockDev;
-use crate::rtc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -55,6 +54,10 @@ pub struct ExFat {
     bitmap_first: u32,
     upcase: Vec<u16>,
     pub label: String,
+    /// Cambia a ogni modifica di nomi o posizioni: chi tiene un file aperto sa di doverlo ricercare.
+    pub turn: u64,
+    /// Chi cancella copre anche i nomi, non solo le voci (documenti che passano nella cartella cifrata).
+    pub scrub: bool,
 }
 
 fn up(table: &[u16], c: u16) -> u16 {
@@ -143,8 +146,11 @@ fn valid_name(name: &str) -> Result<Vec<u16>, &'static str> {
 }
 
 /// Formatta un volume exFAT vuoto sul dispositivo.
-pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
-    let total = dev.sectors();
+/// `sector`: byte per blocco del disco. Qui dentro si conta sempre in settori da 512 byte.
+pub fn format(dev: &dyn BlockDev, label: &str, sector: usize) -> Result<(), &'static str> {
+    let unit = (sector as u64 / 512).max(1);
+    let sector = unit as usize * 512;
+    let total = dev.sectors() / unit * unit;
     let spc_shift: u8 = if total <= 512 * 1024 { 3 } else if total <= 64 * 1024 * 1024 { 6 } else { 8 }; // 4K / 32K / 128K
     let spc = 1u64 << spc_shift;
     let fat_off: u64 = 128;
@@ -152,7 +158,7 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     let mut fat_len;
     let mut heap_off;
     loop {
-        fat_len = ((clusters + 2) * 4).div_ceil(512);
+        fat_len = ((clusters + 2) * 4).div_ceil(512).next_multiple_of(unit);
         heap_off = (fat_off + fat_len).div_ceil(spc) * spc;
         let fit = (total - heap_off) / spc;
         if fit >= clusters {
@@ -175,17 +181,18 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     let mut bs = vec![0u8; 512];
     bs[0..3].copy_from_slice(&[0xEB, 0x76, 0x90]);
     bs[3..11].copy_from_slice(b"EXFAT   ");
-    bs[72..80].copy_from_slice(&total.to_le_bytes());
-    bs[80..84].copy_from_slice(&(fat_off as u32).to_le_bytes());
-    bs[84..88].copy_from_slice(&(fat_len as u32).to_le_bytes());
-    bs[88..92].copy_from_slice(&(heap_off as u32).to_le_bytes());
+    bs[72..80].copy_from_slice(&(total / unit).to_le_bytes());
+    bs[80..84].copy_from_slice(&((fat_off / unit) as u32).to_le_bytes());
+    bs[84..88].copy_from_slice(&((fat_len / unit) as u32).to_le_bytes());
+    bs[88..92].copy_from_slice(&((heap_off / unit) as u32).to_le_bytes());
     bs[92..96].copy_from_slice(&(clusters as u32).to_le_bytes());
     bs[96..100].copy_from_slice(&root.to_le_bytes());
-    let serial = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed) as u32 ^ rtc::now().to_fat();
+    let serial = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed) as u32 ^ crate::time::now_local().to_fat();
     bs[100..104].copy_from_slice(&serial.to_le_bytes());
     bs[104..106].copy_from_slice(&0x0100u16.to_le_bytes());
-    bs[108] = 9;
-    bs[109] = spc_shift;
+    let shift = unit.trailing_zeros() as u8;
+    bs[108] = 9 + shift;
+    bs[109] = spc_shift - shift;
     bs[110] = 1;
     bs[111] = 0x80;
     for b in bs[120..510].iter_mut() {
@@ -193,27 +200,29 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     }
     bs[510] = 0x55;
     bs[511] = 0xAA;
-    let mut region = vec![0u8; 12 * 512];
+    let mut region = vec![0u8; 12 * sector];
     region[..512].copy_from_slice(&bs);
     for s in 1..=8 {
-        region[s * 512 + 510] = 0x55;
-        region[s * 512 + 511] = 0xAA;
+        region[(s + 1) * sector - 2] = 0x55;
+        region[(s + 1) * sector - 1] = 0xAA;
     }
     let mut c: u32 = 0;
-    for (i, &b) in region[..11 * 512].iter().enumerate() {
+    for (i, &b) in region[..11 * sector].iter().enumerate() {
         if i == 106 || i == 107 || i == 112 {
             continue;
         }
         c = c.rotate_right(1).wrapping_add(b as u32);
     }
-    for k in 0..128 {
-        region[11 * 512 + k * 4..11 * 512 + k * 4 + 4].copy_from_slice(&c.to_le_bytes());
+    for k in 0..sector / 4 {
+        region[11 * sector + k * 4..11 * sector + k * 4 + 4].copy_from_slice(&c.to_le_bytes());
     }
     dev.write(0, &region)?;
-    dev.write(12, &region)?; // copia di riserva
+    dev.write(12 * unit, &region)?; // copia di riserva
 
     // FAT: voci 0 e 1, poi le catene di bitmap, tabella maiuscole e radice.
-    let mut fat = vec![0u8; fat_len as usize * 512];
+    // A pezzi: su un disco grande la tabella passa i cento MB.
+    const STEP: u64 = 2048;
+    let mut fat = vec![0u8; fat_len.min(STEP) as usize * 512];
     let mut set = |i: u32, v: u32| fat[i as usize * 4..i as usize * 4 + 4].copy_from_slice(&v.to_le_bytes());
     set(0, 0xFFFF_FFF8);
     set(1, EOC);
@@ -223,6 +232,10 @@ pub fn format(dev: &dyn BlockDev, label: &str) -> Result<(), &'static str> {
     set(up_first, EOC);
     set(root, EOC);
     dev.write(fat_off, &fat)?;
+    fat.fill(0);
+    for at in (STEP..fat_len).step_by(STEP as usize) {
+        dev.write(fat_off + at, &fat[..(fat_len - at).min(STEP) as usize * 512])?;
+    }
 
     let cl_lba = |cl: u32| heap_off + (cl as u64 - 2) * spc;
     let mut bitmap = vec![0u8; bitmap_clusters as usize * cbytes];
@@ -259,14 +272,17 @@ impl ExFat {
         if &bs[3..11] != b"EXFAT   " {
             return Err("non e' un volume exFAT");
         }
-        if bs[108] != 9 {
-            return Err("settori diversi da 512 byte non supportati");
+        if !(9..=12).contains(&bs[108]) || bs[109] > 25 {
+            return Err("volume exFAT rovinato");
         }
+        let more = bs[108] - 9;
         let mut fs = ExFat {
+            turn: 0,
+            scrub: false,
             dev,
-            fat_off: u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64,
-            heap_off: u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64,
-            spc_shift: bs[109],
+            fat_off: (u32::from_le_bytes(bs[80..84].try_into().unwrap()) as u64) << more,
+            heap_off: (u32::from_le_bytes(bs[88..92].try_into().unwrap()) as u64) << more,
+            spc_shift: bs[109] + more,
             clusters: u32::from_le_bytes(bs[92..96].try_into().unwrap()),
             root: u32::from_le_bytes(bs[96..100].try_into().unwrap()),
             bitmap: Vec::new(),
@@ -303,12 +319,40 @@ impl ExFat {
         Ok(fs)
     }
 
+    /// Cambia il nome del volume: al massimo 11 lettere.
+    pub fn set_label(&mut self, name: &str) -> Result<(), &'static str> {
+        let (mut data, cl) = self.read_dir(&self.root_dir())?;
+        let mut l = data.chunks(32);
+        // La voce del nome, o la prima libera (0: fine della cartella, dopo resta uno zero).
+        let at = l.clone().take_while(|e| e[0] != 0).position(|e| e[0] == T_LABEL).or_else(|| l.position(|e| e[0] & 0x80 == 0)).ok_or("la cartella principale e' piena")?;
+        let w: Vec<u16> = name.encode_utf16().take(11).collect();
+        let e = &mut data[at * 32..at * 32 + 32];
+        e.fill(0);
+        (e[0], e[1]) = (T_LABEL, w.len() as u8);
+        w.iter().enumerate().for_each(|(i, c)| e[2 + i * 2..4 + i * 2].copy_from_slice(&c.to_le_bytes()));
+        self.write_dir(&data, &cl)?;
+        self.label = String::from_utf16_lossy(&w);
+        Ok(())
+    }
+
     fn cbytes(&self) -> usize {
         512usize << self.spc_shift
     }
 
     fn cl_lba(&self, c: u32) -> u64 {
         self.heap_off + ((c as u64 - 2) << self.spc_shift)
+    }
+
+    /// La mappa dello spazio occupato, un bit per blocco da 4 KiB: prima dei dati e' tutto occupato.
+    pub fn used_map(&self) -> Vec<u8> {
+        let blocks = self.dev.sectors() / 8;
+        let mut m = vec![0u8; blocks.div_ceil(8) as usize];
+        let mut set = |from: u64, to: u64| (from / 8..to.div_ceil(8).min(blocks)).for_each(|b| m[b as usize / 8] |= 1 << (b % 8));
+        set(0, self.heap_off);
+        for i in (0..self.clusters as u64).filter(|i| self.bitmap[*i as usize / 8] & 1 << (i % 8) != 0) {
+            set(self.heap_off + (i << self.spc_shift), self.heap_off + ((i + 1) << self.spc_shift));
+        }
+        m
     }
 
     pub fn total_bytes(&self) -> u64 {
@@ -322,7 +366,21 @@ impl ExFat {
                 free += 1;
             }
         }
-        free * self.cbytes() as u64
+        let free = free * self.cbytes() as u64;
+        // Un volume che cresce man mano non puo' avere piu' posto del disco su cui sta.
+        match self.dev.spare() {
+            Some(s) => free.min(s.saturating_sub(self.total_bytes() - free)),
+            None => free,
+        }
+    }
+
+    /// In questi settori c'e' qualcosa? Prima dei dati la risposta e' sempre si'.
+    pub fn any_used(&self, lba: u64, n: u64) -> bool {
+        if lba < self.heap_off {
+            return true;
+        }
+        let c = |l: u64| 2 + ((l - self.heap_off) >> self.spc_shift) as u32;
+        (c(lba)..=c(lba + n - 1)).take_while(|c| *c < self.clusters + 2).any(|c| self.is_used(c))
     }
 
     fn fat_get(&self, c: u32) -> Result<u32, &'static str> {
@@ -509,6 +567,27 @@ impl ExFat {
         self.read_chain(e.first_cluster, e.contiguous, e.size)
     }
 
+    /// Dove stanno sul disco i dati di un file: (dimensione, [(primo settore, settori)]).
+    pub fn extents(&self, path: &str) -> Result<(u64, Vec<(u64, u64)>), &'static str> {
+        let e = self.stat(path)?;
+        let spc = 1u64 << self.spc_shift;
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        if e.size > 0 {
+            for c in self.clusters_of(e.first_cluster, e.contiguous, e.size)? {
+                let l = self.cl_lba(c);
+                match out.last_mut() {
+                    Some(x) if x.0 + x.1 == l => x.1 += spc,
+                    _ => out.push((l, spc)),
+                }
+            }
+        }
+        Ok((e.size, out))
+    }
+
+    pub fn device(&self) -> Arc<dyn BlockDev> {
+        self.dev.clone()
+    }
+
     // ---- allocazione ----
 
     fn is_used(&self, c: u32) -> bool {
@@ -583,7 +662,7 @@ impl ExFat {
     fn entry_set(&self, name: &[u16], attr: u16, first: u32, size: u64, contiguous: bool) -> Vec<u8> {
         let names = name.len().div_ceil(15);
         let mut set = vec![0u8; (2 + names) * 32];
-        let now = rtc::now().to_fat();
+        let now = crate::time::now_local().to_fat();
         set[0] = T_FILE;
         set[1] = (1 + names) as u8;
         set[4..6].copy_from_slice(&attr.to_le_bytes());
@@ -677,7 +756,11 @@ impl ExFat {
         let d = self.resolve_dir(dir_path)?;
         let (mut data, cl) = self.read_dir(&d)?;
         for k in 0..e.count {
-            data[e.offset + k * 32] &= 0x7F; // voce eliminata
+            let v = &mut data[e.offset + k * 32..][..32];
+            v[0] &= 0x7F; // voce eliminata
+            if self.scrub {
+                v[1..].fill(0);
+            }
         }
         self.write_dir(&data, &cl)
     }
@@ -685,8 +768,21 @@ impl ExFat {
     // ---- operazioni pubbliche ----
 
     pub fn write(&mut self, path: &str, content: &[u8]) -> Result<(), &'static str> {
+        self.renew(path, content.len() as u64, content)
+    }
+
+    /// Un file nuovo lungo `len` byte, ancora da riempire: i suoi settori.
+    pub fn reserve(&mut self, path: &str, len: u64) -> Result<Vec<(u64, u64)>, &'static str> {
+        self.renew(path, len, &[])?;
+        Ok(self.extents(path)?.1)
+    }
+
+    /// Crea o sostituisce un file lungo `len`; i dati, se ci sono, arrivano sul disco prima della voce.
+    fn renew(&mut self, path: &str, len: u64, content: &[u8]) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
+        self.resolve_dir(&parent)?;
         if let Ok(old) = self.stat(path) {
             if old.is_dir {
                 return Err("esiste gia' una cartella con questo nome");
@@ -695,31 +791,51 @@ impl ExFat {
             self.remove_set(&parent, &old)?;
         }
         let mut first = 0;
-        if !content.is_empty() {
-            let n = content.len().div_ceil(self.cbytes()) as u32;
+        if len > 0 {
+            let n = u32::try_from(len.div_ceil(self.cbytes() as u64)).map_err(|_| "spazio su disco insufficiente")?;
+            if self.dev.spare().is_some() && len > self.free_bytes() {
+                return Err("spazio su disco insufficiente");
+            }
             first = self.alloc_contiguous(n)?;
-            self.write_data(first, content)?;
+            if !content.is_empty() {
+                self.write_data(first, content)?;
+            }
         }
         self.flush_bitmap()?;
-        let set = self.entry_set(&uname, 0x20, first, content.len() as u64, true);
-        self.insert_set(&parent, &set)
+        let set = self.entry_set(&uname, 0x20, first, len, true);
+        self.enlist(&parent, &set, first, len)
+    }
+
+    /// Mette la voce nella cartella; se non riesce, lo spazio gia' preso torna libero.
+    fn enlist(&mut self, parent: &str, set: &[u8], first: u32, len: u64) -> Result<(), &'static str> {
+        let r = self.insert_set(parent, set);
+        if r.is_err() && len > 0 {
+            for c in first..first + len.div_ceil(self.cbytes() as u64) as u32 {
+                self.mark(c, false);
+            }
+            self.flush_bitmap()?;
+        }
+        r
     }
 
     pub fn mkdir(&mut self, path: &str) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, name) = Self::split(path);
         let uname = valid_name(&name)?;
         if self.stat(path).is_ok() {
             return Err("esiste gia'");
         }
+        self.resolve_dir(&parent)?;
         let first = self.alloc_contiguous(1)?;
         self.dev.write(self.cl_lba(first), &vec![0u8; self.cbytes()])?;
         self.flush_bitmap()?;
         let set = self.entry_set(&uname, ATTR_DIR, first, self.cbytes() as u64, true);
-        self.insert_set(&parent, &set)
+        self.enlist(&parent, &set, first, self.cbytes() as u64)
     }
 
     /// Elimina un file o una cartella (con tutto il contenuto).
     pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
+        self.turn += 1;
         let (parent, _) = Self::split(path);
         let e = self.stat(path)?;
         if e.is_dir {
@@ -729,21 +845,151 @@ impl ExFat {
             }
         }
         let e = self.stat(path)?;
+        if self.scrub && e.is_dir {
+            let zero = vec![0u8; self.cbytes()];
+            for c in self.clusters_of(e.first_cluster, e.contiguous, e.size)? {
+                self.dev.write(self.cl_lba(c), &zero)?;
+            }
+        }
         self.free_entry_clusters(&e)?;
         self.flush_bitmap()?;
         self.remove_set(&parent, &e)
     }
 
     pub fn rename(&mut self, from: &str, to_name: &str) -> Result<(), &'static str> {
+        valid_name(to_name)?;
         let (parent, _) = Self::split(from);
-        let uname = valid_name(to_name)?;
+        self.move_to(from, &if parent == "/" { alloc::format!("/{to_name}") } else { alloc::format!("{parent}/{to_name}") })
+    }
+
+    /// Sposta un file o una cartella, senza ricopiarne il contenuto.
+    pub fn move_to(&mut self, from: &str, target: &str) -> Result<(), &'static str> {
+        self.turn += 1;
+        let (parent, _) = Self::split(from);
+        let (new_parent, name) = Self::split(target);
+        let uname = valid_name(&name)?;
         let e = self.stat(from)?;
-        let target = if parent == "/" { alloc::format!("/{to_name}") } else { alloc::format!("{parent}/{to_name}") };
-        if self.stat(&target).is_ok() {
+        if e.is_dir && (new_parent.to_lowercase() + "/").starts_with(&(from.to_lowercase() + "/")) {
+            return Err("una cartella non puo' finire dentro se stessa");
+        }
+        if self.stat(target).is_ok() {
             return Err("esiste gia' un elemento con questo nome");
         }
         let set = self.entry_set(&uname, if e.is_dir { ATTR_DIR } else { 0x20 }, e.first_cluster, e.size, e.contiguous);
-        self.remove_set(&parent, &e)?;
-        self.insert_set(&parent, &set)
+        // Prima la voce nuova: se manca lo spazio, quella vecchia resta al suo posto.
+        self.insert_set(&new_parent, &set)?;
+        let e = self.stat(from)?;
+        self.remove_set(&parent, &e)
+    }
+
+    /// Cambia la voce di un elemento sul posto e ne rifa' il controllo.
+    fn patch(&self, path: &str, f: impl FnOnce(&mut [u8])) -> Result<(), &'static str> {
+        let (parent, name) = Self::split(path);
+        let d = self.resolve_dir(&parent)?;
+        let (mut data, cl) = self.read_dir(&d)?;
+        let e = self.parse(&data).into_iter().find(|e| self.same_name(&e.name, &name)).ok_or("file non trovato")?;
+        let set = &mut data[e.offset..e.offset + e.count * 32];
+        f(set);
+        let c = set_checksum(set);
+        set[2..4].copy_from_slice(&c.to_le_bytes());
+        self.write_dir(&data, &cl)
+    }
+
+    /// Data dell'ultima modifica, in formato FAT.
+    pub fn set_time(&mut self, path: &str, fat: u32) -> Result<(), &'static str> {
+        self.patch(path, |s| {
+            s[12..16].copy_from_slice(&fat.to_le_bytes());
+            s[21] = 0; // centesimi di secondo
+        })
+    }
+
+    /// Allunga o accorcia un file tenendo il contenuto. I byte da `valid` in poi non sono ancora
+    /// stati scritti: gli altri sistemi li leggono come zeri.
+    pub fn set_len(&mut self, path: &str, len: u64, valid: u64) -> Result<(), &'static str> {
+        let e = self.stat(path)?;
+        if e.is_dir {
+            return Err("e' una cartella");
+        }
+        self.turn += 1;
+        let old = if e.size == 0 { Vec::new() } else { self.clusters_of(e.first_cluster, e.contiguous, e.size)? };
+        let want = usize::try_from(len.div_ceil(self.cbytes() as u64)).map_err(|_| "spazio su disco insufficiente")?;
+        let mut contiguous = e.contiguous || old.is_empty();
+        let mut all = old.clone();
+        if want > old.len() {
+            let missing = want - old.len();
+            if missing as u64 * self.cbytes() as u64 > self.free_bytes() {
+                return Err("spazio su disco insufficiente");
+            }
+            // Prima si prosegue dove il file finisce, poi il resto dove c'e' posto.
+            if let Some(&last) = old.last() {
+                let mut c = last + 1;
+                while all.len() < want && c < self.clusters + 2 && !self.is_used(c) {
+                    self.mark(c, true);
+                    all.push(c);
+                    c += 1;
+                }
+            }
+            let mut piece = (want - all.len()) as u32;
+            while all.len() < want {
+                piece = piece.min((want - all.len()) as u32);
+                match self.alloc_contiguous(piece) {
+                    Ok(c) => {
+                        contiguous &= all.last().is_none_or(|l| l + 1 == c);
+                        all.extend(c..c + piece);
+                    }
+                    Err(_) if piece > 1 => piece = piece.div_ceil(2),
+                    Err(x) => {
+                        for c in &all[old.len()..] {
+                            self.mark(*c, false);
+                        }
+                        return Err(x);
+                    }
+                }
+            }
+        } else {
+            for c in all.drain(want..) {
+                self.mark(c, false);
+                if !e.contiguous {
+                    self.fat_set(c, 0)?;
+                }
+            }
+        }
+        if all.len() != old.len() {
+            if !contiguous {
+                // Un file che era tutto di seguito non aveva catena: si scrive intera.
+                let from = if e.contiguous { 0 } else { old.len().min(all.len()).saturating_sub(1) };
+                self.chain(&all[from..])?;
+            }
+            self.flush_bitmap()?;
+        }
+        let first = all.first().copied().unwrap_or(0);
+        let now = crate::time::now_local().to_fat();
+        self.patch(path, |s| {
+            s[12..16].copy_from_slice(&now.to_le_bytes());
+            let s = &mut s[32..64];
+            s[1] = 1 | if contiguous { 2 } else { 0 };
+            s[8..16].copy_from_slice(&valid.min(len).to_le_bytes());
+            s[20..24].copy_from_slice(&first.to_le_bytes());
+            s[24..32].copy_from_slice(&len.to_le_bytes());
+        })
+    }
+
+    /// Scrive nella tabella la catena di questi cluster, un blocco di tabella alla volta.
+    fn chain(&self, cl: &[u32]) -> Result<(), &'static str> {
+        let mut s = [0u8; 512];
+        let mut at = u64::MAX;
+        for (i, &c) in cl.iter().enumerate() {
+            let lba = self.fat_off + c as u64 * 4 / 512;
+            if lba != at {
+                if at != u64::MAX {
+                    self.dev.write(at, &s)?;
+                }
+                self.dev.read(lba, &mut s)?;
+                at = lba;
+            }
+            let o = c as usize * 4 % 512;
+            s[o..o + 4].copy_from_slice(&cl.get(i + 1).copied().unwrap_or(EOC).to_le_bytes());
+        }
+        if at != u64::MAX { self.dev.write(at, &s) } else { Ok(()) }
     }
 }

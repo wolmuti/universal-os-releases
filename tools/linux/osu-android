@@ -1,0 +1,40 @@
+#!/bin/bash
+# osu-android [app.apk]: apre un'app Android. Se c'e' Android completo la installa e la apre li'; altrimenti
+# usa i componenti leggeri messi dallo Store in /opt/android.
+. osu-lingua
+if [ -f /opt/android-completo/.pronto ]; then
+  S=/tmp/android-$(id -u); mkdir -p -m 700 "$S"
+  if [ -n "$1" ]; then
+    f=$(realpath "$1"); k=${OSU_CHIAVE:-$(stat -c '%n %s %Y' "$f" | sha256sum | cut -c1-24)}
+    cp "$f" "$S/$k.nuovo" && mv "$S/$k.nuovo" "$S/$k.apri" || exit 1
+  fi
+  pgrep -x osu-cornice >/dev/null && exit 0
+  [ "$(cat /usr/share/osu/android/* | cksum)" = "$(cat /opt/android-completo/.nostri 2>/dev/null)" ] ||
+    avviso "$(t "C'è una versione migliore di Android: apri lo Store e premi Aggiorna tutto. App e dati restano." "A better version of Android is available: open the Store and press Update all. Apps and data stay.")"
+  avviso "$(t "Android si sta accendendo: la prima volta ci vuole qualche minuto." "Android is starting: the first time it takes a few minutes.")"
+  read -r W H _ < /dev/ponte-schermo 2>/dev/null || { W=1280; H=800; }
+  w=$((W * 82 / 100)); h=$((H * 80 / 100)); [ $w -gt 1280 ] && w=1280; [ $h -gt 800 ] && h=800
+  exec osu-cornice $((w / 8 * 8)) $((h / 8 * 8)) Android $W $H
+fi
+A=/opt/android
+[ -x $A/usr/bin/android-translation-layer ] || { avviso "$(t "Per le app Android installa dallo Store le app che vuoi: i componenti arrivano con la prima." "For Android apps, install the ones you want from the Store: the components come with the first one.")"; exit 1; }
+f=$(realpath "$1"); shift
+# Le app vedono come radice /opt/android, piu' le cartelle in comune (vedi fs.rs).
+case $f in
+  $A/*) f=${f#$A} ;;
+  /dati/*|/home/*|/tmp/*) ;;
+  *) mkdir -p ~/.cache/apk; cp "$f" ~/.cache/apk/ && f=~/.cache/apk/$(basename "$f") ;;
+esac
+# L'app dice chi e': valgono i permessi scelti per lei nel pannello.
+case $f in /app/android-*) n=$(basename "$f" .apk); echo "${n#android-}" ;; *) echo "$f" ;; esac 2>/dev/null >/dev/programma
+osu-sessione
+export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PULSE_SERVER=unix:/run/user/1000/pulse/native XDG_RUNTIME_DIR=/run/user/1000
+# Niente scheda 3D: disegno con il processore.
+export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none GTK_THEME=Osu
+export ANDROID_APP_DATA_DIR=$HOME/.local/share/android
+mkdir -p "$ANDROID_APP_DATA_DIR" ~/.cache/art/x86_64
+# Il codice gia' tradotto dallo Store si usa in comune; i collegamenti rotti sono di versioni vecchie.
+find ~/.cache/art/x86_64 -xtype l -lname '/var/pronta/*' 2>/dev/null | while read -r l; do [ -e "$A$(readlink "$l")" ] || rm -f "$l"; done
+for g in $A/var/pronta/.cache/art/x86_64/*; do l=~/.cache/art/x86_64/$(basename "$g"); [ -L "$l" ] || ln -sf "${g#$A}" "$l"; done 2>/dev/null
+export PATH=/usr/bin:/bin
+exec /usr/sbin/chroot $A /usr/bin/env LD_PRELOAD=/usr/lib/osu-dito.so /usr/bin/android-translation-layer "$f" -w 470 -h 660 "$@"

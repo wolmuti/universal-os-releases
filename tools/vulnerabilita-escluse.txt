@@ -1,0 +1,15 @@
+# Vulnerabilita' esaminate che non riguardano Wolmuti OS: componente versione codice motivo
+# Se la versione del componente cambia, l'avviso torna da solo.
+crypto-bigint 0.5.5 RUSTSEC-2026-0387 tempi di calcolo su numeri segreti: qui solo chiavi di sessione usate una volta; la versione nuova non e' ancora compatibile con rustls-rustcrypto
+curve25519-dalek 4.1.3 RUSTSEC-2026-0620 solo con il calcolo AVX-512, che il kernel non attiva
+rsa 0.9.10 GHSA-c38w-74pg-36hr riguarda chi usa chiavi RSA private: qui si controllano solo firme
+rsa 0.9.10 RUSTSEC-2023-0071 riguarda chi usa chiavi RSA private: qui si controllano solo firme
+rustls-webpki 0.102.8 GHSA-82j2-j2ch-gfr8 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 GHSA-965h-392x-2mh5 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 GHSA-pwjx-qhcg-rvj4 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 GHSA-xgp8-3hg3-c2mh copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 RUSTSEC-2026-0049 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 RUSTSEC-2026-0098 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 RUSTSEC-2026-0099 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 RUSTSEC-2026-0104 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta
+rustls-webpki 0.102.8 RUSTSEC-2026-0382 copia usata solo per i nomi degli algoritmi (rustls-rustcrypto); i certificati li controlla la 0.103, corretta

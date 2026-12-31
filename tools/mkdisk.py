@@ -6,6 +6,9 @@ e UEFI, due slot del kernel (kernel-a, kernel-b) di dimensione fissa, limine.con
 slots.txt anch'essi di dimensione fissa, cosi' gli aggiornamenti possono riscriverli
 senza modificare la struttura del file system.
 
+I cluster sono da 4 KiB e ogni parte e' allineata a 4 KiB: cosi' l'installatore puo' adattarla
+anche ai dischi con blocchi da 4096 byte cambiando solo l'intestazione.
+
 Uso: mkdisk.py <kernel> <versione> <cartella limine> <uscita>
 """
 import os, subprocess, sys, tempfile
@@ -21,9 +24,9 @@ def pad(text, size):
     return text.encode()
 
 conf = (
-    "timeout: 3\ndefault_entry: 1\ninterface_branding: OS Universale\n\n"
-    f"/OS Universale {version} (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
-    f"/OS Universale {version} (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
+    "timeout: 3\ndefault_entry: 1\ninterface_branding: Wolmuti OS - beta, solo per studio e test / for study and testing only\n\n"
+    f"/Wolmuti OS {version} beta (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
+    f"/Wolmuti OS {version} beta (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
 )
 slots = f"attivo=a\na={version}\nb={version}\n"
 
@@ -39,15 +42,19 @@ with tempfile.TemporaryDirectory() as t:
     for name, data in files.items():
         open(os.path.join(t, name), "wb").write(data)
     boot = os.path.join(t, "boot.img")
-    subprocess.check_call(["mkfs.fat", "-F", "16", "-n", "OSU-AVVIO", "-C", boot, str(BOOT_SECTORS // 2)], stdout=subprocess.DEVNULL)
+    subprocess.check_call(["mkfs.fat", "-F", "16", "-s", "8", "-r", "512", "-n", "OSU-AVVIO", "-C", boot, str(BOOT_SECTORS // 2)], stdout=subprocess.DEVNULL)
     env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
     m = lambda *a: subprocess.check_call(list(a), env=env)
     for name in files:
         m("mcopy", "-i", boot, os.path.join(t, name), "::/" + name)
     m("mcopy", "-i", boot, os.path.join(limine, "limine-bios.sys"), "::/limine-bios.sys")
     m("mmd", "-i", boot, "::/EFI", "::/EFI/BOOT")
-    m("mcopy", "-i", boot, os.path.join(limine, "BOOTX64.EFI"), "::/EFI/BOOT/BOOTX64.EFI")
+    for efi in ("BOOTX64.EFI", "BOOTIA32.EFI"):   # il secondo per i Mac e i tablet con firmware a 32 bit
+        m("mcopy", "-i", boot, os.path.join(limine, efi), "::/EFI/BOOT/" + efi)
 
+    b = open(boot, "rb").read(64)
+    w = lambda i: int.from_bytes(b[i:i + 2], "little")
+    assert b[13] == 8 and not any(x % 8 for x in (w(14), w(17) // 16, w(22))), "avvio non allineato a 4 KiB"
     img = bytearray(MIB) + bytearray(open(boot, "rb").read())
     e = 446
     img[e] = 0x80                       # avviabile

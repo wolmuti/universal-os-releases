@@ -1,0 +1,204 @@
+# osu-comandi: i comandi di Windows e del Mac scritti con quelli di Linux. Lo legge la shell (bash o
+# busybox) prima della riga del Terminale: kernel/src/altri.rs cambia `dir` in `w_dir`, `md5` in `m_md5`...
+# Le opzioni di Windows (/s) finiscono in O, il resto degli argomenti in A, da rileggere con eval.
+PATH=$PATH:/usr/lib/osu-comandi; export PATH
+# tr_ <italiano> <inglese> [francese portoghese spagnolo]: vedi t in osu-lingua.
+case $LANG in it*) tr_() { printf '%s\n' "$1"; };; fr*) tr_() { printf '%s\n' "${3:-$2}"; };; pt*) tr_() { printf '%s\n' "${4:-$2}"; };; es*) tr_() { printf '%s\n' "${5:-$2}"; };; *) tr_() { printf '%s\n' "$2"; };; esac
+male() { tr_ "$1" "$2" >&2; return 1; }
+cita() { printf %s "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
+sep() {
+  O=" "; A=
+  for a in "$@"; do
+    case $a in /?|/??|/???|/-?|/??-?|/?:*|/??:*) [ -e "$a" ] || { O="$O$(printf %s "${a#/}" | tr A-Z a-z) "; continue; };; "") A="$A ''"; continue;; esac
+    A="$A $(cita "$a")"
+  done
+}
+# Le opzioni di PowerShell: quelle che portano un valore lo lasciano fra gli argomenti o in V_nome.
+sepp() {
+  O=" "; A=; V_first=; V_last=; V_type=; V_value=; V_pattern=; V_filter=; V_dest=; V_algo=
+  while [ $# -gt 0 ]; do
+    k=$(printf %s "$1" | tr A-Z a-z)
+    case $k in
+      -path|-literalpath|-name|-newname|-inputobject|-object|-seconds|-s) O="$O${k#-} ";;
+      -destination) V_dest=$2; shift;; -first|-totalcount|-head) V_first=$2; shift;; -last|-tail) V_last=$2; shift;;
+      -itemtype|-type) V_type=$(printf %s "$2" | tr A-Z a-z); shift;; -value) V_value=$2; shift;; -pattern) V_pattern=$2; shift;;
+      -filter|-include) V_filter=$2; shift;; -encoding|-erroraction|-exclude) shift;;
+      -[a-z]*) O="$O${k#-} ";;
+      *) A="$A $(cita "$1")";;
+    esac
+    shift
+  done
+}
+o() { case $O in *" $1 "*) return 0;; esac; return 1; }
+# Mai la radice o tutti i documenti in un colpo solo.
+tutto() { case $(readlink -f "$1") in /|/dati|/sistema|/usr|/home|/etc|"$HOME") male "Non elimino $1: contiene tutto il resto." "I will not delete $1: it contains everything else."; return 0;; esac; return 1; }
+# Cartella e filtro di un percorso con * o ?: D e M.
+filtro() {
+  if [ -d "$1" ]; then D=$1; M='*'; else case $1 in */*) D=${1%/*}; M=${1##*/}; [ -n "$D" ] || D=/;; *) D=.; M=$1;; esac; fi
+  [ "$M" = '*.*' ] && M='*'; [ -d "$D" ]
+}
+
+w_dir() {
+  sep "$@"; eval "set -- $A"; [ $# -gt 0 ] || set -- .
+  t=; case $O in *" ad "*|*" a:d "*) t="-type d";; *" a-d "*|*" a:-d "*) t="-type f";; esac
+  p="-maxdepth 1"; o s && p=
+  for x in "$@"; do
+    filtro "$x" || { male "Cartella non trovata: $x" "Folder not found: $x"; return 1; }
+    if o b; then
+      if o s; then find "$D" -mindepth 1 -iname "$M" $t | sort; else find "$D" -mindepth 1 $p -iname "$M" $t | sed 's|.*/||' | sort; fi
+      continue
+    fi
+    tr_ " Cartella di $(cd "$D" && pwd)" " Directory of $(cd "$D" && pwd)"; echo
+    find "$D" -mindepth 1 $p -iname "$M" $t -exec stat -c '%y|%F|%s|%n' {} + 2>/dev/null | sort -t'|' -k4 |
+      awk -F'|' -v s="$(o s && echo 1)" -v f="$(tr_ file files)" -v d="$(tr_ cartelle folders)" -v no="$(tr_ 'File non trovato' 'File Not Found')" '{ n=$4; if (!s) sub(/.*\//,"",n); g=substr($1,9,2)"/"substr($1,6,2)"/"substr($1,1,4)"  "substr($1,12,5)
+        if ($2=="directory") { nd++; printf "%s    %-14s %s\n",g,"<DIR>",n } else { nf++; b+=$3; printf "%s    %14.0f %s\n",g,$3,n } }
+        END { if (!nd && !nf) print no; else printf "%16d %s %14.0f byte\n%16d %s\n",nf,f,b,nd,d }'
+  done
+}
+w_copy() {
+  sep "$@"; eval "set -- $A"; [ $# -gt 0 ] || { male "Uso: copy <file> <destinazione>" "Usage: copy <file> <destination>"; return 1; }
+  [ $# -gt 1 ] || set -- "$1" .
+  n=0; for x in "$@"; do u=$x; done
+  while [ $# -gt 1 ]; do
+    if [ -d "$1" ]; then for y in "$1"/*; do [ -f "$y" ] && cp "$y" "$u" && n=$((n+1)); done; else cp "$1" "$u" && n=$((n+1)) || return 1; fi; shift
+  done
+  tr_ "        $n file copiati." "        $n file(s) copied."
+}
+w_xcopy() {
+  sep "$@"; eval "set -- $A"; [ $# -gt 0 ] || { male "Uso: xcopy <cartella> <destinazione> [/s]" "Usage: xcopy <folder> <destination> [/s]"; return 1; }
+  [ $# -gt 1 ] || set -- "$1" .
+  if [ -d "$1" ]; then
+    mkdir -p "$2" || return 1
+    if o s || o e; then case $(readlink -f "$2")/ in "$(readlink -f "$1")"/*) male "La destinazione è dentro la cartella da copiare." "The destination is inside the folder to copy."; return 1;; esac; cp -r "$1/." "$2/"
+    else for y in "$1"/*; do [ ! -f "$y" ] || cp "$y" "$2/" || return 1; done; fi
+  else cp "$@" || return 1; fi && tr_ "Copia finita." "Copy finished."
+}
+w_robocopy() {
+  case " $* " in *" /mir "*|*" /MIR "*|*" /purge "*|*" /PURGE "*|*" /mov"*|*" /MOV"*) male "Qui robocopy sa solo copiare: /mir, /purge e /move non ci sono." "Here robocopy can only copy: /mir, /purge and /move are missing."; return 1;; esac
+  sep "$@"; O="$O s "; case $O in *" e "*|*" s s "*) eval "w_xcopy $A /s";; *) eval "w_xcopy $A";; esac
+}
+w_move() { sep "$@"; eval "set -- $A"; [ $# -gt 1 ] || set -- "$1" .; mv "$@" && tr_ "Spostato." "Moved."; }
+w_del() {
+  sep "$@"; eval "set -- $A"; [ $# -gt 0 ] || { male "Uso: del <file>" "Usage: del <file>"; return 1; }
+  for x in "$@"; do
+    filtro "$x" || { male "Non trovato: $x" "Not found: $x"; return 1; }
+    { [ "$M" = '*' ] || o s; } && ! o q && { male "Eliminerebbe più file: se è quello che vuoi, aggiungi /q." "This would delete several files: if that is what you want, add /q."; return 1; }
+    o s && tutto "$D" && return 1
+    p="-maxdepth 1"; o s && p=
+    n=$(find "$D" -mindepth 1 $p -type f -iname "$M" | wc -l); [ $n -gt 0 ] || { male "Non trovato: $x" "Not found: $x"; return 1; }
+    find "$D" -mindepth 1 $p -type f -iname "$M" -exec rm -f {} + && tr_ "File eliminati: $n." "Files deleted: $n."
+  done
+}
+w_erase() { w_del "$@"; }
+w_rd() {
+  sep "$@"; eval "set -- $A"
+  for x in "$@"; do
+    if o s; then o q || { male "Eliminerebbe la cartella con tutto il contenuto: se è quello che vuoi, aggiungi /q." "This would delete the folder and everything in it: if that is what you want, add /q."; return 1; }
+      tutto "$x" && return 1; [ -d "$x" ] && rm -r "$x" || return 1
+    else rmdir "$x" || return 1; fi
+  done
+}
+w_md() { mkdir -p "$@"; }
+w_type() { cat "$@"; }
+w_more() { cat "$@"; }
+w_ren() {
+  sep "$@"; eval "set -- $A"; [ $# = 2 ] || { male "Uso: ren <file> <nuovo nome>" "Usage: ren <file> <new name>"; return 1; }
+  case $1$2 in
+    *[*]*) case $1 in *'*'.*) ;; *) male "Qui funzionano solo i filtri come ren *.txt *.md" "Only patterns like ren *.txt *.md work here"; return 1;; esac
+      d=${1%"*."*}; a=${1##*"*."}; b=${2#"*."}
+      for x in "$d"*."$a"; do [ -e "$x" ] || continue; y=${x%."$a"}.$b; if [ -e "$y" ]; then male "C'è già: $y" "Already there: $y"; else mv "$x" "$y"; fi; done;;
+    *) case $1 in */*) y=${1%/*}/$2;; *) y=$2;; esac
+      if [ -e "$y" ]; then male "C'è già: $y" "Already there: $y"; else mv "$1" "$y"; fi;;
+  esac
+}
+w_find() {
+  sep "$@"; eval "set -- $A"; p="-F"; o i && p="$p -i"; o v && p="$p -v"; o c && p="$p -c"; o n && p="$p -n"; m=$1; shift; grep $p -e "$m" "$@"
+}
+w_findstr() {
+  p=; m=; a_=; tutte=; nm=
+  for x in "$@"; do
+    case $x in
+      [/-][iI]) p="$p -i";; [/-][vV]) p="$p -v";; [/-][nN]) p="$p -n";; [/-][mM]) p="$p -l";; [/-][xX]) p="$p -x";; [/-][sS]) p="$p -r";; /[rRlLpP]) ;;
+      /[cC]:*) m=${x#/?:}; nm=1; tutte=1;;
+      *) if [ -z "$nm" ]; then m=$x; nm=1; else a_="$a_ $(cita "$x")"; fi;;
+    esac
+  done
+  # Senza /c: ogni parola vale da sola.
+  if [ -n "$tutte" ]; then eval "grep $p -e \"\$m\" $a_"; else e=; for x in $m; do e="$e -e $(cita "$x")"; done; eval "grep $p $e $a_"; fi
+}
+w_fc() { sep "$@"; eval "set -- $A"; if cmp -s "$1" "$2"; then tr_ "Nessuna differenza." "No differences."; else diff "$1" "$2"; fi; }
+w_comp() { w_fc "$@"; }
+w_sort() { sep "$@"; eval "set -- $A"; if o r; then sort -r "$@"; else sort "$@"; fi; }
+w_where() { n=1; for x in "$@"; do IFS=:; for d in $PATH; do [ -x "$d/$x" ] && echo "$d/$x" && n=0; done; unset IFS; done; [ $n = 0 ] || male "Non trovato." "Not found."; }
+w_tree() {
+  sep "$@"; eval "set -- $A"; t="-type d"; o f && t=
+  cd "${1:-.}" && pwd && find . -mindepth 1 $t | sort | awk -F/ '{ s=""; for (i=2;i<NF;i++) s=s "|   "; print s "|-- " $NF }'
+}
+w_attrib() { sep "$@"; eval "set -- $A"; ls -ld "$@"; }
+w_icacls() { ls -ld "$1"; }
+w_set() {
+  case $1 in "") env | sort;; *=*) tr_ "Vale solo per questa riga: set X=1 && comando." "It only lasts for this line: set X=1 && command."; export "$1";; *) env | grep -i "^$1";; esac
+}
+w_vol() { df -h "${1:-.}"; }
+w_date() { date +%d/%m/%Y; }
+w_time() { date +%H:%M; }
+w_timeout() { for x in "$@"; do case $x in *[!0-9]*|"") ;; *) sleep "$x"; return;; esac; done; }
+w_niente() { :; }
+w_mklink() { sep "$@"; eval "set -- $A"; if o h; then ln "$2" "$1"; else ln -s "$2" "$1"; fi && echo "$1 -> $2"; }
+w_tzutil() { date +%Z; }
+w_chcp() { echo "65001 (UTF-8)"; }
+w_taskkill() {
+  f=-15; for x in "$@"; do case $x in /[fF]) f=-9;; /*) ;; *) c=$x;; esac; done
+  c=$(printf %s "$c" | sed 's/\.[eE][xX][eE]$//')
+  case $c in "") male "Uso: taskkill /pid <numero> oppure /im <programma>" "Usage: taskkill /pid <number> or /im <program>";; *[!0-9]*) killall $f "$c" 2>/dev/null || killall $f "$c.exe" 2>/dev/null || male "Nessun programma si chiama $c." "No program is called $c.";; *) kill $f "$c";; esac
+}
+w_cd() { sep "$@"; eval "cd $A"; }
+
+# PowerShell
+p_getchilditem() {
+  sepp "$@"; eval "set -- $A"; r=; o recurse && r=/s; if o name; then r="$r /b"; fi; d=${1:-.}; [ -z "$V_filter" ] || d=$d/$V_filter; w_dir $r "$d"
+}
+p_getcontent() { sepp "$@"; eval "set -- $A"; if [ -n "$V_first" ]; then head -n "$V_first" "$@"; elif [ -n "$V_last" ]; then tail -n "$V_last" "$@"; else cat "$@"; fi; }
+p_setcontent() { sepp "$@"; eval "set -- $A"; v=${V_value:-$2}; if [ -n "$v" ]; then printf '%s\n' "$v" > "$1"; else cat > "$1"; fi; }
+p_addcontent() { sepp "$@"; eval "set -- $A"; v=${V_value:-$2}; if [ -n "$v" ]; then printf '%s\n' "$v" >> "$1"; else cat >> "$1"; fi; }
+p_copyitem() { sepp "$@"; r=; o recurse && r=-r; eval "cp $r $A \${V_dest:+\"\$V_dest\"}"; }
+p_moveitem() { sepp "$@"; eval "mv $A \${V_dest:+\"\$V_dest\"}"; }
+p_removeitem() {
+  sepp "$@"; eval "set -- $A"
+  for x in "$@"; do if [ -d "$x" ]; then o recurse || { male "$x è una cartella: aggiungi -Recurse." "$x is a folder: add -Recurse."; return 1; }; tutto "$x" && return 1; rm -r "$x"; else rm "$x"; fi || return 1; done
+}
+p_newitem() { sepp "$@"; eval "set -- $A"; case $V_type in d*) mkdir -p "$@";; *) if [ -e "$1" ]; then male "C'è già: $1" "Already there: $1"; else printf %s "$V_value" > "$1"; fi;; esac; }
+p_renameitem() { sepp "$@"; eval "w_ren $A"; }
+p_getprocess() { ps; }
+p_getdate() { date; }
+p_writeoutput() { sepp "$@"; eval "printf '%s\\n' $A"; }
+p_selectstring() { sepp "$@"; eval "set -- $A"; [ -n "$V_pattern" ] || { V_pattern=$1; shift; }; grep -i -n -E -e "$V_pattern" "$@"; }
+p_testpath() { sepp "$@"; eval "set -- $A"; [ -e "$1" ] && echo True || echo False; }
+p_sortobject() { sepp "$@"; if o descending; then sort -r; else sort; fi; }
+p_selectobject() { sepp "$@"; if [ -n "$V_last" ]; then tail -n "$V_last"; else head -n "${V_first:-1000000}"; fi; }
+p_measureobject() { wc; }
+p_startsleep() { sepp "$@"; eval "sleep $A"; }
+p_getuptime() { uptime; }
+p_newguid() { m_uuidgen; }
+p_getlocation() { pwd; }
+
+# Mac
+m_md5() { q=; [ "$1" = -q ] && q=1 && shift; if [ $# = 0 ]; then md5sum | cut -d' ' -f1; else for x in "$@"; do h=$(md5sum < "$x") || return 1; if [ -n "$q" ]; then echo "${h%% *}"; else echo "MD5 ($x) = ${h%% *}"; fi; done; fi; }
+m_shasum() { n=1; case $1 in -a) n=$2; shift 2;; -a*) n=${1#-a}; shift;; esac; case $n in 1|256|512) sha${n}sum "$@";; *) male "Qui ci sono -a 1, 256 e 512." "Here -a 1, 256 and 512 are available.";; esac; }
+m_ditto() { [ $# = 2 ] || { male "Uso: ditto <da> <a>" "Usage: ditto <from> <to>"; return 1; }; if [ -d "$1" ]; then w_xcopy "$1" "$2" /s; else cp "$1" "$2"; fi; }
+m_vm_stat() { free -m; }
+m_uuidgen() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n' | tr a-f A-F | sed 's/\(........\)\(....\).\(...\).\(...\)\(............\)/\1-\2-4\3-A\4-\5/'; echo; }
+m_sysctl() {
+  q=; [ "$1" = -n ] && q=1 && shift
+  for x in "$@"; do
+    case $x in
+      hw.ncpu|hw.logicalcpu|hw.physicalcpu) v=$(grep -c ^processor /proc/cpuinfo);; hw.memsize) v=$(awk '/MemTotal/ { printf "%.0f", $2*1024 }' /proc/meminfo);;
+      machdep.cpu.brand_string) v=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n1);; hw.machine) v=$(uname -m);; kern.ostype|kern.osrelease) v=$(uname -${x##*.os} 2>/dev/null || uname -sr);;
+      kern.hostname) v=$(hostname);; *) sysctl "$x"; continue;;
+    esac
+    if [ -n "$q" ]; then echo "$v"; else echo "$x: $v"; fi
+  done
+}
+m_caffeinate() { while :; do case $1 in -t) sleep "$2"; return;; -*) shift;; *) break;; esac; done; "$@"; }
+m_mdls() { stat "$@"; }
+m_killall() { w_taskkill "$@"; }

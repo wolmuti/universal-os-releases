@@ -1,0 +1,202 @@
+--- a/Headers/x11/XGServerWindow.h
++++ b/Headers/x11/XGServerWindow.h
+@@ -92,6 +92,7 @@
+   unsigned int          depth;         /* Window depth */
+   unsigned int          border;        /* Border size */
+   int			map_state;     /* X map state */
++  unsigned long		configureSerial;	/* our last move/resize request */
+   int                   visibility;    /* X visibility */
+   int                   wm_state;      /* X WM state */
+   NSBackingStoreType    type;          /* Backing type */
+--- a/Source/cairo/CairoBitmapSurface.m
++++ b/Source/cairo/CairoBitmapSurface.m
+@@ -26,6 +26,7 @@
+ */
+ 
+ #include <AppKit/NSBitmapImageRep.h>
++#include <objc/runtime.h>
+ #include <AppKit/NSGraphics.h>
+ 
+ #include "cairo/CairoBitmapSurface.h"
+@@ -109,9 +110,22 @@
+   return self;
+ }
+ 
++/* Memory given by the caller to -initWithBitmapDataPlanes:... may be gone
++ * by the time the context dies: only write there if the image owns it.
++ */
++- (BOOL) ownsMemory
++{
++  Ivar iv = class_getInstanceVariable([NSBitmapImageRep class], "_imageData");
++
++  return _rep != nil && iv != 0 && object_getIvar(_rep, iv) != nil;
++}
++
+ - (void) dealloc
+ {
+-  [self flush];
++  if ([self ownsMemory])
++    {
++      [self flush];
++    }
+   DESTROY(_rep);
+   [super dealloc];
+ }
+--- a/Source/gsc/GSGState.m
++++ b/Source/gsc/GSGState.m
+@@ -1,3 +1,4 @@
++#include <math.h>
+ /* GSGState - Generic graphic state
+ 
+    Copyright (C) 1998-2010 Free Software Foundation, Inc.
+@@ -222,21 +223,37 @@
+ 
+   soffset = [_shadow shadowOffset];
+   savedPath = path;
+-  shadowPath = [path copy];
+-  xform = [NSAffineTransform transform];
+-  [xform translateXBy: soffset.width yBy: soffset.height];
+-  [shadowPath transformUsingAffineTransform: xform];
+-
+   savedColor = (cs == COLOR_STROKE) ? strokeColor : fillColor;
+   gsMakeColor(&dc, rgb_colorspace, r, g, b, 0);
+-  dc.field[AINDEX] = a;
+ 
+-  path = shadowPath;
+-  [self setColor: &dc state: cs];
+-  [self _paintPath: drawType];
++  /* The blur is approximated with faint copies of the path spread over the
++     blur radius.  */
++  {
++    CGFloat blur = [_shadow shadowBlurRadius];
++    int n = (blur < 1.0) ? 0 : 2;
++    int i, j;
++
++    dc.field[AINDEX] = 1.0 - pow(1.0 - MIN(a, 0.995), 1.0 / ((2 * n + 1) * (2 * n + 1)));
++    for (i = -n; i <= n; i++)
++      {
++	for (j = -n; j <= n; j++)
++	  {
++	    CGFloat step = (n > 0) ? blur / (2.0 * n) : 0.0;
++
++	    shadowPath = [savedPath copy];
++	    xform = [NSAffineTransform transform];
++	    [xform translateXBy: soffset.width + i * step
++			    yBy: soffset.height + j * step];
++	    [shadowPath transformUsingAffineTransform: xform];
++	    path = shadowPath;
++	    [self setColor: &dc state: cs];
++	    [self _paintPath: drawType];
++	    RELEASE(shadowPath);
++	  }
++      }
++  }
+   [self setColor: &savedColor state: cs];
+   path = savedPath;
+-  RELEASE(shadowPath);
+ }
+ 
+ // This is only a fall back, the method should not be called any more.
+--- a/Source/x11/XGServerEvent.m
++++ b/Source/x11/XGServerEvent.m
+@@ -24,6 +24,8 @@
+    Free Software Foundation, 51 Franklin Street, Fifth Floor, 
+ */
+ 
++#define GS_FOR_IN(T, V, C) for (T V in C) {
++#define GS_END_FOR(C) }
+ #include "config.h"
+ 
+ #include <AppKit/AppKitExceptions.h>
+@@ -961,6 +963,15 @@
+               = [XGServer _windowForXWindow:xEvent.xconfigure.window];
+           }
+ 
++        /* An answer to a state older than our last move or resize request:
++         * another one is coming, and following this one would undo ours.
++         */
++        if (cWin != 0
++          && (long)(xEvent.xconfigure.serial - cWin->configureSerial) < 0)
++          {
++            break;
++          }
++
+         if (cWin != 0)
+           {
+             NSRect r, x, n, h;
+--- a/Source/x11/XGServerWindow.m
++++ b/Source/x11/XGServerWindow.m
+@@ -3422,6 +3422,7 @@
+   window->siz_hints.x = (int)loc.x;
+   window->siz_hints.y = (int)(xScreenSize.height
+                               - loc.y - window->siz_hints.height);
++  window->configureSerial = NextRequest(dpy);
+   XMoveWindow (dpy, window->ident, window->siz_hints.x, window->siz_hints.y);
+   setNormalHints(dpy, window);
+ }
+@@ -3487,6 +3488,7 @@
+ 
+   NSDebugLLog(@"Moving", @"Place %lu - o:%@, x:%@", window->number,
+     NSStringFromRect(rect), NSStringFromRect(xFrame));
++  window->configureSerial = NextRequest(dpy);
+   XMoveResizeWindow (dpy, window->ident,
+     window->siz_hints.x, window->siz_hints.y,
+     window->siz_hints.width, window->siz_hints.height);
+@@ -3561,7 +3563,7 @@
+     &x, &y, &width, &height, &window->border, &window->depth);
+   window->xframe = NSMakeRect(x, y, width, height);
+ 
+-  screenHeight = [self boundsForScreen: window->monitor_id].size.height;
++  screenHeight = xScreenSize.height;
+   rect = window->xframe;
+   rect.origin.y = screenHeight - NSMaxY(window->xframe);
+   return rect;
+@@ -4068,7 +4070,7 @@
+   int height;
+   int destX, destY;
+ 
+-  height = [self boundsForScreen: aScreen].size.height;
++  height = xScreenSize.height;
+   destY = height - mouseLocation.y;
+   destX = mouseLocation.x;
+ 
+@@ -4759,11 +4761,6 @@
+       frame.origin.y = (uint32_t)*items++;
+       frame.size.width = (uint32_t)*items++;
+       frame.size.height = (uint32_t)*items++;
+-      // X coordinates need to be flipped to OpenStep coordinates
+-      if (frame.origin.y > 0.0)
+-	{
+-	  frame.origin.y = 0.0;
+-	}
+       [array addObject: [NSValue valueWithRect: frame]];
+     }
+   XFree(data);
+@@ -4786,6 +4783,19 @@
+   Window        root = [self xDisplayRootWindow];
+   NSArray	*workAreas = _workAreas(dpy, root);
+   xScreenSize = _screenSize(dpy, defScreen);
++  if ([workAreas count] > 0)
++    {
++      NSRect	area = [[workAreas firstObject] rectValue];
++
++      /* OpenStep coordinates start from the bottom of the work area, so that
++       * the screen frame has its origin at zero even if the X screen is larger
++       * than the visible display.
++       */
++      if (NSMaxY(area) <= xScreenSize.height)
++	{
++	  xScreenSize.height = NSMaxY(area);
++	}
++    }
+ 
+   monitorsCount = 0;
+   if (monitors != NULL)
+@@ -4838,6 +4848,7 @@
+ 		  if (1 == monitorsCount && workAreas != nil)
+ 		    {
+ 		      monitors[0].frame = [[workAreas firstObject] rectValue];
++		      monitors[0].frame.origin.y = 0.0;
+ 		    }
+ 		  else
+ 		    {

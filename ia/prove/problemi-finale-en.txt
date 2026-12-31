@@ -1,0 +1,17 @@
+why can't I browse?	problem-internet
+it says I am offline	problem-internet
+the wi-fi doesn't see my network	problem-internet
+my headphones are silent	problem-sound
+I can't hear anything on youtube	problem-sound
+it warns me the drive has run out of room	problem-space
+there is no room for my photos	problem-space
+why is my pc so slow today?	problem-slow
+everything froze for a minute	problem-slow
+I send a page to the printer and nothing happens	problem-printer
+the printer shows as offline	problem-printer
+I click libreoffice and nothing happens	problem-program
+vlc crashes	problem-program
+the new version won't install	problem-update
+error while updating	problem-update
+the touchpad doesn't respond	problem-other
+bluetooth can't find my headphones	problem-other

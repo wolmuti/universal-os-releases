@@ -1,0 +1,373 @@
+<html><head><title>Manuale di Wolmuti OS</title></head><body>
+<h1>Manuale di Wolmuti OS</h1>
+<p><b>Versione {versione} beta, solo per studio e test.</b> Il sistema è gratuito, non si vende e arriva senza garanzia. Funziona sui computer con processore Intel o AMD a 64 bit, non su quelli con processore ARM. Usalo su una macchina virtuale o su un computer di prova, e tieni altrove una copia di ciò che ti serve. Non usarlo per la banca, il lavoro o dati importanti.</p>
+<p>Questo manuale si apre dall'icona sul desktop, da Orbita e dal Terminale con <code>manuale</code>. Si legge anche senza Internet.</p>
+<h2>Video</h2>
+<p><b>Video in arrivo.</b> I video di Wolmuti OS non sono ancora pronti: quando ci saranno li trovi qui e sulla pagina di Wolmuti OS su wolmuti.com. Per cominciare leggi il <a href="#avvio">primo capitolo</a>.</p>
+<h2>Indice</h2>
+<ul>
+<li><a href="#avvio">1. Primo avvio e installazione</a></li>
+<li><a href="#desktop">2. Il desktop e Orbita</a></li>
+<li><a href="#file">3. File, cartelle e Cestino</a></li>
+<li><a href="#recupero">4. Recuperare un file cancellato o rovinato</a></li>
+<li><a href="#store">5. Lo Store: browser e altri programmi</a></li>
+<li><a href="#programmi">6. Programmi Windows, Linux, Mac e Android</a></li>
+<li><a href="#pannello">7. Il Pannello di controllo</a></li>
+<li><a href="#utenti">8. Utenti e password</a></li>
+<li><a href="#rete">9. Rete, Wi-Fi e Bluetooth</a></li>
+<li><a href="#sicurezza">10. Sicurezza</a></li>
+<li><a href="#aggiornamenti">11. Aggiornamenti</a></li>
+<li><a href="#terminale">12. Il Terminale</a></li>
+<li><a href="#feedback">13. Inviare un feedback</a></li>
+<li><a href="#problemi">14. Se qualcosa non va</a></li>
+<li><a href="#limiti">15. Che cosa manca</a></li>
+<li><a href="#licenze">16. Licenze e responsabilità</a></li>
+</ul>
+
+<h2 id="avvio">1. Primo avvio e installazione</h2>
+<p>All'avvio dal CD o dalla chiavetta si apre una sola finestra. Scegli la lingua (<b>Italiano</b>, <b>English</b>, <b>Français</b>, <b>Português</b> o <b>Español</b>), poi:</p>
+<ul>
+<li><b>Prova senza installare</b> apre la scrivania vuota: il disco non viene toccato e allo spegnimento non resta nulla;</li>
+<li><b>Installa sul computer</b> ti guida passo per passo;</li>
+<li><b>Aggiorna un'installazione</b> porta alla versione nuova un sistema già installato.</li>
+</ul>
+<p>La macchina virtuale consigliata:</p>
+<ul>
+<li>tipo: altro sistema a 64 bit; memoria: 4 GB; processori: 2 o più;</li>
+<li>disco: almeno 16 GB se vuoi installare programmi grandi come LibreOffice; vanno bene NVMe, SATA, IDE e, in VMware, SCSI "Paravirtualized" o "LSI Logic SAS";</li>
+<li>rete: quella proposta dal programma, in NAT; il sistema conosce Intel PRO/1000, virtio, VMware vmxnet3, AMD PCnet, Realtek 8139 e la "scheda di rete legacy" di Hyper-V;</li>
+<li>audio: "Intel HD Audio".</li>
+</ul>
+<h3>Che cosa cambia in ogni programma di virtualizzazione</h3>
+<ul>
+<li><b>VirtualBox</b> (dalla 6.1): il mouse è preciso ed entra ed esce dalla finestra senza clic, lo schermo segue la finestra. Per copiare e incollare con il tuo computer scegli Dispositivi, Appunti condivisi, Bidirezionale. Le <b>cartelle condivise</b> di VirtualBox compaiono in <code>/condivise</code>. Non servono le Guest Additions.</li>
+<li><b>VMware</b>: mouse preciso, schermo che segue la finestra e testo copiato. Per i file usa le cartelle di rete, voce Rete di Esplora. In un server <b>ESXi</b> dai alla macchina virtuale solo i processori che servono (2 bastano) e controlla che il server non sia già pieno.</li>
+<li><b>Proxmox, KVM e QEMU</b>: mouse preciso con la tavoletta USB, che è già accesa; dischi e rete virtio. Il copia e incolla con il tuo computer manca.</li>
+<li><b>Hyper-V</b>: vanno bene la <b>prima</b> e la <b>seconda generazione</b>. Nella seconda spegni l'<b>avvio protetto</b> (Secure Boot) nelle impostazioni della macchina, voce Sicurezza.</li>
+</ul>
+<h3>Su un computer vero</h3>
+<p>È una prova: usa un computer e un disco <b>senza dati importanti</b>, e stacca gli altri dischi se puoi.</p>
+<ol>
+<li>Scrivi il file ISO su una chiavetta con un programma come balenaEtcher o Rufus (in Rufus scegli la modalità "DD"). La chiavetta viene cancellata.</li>
+<li>Nelle impostazioni del BIOS o UEFI spegni <b>Secure Boot</b>. Se i dischi sono in modalità <b>RAID, RST o VMD</b>, il sistema non li vede: serve <b>AHCI</b>. Con Windows sullo stesso computer, cambiare questa voce può bloccarne l'avvio.</li>
+<li>Avvia dalla chiavetta e da Orbita apri <b>Prova sul computer</b>: controlla schermo, tastiera, audio, rete, batteria e sospensione, e prepara un resoconto. Lo rileggi prima di mandarlo, e se vuoi non lo mandi. Se qualcosa non va, basta togliere la chiavetta e riavviare: il disco non è stato toccato.</li>
+</ol>
+<p>Funzionano le tastiere e i mouse USB, molti touchpad dei portatili, i dischi SATA e NVMe e molte schede di rete via cavo Intel e Realtek. Senza rete via cavo puoi collegare un <b>telefono Android</b> con il cavo USB e attivare il <b>tethering USB</b>.</p>
+<h3>Su un portatile</h3>
+<p>In alto compare la <b>batteria</b>: un clic apre la carica, il tempo che resta, la <b>luminosità</b> e <b>Sospendi quando chiudo il coperchio</b>. La sospensione è leggera: spegne lo schermo e ferma i processori, ma consuma più di quella di Windows. Per molte ore è meglio spegnere.</p>
+<h3>Su un Mac con processore Intel</h3>
+<ul>
+<li>Tieni premuto <b>Alt (Option)</b> all'accensione e scegli la chiavetta, di solito chiamata "EFI Boot".</li>
+<li>I Mac dal 2018 circa hanno il chip <b>T2</b>: può bloccare l'avvio da chiavetta, e il disco interno non si vede. Meglio i modelli più vecchi.</li>
+<li>Usa tastiera e mouse USB: quelli interni dei portatili dal 2015 in poi spesso non rispondono. La presa di rete dei Mac non funziona ancora: usa un adattatore USB o il telefono.</li>
+</ul>
+<h3>Installare</h3>
+<p>Premi <b>Installa sul computer</b>. Fino al riepilogo non viene scritto nulla.</p>
+<ol>
+<li><b>Disco</b>: scegli dove installare. Con due o più dischi puoi usare un <b>RAID software</b>: <b>Copia (RAID 1)</b> tiene tutto doppio, <b>Veloce (RAID 0)</b> somma lo spazio ma un disco rotto porta via tutto, <b>Entrambi (RAID 10)</b> vuole almeno 4 dischi.</li>
+<li><b>Spazio</b>: <b>Usa tutto il disco</b> cancella ciò che contiene. <b>Scegli le partizioni</b> tiene gli altri sistemi e usa uno spazio libero: serve l'avvio UEFI e un disco con tabella GPT. L'installatore non restringe le partizioni degli altri: lo spazio va liberato prima, per esempio da Windows.</li>
+<li><b>Utente</b>: il nome e, se vuoi, una password. È il primo utente e amministra il computer. La password non si può recuperare.</li>
+<li><b>Riepilogo</b>: controlla che cosa verrà cancellato, spunta la casella e premi <b>Installa</b>.</li>
+<li>Alla fine togli il CD o la chiavetta e premi <b>Riavvia ora</b>.</li>
+</ol>
+<p>I tuoi <b>Dati</b> stanno in una parte del disco leggibile anche da Windows, Linux e Mac. Se un disco di un RAID 1 o 10 si rompe il sistema continua a funzionare: collega un disco nuovo e aggiungilo da Pannello di controllo, voce <b>Dischi</b>.</p>
+<p>Spegni sempre da Orbita o dal Pannello: i file cambiati dai programmi vengono scritti sul disco a intervalli e allo spegnimento.</p>
+<h3>Hai già una versione precedente</h3>
+<p>Avvia dal CD o dalla chiavetta della versione nuova e premi <b>Aggiorna un'installazione</b>. Documenti, impostazioni e utenti restano. I programmi Linux che prima erano inclusi si riprendono dallo Store, con le loro impostazioni. La versione vecchia resta nel menu di avvio. Prima fai comunque una copia di ciò che conta.</p>
+<p>Sul disco della 0.7 lo spazio per i programmi è più piccolo: se vuoi installarne molti, conviene copiare altrove i documenti e installare da capo.</p>
+
+<h2 id="desktop">2. Il desktop e Orbita</h2>
+<ul>
+<li><b>Orbita</b> è il menu principale: si apre con il primo pulsante <b>in basso a sinistra</b> o con il tasto Windows. Al centro ci sono i programmi principali, a sinistra le finestre aperte e le tue cartelle, a destra tutti i programmi con il sistema da cui vengono.</li>
+<li>Accanto a Orbita ci sono i programmi che usi di più e quelli aperti, poi Wolmuti AI. Con un clic apri un programma o torni alla sua finestra.</li>
+<li>Con Orbita aperta scrivi subito per cercare un programma, un file o un comando.</li>
+<li>A destra, sulla scrivania, vedi gli appuntamenti di oggi e quanto lavorano memoria, disco e processore.</li>
+<li>Le finestre del sistema hanno i <b>menu</b> accanto al titolo: File, Modifica, Visualizza, Vai, Finestra e Aiuto, secondo la finestra. A destra i tre pulsanti la riducono, la ingrandiscono e la chiudono; anche un doppio clic sul titolo la ingrandisce.</li>
+<li><b>Tasto destro</b> sul desktop: Nuovo, Incolla, Disponi le icone, Cambia sfondo, Impostazioni schermo e Apri il Terminale. Su un file: Apri, Apri con, Taglia, Copia, Rinomina, Comprimi, Sposta nel cestino, Proprietà. Gli stessi comandi ci sono in Esplora.</li>
+<li>In basso trovi Aggiorna ora, Personalizza, Pannello, Feedback, Esci, Riavvia e Spegni.</li>
+<li>I pallini nel titolo di una finestra: giallo la riduce, verde la ingrandisce, rosso la chiude.</li>
+<li>Copia e incolla: <b>Ctrl+C</b> e <b>Ctrl+V</b> portano il testo tra programmi Windows, programmi Linux e desktop. Nel Terminale Ctrl+V incolla la prima riga e non preme Invio al posto tuo; <code>appunti</code> mostra il testo copiato.</li>
+<li><b>Alt+Tab</b> passa da una finestra all'altra, <b>Alt+F4</b> chiude quella attiva.</li>
+<li>Per una foto dello schermo (screenshot) premi il tasto <b>Stamp</b>: la trovi in Immagini.</li>
+<li>In alto a destra ci sono rete, volume, lingua e ora. Un clic sulla <b>rete</b> apre un menu con lo stato, le reti Wi-Fi e i computer vicini; uno sulla lingua apre la scelta tra le cinque; uno sull'ora apre il calendario.</li>
+<li><b>Personalizza</b> cambia tema chiaro o scuro, colore e sfondo. Gli sfondi inclusi sono dieci, con la scritta in rilievo che puoi rimpicciolire o togliere. In Esplora, con un'immagine selezionata, <b>Sfondo</b> la mette sul desktop.</li>
+</ul>
+
+<h3>Wolmuti AI</h3>
+<p>Il pulsante <b>Wolmuti AI</b>, accanto a Orbita, apre una finestra dove scrivi una richiesta, per esempio <i>crea una cartella che si chiama Vacanze</i>, o racconti un problema, per esempio <i>internet non va</i>.</p>
+<ul>
+<li>È un'intelligenza artificiale e può sbagliare: controlla la proposta prima di confermare. Usa il modello Qwen3.5 da 0,8 miliardi di parametri, con licenza Apache 2.0.</li>
+<li>Lavora tutta sul tuo computer: ciò che scrivi non va su Internet.</li>
+<li>Per ora capisce le richieste in italiano e in inglese.</li>
+<li>Le richieste frequenti le capisce subito, anche senza il modello scaricato: aprire un programma, un file o un'impostazione, volume, luminosità, tema, conti e ora. Queste le fa senza chiedere, perché con un pulsante si torna indietro.</li>
+<li>Alle domande come <i>come si stampa un documento?</i> risponde con il punto giusto di questo manuale.</li>
+<li>Riassume un testo o lo traduce in inglese: copialo con Ctrl+C e premi <b>Riassumi</b> o <b>Traduci in inglese</b>. Può sbagliare: controlla nomi, date e numeri. Serve il modello scaricato.</li>
+<li>Per tutto il resto ti mostra il comando, e <b>non parte niente finché non premi Esegui</b>: è un modello piccolo e può sbagliare.</li>
+<li>Per un problema controlla il sistema e propone un rimedio, che parte solo con il tuo pulsante. Alla fine prepara un <b>feedback</b> con il problema e la soluzione: lo rileggi e lo mandi tu, se vuoi.</li>
+<li>Occupa circa 1 GB su disco e altrettanta memoria mentre è in uso: serve una macchina con almeno 4 GB. Chi installa dalla ISO ce l'ha già; chi aggiorna da Internet la scarica dalla sua finestra.</li>
+</ul>
+<h3>I programmi inclusi</h3>
+<ul>
+<li><b>Blocco note</b>: per i testi. <b>Ctrl+S</b> salva, <b>Ctrl+Z</b> annulla, <b>Ctrl+P</b> stampa. Allo spegnimento ti avvisa se c'è un testo non salvato.</li>
+<li><b>Fotocamera</b>: mostra l'immagine di una webcam USB e scatta foto, che trovi in <b>Immagini</b>. Funzionano le webcam USB comuni (UVC), anche molte di quelle dentro i portatili. La webcam sta accesa solo mentre la finestra si vede. Per ora gli altri programmi non possono usarla, quindi niente videochiamate.</li>
+<li><b>Scansione</b>: prende i fogli da uno scanner USB o di rete (eSCL, AirScan) e li salva in un PDF di più pagine o in immagini.</li>
+<li><b>Gestione attività</b> (anche con <b>Ctrl+Maiusc+Esc</b> o con il tasto destro sulla barra dei programmi): che cosa è aperto e quanto usa processore, memoria, disco e rete, i grafici dell'ultimo minuto e i programmi che si aprono quando entri. Scrivi per cercare, Canc per terminare.</li>
+<li><b>Calcolatrice</b>: scrivi anche espressioni intere, per esempio <code>(12+3)*4</code>.</li>
+<li><b>Calendario</b>: scegli il giorno e scrivi l'appuntamento. Se comincia con l'ora, per esempio <code>15:30 dentista</code>, a quell'ora compare un promemoria nella barra in alto.</li>
+</ul>
+
+<h2 id="file">3. File, cartelle e Cestino</h2>
+<p><b>Esplora</b> mostra a sinistra i luoghi:</p>
+<ul>
+<li><b>Dati</b>: i tuoi documenti, immagini, musica e file scaricati;</li>
+<li><b>Sistema</b>: file del sistema, protetti da permessi;</li>
+<li><b>Avvio</b>: i file di avvio, solo da leggere;</li>
+<li><b>Rete</b>: i computer che condividono cartelle;</li>
+<li><b>Esterni</b>: chiavette e dischi USB, e gli altri dischi del computer;</li>
+<li><b>Cestino</b>: ciò che hai eliminato da Dati.</li>
+</ul>
+<p>Un doppio clic apre il file con il programma adatto. Se manca, il sistema propone lo Store. Con il tasto destro, <b>Apri con</b> fa scegliere fra i programmi installati, e per i documenti ricorda la scelta. I pulsanti in alto creano, rinominano ed eliminano; quelli sotto copiano, tagliano, incollano e stampano. Valgono anche <b>Ctrl+C</b>, <b>Ctrl+X</b> e <b>Ctrl+V</b>.</p>
+<h3>Cercare</h3>
+<p>Premi <b>Cerca</b> o <b>Ctrl+F</b> e scrivi una parola: la ricerca guarda i nomi dei file nella cartella aperta e in quelle dentro, e anche il contenuto dei testi. <b>Su</b> torna alla cartella.</p>
+<h3>Chiavette e dischi esterni</h3>
+<p>Quando ne colleghi uno, lo trovi alla voce <b>Esterni</b>. Su FAT, exFAT e NTFS (Windows) si legge e si scrive; ext4 (Linux) si può solo leggere. Prima di staccarlo premi <b>Rimuovi</b>. I dischi si riconoscono dal nome: non ci sono lettere.</p>
+<p>Un disco <b>NTFS</b> resta di sola lettura se Windows è in ibernazione, in avvio rapido o non lo ha chiuso bene: Esplora ti dice il motivo. Avvia Windows, spegnilo del tutto e riprova. I dischi protetti con <b>BitLocker</b> non si aprono. La scrittura su NTFS è stata provata su immagini di disco, non ancora con un Windows vero: tieni una copia di ciò che conta.</p>
+<h3>Utilità disco</h3>
+<p>Da Orbita apri <b>Utilità disco</b> per preparare chiavette e dischi: <b>Crea partizione</b>, <b>Formatta</b>, <b>Cambia nome</b>, <b>Elimina partizione</b> e <b>Cancella e formatta</b> tutto il disco. Si formatta in <b>exFAT</b>, adatto a quasi tutto, o in <b>FAT32</b>, per autoradio e TV vecchie. Il disco del sistema è protetto. Ciò che cancelli qui non si recupera.</p>
+<h3>Stampare</h3>
+<p>In Esplora scegli un testo, un'immagine o un PDF e premi <b>Stampa</b>. La stampante va aggiunta una volta sola, in <b>Pannello di controllo</b>, voce <b>Stampanti</b>: premi <b>Cerca nella rete</b> oppure scrivi il suo indirizzo. Funzionano le stampanti con AirPrint, IPP Everywhere o Mopria, in rete o con il cavo <b>USB</b>, e in USB anche quelle che parlano PCL. I programmi Windows trovano le stesse stampanti nella loro finestra Stampa, con in più <b>Salva in PDF</b>, che mette il documento in Documenti. Dai programmi Linux, Mac e Android salva in PDF e stampa quello.</p>
+
+<h2 id="recupero">4. Recuperare un file cancellato o rovinato</h2>
+<h3>L'ho eliminato</h3>
+<p>Per recuperare un file eliminato apri Esplora, voce <b>Cestino</b>, seleziona il file e premi <b>Ripristina</b>. Il file torna dove stava. Dopo <b>Svuota il cestino</b> non si può più riprendere da lì.</p>
+<h3>Un programma lo ha cambiato, rovinato o cancellato</h3>
+<p>Prima che un programma modifichi o cancelli un documento in Dati, il sistema ne mette da parte una copia.</p>
+<ol>
+<li>Apri <b>Pannello di controllo</b>, voce <b>Protezione</b>.</li>
+<li>Sotto <b>Copie dei documenti</b> trovi data, ora e nome di ogni copia: premi <b>Recupera</b>.</li>
+<li>Se i documenti cambiati insieme sono molti, per esempio dopo un ransomware, compare il pulsante che li recupera tutti in una volta.</li>
+</ol>
+<p>Dal Terminale: <code>ripristina</code> mostra l'elenco, <code>ripristina 3</code> recupera la copia numero 3, <code>ripristina tutti</code> recupera gli ultimi cambiati insieme.</p>
+<p>La versione che sostituisci diventa a sua volta una copia, così puoi tornare indietro.</p>
+<h3>La copia di sicurezza</h3>
+<p>In <b>Pannello di controllo</b>, voce <b>Copia di sicurezza</b>, scegli una chiavetta, un disco esterno o una cartella di rete aperta in Esplora, e se farla a mano, ogni giorno o ogni settimana. Dopo la prima volta si copia solo ciò che è cambiato; di ogni file cambiato resta anche la versione di prima. <b>Riprendi i file mancanti</b> riporta quelli che non hai più, senza toccare gli altri. Dal Terminale: <code>backup</code> e <code>backup riprendi</code>.</p>
+<h3>La copia di tutto il computer</h3>
+<p>Nella stessa pagina, sotto <b>Tutto il computer</b>, il sistema copia l'intero disco: Wolmuti OS, programmi, impostazioni e documenti. Puoi continuare a lavorare. Dalla seconda volta salva solo ciò che è cambiato, e può chiudere tutto con una password.</p>
+<ul>
+<li>La copia va su un disco esterno (FAT32, exFAT o NTFS) o in una cartella di rete, a mano o a giorni fissi. Le più vecchie si eliminano da sole.</li>
+<li>Per riprendere un solo documento apri la copia e cercalo come in una cartella.</li>
+<li>Se il disco si rompe, avvia dal CD o dalla chiavetta di Wolmuti OS e scegli il ripristino di una copia. Il disco nuovo deve essere grande almeno quanto le partizioni copiate, e tutto ciò che contiene viene cancellato.</li>
+<li>Dal Terminale: <code>backup computer</code>, <code>backup copie</code>, <code>backup controlla 1</code>, <code>backup tieni 14</code>, <code>backup ogni 1</code>.</li>
+</ul>
+<p>È stata provata in una macchina virtuale, non ancora su dischi molto grandi. Dopo la prima copia fai un controllo, e se perdi la password la copia non si apre più.</p>
+<h3>Che cosa non è coperto dalle copie automatiche</h3>
+<ul>
+<li>Le copie durano 30 giorni e sono al massimo 8 per ogni documento.</li>
+<li>Se salvi più volte in dieci minuti, resta la copia della prima.</li>
+<li>I file oltre 32 MB, quelli nascosti e quelli provvisori non vengono copiati.</li>
+<li>Tutte le copie insieme occupano al massimo un decimo della partizione Dati; le più vecchie lasciano il posto alle nuove.</li>
+<li>Le copie stanno sullo stesso disco: se si rompe il disco si perdono. Per questo serve la copia di sicurezza.</li>
+<li>La difesa si spegne e si accende in Protezione: da spenta, niente copie.</li>
+</ul>
+
+<h2 id="store">5. Lo Store: browser e altri programmi</h2>
+<p>Browser, ufficio e altri programmi non sono inclusi. Lo <b>Store</b>, in Orbita, li scarica dai siti ufficiali di chi li pubblica, quando lo decidi tu. Serve Internet.</p>
+<ol>
+<li>La prima volta lo Store scarica i <b>componenti Linux</b> da Ubuntu, che servono a far funzionare i programmi. Occorrono alcuni minuti e circa 1 GB di spazio.</li>
+<li>Scegli una categoria e premi <b>Installa</b>. Sotto vedi l'avanzamento.</li>
+<li>Il programma compare in Orbita. Quelli senza finestra si usano dal Terminale.</li>
+</ol>
+<ul>
+<li><b>Per avere un browser completo</b> installa Firefox. Il Navigatore incluso legge solo pagine semplici.</li>
+<li><b>Cerca ovunque</b> cerca fra tutti i programmi di Ubuntu, non solo quelli del catalogo.</li>
+<li><b>Aggiorna tutto</b> porta componenti e programmi all'ultima versione. Fallo spesso, soprattutto per il browser.</li>
+<li><b>Togli</b> disinstalla. Si può fare anche dal Pannello, voce Programmi.</li>
+</ul>
+<p>Dal CD i programmi restano in memoria e si perdono: conviene installare prima il sistema sul disco.</p>
+
+<h2 id="programmi">6. Programmi Windows, Linux, Mac e Android</h2>
+<p>In Orbita e nel Pannello accanto a ogni programma c'è scritto da quale sistema viene.</p>
+<h3>Installare un file che hai scaricato</h3>
+<p>Fai doppio clic in Esplora su un file <code>.exe</code>, <code>.msi</code>, <code>.deb</code>, <code>.apk</code>, <code>.dmg</code> o <code>.pkg</code>. Se non ha una firma compare un avviso, ma la scelta resta tua.</p>
+<h3>Windows</h3>
+<p>I programmi <code>.exe</code> si aprono con il nostro strato, scritto da zero, a 32 e 64 bit. Lo abbiamo provato, tra gli altri, con Acrobat Reader, LibreOffice, Scribus, Inkscape, Audacity, 7-Zip, WinMerge, KeePass 1, WinSCP, PuTTY, SciTE e DOSBox. I più grandi la prima volta possono metterci qualche minuto.</p>
+<p>I file <code>.msi</code> e gli installatori <code>.exe</code> che ne contengono uno si installano da soli, con l'avanzamento, e i loro programmi compaiono in Orbita. Per questi servono i <b>componenti Linux</b>, che lo Store scarica la prima volta.</p>
+<p> Molti altri usano funzioni che mancano ancora: per quelli puoi installare <b>Wine</b> dallo Store, che entra in gioco da solo come riserva. Non funzionano i giochi 3D, i programmi che installano un driver e <b>Microsoft Office</b>, che non si installa: al suo posto puoi usare LibreOffice.</p>
+<h4>Acrobat Reader</h4>
+<ol>
+<li>Dal sito di Adobe scarica l'installatore completo per Windows a 64 bit, non quello piccolo che scarica il resto da solo.</li>
+<li>Fai doppio clic sul file: l'installazione può richiedere diversi minuti.</li>
+<li>Aprilo da Orbita, oppure fai doppio clic su un PDF: da quando è installato li apre lui. Puoi leggere i PDF, stamparli e salvarne una copia con <b>Salva in PDF</b>.</li>
+</ol>
+<p>In Wolmuti OS la <b>modalità protetta</b> di Acrobat, che isola i PDF pericolosi, è spenta: apri con Acrobat solo PDF di cui ti fidi. Sono spente anche le voci che usano il suo browser interno, che qui non parte: accesso, archiviazione nel cloud, prove a pagamento, <b>Compila e firma</b>. Se una voce rimasta, come Computer o Aggiungi un timbro, mostra il messaggio "Acrobat ha riscontrato un problema", premi Annulla; i file si aprono da <b>Menu, Apri</b>. Le note si confermano con <b>Ctrl+Invio</b>: il pulsante Pubblica qui non risponde. Mancano alcuni piccoli programmi di servizio a 32 bit, tra cui quelli legati ad altri programmi. Acrobat resta di Adobe, con la sua licenza.</p>
+<h3>Programmi per processori ARM</h3>
+<p>I programmi Windows e Linux fatti per processori <b>ARM a 64 bit</b> si aprono anche su un computer normale. Per quelli Linux (<code>.deb</code> e <code>.AppImage</code> per arm64) installa prima <b>Programmi ARM64</b> dallo Store. Vengono tradotti mentre girano, quindi sono più lenti: se c'è la versione per il tuo processore, scegli quella. Abbiamo provato PuTTY e Notepad++ per Windows e Galculator per Linux.</p>
+<h3>Linux</h3>
+<p>Il modo più semplice è lo Store. Puoi anche aprire file <code>.deb</code>, AppImage, archivi con un programma e script <code>.sh</code> scaricati. Vanno sia i programmi a 64 bit sia quelli a 32 bit.</p>
+<h3>Mac</h3>
+<p>Installa <b>Componenti Mac</b> dallo Store, poi apri il file <code>.dmg</code>, <code>.pkg</code> o <code>.zip</code> con un doppio clic. Serve un programma per Mac con processore <b>Intel</b>. Questa parte è agli inizi: abbiamo provato Skim (PDF e note), Seashore (disegno), Sequel Pro (database), Transmission e TigerVNC, e molti altri non si aprono. I programmi in Swift, quelli fatti con Electron e quelli per i soli processori Apple non funzionano, e il sistema te lo dice.</p>
+<h3>Android</h3>
+<p>Ci sono due modi, entrambi nello Store.</p>
+<ul>
+<li><b>Android completo</b> è un Android intero in una finestra, senza niente di Google: ci girano molte più app. Scarica circa 1 GB, ne occupa 2 e vuole 6 GB di memoria. La prima accensione è la più lunga. I file <code>.apk</code> si aprono lì con un doppio clic.</li>
+<li><b>Componenti Android</b> è più leggero: circa 300 MB da scaricare. Apre una sola app per finestra, ma molte non funzionano.</li>
+</ul>
+<p>Nel gruppo <b>App Android</b> dello Store trovi app libere prese da <b>F-Droid</b>. Con entrambi i modi il mouse fa da dito.</p>
+<p><b>Passare file ad Android completo</b>: mettili nella cartella <b>Android</b> di Dati. Dentro Android li trovi nella cartella <b>Wolmuti OS</b>, con l'app File; foto e video compaiono anche nella Galleria. Funziona anche al contrario.</p>
+<ul>
+<li>Il <b>Play Store</b> e i servizi di Google non ci sono. Le app che ne dipendono e quelle delle banche non funzionano. Con i Componenti Android, quelli leggeri, in molte app non vanno nemmeno i video.</li>
+<li>In Android completo tutte le app possono leggere la memoria condivisa di Android e la cartella <b>Android</b> di Dati: non metterci documenti privati. Gli altri tuoi documenti non li vedono.</li>
+</ul>
+<h3>Disinstallare</h3>
+<p>Pannello di controllo, voce <b>Programmi</b>: sono divisi per sistema di origine, con il pulsante per disinstallarli, toglierli dal menu o aprirli all'avvio.</p>
+
+<h2 id="pannello">7. Il Pannello di controllo</h2>
+<ul>
+<li><b>Generale</b>: cambia la lingua, la tastiera, mouse, barra, spegnimento.</li>
+<li><b>Utenti</b>: persone che usano il computer, password, blocco, amministratore.</li>
+<li><b>Programmi</b>: elenco, disinstallazione, avvio automatico.</li>
+<li><b>Permessi</b>: che cosa può vedere ogni programma.</li>
+<li><b>Protezione</b>: avviso sui programmi senza firma, difesa dai ransomware, copie dei documenti.</li>
+<li><b>Rete e Wi-Fi</b>: cavo, indirizzo IP, Wi-Fi, Bluetooth.</li>
+<li><b>Condivisioni</b>: cartelle aperte agli altri computer e password di rete.</li>
+<li><b>Schermo</b>: risoluzione e aspetto. <b>Suono</b>: volume, da dove esce e una prova.</li>
+<li><b>Dischi</b>: spazio, dischi collegati, installazione.</li>
+<li><b>Data e ora</b>: fuso orario e ora esatta da Internet.</li>
+<li><b>Aggiornamenti</b>: controllo quotidiano e Aggiorna ora.</li>
+<li><b>Copia di sicurezza</b>: dove e ogni quanto salvare i documenti.</li>
+<li><b>Stampanti</b>: cercarle, aggiungerle, scegliere quella predefinita.</li>
+<li><b>Informazioni</b>: versione, computer, licenze, avviso legale e questo manuale.</li>
+</ul>
+<p>Le parole colorate dentro le frasi si toccano per cambiarle.</p>
+<h3>Gestione periferiche</h3>
+<p>Da Orbita apri <b>Gestione periferiche</b>: mostra ogni componente del computer e se ha un driver. Per ciò che manca premi <b>Salva l'elenco</b> e mandacelo con <b>Invia feedback</b>: ci dice quali driver scrivere per primi.</p>
+
+<h2 id="utenti">8. Utenti e password</h2>
+<p>Per aggiungere un utente apri il Pannello di controllo, voce <b>Utenti</b>, premi <b>+ Nuovo utente</b> e scegli nome e password. Ogni utente ha documenti, impostazioni e programmi propri.</p>
+<ul>
+<li>L'<b>amministratore</b> crea ed elimina utenti e cambia le impostazioni del sistema. Per i file di sistema premi <b>Lavora come amministratore</b>, poi torna utente normale.</li>
+<li><b>Blocca</b> copre lo schermo e chiede la password. <b>Esci</b> chiude i programmi e torna alla scelta dell'utente.</li>
+<li>La password protegge l'ingresso nel sistema, non il disco: chi collega il disco a un altro computer può leggere la partizione Dati, a meno di cifrare i documenti.</li>
+</ul>
+<h3>Cifrare i documenti</h3>
+<p>In <b>Utenti</b> premi <b>Cifra i documenti</b>. I tuoi documenti e i dati dei tuoi programmi si aprono solo con la tua password. Prima fai una copia di ciò che conta.</p>
+<ul>
+<li>Il sistema ti dà un <b>codice di recupero</b>: scrivilo su carta e tienilo lontano dal computer. <b>Senza password e senza codice i documenti sono persi</b>, e nemmeno noi possiamo recuperarli.</li>
+<li>Non si leggono più da Windows, macOS, o da Wolmuti OS 1.1 se torni alla versione precedente.</li>
+<li>Restano in chiaro: le impostazioni, le password delle reti, i dati interni di Android e i <b>nomi</b> dei file dei programmi. Ciò che avevi cancellato prima, e i dischi SSD, possono conservare tracce vecchie.</li>
+<li>Mentre sei dentro tu, le cartelle condivise degli altri utenti non si raggiungono dalla rete.</li>
+<li><b>Togli la cifratura</b> riporta tutto com'era.</li>
+</ul>
+
+<h2 id="rete">9. Rete, Wi-Fi e Bluetooth</h2>
+<p>Pannello di controllo, voce <b>Rete e Wi-Fi</b>, oppure un clic sulla rete in alto a destra.</p>
+<ul>
+<li><b>Via cavo</b>: di solito l'indirizzo arriva da solo. Per sceglierlo tu premi <b>Indirizzo fisso</b> e scrivi indirizzo IP, maschera, gateway e DNS, per esempio 192.168.1.50, 255.255.255.0, 192.168.1.1 e 1.1.1.1. <b>Indirizzo automatico</b> torna come prima.</li>
+<li><b>Wi-Fi</b>: apri il menu della rete in alto a destra, scegli la rete e scrivi la password. Si usano i driver originali di Linux per le schede interne più comuni di Intel, Realtek, Atheros, Broadcom, MediaTek e altre marche. <b>Non li abbiamo ancora provati su schede vere</b>: se la tua non va, dicci quale scheda è. Vanno WPA2 e WPA3. Mancano le reti aziendali con nome utente e le chiavette Wi-Fi USB.</li>
+<li>In una macchina virtuale il Wi-Fi del computer che la ospita si vede come rete via cavo, quindi Internet funziona lo stesso.</li>
+</ul>
+<h3>Mouse, tastiere e cuffie Bluetooth</h3>
+<ol>
+<li>Metti il dispositivo in modalità abbinamento, di solito tenendo premuto il suo pulsante finché lampeggia.</li>
+<li>Apri <b>Rete e Wi-Fi</b>, <b>Bluetooth</b>. La ricerca parte da sola: può servire mezzo minuto.</li>
+<li>Premi <b>Abbina</b>. Per una tastiera compare un numero: scrivilo sulla tastiera nuova e premi Invio lì.</li>
+</ol>
+<p>Dalla volta dopo si ricollega da solo. Le cuffie prendono il posto degli altoparlanti finché sono collegate. L'abbinamento vale per tutti gli utenti del computer, perché la tastiera deve poter scrivere anche la password d'ingresso.</p>
+<p>Non ci sono ancora il microfono delle cuffie, le chiamate, i telefoni, lo scambio di file e le cuffie solo LE Audio. Si usano i driver originali di Linux per le radio USB, anche quelle interne dei portatili. <b>Le abbiamo provate solo con dispositivi simulati</b>: se la tua radio o le tue cuffie non vanno, scrivicelo.</p>
+<h3>Aprire le cartelle di un altro computer</h3>
+<p>In Esplora, voce <b>Rete</b>, premi <b>Cerca computer</b> o <b>Aggiungi computer</b>. Nome utente e password sono quelli del computer da aprire.</p>
+<h3>Condividere una tua cartella</h3>
+<ol>
+<li>In Esplora scegli una cartella dentro Dati e premi <b>Condividi</b>. All'inizio può entrare solo il tuo utente.</li>
+<li>In Pannello di controllo, voce <b>Condivisioni</b>, dai a ogni persona una <b>password di rete</b> di almeno 8 caratteri, diversa da quella con cui entra nel computer.</li>
+<li>Tocca il nome di una persona per scegliere: <b>non entra</b>, <b>legge</b>, <b>legge e scrive</b>.</li>
+<li>Da Windows apri Esplora file e scrivi <code>\\indirizzo</code>, per esempio <code>\\192.168.1.50</code>: il computer non compare da solo nella voce Rete.</li>
+</ol>
+<p>Si entra solo dalla rete di casa o dell'ufficio, mai da Internet, e mai senza password. I dati viaggiano firmati ma non cifrati. Non l'abbiamo ancora provato con un Windows o un Mac veri.</p>
+
+<h2 id="sicurezza">10. Sicurezza</h2>
+<ul>
+<li><b>Permessi</b>: un programma scaricato chiede la prima volta che vuole vedere Documenti, Immagini, Musica, Scaricati, altri file, cartelle di rete, dischi esterni o Internet. Per il documento che apri tu con un doppio clic non chiede nulla. Togliere Internet a un programma vale come un firewall solo per lui. Nel Pannello, voce Permessi, cambi idea quando vuoi. I programmi dello Store partono con i permessi concessi.</li>
+<li><b>Programmi senza firma</b>: prima di aprirne uno scaricato compare un avviso. Se non sai da dove viene, non aprirlo.</li>
+<li><b>Ransomware</b>: un programma che cambia 12 documenti in un minuto viene fermato finché non decidi tu.</li>
+<li><b>Store</b>: i pacchetti di Ubuntu e Mozilla si installano solo se la loro firma è valida.</li>
+<li><b>Siti sicuri</b>: il Navigatore controlla i certificati e rifiuta quelli non validi.</li>
+<li><b>Firefox</b> gira in un recinto, ma segnala che alcune sue protezioni sono più deboli che su altri sistemi.</li>
+</ul>
+<p>Non c'è un antivirus. Queste difese riducono il rischio, non lo tolgono.</p>
+
+<h2 id="aggiornamenti">11. Aggiornamenti</h2>
+<p><b>Aggiorna ora</b> aggiorna Wolmuti OS; i programmi si aggiornano dallo Store.</p>
+<ul>
+<li>Cerca nel CD, in Dati, in Scaricati, nelle cartelle di rete e su Internet.</li>
+<li>Accetta solo file con la firma giusta e più nuovi. Nulla si installa senza il tuo sì.</li>
+<li>La versione precedente resta sul disco: da lì si può tornare indietro.</li>
+<li>Con il CD di una versione nuova puoi anche avviare da lì e premere <b>Aggiorna il sistema sul disco</b>, nella voce Dischi del Pannello.</li>
+</ul>
+
+<h2 id="terminale">12. Il Terminale</h2>
+<p>Scrivi un comando e premi Invio. Non serve conoscerli:</p>
+<ul>
+<li><code>aiuto</code> elenca tutto, diviso per argomento;</li>
+<li><code>aiuto copia</code> spiega un comando con un esempio;</li>
+<li><code>aiuto come elimino un file</code> cerca il comando adatto a una domanda;</li>
+<li><b>Tab</b> completa le parole, le frecce su e giù riprendono i comandi già scritti.</li>
+</ul>
+<h3>I comandi di Windows, Mac e Linux</h3>
+<p>Se conosci già il terminale di un altro sistema, scrivi gli stessi comandi. Non serve Internet e non serve installare nulla.</p>
+<ul>
+<li><b>Windows</b>: <code>dir</code>, <code>copy</code>, <code>del</code>, <code>ren</code>, <code>type</code>, <code>findstr</code>, <code>tasklist</code>, <code>taskkill</code>, <code>ipconfig</code>, <code>notepad</code>, <code>winget</code> e molti altri, con le opzioni come <code>/s</code>. Anche quelli più usati di PowerShell, come <code>Get-ChildItem</code>.</li>
+<li><b>Mac</b>: <code>open</code>, <code>pbcopy</code>, <code>pbpaste</code>, <code>mdfind</code>, <code>md5</code>, <code>screencapture</code>, <code>diskutil list</code>, <code>brew</code>.</li>
+<li><b>Linux</b>: circa 200 comandi, tra cui <code>grep</code>, <code>sed</code>, <code>awk</code>, <code>find</code>, <code>tar</code> e <code>df</code>, con <code>|</code>, <code>&gt;</code> e <code>&amp;&amp;</code>. Installando i componenti Linux dallo Store arrivano le versioni complete.</li>
+</ul>
+<p>In un percorso di Windows <code>D:</code> e <code>C:\Users\nome</code> sono i tuoi documenti. Per installare un programma, <code>winget</code>, <code>brew</code> e <code>apt</code> usano lo Store. <code>aiuto windows</code> mostra gli esempi.</p>
+<p>Alcuni comandi funzionano solo nelle forme più comuni. Quelli che comandano parti di Windows o di macOS che qui non ci sono, come <code>regedit</code> o <code>launchctl</code>, lo dicono e non fanno nulla. <code>nano</code> e <code>vi</code> aprono il Blocco note.</p>
+<h3>I comandi di Wolmuti OS</h3>
+<p>I più utili:</p>
+<ul>
+<li><code>ls</code>, <code>cd</code>, <code>cat</code>: guardare cartelle e file;</li>
+<li><code>copia</code>, <code>rinomina</code>, <code>mkdir</code>, <code>cestina</code>, <code>ripristina</code>: gestire i file;</li>
+<li><code>cerca fattura</code>, <code>modifica nota.txt</code>, <code>stampa nota.txt</code>, <code>calcola 12*7</code>, <code>schermata</code>: ricerca, testi, stampa, conti e foto dello schermo;</li>
+<li><code>store</code>, <code>store cerca scacchi</code>, <code>store installa firefox</code>: programmi;</li>
+<li><code>apri lettera.odt</code>: aprire un file;</li>
+<li><code>rete</code>, <code>ping example.com</code>: controllare la rete;</li>
+<li><code>ps</code> e <code>uccidi 42</code>: chiudere un programma bloccato;</li>
+<li><code>installa</code>, <code>aggiorna</code>, <code>riavvia</code>, <code>spegni</code>: il sistema.</li>
+</ul>
+<p>Con i componenti dello Store funzionano anche i comandi Linux, per esempio <code>df -h</code>. Attenzione: <code>rm</code> elimina senza passare dal Cestino.</p>
+
+<h2 id="feedback">13. Inviare un feedback</h2>
+<p>In Orbita premi <b>Feedback</b>. Scegli se è un problema, un parere o un'idea e scrivi il messaggio. Nome ed email sono facoltativi: servono solo per risponderti. Prima di inviare puoi vedere tutto ciò che parte. Arriva a support@wolmuti.com. Non scrivere password o dati privati.</p>
+
+<h2 id="problemi">14. Se qualcosa non va</h2>
+<ul>
+<li><b>Il mouse è lento o non si muove</b>: fai clic dentro la finestra. In Informazioni, "Macchina virtuale" dice quale programma il sistema ha riconosciuto.</li>
+<li><b>Parte solo in modalità testo</b>: il messaggio sullo schermo dice il motivo. Di solito basta dare più memoria alla scheda video della macchina virtuale.</li>
+<li><b>Niente rete</b>: in una macchina virtuale scegli la scheda Intel PRO/1000 (e1000) e controlla che il cavo virtuale sia collegato. Su un computer vero prova un adattatore USB o il tethering USB del telefono.</li>
+<li><b>Non vede il disco</b>: nel BIOS metti i dischi in modalità AHCI invece di RAID, RST o VMD, con l'avvertenza del capitolo 1.</li>
+<li><b>Niente audio</b>: scegli Intel HD Audio; in VMware aggiungi al file .vmx la riga <code>sound.virtualDev = "hdaudio"</code>.</li>
+<li><b>Lo Store si ferma</b>: controlla la rete e riprova, riprende da dove era arrivato. I dettagli sono in <code>/var/log/negozio.txt</code>.</li>
+<li><b>Un programma non risponde</b>: premi <b>Ctrl+Maiusc+Esc</b>, sceglilo in <b>Gestione attività</b> e premi Termina. Quello che non hai salvato lì dentro va perso.</li>
+<li><b>Un programma Windows si chiude da solo</b>: una finestra ne dice il motivo e propone di riaprirlo. I dettagli restano nel Terminale, menu File, <b>Programmi chiusi da soli</b>, o con il comando <code>errori</code>: copiali se mandi un feedback.</li>
+<li><b>Il sistema nuovo non parte</b>: nel menu di avvio scegli l'altra copia.</li>
+<li><b>Poca memoria</b>: dai almeno 4 GB alla macchina virtuale, soprattutto con Firefox, e 6 GB per Android completo.</li>
+</ul>
+
+<h2 id="limiti">15. Che cosa manca</h2>
+<ul>
+<li>Audio USB e microfono, anche quello delle cuffie Bluetooth. La webcam si usa solo dalla Fotocamera: niente videochiamate.</li>
+<li>Wi-Fi, Bluetooth, stampanti e scanner USB, webcam, batteria e touchpad: i driver ci sono, ma li abbiamo provati solo con apparecchi simulati.</li>
+<li>Le tastiere interne di alcuni portatili recenti e molti altri componenti dei computer veri.</li>
+<li>Grafica 3D: la calcola il processore, quindi giochi e programmi 3D sono lenti o non funzionano.</li>
+<li>Molti programmi Windows e Mac, tra cui Microsoft Office, i programmi Mac per i soli processori Apple e le app Android legate a Google.</li>
+<li>La stampa dai programmi Windows l'abbiamo provata su una stampante di rete simulata e in PDF, mai su una stampante vera. In un PDF salvato da Acrobat, dietro un'immagine trasparente può comparire un riquadro più scuro.</li>
+<li>Avvio con Secure Boot e dischi in modalità RAID, RST o VMD del BIOS.</li>
+<li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri e su Mac non è ancora stato provato da noi.</li>
+</ul>
+
+<h2 id="licenze">16. Licenze e responsabilità</h2>
+<p>Wolmuti OS è sviluppato e distribuito con il nome wolmuti da Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), P.IVA IT04244390284, ed è gratuito, solo per studio e test. Il suo codice è libero, con licenza GPL versione 2; i componenti di altri restano sotto la loro licenza. I programmi che installi li scegli tu, sotto la tua responsabilità, e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple.</p>
+<p>I nomi di altri prodotti sono citati solo per indicare la compatibilità e appartengono ai rispettivi titolari. Wolmuti non è collegata a loro né approvata da loro.</p>
+<p>Per segnalare un problema di sicurezza scrivi a support@wolmuti.com con oggetto «Sicurezza».</p>
+<p><a href="about:avviso">Avviso legale</a> - <a href="about:licenze">Licenze open source</a></p>
+</body></html>

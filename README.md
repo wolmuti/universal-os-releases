@@ -1,136 +1,66 @@
-# OS Universale
+# Wolmuti OS
 
-Sistema operativo sperimentale scritto da zero in Rust, non basato su Linux o su altri kernel.
-L'obiettivo a lungo termine è un microkernel con "personalità" che eseguono app Linux, Windows,
-Android e macOS. Stato attuale: **versione 0.5, rete, Navigatore e gestore pacchetti**. Il kernel si avvia su macchine virtuali e PC
-(BIOS e UEFI), apre un desktop grafico con finestre e mouse, esegue programmi utente separati
-in ring 3, ognuno con la propria memoria, e li alterna con uno scheduler preemptive.
+*[English version](README.en.md)*
 
-## Cosa fa già
+**Versione 1.4.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-- Avvio con il bootloader Limine, sia da BIOS legacy sia da UEFI
-- Console grafica sul framebuffer, con font Noto Sans Mono e lettere accentate
-- Log anche sulla porta seriale COM1
-- GDT, TSS e IDT: le eccezioni della CPU vengono intercettate invece di bloccare la macchina
-- Timer di sistema a 100 Hz e tastiera PS/2 tramite interrupt
-- Lettura della mappa della memoria, heap del kernel da 4 MiB, allocatore di frame fisici
-- Desktop grafico: barra superiore con orologio, dock, finestre trascinabili con il mouse
-  (Terminale con la shell, Sistema, Processi aggiornata ogni secondo), doppio buffer
-- Driver del mouse PS/2, driver IDE per dischi e CD, orologio reale (RTC)
-- File system: exFAT (lettura e scrittura), UFS nativo con journaling e permessi, FAT e ISO 9660
-- Installazione su disco e aggiornamenti A/B senza reinstallare
-- Rete: driver per le schede Intel PRO/1000 (e1000 ed e1000e, quelle predefinite di VirtualBox,
-  VMware e QEMU), stack TCP/IP smoltcp con DHCP, DNS, TCP e ping
-- HTTP e HTTPS (TLS 1.3, collegamento cifrato; il certificato del sito non viene ancora verificato)
-- Navigatore: browser nativo per pagine HTML semplici, con link, moduli di ricerca, cronologia,
-  rotellina del mouse. Niente JavaScript né immagini
-- Gestore pacchetti: `pacchetti` elenca, installa e rimuove programmi da depositi sul CD o in rete
-- Paginazione gestita dal kernel: ogni processo ha il proprio spazio di indirizzamento
-- Caricatore di eseguibili ELF64 (lo stesso formato di Linux)
-- Processi in ring 3, scheduler preemptive round-robin (quanto di 20 ms), sleep e yield
-- Chiamate di sistema native via `int 0x80`: write, exit, yield, sleep, getpid, uptime
-- Protezione: un programma che legge la memoria del kernel viene terminato, il sistema continua
-- Programmi di prova: `ciao`, `contatore`, `calcolo` (CPU al 100%), `intruso` (test di sicurezza)
-- Shell con i comandi `programmi`, `esegui <nome>`, `ps`, `uccidi <pid>`, `aiuto`, `info`, `cpu`, `mem`, `mappa`, `tempo`, `eco`, `alloca`, `frame`,
-  `colori`, `pulisci`, `int3`, `riavvia`, `spegni`
+## Cosa c'è di nuovo nella 1.4.1
 
-La tastiera usa per ora il layout americano (US): alcuni simboli sono in posizioni diverse
-rispetto alla tastiera italiana; lettere, numeri, spazio e Invio funzionano normalmente.
+- **Ultimi nomi vecchi**: le cartelle delle copie di sicurezza, le informazioni di sistema e i dispositivi visti da Android ora dicono Wolmuti OS. Chi ha già una cartella "Universal OS - …" la ritrova: le copie continuano lì.
 
-## Avvio in Oracle VirtualBox (7.x)
+## Cosa c'è di nuovo nella 1.4.0
 
-1. Nuova macchina: nome `OS Universale`, immagine ISO `os-universale.iso`.
-   Tipo **Other**, versione **Other/Unknown (64-bit)**. Spunta "Skip Unattended Installation" se compare.
-2. Hardware: memoria **512 MB**, **1 CPU**. "Enable EFI" può essere attivo o spento.
-3. Disco: crea un disco virtuale nuovo da **almeno 2 GB** (serve per installare; per la sola
-   prova dal CD puoi anche non metterlo).
-4. Prima di avviare apri Impostazioni:
-   - Sistema > Scheda madre > Dispositivo di puntamento: **Mouse PS/2**.
-   - Archiviazione: disco e CD devono stare sotto un **controller IDE** (è il predefinito per
-     "Other"). Se stanno sotto SATA, aggiungi un controller IDE e spostali lì: il driver SATA
-     (AHCI) non esiste ancora.
-5. Avvia. Clicca dentro la finestra per catturare il mouse (Ctrl destro per liberarlo).
+- **Nome nuovo**: Universal OS diventa Wolmuti OS. Documenti, impostazioni e programmi restano dove sono.
+- **Cinque lingue**: italiano, inglese, francese, portoghese e spagnolo in finestre, installazione, manuale, condizioni e programmi Windows, Linux e Mac.
+- **Wolmuti AI**: avviso sempre visibile accanto alla casella. Capisce ancora solo italiano e inglese.
+- **Colori e caratteri** comuni ai programmi Wolmuti, più leggibili nei due temi; i pulsanti che eliminano sono rossi.
+- **Condizioni d'uso** riscritte in cinque lingue, con il titolare e come segnalare un problema di sicurezza ([SECURITY.md](SECURITY.md)).
 
-## Avvio in VMware Workstation (17.x) o VMware Player
+Le novità delle versioni precedenti sono nelle [release](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
-1. File > New Virtual Machine > **Custom (advanced)**.
-2. Compatibilità predefinita; "Installer disc image file (iso)": `os-universale.iso`.
-3. Sistema guest: **Other**, versione **Other 64-bit**. Firmware: BIOS o UEFI (con UEFI togli
-   la spunta a Secure Boot).
-4. Memoria **512 MB**, 1 processore. Rete: **NAT**.
-5. Tipo di disco: **IDE**, nuovo disco da almeno 2 GB. Il CD di solito è già IDE: controlla in
-   Settings che "CD/DVD" sia su IDE e non su SATA.
-6. Avvia e clicca dentro per usare mouse e tastiera (Ctrl+Alt per uscire).
+## Macchina virtuale
 
-Per la rete VMware usa la scheda **e1000** con "Other 64-bit". Se il comando `rete` dice che la
-scheda non è supportata (succede se la VM usa vmxnet3), spegni la VM, apri il file `.vmx` con un
-editor e imposta `ethernet0.virtualDev = "e1000"`.
-
-## Rete, Navigatore e pacchetti
-
-In VirtualBox la scheda predefinita (Rete > Scheda 1 > **NAT**, tipo **Intel PRO/1000 MT
-Desktop**) funziona già. All'avvio il sistema chiede un indirizzo con il DHCP.
-
-- `rete` mostra scheda, indirizzo, gateway e DNS; `rete dns 1.1.1.1` usa un DNS a scelta
-- `ping <nome>`, `risolvi <nome>`, `scarica <url> <file>` (per esempio `scarica example.com /dati/pagina.html`)
-- `naviga <indirizzo>` apre il **Navigatore**, che trovi anche nel dock. Nella barra puoi
-  scrivere un indirizzo o delle parole da cercare. Doppio clic su un file `.html` in Esplora lo apre
-- `pacchetti` elenca i programmi installabili, `pacchetti installa <nome>` li installa in
-  `/sistema/app`, poi si avviano con `esegui <nome>`. `pacchetti rimuovi <nome>` li toglie.
-  Il deposito del CD viene copiato sul disco durante l'installazione; `pacchetti sorgente <url>`
-  aggiunge un deposito in rete (una cartella con `indice.txt` e i file dei programmi)
-
-I pacchetti sono programmi nativi di OS Universale. Le app Linux, Windows, Android e macOS
-(per esempio Firefox) arriveranno con le "personalità" della Fase 2 e successive.
-
-## Installare sul disco
-
-Dalla Plancia: sezione Disco > **Installa su questo disco** > conferma. In circa un minuto il
-sistema crea tre partizioni:
-
-| Partizione | Formato | A cosa serve |
+| Voce | Consigliato | Minimo |
 | --- | --- | --- |
-| Avvio (32 MiB) | FAT16 | bootloader e due copie del sistema (slot A e B) |
-| Sistema (1/4 del disco, max 8 GB) | UFS, nativo | impostazioni e cartelle utente, con journaling e permessi |
-| Dati (il resto) | exFAT | documenti, leggibili e scrivibili da Windows, macOS, Linux e Android |
+| Memoria | 4 GB, 6 GB per Android completo | 2 GB |
+| Processori | 2-4 | 1 |
+| Disco | 32 GB | 8 GB, senza programmi grandi |
+| Firmware | BIOS, oppure UEFI senza Secure Boot | |
 
-Poi togli l'ISO dalla VM (o metti il disco prima del CD nell'ordine di avvio) e riavvia.
-Le impostazioni della Plancia e i file creati restano dopo lo spegnimento.
+In VirtualBox scegli **Other/Unknown (64-bit)**, in VMware **Other 64-bit**. Gli altri consigli, uno per ogni programma, sono nel primo capitolo del manuale.
 
-## Aggiornare senza reinstallare
+## Installare o aggiornare
 
-1. Inserisci nella VM il CD di una versione più nuova, con il sistema installato già avviato.
-2. Plancia > Aggiornamenti > **Aggiorna ora** (oppure il comando `aggiorna`).
-3. Il nuovo kernel va nello slot libero (A o B) e diventa quello predefinito; partizione di
-   sistema e dati non vengono toccate. Riavvia.
-4. Se qualcosa non va: **Usa l'altro slot** (o `cambiaslot`), oppure scegli la versione
-   precedente nel menu di avvio.
+Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il contenuto viene cancellato; prima di scrivere vedi un riepilogo. Se hai già una versione precedente premi **Aggiorna un'installazione**: documenti, impostazioni e utenti restano. Fai comunque prima una copia di ciò che conta.
 
-## Usare il desktop
+## Aggiornamenti firmati
 
-- **Esplora**: a sinistra i dischi (Dati, Sistema, Avvio, CD). Doppio clic per aprire cartelle
-  e file di testo; pulsanti per nuova cartella, nuovo file, elimina; in Sistema anche "Privato"
-  per cambiare i permessi.
-- **Plancia**: il pannello di controllo. Ogni impostazione è una frase: tocca le parole
-  colorate per cambiarle (colore, sfondo, velocità del mouse, orologio, utente o
-  amministratore). Da qui si installa e si aggiorna.
-- Trascina una finestra tenendo premuto il tasto sinistro sulla sua barra del titolo.
-- Il pallino rosso in alto a destra chiude la finestra; i pulsanti del dock la riaprono
-  (o la nascondono, se è già in primo piano).
-- La tastiera scrive nel Terminale, che si apre da solo quando premi un tasto. Se in primo piano
-  c'è il Navigatore, la tastiera va a lui: clicca il Terminale per tornare alla shell.
+1. `python3 tools/mkaggiornamento.py uscita 8 --sistema 1.4.1 kernel --app 1.4.1 applicazioni.img` prepara i file.
+2. In [wolmuti-os-releases](https://github.com/wolmuti/wolmuti-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
+3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
+4. Copia i due file firmati nella radice di `main`.
 
-## Prova rapida della Fase 1
+## Limiti da conoscere
 
-```
-esegui contatore
-esegui calcolo
-ps
-esegui intruso
-```
+- Funziona solo su processori Intel e AMD a 64 bit, non su ARM.
+- Il sistema è stato provato solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
+- Wi-Fi: senza reti aziendali e chiavette USB.
+- Bluetooth: senza microfono delle cuffie, chiamate, LE Audio e scambio di file.
+- La webcam si usa solo con Fotocamera, non dai programmi.
+- La sospensione spegne lo schermo e ferma i processori, ma consuma più di quella di altri sistemi.
+- Wolmuti AI è un modello piccolo e può sbagliare: leggi il comando prima di premere Esegui.
+- Cartella cifrata: senza password e codice di recupero i documenti sono persi, e la 1.1 non la apre.
+- Android: la prima accensione richiede alcuni minuti; mancano le app legate a Google; tutte le app possono leggere la memoria condivisa di Android.
+- Programmi Mac: i pochi provati sono Skim, Seashore, Sequel Pro, Transmission e TigerVNC. Quelli in Swift, Electron o solo per processori Apple non vanno.
+- Molti programmi Windows usano funzioni che ancora mancano. Microsoft Office non si installa. Niente giochi 3D.
+- Acrobat Reader gira con la sua modalità protetta spenta: solo PDF di cui ti fidi. Accesso, cloud, prove a pagamento e firma sono spenti: il suo browser interno qui non parte.
+- La lentezza su VMware ESXi è stata corretta e misurata con apparecchi simulati, mai su un ESXi vero.
+- Mancano audio USB, grafica 3D e Secure Boot.
+- Non c'è un antivirus.
 
-`contatore` e `calcolo` girano insieme mentre la shell resta utilizzabile; `ps` mostra i
-processi e i cambi di contesto; `intruso` viene fermato quando tenta di leggere il kernel.
+## Compilare
+
+Servono Rust (la versione in `rust-toolchain.toml`), busybox-static, qemu-user-static, xorriso, mtools, dosfstools, gcc, mingw-w64 e le librerie di sviluppo di X11. I passaggi sono in [tools/linux/LEGGIMI.md](tools/linux/LEGGIMI.md).
 
 ## Struttura
 
@@ -145,10 +75,18 @@ kernel/src/paging.rs      spazi di indirizzamento dei processi
 kernel/src/elf.rs         caricatore ELF64
 kernel/src/process.rs     processi, scheduler, chiamate di sistema
 kernel/src/programs.rs    programmi utente inclusi nell'immagine
-kernel/src/shell.rs       shell in italiano
+kernel/src/shell.rs       comandi del Terminale
 kernel/src/mouse.rs       driver del mouse PS/2
+kernel/src/usb.rs         mouse, tavolette e tastiere USB (UHCI, xHCI)
+kernel/src/ospite.rs      macchine virtuali: puntatore, appunti, schermo
+kernel/src/vbox.rs        VirtualBox: mouse, appunti, cartelle condivise, schermo
+kernel/src/vmware.rs      VMware: mouse, appunti, schermo
+kernel/src/schermo.rs     cambio di risoluzione dal vivo
 kernel/src/gfx.rs         grafica 2D: rettangoli, trasparenze, testo
-kernel/src/gui.rs         desktop: compositore, finestre, dock, Esplora, Plancia
+kernel/src/gui.rs         desktop: compositore, finestre, barra, Esplora, Navigatore
+kernel/src/gui/             Orbita, Pannello di controllo, Store, dialoghi, Personalizza, Aggiorna ora
+kernel/src/lingua.rs      testi nelle cinque lingue; francese, portoghese e spagnolo in kernel/testi/lingue
+kernel/src/sfondi.rs      sfondi disegnati dal sistema
 kernel/src/ide.rs         driver IDE/ATA e ATAPI
 kernel/src/block.rs       dispositivi a blocchi, partizioni MBR, disco in RAM
 kernel/src/iso9660.rs     lettura del CD
@@ -156,15 +94,56 @@ kernel/src/fat.rs         FAT16/32 della partizione di avvio
 kernel/src/exfat.rs       exFAT in lettura e scrittura
 kernel/src/ufs.rs         file system nativo con giornale e permessi
 kernel/src/vfs.rs         albero unico /cd /avvio /sistema /dati
-kernel/src/install.rs     installazione e aggiornamenti A/B
-kernel/src/settings.rs    impostazioni della Plancia
+kernel/src/install.rs     installazione, slot A/B e copie delle applicazioni
+kernel/src/aggiorna.rs    ricerca, firma e installazione degli aggiornamenti
+kernel/src/settings.rs    impostazioni salvate
 kernel/src/pci.rs         bus PCI
 kernel/src/e1000.rs       driver di rete Intel PRO/1000
+kernel/src/nic.rs         schede di rete: virtio, vmxnet3, PCnet, RTL8139, DEC 21140
 kernel/src/net.rs         stack TCP/IP (smoltcp): DHCP, DNS, TCP, ping
 kernel/src/random.rs      numeri casuali (ChaCha20)
-kernel/src/http.rs        client HTTP e HTTPS (TLS 1.3 con embedded-tls)
+kernel/src/http.rs        client HTTP e HTTPS (rustls, certificati verificati)
 kernel/src/html.rs        lettore HTML del Navigatore
+kernel/src/pic.rs         immagini PNG, JPEG e GIF
+kernel/src/smb.rs         computer e cartelle condivise della rete (SMB 2)
 kernel/src/pkg.rs         gestore pacchetti
+kernel/src/negozio.rs     Store
+kernel/src/guardia.rs     permessi, difesa dai ransomware, copie dei documenti
+kernel/src/utenti.rs      utenti e password
+kernel/src/comandi.rs     aiuto e completamento del Terminale
+kernel/src/smp.rs         avvio e coordinamento dei core
+kernel/src/ahci.rs        driver SATA
+kernel/src/nvme.rs        driver NVMe
+kernel/src/scsi.rs        driver PVSCSI, LSI SAS e MegaRAID
+kernel/src/virtio.rs      dischi virtio
+kernel/src/audio.rs       schede audio HD Audio, AC97, Ensoniq
+kernel/src/syscall.rs     chiamate di sistema Linux (con signal, socket, pipe, tty, unix, proc)
+kernel/src/fs.rs          file visti dai programmi Linux: strato, modifiche, /dati, /rete
+kernel/src/image.rs       lettura dello strato compresso per i programmi
+kernel/src/store.rs       salvataggio su disco dei file cambiati dalle applicazioni
+kernel/src/ponte.rs       collegamento tra le finestre X11 e il desktop
+kernel/src/launch.rs      avvio delle applicazioni e apertura dei file
+kernel/src/finestre.rs    finestre dei programmi Windows
+windows/                  il nostro livello Windows (DLL a 32 e 64 bit) e il Blocco note
+tools/linux/              lo strato per i programmi e gli script dello Store (LEGGIMI.md)
+tools/mac/                caricatore dei programmi Mac da terminale
+tools/linux/osu-comandi   i comandi di Windows e Mac nel Terminale
+tools/prova-comandi/      prove dei comandi del Terminale
+tools/mkapp.py            comprime lo strato in applicazioni.img
+ia/                       Wolmuti AI: il programma che fa girare il modello
+tools/mkaggiornamento.py  prepara un aggiornamento da firmare
+kernel/src/binder.rs      collegamento fra i processi di Android
+kernel/src/android.rs     avvio di Android completo
+kernel/src/schede.rs      schede di rete e Wi-Fi con i driver di Linux
+kernel/src/raid.rs        RAID software 0, 1 e 10
+kernel/src/ntfs.rs        NTFS in lettura; ntfs_scrivi.rs in scrittura
+kernel/src/condividi.rs   cartelle condivise in rete
+tools/android/            preparazione di Android completo
+tools/manuale/            manuali in PDF
+tools/prove/              prove dei file system sulla macchina di sviluppo
+tools/firma/              programma Windows che crea le chiavi e firma
+tools/vulnerabilita.py    controllo quotidiano dei componenti (Actions)
+chiavi/aggiornamenti.pub  chiave pubblica di chi pubblica gli aggiornamenti
 pacchetti/indice.txt      deposito di pacchetti copiato sul CD
 tools/mkdisk.py           crea l'immagine di avvio copiata dall'installatore
 user/src/lib.rs           libreria di sistema per i programmi utente
@@ -173,14 +152,10 @@ kernel/linker.ld          il kernel vive a 0xffffffff80000000 (higher half)
 limine.conf               menu di avvio
 ```
 
-## Prossimi passi
+## Licenze
 
-Verifica dei certificati HTTPS, immagini nel Navigatore; driver SATA (AHCI), NVMe e USB
-(mouse e tastiera); lettura e scrittura di NTFS ed ext4;
-cartella utente in un'immagine ext4 dentro la partizione di sistema; IPC a messaggi e
-capability, APIC e più core (SMP). Poi la Fase 2: la personalità Linux, che traduce le
-syscall Linux per eseguire programmi come busybox senza ricompilarli.
+Il codice di Wolmuti OS è software libero sotto GNU GPL versione 2 ([testo](kernel/testi/gpl-2.txt), [avviso](LICENZA.txt)), senza garanzia. Limine, i caratteri Inter, Montserrat, JetBrains Mono, Liberation e DejaVu e le librerie usate mantengono le proprie licenze, con i testi completi in Informazioni > Licenze open source. I programmi che installi li scegli tu e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple.
 
-## Licenza
+I nomi di altri prodotti sono citati solo per indicare la compatibilità e appartengono ai rispettivi titolari. Wolmuti non è collegata a loro né approvata da loro.
 
-MIT oppure Apache 2.0, a scelta. Limine è distribuito con la sua licenza BSD-2-Clause.
+© 2026 Fly System di Toto Alex – wolmuti. Assistenza: support@wolmuti.com

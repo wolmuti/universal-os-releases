@@ -1,5 +1,5 @@
 //! Lettore HTML semplice per il Navigatore: testo, titoli, elenchi, link,
-//! testo preformattato e moduli GET con un campo di testo. Niente CSS e JavaScript.
+//! testo preformattato e moduli GET con un campo di testo, immagini. Niente CSS e JavaScript.
 
 use crate::http::Url;
 use alloc::format;
@@ -39,8 +39,25 @@ pub struct Page {
     pub title: String,
     pub lines: Vec<Line>,
     pub links: Vec<String>,
+    /// Punti della pagina a cui puntano gli indici (`#nome`), con la loro riga.
+    pub anchors: Vec<(String, usize)>,
     pub forms: Vec<Form>,
+    /// Indirizzi delle immagini, senza ripetizioni.
+    pub images: Vec<String>,
+    pub blocks: Vec<Block>,
 }
+
+/// Un'immagine nella pagina: copre `h` pixel dalla riga `line` in giu'.
+pub struct Block {
+    pub line: usize,
+    pub col: usize,
+    pub image: usize,
+    pub w: usize,
+    pub h: usize,
+    pub link: Option<usize>,
+}
+
+pub const LINE_PX: usize = 18;
 
 impl Form {
     pub fn submit_url(&self) -> String {
@@ -68,6 +85,30 @@ pub fn urlencode(s: &str) -> String {
         }
     }
     o
+}
+
+/// Percorso di un file dentro un indirizzo.
+pub fn urlpath(s: &str) -> String {
+    urlencode(s).replace("%2F", "/").replace('+', "%20")
+}
+
+pub fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut o = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => {
+                o.push(v);
+                i += 3;
+            }
+            (c, _) => {
+                o.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&o).into_owned()
 }
 
 fn entity(name: &str) -> Option<String> {
@@ -341,10 +382,14 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
 }
 
 /// Converte una pagina HTML in righe pronte da disegnare, larghe `cols` caratteri.
-pub fn render(src: &str, base: &Url, cols: usize) -> Page {
+/// `size` da' le dimensioni delle immagini gia' caricate.
+pub fn render(src: &str, base: &Url, cols: usize, size: &dyn Fn(&str) -> Option<(usize, usize)>) -> Page {
+    let mut images: Vec<String> = Vec::new();
+    let mut blocks: Vec<Block> = Vec::new();
     let mut b = Builder { cols: cols.max(20), lines: Vec::new(), cur: Vec::new(), x: 0, indent: 0, space: false, blank_pending: 0 };
     let mut title = String::new();
     let mut links: Vec<String> = Vec::new();
+    let mut anchors: Vec<(String, usize)> = Vec::new();
     let mut forms: Vec<Form> = Vec::new();
     let mut cur_form: Option<usize> = None;
     let mut link: Option<usize> = None;
@@ -406,6 +451,12 @@ pub fn render(src: &str, base: &Url, cols: usize) -> Page {
                 skip = None;
             }
             continue;
+        }
+        if !closing && attrs.contains("id=") {
+            if let Some(id) = attr(attrs, "id") {
+                // Il titolo comincia dopo la riga in corso e la riga vuota che lo stacca.
+                anchors.push((id, b.lines.len() + 1));
+            }
         }
         match name.as_str() {
             "script" | "style" | "svg" | "template" | "select" | "textarea" | "iframe" | "object" | "canvas" | "math" if !closing => {
@@ -524,13 +575,58 @@ pub fn render(src: &str, base: &Url, cols: usize) -> Page {
                 if closing {
                     link = None;
                 } else if let Some(href) = attr(attrs, "href") {
-                    if let Some(u) = base.join(&href) {
+                    // Gli indici e le pagine incluse nel sistema non dipendono dal sito.
+                    let own = href.len() > 1 && href.starts_with('#') || href.starts_with("about:");
+                    if let Some(u) = if own { Some(href) } else { base.join(&href) } {
                         links.push(u);
                         link = Some(links.len() - 1);
                     }
                 }
             }
             "img" if !closing => {
+                let src = attr(attrs, "data-src").or_else(|| attr(attrs, "src")).unwrap_or_default();
+                if let Some(u) = base.join(&src) {
+                    let id = images.iter().position(|i| *i == u).unwrap_or_else(|| {
+                        images.push(u.clone());
+                        images.len() - 1
+                    });
+                    if let Some((iw, ih)) = size(&u).filter(|s| s.0 > 0 && s.1 > 0) {
+                        let num = |n: &str| attr(attrs, n).and_then(|v| v.trim_end_matches("px").parse::<usize>().ok()).filter(|v| (1..5000).contains(v));
+                        let (mut w, mut h) = match (num("width"), num("height")) {
+                            (Some(w), Some(h)) => (w, h),
+                            (Some(w), None) => (w, (ih * w / iw).max(1)),
+                            (None, Some(h)) => ((iw * h / ih).max(1), h),
+                            _ => (iw, ih),
+                        };
+                        let maxw = b.cols.saturating_sub(b.indent).max(8) * crate::gfx::FONT_W;
+                        if w > maxw {
+                            h = (h * maxw / w).max(1);
+                            w = maxw;
+                        }
+                        if w < 4 || h < 4 {
+                            continue; // pixel di tracciamento
+                        }
+                        b.start_text();
+                        let wc = w.div_ceil(crate::gfx::FONT_W) + 1;
+                        // Le immagini basse stanno nella riga, le altre in un blocco a se'.
+                        let small = h <= LINE_PX;
+                        if !small || b.x + wc > b.cols {
+                            b.block(0);
+                            b.start_text();
+                        }
+                        blocks.push(Block { line: b.lines.len(), col: b.x, image: id, w, h, link });
+                        if small {
+                            b.push_span(&" ".repeat(wc), Style::Text);
+                        } else {
+                            for _ in 0..(h + 4).div_ceil(LINE_PX) {
+                                b.push_span(" ", Style::Text);
+                                b.flush_line();
+                            }
+                            b.x = b.indent;
+                        }
+                        continue;
+                    }
+                }
                 if let Some(alt) = attr(attrs, "alt") {
                     let alt = alt.trim();
                     if !alt.is_empty() {
@@ -563,7 +659,7 @@ pub fn render(src: &str, base: &Url, cols: usize) -> Page {
                         b.space = true;
                     }
                     "submit" | "image" => {
-                        let label = attr(attrs, "value").unwrap_or_else(|| String::from("Invia"));
+                        let label = attr(attrs, "value").unwrap_or_else(|| String::from(crate::lingua::t("Invia", "Submit")));
                         b.space = true;
                         b.start_text();
                         if b.space && b.x > b.indent {
@@ -583,7 +679,7 @@ pub fn render(src: &str, base: &Url, cols: usize) -> Page {
     }
     let _ = quote;
     let title = String::from(title.split_whitespace().collect::<Vec<_>>().join(" "));
-    Page { title, lines: b.lines, links, forms }
+    Page { title, lines: b.lines, links, anchors, forms, images, blocks }
 }
 
 /// Testo semplice (text/plain): una riga per riga, a capo automatico.
@@ -599,5 +695,5 @@ pub fn plain(src: &str, cols: usize) -> Page {
             lines.push(alloc::vec![Span { col: 0, text: chunk.iter().collect(), style: Style::Pre }]);
         }
     }
-    Page { title: String::new(), lines, links: Vec::new(), forms: Vec::new() }
+    Page { title: String::new(), lines, links: Vec::new(), anchors: Vec::new(), forms: Vec::new(), images: Vec::new(), blocks: Vec::new() }
 }

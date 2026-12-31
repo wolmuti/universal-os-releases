@@ -52,3 +52,14 @@ impl Write for Serial {
         Ok(())
     }
 }
+
+/// Un byte arrivato sulla porta seriale, se c'e'.
+pub fn read() -> Option<u8> {
+    unsafe {
+        let st = x86_64::instructions::port::Port::<u8>::new(0x3FD).read();
+        if st & 1 == 0 || st == 0xFF {
+            return None;
+        }
+        Some(x86_64::instructions::port::Port::<u8>::new(0x3F8).read())
+    }
+}

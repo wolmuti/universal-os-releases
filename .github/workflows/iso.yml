@@ -1,4 +1,4 @@
-# Compila l'immagine ISO avviabile di Universal OS (BIOS + UEFI) a ogni modifica su main
+# Compila l'immagine ISO avviabile di Wolmuti OS (BIOS + UEFI) a ogni modifica su main
 # o a richiesta (Actions › Compila ISO › Run workflow).
 # La ISO si scarica dalla pagina dell'esecuzione, sezione «Artifacts».
 name: Compila ISO
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Strumenti
-        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools
+        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools gcc mingw-w64 libzstd1 libx11-dev libxtst-dev libxdamage-dev libxfixes-dev
       - name: Rust (versione indicata in rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -25,23 +25,30 @@ jobs:
             kernel/target
             user/target
           key: cargo-${{ hashFiles('kernel/Cargo.lock', 'user/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Cinque lingue (si ferma se manca una traduzione)
+        run: python3 tools/lingue.py
+      - name: Strato per i programmi (solo file nostri)
+        run: |
+          make -C windows
+          sudo bash tools/linux/radice.sh /tmp/radice
+          sudo python3 tools/mkapp.py /tmp/radice "$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)" applicazioni.img
       - name: Compila la ISO
         run: make iso
       - name: Nome con la versione
         run: |
           V=$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)
-          mkdir dist && cp os-universale.iso "dist/Universal-OS-$V.iso"
+          mkdir dist && cp wolmuti-os.iso "dist/wolmuti-os-$V.iso"
           sha256sum dist/*.iso | tee dist/SHA256SUMS.txt
           echo "VERSIONE=$V" >> $GITHUB_ENV
       - name: Prova di avvio in QEMU (BIOS)
         run: |
           sudo apt-get install -y qemu-system-x86
-          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom os-universale.iso -boot d \
+          timeout 60 qemu-system-x86_64 -M pc -m 512M -cdrom wolmuti-os.iso -boot d \
             -display none -serial file:seriale.log -no-reboot || true
           echo "--- uscita seriale ---"; head -c 4000 seriale.log || true
           test -s seriale.log
       - uses: actions/upload-artifact@v7
         with:
-          name: Universal-OS-${{ env.VERSIONE }}-iso
+          name: wolmuti-os-${{ env.VERSIONE }}-iso
           path: dist/*
           compression-level: 0

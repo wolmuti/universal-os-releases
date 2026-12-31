@@ -1,0 +1,105 @@
+#!/bin/bash
+# osu-windows <programma.exe|.msi> [argomenti]: apre un programma Windows.
+# Prima prova il nostro livello Windows (il kernel carica il file .exe direttamente); se il programma
+# chiede funzioni che ancora mancano (codice 126) lo apre con Wine, se nelle impostazioni e' permesso.
+# Con --figlio e' un altro programma Windows ad avviarlo: cartella, uscita ed errori restano i suoi.
+figlio=; [ "$1" = --figlio ] && { figlio=1; shift; }
+f=$1; shift
+. osu-lingua
+registro=/tmp/registro-windows.txt
+
+con_wine() {
+  if scelta wine 0; then
+    avviso "$(t "$(basename "$f") usa funzioni di Windows non ancora pronte (dettagli in $registro)." "$(basename "$f") needs Windows features that are not ready yet (details in $registro).")"
+    exit 126
+  fi
+  if ! command -v wine >/dev/null; then
+    avviso "$(t "$(basename "$f") usa funzioni di Windows non ancora pronte. Installa Wine dallo Store e riprova." "$(basename "$f") needs Windows features that are not ready yet. Install Wine from the Store and try again.")"
+    exit 126
+  fi
+  [ -d ~/.wine ] || avviso "$(t "Preparo Wine per la prima volta: può servire un minuto." "Preparing Wine for the first time: it may take a minute.")"
+  osu-sessione
+  export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/.wine
+  # Il nostro nucleo apre solo programmi Linux a 64 bit: Wine a 64 bit fa girare anche quelli Windows a 32.
+  export WINELOADER=/usr/lib/wine/wine64 WINEDLLPATH=/usr/lib/i386-linux-gnu/wine
+  [ -x "$WINELOADER" ] || { avviso "$(t "Wine non è completo: toglilo e reinstallalo dallo Store." "Wine is incomplete: remove it and install it again from the Store.")"; exit 126; }
+  exec "$WINELOADER" "$@" >/tmp/registro-wine.txt 2>&1 </dev/null
+}
+
+# Un programma con finestre si e' chiuso: se non e' stata una chiusura normale si dice perche', e il
+# motivo resta in ~/.programmi/errori.log (lo mostra il comando 'errori' del Terminale).
+# Lo stesso programma e' aperto anche in un altro processo? (nel percorso ci sono parentesi: niente pgrep -f)
+altra_copia() { local p; for p in $(grep -lFs -- "$f" /proc/[0-9]*/cmdline); do p=${p#/proc/}; p=${p%/cmdline}; [ "$p" != $$ ] && [ "$p" != $BASHPID ] && ! grep -qs grep /proc/$p/comm && return 0; done; return 1; }
+chiuso() {
+  local perche= n=$(basename "$f")
+  [ $r = 126 ] && return
+  if grep -q "\[osu\] il programma si e' fermato" $registro; then
+    perche=$(t "un errore del programma" "a program error")
+  elif [ $r = 137 ]; then
+    perche=$(t "è stato chiuso dal sistema: memoria esaurita, oppure chiuso da Gestione attività" "it was closed by the system: out of memory, or closed from the Task manager")
+  elif [ $r -gt 128 ] && [ $r != 143 ]; then
+    perche=$(t "un errore (segnale $((r - 128)))" "an error (signal $((r - 128)))")
+  elif [ $r != 0 ] && [ $SECONDS -lt 10 ] && ! altra_copia; then  # con un'altra copia aperta di solito le ha passato il documento
+    perche=$(t "ha deciso di chiudersi dopo $SECONDS secondi (codice $r)" "it chose to close after $SECONDS seconds (code $r)")
+  fi
+  [ -n "$perche" ] || [ $SECONDS -lt 30 ] || return
+  mkdir -p ~/.programmi
+  {
+    echo "$(date '+%d/%m/%Y %H:%M:%S')  $n  $(t durata lasted) $SECONDS s  $(t codice code) $r  ${perche:-$(t "chiusura normale" "normal close")}"
+    sed -n 's/^MemAvailable: */  MemAvailable: /p; s/^MemTotal: */  MemTotal: /p' /proc/meminfo
+    grep "\[osu\]" $registro | tail -12 | cut -c1-200 | sed 's/^/  /'
+  } >> ~/.programmi/errori.log
+  tail -n 400 ~/.programmi/errori.log > ~/.programmi/errori.nuovo && mv ~/.programmi/errori.nuovo ~/.programmi/errori.log
+  [ -z "$perche" ] && return
+  domanda "$(t "$n si è chiuso" "$n closed")" "$(t "Motivo: $perche. I dettagli sono nel Terminale, con il comando 'errori'." "Reason: $perche. The details are in the Terminal, with the command 'errors'.")" "$(t "OK|Riapri" "OK|Open again")"
+  [ $? = 1 ] && exec osu-windows "$f"
+}
+
+case ${f,,} in
+  *.msi)
+    # Lo installa osu-installa, che mostra l'avanzamento; Wine solo se il pacchetto non si puo' mettere a posto da qui.
+    [ -n "$OSU_WINE" ] && con_wine msiexec /i "$f" "$@"
+    exec osu-installa "$f" ;;
+  *.bat|*.cmd) con_wine cmd /c "$f" "$@" ;;
+  *.lnk) con_wine start /unix "$f" "$@" ;;
+esac
+# msiexec, chiamato da un altro programma di installazione: si installa il pacchetto dopo /i (o /package).
+if [ "$f" = msiexec ]; then
+  while [ $# -gt 0 ]; do
+    case ${1,,} in
+      [-/]i|[-/]package) exec osu-installa --zitto "$2" ;;
+      [-/]i*) exec osu-installa --zitto "${1:2}" ;;
+      [-/]x*|[-/]uninstall) exit 0 ;;
+    esac
+    shift
+  done
+  exit 0
+fi
+[ -f "$f" ] || { echo "$f: file non trovato" >&2; exit 127; }
+f=$(realpath "$f")
+[ -n "$OSU_WINE" ] && con_wine "$f" "$@"
+
+# Un installatore che contiene dei pacchetti .msi: li mettiamo a posto noi.
+if LC_ALL=C grep -qaFm1 .wixburn < <(head -c 1024 "$f") && osu-burn "$f" >/dev/null; then exec osu-installa ${figlio:+--zitto} "$f"; fi
+# Un archivio che si apre da solo, con un setup.ini che dice quale .msi installare (Adobe). I programmi gia' installati non si guardano.
+case $f in "$HOME/Windows/"*|/usr/lib/osu-windows/*) ;; *)
+  if [ $(stat -c %s "$f") -gt 3000000 ] && 7z e -so -bd "$f" setup.ini 2>/dev/null </dev/null | tr -d '\r' | sed -n '/^\[Product\]/I,/^\[/p' | grep -qi '^msi *='; then exec osu-installa ${figlio:+--zitto} "$f"; fi ;;
+esac
+
+# Un Acrobat installato con una versione precedente non ha ancora le sue impostazioni.
+case ${f##*/} in Acrobat.exe|AcroRd32.exe) osu-acrobat ;; esac
+# Tipo di programma: 3 = da terminale.
+pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)
+if [ -n "$figlio" ]; then
+  "$f" "$@"; r=$?
+elif [ "${tipo// /}" = 3 ]; then
+  [ -t 1 ] || [ -p /dev/stdout ] || exec osu-avvia xterm -hold -T "$(basename "$f")" -e osu-windows "$f" "$@"
+  "$f" "$@"; r=$?
+else
+  cd "$(dirname "$f")" 2>/dev/null
+  SECONDS=0
+  "$f" "$@" >$registro 2>&1 </dev/null; r=$?
+  chiuso
+fi
+[ $r = 126 ] && con_wine "$f" "$@"
+exit $r

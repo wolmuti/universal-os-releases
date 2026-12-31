@@ -1,8 +1,8 @@
-//! Rete: driver e1000 + stack TCP/IP smoltcp (DHCP, DNS, TCP, ICMP).
+//! Rete: scheda (nic.rs) + stack TCP/IP smoltcp (DHCP, DNS, TCP, ICMP).
 //! Tutto funziona a polling dal ciclo principale; le operazioni "bloccanti"
 //! continuano a far girare rete e desktop mentre aspettano.
 
-use crate::e1000::E1000;
+use crate::nic::{self, Nic};
 use crate::{interrupts, pci};
 use alloc::format;
 use alloc::string::String;
@@ -17,7 +17,9 @@ use smoltcp::wire::{DnsQueryType, EthernetAddress, HardwareAddress, Icmpv4Packet
 use spin::Mutex;
 
 pub struct Net {
-    nic: E1000,
+    nic: Nic,
+    /// Altre schede pronte: si passa a una di queste se il cavo in uso si stacca.
+    spare: Vec<Nic>,
     iface: Interface,
     sockets: SocketSet<'static>,
     dhcp: SocketHandle,
@@ -25,8 +27,14 @@ pub struct Net {
     pub ip: Option<Ipv4Cidr>,
     pub gateway: Option<Ipv4Addr>,
     pub dns_servers: Vec<Ipv4Addr>,
+    /// I DNS scelti a mano non si cambiano quando il DHCP rinnova l'indirizzo.
+    dns_chosen: bool,
     next_port: u16,
     pub dhcp_since: u64,
+    /// Indirizzo scelto a mano: quello del DHCP non conta.
+    pub fixed: bool,
+    closing: Vec<(SocketHandle, u64)>,
+    checked: u64,
 }
 
 pub static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -36,7 +44,7 @@ fn now() -> Instant {
 }
 
 pub struct RxTok(Vec<u8>);
-pub struct TxTok<'a>(&'a mut E1000);
+pub struct TxTok<'a>(&'a mut Nic);
 
 impl phy::RxToken for RxTok {
     fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
@@ -50,13 +58,16 @@ impl phy::TxToken for TxTok<'_> {
     }
 }
 
-impl Device for E1000 {
+impl Device for Nic {
     type RxToken<'a> = RxTok;
     type TxToken<'a> = TxTok<'a>;
 
     fn receive(&mut self, _t: Instant) -> Option<(RxTok, TxTok<'_>)> {
         loop {
             let p = self.recv()?;
+            if let (Some(l), true) = (self.seen.as_mut(), p.len() >= 42 && p[12..14] == [8, 6] && p[21] == 2) {
+                l.push(Ipv4Addr::new(p[28], p[29], p[30], p[31]));
+            }
             if !p.is_empty() {
                 return Some((RxTok(p), TxTok(self)));
             }
@@ -82,33 +93,62 @@ impl Device for E1000 {
     }
 }
 
-/// Cerca una scheda di rete supportata e avvia lo stack. Restituisce le righe di stato.
-pub fn init() -> Vec<(bool, String)> {
+/// Schede arrivate da altrove (USB) e non ancora in uso.
+static OFFERS: Mutex<Vec<Nic>> = Mutex::new(Vec::new());
+
+pub fn offer(nic: Nic) {
+    crate::serial_log(format_args!("[rete] {} {}", nic.name, mac_str(&nic.mac)));
+    OFFERS.lock().push(nic);
+}
+
+/// Cerca le schede di rete supportate e avvia lo stack con quella che ha il cavo collegato.
+/// Restituisce le righe di stato.
+pub fn init(linux: bool) -> Vec<(bool, String)> {
     let mut out = Vec::new();
-    let devs = pci::scan();
-    let nics: Vec<_> = devs.iter().filter(|d| d.class == 0x02).collect();
-    let Some((d, name)) = nics.iter().find_map(|d| crate::e1000::supported(d).map(|n| (*d, n))) else {
-        if let Some(d) = nics.first() {
-            out.push((false, format!("Rete: scheda {:04x}:{:04x} non supportata (serve una Intel PRO/1000 / e1000)", d.vendor, d.device)));
-        } else {
-            out.push((false, String::from("Rete: nessuna scheda di rete trovata")));
+    let mut all: Vec<Nic> = Vec::new();
+    for d in pci::scan().iter().filter(|d| d.class == 0x02 && !cfg!(feature = "hvprova")) {
+        if linux && crate::schede::claim(d) {
+            continue;
+        }
+        match (nic::supported(d), if nic::supported(d).is_some() { nic::init(d) } else { None }) {
+            (_, Some(n)) => all.push(n),
+            (Some(name), None) => out.push((false, crate::tf!("Rete: inizializzazione di {name} non riuscita", "Network: could not start {name}"))),
+            (None, _) if crate::schede::claim(d) => out.push((true, crate::tf!("Rete: scheda {:04x}:{:04x} affidata ai driver di Linux", "Network: card {:04x}:{:04x} handed to the Linux drivers", d.vendor, d.device))),
+            (None, _) if d.subclass == 0x80 => out.push((false, crate::tf!("Rete: Wi-Fi {:04x}:{:04x} senza driver", "Network: Wi-Fi {:04x}:{:04x} without a driver", d.vendor, d.device))),
+            (None, _) => out.push((false, crate::tf!("Rete: scheda {:04x}:{:04x} non supportata", "Network: card {:04x}:{:04x} not supported", d.vendor, d.device))),
+        }
+    }
+    all.append(&mut OFFERS.lock());
+    all.extend(crate::hyperv::cards());
+    if all.is_empty() {
+        if out.is_empty() {
+            out.push((false, String::from(crate::lingua::t("Rete: nessuna scheda di rete trovata", "Network: no network card found"))));
         }
         return out;
-    };
-    let Some(mut nic) = E1000::init(d, name) else {
-        out.push((false, format!("Rete: inizializzazione di {name} non riuscita")));
-        return out;
-    };
-    let mac = nic.mac;
-    let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
+    }
+    // Il cavo ci mette fino a qualche secondo a farsi sentire: si aspetta solo se c'e' da scegliere.
+    if all.len() > 1 {
+        crate::scsi::until(3000, || all.iter().any(|n| n.link_up()));
+    }
+    for n in &all {
+        out.push((true, crate::tf!("Rete: {} ({}), MAC {}", "Network: {} ({}), MAC {}", n.name, if n.link_up() { crate::lingua::t("cavo collegato", "cable connected") } else { crate::lingua::t("cavo scollegato", "cable disconnected") }, mac_str(&n.mac))));
+    }
+    let i = all.iter().position(|n| n.link_up()).unwrap_or(0);
+    let nic = all.remove(i);
+    begin(nic, all);
+    out
+}
+
+fn begin(mut nic: Nic, spare: Vec<Nic>) {
+    let mut cfg = Config::new(HardwareAddress::Ethernet(EthernetAddress(nic.mac)));
     cfg.random_seed = crate::random::u64();
     let iface = Interface::new(cfg, &mut nic, now());
     let mut sockets = SocketSet::new(vec![]);
     let dhcp = sockets.add(dhcpv4::Socket::new());
     let dns = sockets.add(dns::Socket::new(&[], vec![]));
-    out.push((true, format!("Rete: {} ({}), MAC {}", name, if nic.link_up() { "cavo collegato" } else { "cavo scollegato" }, mac_str(&mac))));
     *NET.lock() = Some(Net {
         nic,
+        spare,
         iface,
         sockets,
         dhcp,
@@ -116,10 +156,17 @@ pub fn init() -> Vec<(bool, String)> {
         ip: None,
         gateway: None,
         dns_servers: Vec::new(),
+        dns_chosen: false,
         next_port: 49152 + (crate::random::u64() % 10000) as u16,
         dhcp_since: interrupts::uptime_ms(),
+        fixed: false,
+        closing: Vec::new(),
+        checked: 0,
     });
-    out
+}
+
+pub fn mac() -> [u8; 6] {
+    NET.try_lock().and_then(|n| n.as_ref().map(|n| n.nic.mac)).unwrap_or([0; 6])
 }
 
 pub fn mac_str(m: &[u8; 6]) -> String {
@@ -127,14 +174,78 @@ pub fn mac_str(m: &[u8; 6]) -> String {
 }
 
 impl Net {
-    fn poll(&mut self) {
+    pub fn socks(&mut self) -> &mut SocketSet<'static> {
+        &mut self.sockets
+    }
+    pub fn context(&mut self) -> (&mut smoltcp::iface::Context, &mut SocketSet<'static>) {
+        (self.iface.context(), &mut self.sockets)
+    }
+    pub fn port(&mut self) -> u16 {
+        self.next_port = if self.next_port >= 65000 { 49152 } else { self.next_port + 1 };
+        self.next_port
+    }
+    /// Chiude un socket TCP lasciando partire i dati gia' accodati.
+    pub fn linger(&mut self, h: SocketHandle) {
+        self.closing.push((h, interrupts::uptime_ms() + 20_000));
+    }
+
+    /// Una volta al secondo: schede nuove, schede staccate, cavo spostato.
+    fn choose(&mut self) {
+        let ms = interrupts::uptime_ms();
+        if ms < self.checked {
+            return;
+        }
+        self.checked = ms + 1000;
+        if let Some(mut o) = OFFERS.try_lock() {
+            self.spare.append(&mut o);
+        }
+        self.spare.retain(|n| !n.gone());
+        if self.nic.link_up() {
+            return;
+        }
+        if let Some(i) = self.spare.iter().position(|n| n.link_up()) {
+            let new = self.spare.remove(i);
+            crate::serial_log(format_args!("[rete] passo a {}", new.name));
+            self.iface.set_hardware_addr(HardwareAddress::Ethernet(EthernetAddress(new.mac)));
+            self.spare.push(core::mem::replace(&mut self.nic, new));
+            if !self.fixed {
+                self.ip = None;
+                self.dhcp_since = ms;
+                self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).reset();
+            }
+        }
+    }
+
+    /// Fa avanzare la rete; true se qualche socket ha cambiato stato.
+    pub fn poll(&mut self) -> bool {
+        self.choose();
         let t = now();
-        self.iface.poll(t, &mut self.nic, &mut self.sockets);
+        let mut changed = false;
+        // Finche' arrivano pacchetti si continua, ma senza esagerare.
+        for _ in 0..8 {
+            if self.iface.poll(t, &mut self.nic, &mut self.sockets) != smoltcp::iface::PollResult::SocketStateChanged {
+                break;
+            }
+            changed = true;
+        }
+        if !self.closing.is_empty() {
+            let ms = interrupts::uptime_ms();
+            let l = core::mem::take(&mut self.closing);
+            for (h, until) in l {
+                let st = self.sockets.get_mut::<tcp::Socket>(h).state();
+                if matches!(st, tcp::State::Closed | tcp::State::TimeWait) || ms > until {
+                    self.sockets.remove(h);
+                } else {
+                    self.closing.push((h, until));
+                }
+            }
+        }
+
         let ev = self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).poll().map(|e| match e {
             dhcpv4::Event::Configured(c) => Some((c.address, c.router, c.dns_servers.iter().copied().collect::<Vec<_>>())),
             dhcpv4::Event::Deconfigured => None,
         });
-        match ev {
+        match ev.filter(|_| !self.fixed) {
             None => {}
             Some(Some((address, router, dns_list))) => {
                 self.ip = Some(address);
@@ -148,7 +259,9 @@ impl Net {
                 } else {
                     self.iface.routes_mut().remove_default_ipv4_route();
                 }
-                self.dns_servers = dns_list;
+                if !self.dns_chosen {
+                    self.dns_servers = dns_list;
+                }
                 if self.dns_servers.is_empty() {
                     self.dns_servers.push(Ipv4Addr::new(1, 1, 1, 1));
                 }
@@ -163,18 +276,44 @@ impl Net {
                 self.iface.routes_mut().remove_default_ipv4_route();
             }
         }
+        changed
     }
 
-    pub fn nic(&self) -> &E1000 {
+    pub fn nic(&self) -> &Nic {
         &self.nic
     }
 }
 
 /// Da chiamare spesso dal ciclo principale.
 pub fn poll() {
-    if let Some(n) = NET.try_lock().as_mut().and_then(|g| g.as_mut()) {
-        n.poll();
+    if !available() {
+        let n = OFFERS.lock().pop();
+        if let Some(n) = n {
+            begin(n, Vec::new());
+            set_address(&crate::settings::SETTINGS.lock().address.clone());
+        }
     }
+    let changed = NET.try_lock().as_mut().and_then(|g| g.as_mut()).map(|n| n.poll()).unwrap_or(false);
+    if WAKE.swap(false, core::sync::atomic::Ordering::AcqRel) || changed {
+        crate::process::stir();
+        crate::smp::with_bkl(|| crate::inet::NETWQ.wake_all());
+    }
+}
+
+/// Usa la rete da una chiamata di sistema e spedisce subito cio' che e' pronto.
+pub fn with<T>(f: impl FnOnce(&mut Net) -> T) -> Option<T> {
+    let mut g = NET.lock();
+    let n = g.as_mut()?;
+    let r = f(n);
+    let changed = n.poll();
+    drop(g);
+    if changed {
+        crate::inet::NETWQ.wake_all();
+        // `f` ha guardato prima di `poll`: chi ha chiamato puo' credere che non sia arrivato nulla e
+        // sta per mettersi in attesa. Il prossimo giro di rete lo sveglia di nuovo.
+        WAKE.store(true, core::sync::atomic::Ordering::Release);
+    }
+    Some(r)
 }
 
 pub fn available() -> bool {
@@ -187,13 +326,23 @@ pub fn configured() -> bool {
 
 /// Esegue `f` sulla rete finche' restituisce Some, oppure fino al timeout.
 /// Nel frattempo fa girare il desktop.
-pub fn wait<T>(timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
+pub fn wait<T>(timeout_ms: u64, f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
+    wait_in(false, timeout_ms, f)
+}
+
+/// Qualche socket dei programmi e' cambiato mentre aspettavamo senza poterli svegliare.
+static WAKE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// `fast`: aspetta senza cedere il processore (chi chiama tiene bloccato il file system).
+fn wait_in<T>(fast: bool, timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Result<T, &'static str> {
     let t0 = interrupts::uptime_ms();
     loop {
         {
             let mut g = NET.lock();
             let n = g.as_mut().ok_or("nessuna scheda di rete")?;
-            n.poll();
+            if n.poll() {
+                WAKE.store(true, core::sync::atomic::Ordering::Release);
+            }
             if let Some(r) = f(n) {
                 return Ok(r);
             }
@@ -201,9 +350,89 @@ pub fn wait<T>(timeout_ms: u64, mut f: impl FnMut(&mut Net) -> Option<T>) -> Res
         if interrupts::uptime_ms() > t0 + timeout_ms {
             return Err("tempo scaduto");
         }
+        if fast {
+            for _ in 0..50 {
+                core::hint::spin_loop();
+            }
+            continue;
+        }
+        crate::shell::pump_keys();
         crate::gui::poll();
-        x86_64::instructions::hlt();
+        crate::process::relax();
     }
+}
+
+/// Legge "192.168.1.20/24 192.168.1.1 1.1.1.1" (il DNS puo' mancare).
+pub fn parse_address(s: &str) -> Option<(Ipv4Cidr, Ipv4Addr, Ipv4Addr)> {
+    let mut p = s.split([' ', ',']).filter(|x| !x.is_empty());
+    let (ip, bits) = p.next()?.split_once('/')?;
+    let bits: u8 = bits.parse().ok().filter(|b| (1..=30).contains(b))?;
+    let gateway = p.next()?.parse().ok()?;
+    let dns = p.next().map(|d| d.parse().ok()).unwrap_or(Some(gateway))?;
+    Some((Ipv4Cidr::new(ip.parse().ok()?, bits), gateway, dns))
+}
+
+/// Indirizzo fisso, o automatico se il testo e' vuoto.
+pub fn set_address(s: &str) {
+    let mut g = NET.lock();
+    let Some(n) = g.as_mut() else { return };
+    let Some((address, router, dns_server)) = parse_address(s) else {
+        if core::mem::take(&mut n.fixed) {
+            n.ip = None;
+            n.dns_chosen = false;
+            n.dhcp_since = interrupts::uptime_ms();
+            let h = n.dhcp;
+            n.sockets.get_mut::<dhcpv4::Socket>(h).reset();
+        }
+        return;
+    };
+    n.fixed = true;
+    n.ip = Some(address);
+    n.gateway = Some(router);
+    n.iface.update_ip_addrs(|a| {
+        a.clear();
+        let _ = a.push(IpCidr::Ipv4(address));
+    });
+    let _ = n.iface.routes_mut().add_default_ipv4_route(router);
+    n.dns_servers = alloc::vec![dns_server];
+    let h = n.dns;
+    n.sockets.get_mut::<dns::Socket>(h).update_servers(&[IpAddress::Ipv4(dns_server)]);
+}
+
+/// Chiede l'ora esatta (SNTP). Restituisce i nanosecondi dal 1970.
+pub fn ask_time(server: &str) -> Result<u64, &'static str> {
+    use smoltcp::socket::udp;
+    let ip = resolve(server)?;
+    let h = {
+        let mut g = NET.lock();
+        let n = g.as_mut().ok_or("nessuna rete")?;
+        let buf = |k| udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 4], alloc::vec![0u8; k]);
+        let mut s = udp::Socket::new(buf(512), buf(512));
+        let port = n.port();
+        s.bind(port).map_err(|_| "porta occupata")?;
+        let mut q = [0u8; 48];
+        q[0] = 0x23; // versione 4, cliente
+        s.send_slice(&q, (IpAddress::Ipv4(ip), 123)).map_err(|_| "errore di rete")?;
+        n.sockets.add(s)
+    };
+    let t0 = crate::time::mono_ns();
+    let r = wait(4000, |n| {
+        let s = n.sockets.get_mut::<udp::Socket>(h);
+        let (d, from) = s.recv().ok()?;
+        // Solo risposte vere: dal server giusto, modo 4 e orologio sincronizzato.
+        (from.endpoint.addr == IpAddress::Ipv4(ip) && d.len() >= 48 && d[0] & 7 == 4 && (1..16).contains(&d[1])).then(|| {
+            let v = |o: usize| u32::from_be_bytes(d[o..o + 4].try_into().unwrap()) as u64;
+            (v(40), v(44))
+        })
+    });
+    if let Some(n) = NET.lock().as_mut() {
+        n.sockets.remove(h);
+    }
+    let (s, f) = r?;
+    let trip = (crate::time::mono_ns() - t0) / 2;
+    // I secondi NTP partono dal 1900 e ricominciano nel 2036.
+    let s = if s < 1 << 31 { s + (1 << 32) } else { s } - 2_208_988_800;
+    Ok(s * 1_000_000_000 + (f * 1_000_000_000 >> 32) + trip)
 }
 
 /// Imposta a mano i server DNS (sostituisce quelli del DHCP fino al prossimo rinnovo).
@@ -211,10 +440,20 @@ pub fn set_dns(list: &[Ipv4Addr]) -> Result<(), &'static str> {
     let mut g = NET.lock();
     let n = g.as_mut().ok_or("nessuna rete")?;
     n.dns_servers = list.to_vec();
+    n.dns_chosen = true;
     let servers: Vec<IpAddress> = list.iter().map(|&a| IpAddress::Ipv4(a)).collect();
     let h = n.dns;
     n.sockets.get_mut::<dns::Socket>(h).update_servers(&servers);
     Ok(())
+}
+
+/// Lascia l'indirizzo e ne chiede un altro al router; quello scritto a mano resta.
+pub fn renew() {
+    let mut g = NET.lock();
+    let Some(n) = g.as_mut().filter(|n| !n.fixed) else { return };
+    (n.ip, n.dns_chosen, n.dhcp_since) = (None, false, interrupts::uptime_ms());
+    let h = n.dhcp;
+    n.sockets.get_mut::<dhcpv4::Socket>(h).reset();
 }
 
 /// Aspetta l'indirizzo dal DHCP.
@@ -251,11 +490,24 @@ pub fn resolve(host: &str) -> Result<Ipv4Addr, &'static str> {
 pub struct TcpStream {
     h: SocketHandle,
     pub timeout_ms: u64,
+    fast: bool,
 }
 
 impl TcpStream {
     pub fn connect(ip: Ipv4Addr, port: u16) -> Result<TcpStream, &'static str> {
         ensure_up()?;
+        Self::open(ip, port, 10_000, false)
+    }
+
+    /// Per la rete locale, da dentro il file system: attese brevi e senza cedere il processore.
+    pub fn connect_fast(ip: Ipv4Addr, port: u16, ms: u64) -> Result<TcpStream, &'static str> {
+        if !configured() {
+            return Err("la rete non e' ancora pronta");
+        }
+        Self::open(ip, port, ms, true)
+    }
+
+    fn open(ip: Ipv4Addr, port: u16, ms: u64, fast: bool) -> Result<TcpStream, &'static str> {
         let h = {
             let mut g = NET.lock();
             let n = g.as_mut().ok_or("nessuna rete")?;
@@ -270,8 +522,8 @@ impl TcpStream {
             }
             h
         };
-        let s = TcpStream { h, timeout_ms: 15_000 };
-        let r = wait(10_000, |n| {
+        let s = TcpStream { h, timeout_ms: if fast { 6000 } else { 15_000 }, fast };
+        let r = wait_in(fast, ms, |n| {
             let sock = n.sockets.get_mut::<tcp::Socket>(h);
             if sock.may_send() {
                 Some(Ok(()))
@@ -291,7 +543,7 @@ impl TcpStream {
     pub fn write_all(&mut self, mut data: &[u8]) -> Result<(), &'static str> {
         let h = self.h;
         while !data.is_empty() {
-            let n = wait(self.timeout_ms, |n| {
+            let n = wait_in(self.fast, self.timeout_ms, |n| {
                 let s = n.sockets.get_mut::<tcp::Socket>(h);
                 if !s.may_send() {
                     return Some(Err("connessione chiusa"));
@@ -306,7 +558,7 @@ impl TcpStream {
     /// Legge almeno un byte; 0 = fine della connessione.
     pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, &'static str> {
         let h = self.h;
-        wait(self.timeout_ms, |n| {
+        wait_in(self.fast, self.timeout_ms, |n| {
             let s = n.sockets.get_mut::<tcp::Socket>(h);
             if s.can_recv() {
                 Some(s.recv_slice(buf).map_err(|_| "errore di ricezione"))
@@ -330,41 +582,47 @@ impl Drop for TcpStream {
     }
 }
 
-#[derive(Debug)]
-pub struct IoErr(pub &'static str);
-
-impl core::fmt::Display for IoErr {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        f.write_str(self.0)
+/// Chi c'e' nella rete locale: una domanda ARP a ogni indirizzo della propria sottorete (/24).
+pub fn neighbours(ms: u64) -> Result<Vec<Ipv4Addr>, &'static str> {
+    ensure_up()?;
+    let me = {
+        let mut g = NET.lock();
+        let n = g.as_mut().ok_or("nessuna rete")?;
+        n.nic.seen = Some(Vec::new());
+        n.ip.ok_or("nessun indirizzo")?.address()
+    };
+    let o = me.octets();
+    for k in 1..255u8 {
+        if k == o[3] {
+            continue;
+        }
+        wait(200, |n| {
+            if !n.nic.can_send() {
+                return None;
+            }
+            let mac = n.nic.mac;
+            let mut f = [0u8; 60];
+            f[..6].fill(0xFF);
+            f[6..12].copy_from_slice(&mac);
+            f[12..22].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
+            f[22..28].copy_from_slice(&mac);
+            f[28..32].copy_from_slice(&o);
+            f[38..42].copy_from_slice(&[o[0], o[1], o[2], k]);
+            n.nic.send(f.len(), |b| b.copy_from_slice(&f));
+            Some(())
+        })?;
     }
+    let _ = wait(ms, |_| None::<()>);
+    let mut v = NET.lock().as_mut().and_then(|n| n.nic.seen.take()).unwrap_or_default();
+    v.retain(|a| *a != me);
+    v.sort();
+    v.dedup();
+    Ok(v)
 }
 
-impl core::error::Error for IoErr {}
-
-impl embedded_io::Error for IoErr {
-    fn kind(&self) -> embedded_io::ErrorKind {
-        embedded_io::ErrorKind::Other
-    }
-}
-
-impl embedded_io::ErrorType for TcpStream {
-    type Error = IoErr;
-}
-
-impl embedded_io::Read for TcpStream {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, IoErr> {
-        TcpStream::read(self, buf).map_err(IoErr)
-    }
-}
-
-impl embedded_io::Write for TcpStream {
-    fn write(&mut self, buf: &[u8]) -> Result<usize, IoErr> {
-        self.write_all(buf).map_err(IoErr)?;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> Result<(), IoErr> {
-        Ok(())
-    }
+/// Prova veloce di una porta TCP, senza bloccare il desktop.
+pub fn port_open(ip: Ipv4Addr, port: u16) -> bool {
+    TcpStream::open(ip, port, 700, false).is_ok()
 }
 
 /// Un ping: tempo di andata e ritorno in ms, o None se non risponde.
@@ -413,6 +671,7 @@ pub fn ping(ip: Ipv4Addr, seq: u16) -> Result<Option<u64>, &'static str> {
     Ok(r.ok())
 }
 
+#[derive(Clone)]
 pub struct Status {
     pub nic: String,
     pub mac: String,
@@ -425,10 +684,12 @@ pub struct Status {
     pub tx: u64,
 }
 
+/// L'ultimo stato letto: quando qualcuno sta usando la rete si mostra quello, non "Rete assente".
+static LAST: Mutex<Option<Status>> = Mutex::new(None);
+
 pub fn status() -> Option<Status> {
-    let g = NET.try_lock()?;
-    let n = g.as_ref()?;
-    Some(Status {
+    let Some(g) = NET.try_lock() else { return LAST.try_lock().and_then(|l| l.clone()) };
+    let s = g.as_ref().map(|n| Status {
         nic: n.nic.name.clone(),
         mac: mac_str(&n.nic.mac),
         link: n.nic.link_up(),
@@ -438,5 +699,10 @@ pub fn status() -> Option<Status> {
         dns: n.dns_servers.clone(),
         rx: n.nic.rx_packets,
         tx: n.nic.tx_packets,
-    })
+    });
+    drop(g);
+    if let Some(mut l) = LAST.try_lock() {
+        *l = s.clone();
+    }
+    s
 }

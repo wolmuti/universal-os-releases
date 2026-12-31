@@ -1,0 +1,161 @@
+#!/usr/bin/perl
+# osu-msi <pacchetto.msi> <cartella con i file estratti> <cartella Windows dell'utente>
+# Mette i file di un pacchetto MSI dove li metterebbe Windows, leggendo le tabelle del pacchetto (msiinfo).
+# I file estratti hanno il nome interno (colonna File). Il programma va tutto in "Program Files/<nome>", dove il
+# file programmi.osu elenca le voci del menu: nome, tabulazione, programma.
+# Scrive "nome<TAB>programma principale" (vuoto se sono solo librerie di sistema). Esce con 1 se il pacchetto non si puo' mettere a posto cosi'.
+use strict; use warnings;
+my ($msi, $da, $win, $msp, $dp) = @ARGV; # se c'e' anche un aggiornamento .msp: il file e la cartella con i suoi file estratti
+sub tab_msi {
+    my ($t) = @_;
+    open(my $h, '-|', 'msiinfo', 'export', $msi, $t) or return;
+    my @r = map { s/[\r\n]+$//; [split /\t/, $_, -1] } <$h>; close $h;
+    return @r > 3 ? @r[3 .. $#r] : ();
+}
+# ---- aggiornamento .msp: le tabelle si leggono dal formato interno e si cambiano come dice l'aggiornamento ----
+no warnings 'uninitialized'; my %db; my @TAB = qw(Property Directory Component File Shortcut Registry);
+sub leggi { my ($f) = @_; open(my $h, '<:raw', $f) or return ''; local $/; my $d = <$h>; close $h; return $d // ''; }
+sub testi { # elenco dei testi di un pacchetto
+    my ($d) = @_; my ($p, $t) = (leggi("$d/!_StringPool"), leggi("$d/!_StringData")); return ([''], 2) if length $p < 4;
+    my @v = unpack 'v*', $p; my $lar = $v[1] & 0x8000 ? 3 : 2; my @s = (''); my $o = 0; my $i = 2;
+    while ($i + 1 < @v) { my ($l, $r) = @v[$i, $i + 1]; $i += 2; if (!$l && $r && $i + 1 < @v) { $l = $r << 16 | $v[$i]; $i += 2 } push @s, substr($t, $o, $l) // ''; $o += $l; }
+    return (\@s, $lar);
+}
+sub largo { my ($t, $lar) = @_; return $t & 0x800 && ($t & 0xFF || ($t & 0xF00) == 0xD00 || ($t & 0x7FF) != 0x100) ? $lar : ($t & 0xFF) == 4 ? 4 : 2; }
+sub campo { my ($d, $o, $t, $lar, $s) = @_; my $n = largo($t, $lar);
+    return '' if $o + $n > length $d;
+    if ($n == $lar && $t & 0x800) { my $k = $lar == 3 ? unpack('V', substr($d, $o, 3) . "\0") : unpack('v', substr($d, $o, 2)); return $s->[$k] // ''; }
+    if ($n == 4) { my $v = unpack 'V', substr $d, $o, 4; return $v ? $v ^ 0x80000000 : ''; }
+    my $v = unpack 'v', substr $d, $o, 2; return $v ? ($v ^ 0x8000) - 0 : ''; }
+my @COL = (0x2D40, 0x2502, 0x0D40, 0x0502); # tabella _Columns: tabella, numero, nome, tipo
+sub apri_db { my ($d) = @_; my ($s, $lar) = testi($d); my %col; my $c = leggi("$d/!_Columns"); my $r = 2 * $lar + 4; my $n = int(length($c) / $r); my @o = (0, $n * $lar, $n * ($lar + 2), $n * (2 * $lar + 2));
+    for my $i (0 .. $n - 1) { my @v = map { campo($c, $o[$_] + $i * largo($COL[$_], $lar), $COL[$_], $lar, $s) } 0 .. 3; $col{$v[0]}[$v[1] - 1] = $v[3] if $v[1] ne '' && $v[1] > 0; }
+    for my $t (@TAB) { my $k = $col{$t} or next; my $d2 = leggi("$d/!$t"); my $w = 0; my @in; for (@$k) { push @in, $w; $w += largo($_ // 0, $lar) } my $m = $w ? int(length($d2) / $w) : 0; $db{$t} = { col => $k, r => [map { my $i = $_; [map { campo($d2, $in[$_] * $m + $i * largo($k->[$_] // 0, $lar), $k->[$_] // 0, $lar, $s) } 0 .. $#$k] } 0 .. $m - 1] }; } }
+sub cambia { my ($d) = @_; my ($s, $lar) = testi($d); # ogni riga: maschera, poi le colonne chiave e quelle cambiate
+    for my $t (@TAB) { my $x = $db{$t} or next; my $k = $x->{col}; my $c = leggi("$d/!$t"); my $o = 0; my %i; my $chi = sub { join "\0", map { $_[0][$_] // '' } grep { $k->[$_] & 0x2000 } 0 .. $#$k }; $i{$chi->($_)} = $_ for @{$x->{r}};
+        while ($o + 2 <= length $c) { my $m = unpack 'v', substr $c, $o, 2; $o += 2; my $n = $m & 1 ? $m >> 8 : @$k; my (@v, @c); for my $j (0 .. $#$k) { next unless $j < $n && ($k->[$j] & 0x2000 || $m & 1 || $m >> $j & 1); $v[$j] = campo($c, $o, $k->[$j], $lar, $s); push @c, $j; $o += largo($k->[$j], $lar); }
+            my $q = $chi->(\@v); if (!$m) { if (my $r = delete $i{$q}) { @{$x->{r}} = grep { $_ != $r } @{$x->{r}} } } elsif ($i{$q}) { $i{$q}[$_] = $v[$_] for @c } else { $v[$_] //= '' for 0 .. $#$k; $i{$q} = \@v; push @{$x->{r}}, \@v } } } }
+sub tab { my ($t) = @_; return $db{$t} ? @{$db{$t}{r}} : () if %db; return tab_msi($t); }
+if ($msp) {
+    my %p = map { $_->[0] => $_->[1] } tab_msi('Property'); my $x = "$dp.tab"; mkdir $x; my @f = map { "!$_" } '_StringPool', '_StringData', '_Columns', @TAB;
+    system('7z', 'x', '-y', '-bso0', '-bse0', '-bsp0', "-o$x/base", $msi, @f); system('7z', 'x', '-y', '-bso0', '-bse0', '-bsp0', "-o$x/nuovo", $msp, '-r', @f, '[5]SummaryInformation'); 
+    # Un aggiornamento vale per piu' versioni: si prende la parte fatta per questa.
+    my $q; for my $d (glob "\Q$x\E/nuovo/*") { next if $d =~ m#/\##; my $i = leggi("$d/[5]SummaryInformation"); $q = $d if index($i, ($p{ProductCode} // '?') . ($p{ProductVersion} // '?')) == 0 || $i =~ /\Q$p{ProductCode}\E\Q$p{ProductVersion}\E[;\0]/; }
+    if ($q && -d "$x/base") {
+        my ($v) = -d $q ? $q =~ m#([^/]+)$# : (); apri_db("$x/base"); exit 1 unless $db{File}; cambia($q); my ($ok, $no) = (0, 0);
+        opendir(my $h, $dp); my @k = sort grep { -f "$dp/$_" } readdir $h; my $n = 0; for my $k (@k) {
+            # A che punto e': lo dice alla finestra dell'installazione (vedi 'va' in osu-installa).
+            if ($ENV{OSU_K} && $n++ % 5 == 0 && open my $a, '>', '/dev/progresso') { print $a join("\t", 'va', $ENV{OSU_K}, int($n * 100 / (@k + 1)), ($ENV{OSU_EN} ? 'Updating the files' : 'Aggiornamento dei file') . ", $n / " . @k), "\n"; close $a }
+            open(my $g, '<:raw', "$dp/$k") or next; read $g, my $m, 4; close $g;
+            if ($m eq 'PA19') { next unless -f "$da/$k"; if (system('osu-differenze', "$da/$k", "$dp/$k", "$x/n") == 0) { rename "$x/n", "$da/$k"; $ok++ } else { unlink "$da/$k"; $no++; print STDERR "non aggiornato, tolto: $k\n" if $ENV{OSU_PROVA} } }
+            else { rename "$dp/$k", "$da/$k" or system('mv', '-f', '--', "$dp/$k", "$da/$k"); $ok++ }
+        } closedir $h; print STDERR "aggiornamento $v: $ok file, $no tolti\n";
+    } else { print STDERR "l'aggiornamento non e' per questa versione\n"; }
+    system('rm', '-rf', '--', $x);
+}
+# "destinazione:origine", ognuna "corto|lungo": serve il nome lungo della destinazione.
+sub lungo { my ($n) = @_; $n =~ s/:.*//; $n =~ s/.*\|//; return $n; }
+sub libero { my ($n) = @_; $n =~ tr#/\\#--#; return $n; }
+
+my %pr = map { $_->[0] => $_->[1] } tab('Property');
+my $nome = libero($pr{ProductName} // ''); ($nome) = $msi =~ m#([^/]+?)(?:\.msi)?$#i if $nome eq '' || $nome =~ /^\.+$/;
+my %dir = map { $_->[0] => $_ } tab('Directory');
+# Le cartelle di sistema; "app" e' il programma, che poi va sotto il suo nome.
+my %sis = (ProgramFilesFolder => 'app', ProgramFiles64Folder => 'app', LocalAppDataFolder => 'app', TARGETDIR => 'app',
+    CommonFilesFolder => 'Program Files/Common Files', CommonFiles64Folder => 'Program Files/Common Files',
+    SystemFolder => 'Windows/SysWOW64', System64Folder => 'Windows/System32', WindowsFolder => 'Windows', FontsFolder => 'Windows/Fonts',
+    CommonAppDataFolder => 'ProgramData', AppDataFolder => 'Users/utente/AppData/Roaming', PersonalFolder => 'Users/utente/Documents',
+    TempFolder => '', ProgramMenuFolder => '', StartMenuFolder => '', DesktopFolder => '', StartupFolder => '', SendToFolder => '', TemplateFolder => 'Users/utente/AppData/Roaming/Microsoft/Windows/Templates');
+my %gia;
+sub dove {
+    my ($d, $giu) = @_; $giu //= 0;
+    return $gia{$d} if exists $gia{$d};
+    (my $s = $d) =~ s/\.[0-9A-Fa-f_]{36}$//; # i moduli aggiungono il loro codice
+    my $r;
+    if (exists $sis{$s}) { $r = $sis{$s} }
+    else {
+        my $v = $dir{$d}; return 'app' if !$v || $giu > 60;
+        my $su = $v->[1] eq '' || $v->[1] eq $d ? 'app' : dove($v->[1], $giu + 1);
+        my $n = libero(lungo($v->[2])); $r = $su eq '' ? '' : $n eq '.' || $n eq '' || $n eq '..' ? $su : "$su/$n";
+    }
+    return $gia{$d} = $r;
+}
+# Un componente per un altro tipo di computer non si installa.
+sub nostro { my ($c) = @_; return !($c =~ /=\s*"?ARM64/i || $c =~ /^\s*NOT\s+\(?\s*VersionNT64/i); }
+my %comp = map { $_->[0] => $_ } grep { nostro($_->[4] // '') } tab('Component');
+my (%file, %prende);
+for my $f (tab('File')) {
+    my $c = $comp{$f->[1]} or next; my $d = dove($c->[2]); next if $d eq '';
+    my $n = libero(lungo($f->[2])); next if $n eq '' || $n =~ /^\.+$/ || $f->[0] =~ m#/#;
+    next unless -f "$da/$f->[0]";
+    my $p = "$d/$n"; next if $prende{lc $p}; $prende{lc $p} = 1; $file{$f->[0]} = $p;
+}
+exit 1 unless %file;
+# La cartella che contiene tutto il programma diventa Program Files/<nome>.
+my @com;
+for my $p (values %file) {
+    next unless $p =~ m#^app/(.*)$#; my @x = split m#/#, $1; pop @x;
+    if (!@com) { @com = ('=', @x); next }
+    my $i = 0; $i++ while $i < @x && $i + 1 < @com && lc $x[$i] eq lc $com[$i + 1]; $#com = $i;
+}
+shift @com; my $com = join '/', 'app', @com; my $P = "Program Files/$nome";
+sub vero { my ($p) = @_; return $p if $p !~ m#^app(/|$)#; return $P . (length $p > length $com ? substr($p, length $com) : ''); }
+my %fatta;
+sub cartella { my ($d) = @_; return if $fatta{$d}++; if ($d =~ m#^(.*)/[^/]+$# && $1 ne '') { cartella($1) } mkdir $d, 0755; }
+# La versione precedente va via solo adesso che la nuova e' pronta.
+my $solo = !grep { m#^app/# } values %file; # solo librerie di sistema: niente cartella e niente menu
+system('rm', '-rf', '--', "$win/$P") if !$solo && -e "$win/$P"; cartella("$win/$P") unless $solo;
+for my $k (keys %file) {
+    my $a = "$win/" . vero($file{$k}); (my $d = $a) =~ s#/[^/]+$##; cartella($d);
+    rename("$da/$k", $a) or system('mv', '-f', '--', "$da/$k", $a) == 0 or exit 2; chmod 0755, $a;
+}
+# ---- registro ----
+my %fissi = (VersionNT => 603, VersionNT64 => 603, WindowsBuild => 9600, ServicePackLevel => 0, MsiNTProductType => 1, MsiAMD64 => 6, Intel => 6, Privileged => 1, AdminUser => 1, ALLUSERS => 1, UILevel => 5, REMOVE => '', Installed => '', LogonUser => 'utente', USERNAME => 'utente', ComputerName => 'WOLMUTIOS', UserLanguageID => $pr{ProductLanguage} // 1033,
+    APP_LANG => {1040 => 'it_IT', 1036 => 'fr_FR', 1031 => 'de_DE', 1034 => 'es_ES', 1046 => 'pt_BR', 1043 => 'nl_NL'}->{$pr{ProductLanguage} // ''} // 'en_US'); # lingua chiesta da Acrobat
+sub winp { my ($p) = @_; $p =~ tr#/#\\#; return "C:\\$p"; }
+sub propr { my ($k) = @_; return $fissi{$k} if exists $fissi{$k};
+    if ($dir{$k} || exists $sis{$k}) { my $d = dove($k); return $d eq '' ? '' : winp(vero($d)) . '\\' } return $pr{$k} // ''; }
+# Formato di Windows Installer: [Proprieta], [#file], [!file], [$componente], [\x].
+sub formato { my ($t) = @_; for (1 .. 8) { last unless $t =~ s{\[([^\[\]{}]*)\]}{ my $k = $1;
+        $k eq '~' ? "\x01" : $k =~ /^\\(.)/ ? $1 : $k =~ /^[#!](.+)/ ? ($file{$1} ? winp(vero($file{$1})) : '') : $k =~ /^\$(.+)/ ? ($comp{$1} && dove($comp{$1}[2]) ne '' ? winp(vero(dove($comp{$1}[2]))) . '\\' : '') : $k =~ /^%/ ? '' : propr($k) }ge; } return $t; }
+# Condizione di un componente; se non si capisce, vale.
+sub vale { my ($c) = @_; return 1 if $c !~ /\S/; my @t = $c =~ /("[^"]*"|~?(?:><|<>|<<|>>|<=|>=|=|<|>)|[()]|[%\$?&!]?[A-Za-z_][\w.]*|-?\d+)/g; my ($o, $n);
+    my $v = sub { my $x = shift @t // ''; return $x =~ /^"(.*)"$/s ? $1 : $x =~ /^-?\d/ ? $x : $x =~ /^%/ ? '' : $x =~ /^[\$?&!]/ ? 3 : propr($x) };
+    my $f; $f = sub { my $x = $t[0] // die; if (lc $x eq 'not') { shift @t; return !$f->() } if ($x eq '(') { shift @t; my $r = $o->(); (shift @t // '') eq ')' or die; return $r } my $a = $v->(); if (($t[0] // '') !~ /^~?[<>=]+$/) { return $a ne '' && $a ne '0' }
+        my $q = shift @t; my $b = $v->(); if ($q =~ s/^~//) { $a = lc $a; $b = lc $b } my $z = $a =~ /^-?\d+$/ && $b =~ /^-?\d+$/;
+        return $q eq '=' ? ($z ? $a == $b : $a eq $b) : $q eq '<>' ? ($z ? $a != $b : $a ne $b) : $q eq '><' ? index($a, $b) >= 0 : $q eq '<<' ? index($a, $b) == 0 : $q eq '>>' ? $b eq substr($a, -length $b) : !$z ? 0 : $q eq '<' ? $a < $b : $q eq '>' ? $a > $b : $q eq '<=' ? $a <= $b : $a >= $b };
+    $n = sub { my $r = $f->(); while (lc($t[0] // '') eq 'and') { shift @t; my $b = $f->(); $r = $r && $b } return $r };
+    $o = sub { my $r = $n->(); while (lc($t[0] // '') =~ /^(or|xor|eqv|imp)$/) { my $k = lc shift @t; my $b = $n->(); $r = $k eq 'or' ? $r || $b : $k eq 'xor' ? !$r != !$b : $k eq 'eqv' ? !$r == !$b : !$r || $b } return $r };
+    my $r = eval { $o->() }; return $@ || @t ? 1 : $r ? 1 : 0; }
+my ($reg, %si) = (''); 
+for my $r (tab('Registry')) {
+    my ($ra, $k, $n, $v) = @$r[1 .. 4]; my $c = $comp{$r->[5]} or next; $si{$r->[5]} //= vale($c->[4] // ''); next unless $si{$r->[5]};
+    my @h = $ra eq '0' ? 'HKCR' : $ra eq '1' ? 'HKCU' : $ra eq '3' ? 'HKU' : 'HKLM'; $k = formato($k); $k =~ tr/\t\r\n\]//d; next if $k eq '' || $k =~ /\\CurrentVersion\\Run(Once)?\\?$/i;
+    $reg .= "[$h[0]\\$k]\n"; $n = formato($n // ''); next if $n =~ /^[+*-]$/ && ($v // '') eq ''; $n =~ tr/\t\r\n//d;
+    my ($t, $x) = (1); $v = formato($v // '');
+    if ($v =~ /^#x([0-9A-Fa-f]*)$/) { $t = 3; $x = lc $1 } elsif ($v =~ /^#%(.*)$/s) { $t = 2; $v = $1 } elsif ($v =~ /^#(-?\d+)$/) { $t = 4; $x = unpack 'H*', pack 'V', $1 & 0xFFFFFFFF } elsif ($v =~ /\x01/) { $t = 7; $v =~ s/^\x01|\x01$//g; $v =~ s/\x01/\0/g; $v .= "\0" } else { $v =~ s/^##/#/ }
+    if (!defined $x) { my $u = $v; utf8::decode($u) or $u = $v; $x = unpack 'H*', pack 'v*', map({ $_ > 0xFFFF ? 0xFFFD : $_ } unpack 'W*', $u), 0 }
+    $reg .= "$n\t$t\t$x\n";
+}
+if ($reg ne '') { open(my $h, '>>:raw', "$win/registro.txt"); print $h $reg; close $h; chmod 0600, "$win/registro.txt"; } # chi lo legge tiene l'ultimo valore
+system('osu-acrobat') if $nome =~ /^Adobe Acrobat/;
+if ($solo) { print "$nome\t\n"; exit 0; }
+# Le voci del menu Start che aprono un programma, senza argomenti.
+my (@voci, %v);
+for my $s (tab('Shortcut')) {
+    my $t = $s->[4]; next if ($s->[5] // '') ne ''; my $p;
+    if ($t =~ /^\[#(.+)\]$/) { $p = $file{$1} }
+    elsif ($t =~ /^\[([^\]!#]+)\]\\?(.*)$/) { my ($d, $r) = ($1, $2); $r =~ tr#\\#/#; $p = dove($d) . "/$r" }
+    elsif ($t !~ /[\[\\]/) { my $c = $comp{$s->[3]}; $p = $file{$c->[5]} if $c } # voce "pubblicizzata": il file e' quello del componente
+    next unless $p && $p =~ /\.exe$/i; $p = vero($p); my $n = lungo($s->[2]); $n =~ tr#\t##d; $n = 'Adobe Acrobat' if $nome =~ /^Adobe Acrobat/ && $n =~ /^Adobe Acrobat/; # il pacchetto ha un nome interno, che il suo installatore cambia
+    next if $n =~ /uninstall|disinstalla|readme/i || !-f "$win/$p" || $v{lc $p}++; push @voci, [$n, $p];
+}
+if (!@voci) { # nessuna voce: il programma piu' grande
+    my ($g) = sort { -s "$win/$b" <=> -s "$win/$a" } grep { m#^Program Files/#i && /\.exe$/i && !/unins|setup|update|crash|helper|install/i } map { vero($_) } values %file;
+    exit 1 unless $g; push @voci, [$nome, $g];
+}
+# Prima quella che si chiama come il pacchetto.
+my ($m) = sort { length $b->[0] <=> length $a->[0] } grep { index(lc $nome, lc $_->[0]) == 0 } @voci; $m //= $voci[0];
+open(my $o, '>', "$win/$P/programmi.osu") or exit 2;
+print $o "$_->[0]\t$_->[1]\n" for $m, grep { $_ != $m } @voci; close $o or exit 2;
+print "$nome\t$win/$m->[1]\n";

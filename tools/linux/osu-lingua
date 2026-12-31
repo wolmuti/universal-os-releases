@@ -1,0 +1,26 @@
+# Funzioni comuni agli script di Wolmuti OS (si usa con: . osu-lingua).
+imposta=${OSU_IMPOSTAZIONI:-/sistema/config/impostazioni.txt}
+scelta() { grep -q "^$1=$2" "$imposta" 2>/dev/null; }
+# t <italiano> <inglese> [francese portoghese spagnolo]: le ultime tre le aggiunge radice.sh con tools/lingue.py.
+t() { local n; n=$(sed -n 's/^lingua=\([0-4]\).*/\1/p' "$imposta" 2>/dev/null); n=$((${n:-0} + 1)); printf %s "${!n:-$2}"; }
+# pro <cosa> <chiave> <campi...>: a che punto e' un'installazione (vedi kernel/src/gui/progresso.rs).
+pro() { local IFS=$'\t'; echo "$*" > /dev/progresso; }
+mega() { local d=$(($1 * 10 / 1048576)); echo "$((d / 10))$(t , . , , ,)$((d % 10)) MB"; }
+avviso() { echo "$1" > /dev/avviso; }
+# domanda <titolo> <testo> <pulsanti separati da |>: restituisce il numero del pulsante, da 0.
+domanda() {
+  local r
+  exec 9<>/dev/domanda || return 255
+  printf '%s\037%s\037%s' "$1" "$2" "$3" >&9
+  read -r r <&9; exec 9>&-
+  return "${r:-255}"
+}
+# scheda <nome file> <nome> <sistema> <cartella> <comando> [argomenti]: aggiunge il programma al menu.
+scheda() {
+  local f=$1 n=$2 s=$3 c=$4; shift 4
+  mkdir -p ~/.programmi
+  { echo "nome=$n"; echo "sistema=$s"; echo "cartella=$c"; printf 'avvio='; local IFS=$'\t'; echo "$*"; } > ~/.programmi/"$f".txt
+  # Con la finestra dell'installazione aperta lo dice lei, con il pulsante per aprirlo.
+  if [ -n "$K" ]; then detto=$(t "$n è installato: lo trovi nel menu Orbita." "$n is installed: find it in the Orbit menu."); apre=("$@"); return; fi
+  avviso "$(t "$n è installato: lo trovi nel menu Orbita." "$n is installed: find it in the Orbit menu.")"
+}

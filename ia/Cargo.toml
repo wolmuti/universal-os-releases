@@ -1,0 +1,13 @@
+[package]
+name = "wolmuti-ia"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+description = "Wolmuti AI: il modello linguistico locale di Wolmuti OS"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

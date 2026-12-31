@@ -1,27 +1,49 @@
 [package]
 name = "kernel"
-version = "0.5.0"
+version = "1.4.1"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license-file = "../LICENZA.txt"
+publish = false
 
 [[bin]]
 name = "kernel"
 test = false
 bench = false
 
+[features]
+# Ospite Hyper-V finto, solo per le prove.
+hvprova = []
+
 [dependencies]
+lingue = { path = "lingue" }
 limine = "0.6.5"
 x86_64 = "0.15"
 pic8259 = "0.11"
 pc-keyboard = "0.8"
 spin = "0.9"
-linked_list_allocator = "0.10"
+lz4_flex = { version = "0.11", default-features = false }
 smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "proto-dhcpv4", "proto-dns", "socket-tcp", "socket-udp", "socket-icmp", "socket-dhcpv4", "socket-dns"] }
-embedded-tls = { version = "0.19", default-features = false, features = ["alloc"] }
-embedded-io = "0.7"
+rustls = { version = "0.23", default-features = false, features = ["tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
+webpki-roots = "1"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+md4 = { version = "0.10", default-features = false }
+md-5 = { version = "0.10", default-features = false }
+hmac = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+ed25519-dalek = { version = "2", default-features = false }
+getrandom = { version = "0.2", features = ["custom"] }
+zune-jpeg = { version = "0.5", default-features = false }
+zune-png = { version = "0.5", default-features = false }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+aes = { version = "0.8", default-features = false }
+argon2 = { version = "0.5", default-features = false, features = ["zeroize"] }
 rand_core = "0.6"
 rand_chacha = { version = "0.3", default-features = false }
-noto-sans-mono-bitmap = { version = "0.3", default-features = false, features = ["regular", "size_16", "unicode-basic-latin", "unicode-latin-1-supplement", "unicode-specials"] }
+
+[build-dependencies]
+cc = "1"
+miniz_oxide = { version = "0.8", features = ["with-alloc"] }
 
 [profile.dev]
 panic = "abort"
@@ -29,4 +51,6 @@ panic = "abort"
 [profile.release]
 panic = "abort"
 opt-level = 2
+# Senza simboli: il kernel deve entrare negli 8 MB riservati sul disco.
+strip = "symbols"
 debug = false

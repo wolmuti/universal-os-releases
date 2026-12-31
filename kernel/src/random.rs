@@ -56,3 +56,14 @@ pub fn rng() -> ChaCha20Rng {
     }
     ChaCha20Rng::from_seed(s)
 }
+
+pub fn fill(b: &mut [u8]) {
+    let mut g = RNG.lock();
+    g.get_or_insert_with(|| ChaCha20Rng::from_seed(seed())).fill_bytes(b);
+}
+
+fn custom(b: &mut [u8]) -> Result<(), getrandom::Error> {
+    fill(b);
+    Ok(())
+}
+getrandom::register_custom_getrandom!(custom);

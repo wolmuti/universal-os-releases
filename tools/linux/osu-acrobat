@@ -1,0 +1,22 @@
+#!/usr/bin/perl
+# osu-acrobat: le impostazioni di Acrobat previste da Adobe per gli amministratori ("FeatureLockDown"), nel
+# registro di Windows. Si spengono la gabbia (fatta con parti interne di Windows che qui non ci sono) e le
+# voci che vogliono il browser interno di Acrobat, che qui non parte: accesso, cloud, prove a pagamento, "Compila e firma".
+# Senza, quelle voci aprono finestre vuote; la firma lascerebbe Acrobat bloccato sotto un velo scuro. Lo chiamano osu-msi (installazione) e osu-windows (programma gia' installato).
+use strict; use warnings;
+my $f = "$ENV{HOME}/Windows/registro.txt"; my $gia = 0;
+if (open(my $h, '<:raw', $f)) { while (<$h>) { if (/^bToggleFillSign\t4\t01/) { $gia = 1; last; } } close $h; }
+exit if $gia;
+my %r = (
+  '' => { bProtectedMode => 0, bDisablePDFHandlerSwitching => 1, bAcroSuppressUpsell => 1, bToggleFTE => 1, bToggleToDoList => 0, bUsageMeasurement => 0, bIsSCReducedModeEnforcedEx => 1, bReaderRetentionExperiment => 0, bLimitPromptsFeatureKey => 1, bEnableGentech => 0 },
+  '\cServices' => { bToggleAdobeDocumentServices => 1, bToggleAdobeSign => 1, bToggleFillSign => 1, bTogglePrefsSync => 1, bToggleWebConnectors => 1, bUpdater => 0 },
+  '\cCloud' => { bAdobeSendPluginToggle => 1, bDisableADCFileStore => 1 },
+  '\cSharePoint' => { bDisableSharePointFeatures => 1 },
+  '\cWelcomeScreen' => { bShowWelcomeScreen => 0 },
+  '\cWebmailProfiles' => { bDisableWebmail => 1 },
+  '\cIPM' => { bDontShowMsgWhenViewingDoc => 1 });
+my $s = '';
+for my $a ('Adobe Acrobat', 'Acrobat Reader') {
+  for my $k (sort keys %r) { $s .= "[HKLM\\SOFTWARE\\Policies\\Adobe\\$a\\DC\\FeatureLockDown$k]\n" . join('', map { "$_\t4\t" . unpack('H*', pack('V', $r{$k}{$_})) . "\n" } sort keys %{ $r{$k} }); }
+}
+open(my $h, '>>:raw', $f) or exit; print $h $s; close $h; chmod 0600, $f;

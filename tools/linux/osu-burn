@@ -1,0 +1,36 @@
+#!/usr/bin/perl
+# osu-burn <programma.exe> [cartella]: installatori "tutto in uno" fatti con WiX, come quelli delle librerie di Visual C++.
+# Senza cartella dice solo se il file e' di quel tipo (esce con 0) e ne scrive il nome.
+# Con la cartella tira fuori i pacchetti e scrive, nell'ordine, quelli .msi da installare su questo computer.
+use strict; use warnings;
+my ($exe, $da) = @ARGV; my $b;
+open(my $h, '<:raw', $exe) or exit 1; sub leggi { my ($o, $n) = @_; my $x = ''; seek($h, $o, 0); read($h, $x, $n); return $x; }
+my $pe = unpack('V', leggi(60, 4) || "\0" x 4); my $t = leggi($pe, 24); exit 1 unless length $t == 24 && substr($t, 0, 4) eq "PE\0\0";
+my ($n, $opt) = (unpack('v', substr($t, 6, 2)), unpack('v', substr($t, 20, 2)));
+for my $i (0 .. $n - 1) {
+    my $s = leggi($pe + 24 + $opt + $i * 40, 40); $b = leggi(unpack('V', substr($s, 20, 4)), 52 + 8) if substr($s, 0, 8) eq '.wixburn';
+}
+exit 1 unless $b && unpack('V', $b) == 0x00f14300;
+# misura del programma, (somma), posizione e misura della firma, formato, quanti contenitori, le loro misure
+my ($stub, undef, $fp, $fl, undef, $nc, @c) = unpack('x24V8', $b); $nc = 2 if $nc > 2;
+my @p = ($stub, $fp ? $fp + $fl : $stub + ($c[0] // 0)); my $tmp = $da // `mktemp -d`; chomp $tmp; mkdir $tmp;
+sub tira { my ($i, $d) = @_; return if $i >= $nc; open(my $o, '>:raw', "$tmp/$d.cab") or exit 2; my ($q, $r) = ($p[$i], $c[$i]); while ($r > 0) { my $x = leggi($q, $r > 1048576 ? 1048576 : $r); last if $x eq ''; print $o $x; $q += length $x; $r -= length $x; } close $o;
+    system('7z', 'x', '-y', '-bso0', '-bse0', '-bsp0', "-o$tmp/$d", "$tmp/$d.cab"); unlink "$tmp/$d.cab"; }
+tira(0, 'ux'); my $m = ''; if (open(my $x, '<:raw', "$tmp/ux/0")) { local $/; $m = <$x>; } if (!defined $da) { system('rm', '-rf', $tmp); }
+exit 1 unless $m =~ /<BurnManifest/;
+sub tag { my ($s) = @_; my %a; while ($s =~ /([\w:]+)="([^"]*)"/g) { my ($k, $v) = ($1, $2); $v =~ s/&quot;/"/g; $v =~ s/&lt;/</g; $v =~ s/&gt;/>/g; $v =~ s/&apos;/'/g; $v =~ s/&amp;/&/g; $a{$k} = $v; } return \%a; }
+my ($nome) = $m =~ /<Arp\b[^>]*\bDisplayName="([^"]*)"/; if (!defined $da) { print(($nome // ''), "\n"); exit 0; }
+tira(1, 'at'); my %pay; (my $qui = $exe) =~ s#[^/]*$##;
+while ($m =~ /<Payload\b([^>]*)>/g) { my $a = tag($1); next unless $a->{Id} && $a->{FilePath}; (my $f = $a->{FilePath}) =~ tr#\\#/#; next if $f =~ m#(^|/)\.\.(/|$)#; $pay{$a->{Id}} = [$f, $a->{SourcePath} // '', $a->{Container}]; }
+# Ogni pacchetto torna al suo posto, con accanto i suoi archivi.
+for my $v (values %pay) {
+    my ($f, $s) = @$v; next if $s =~ m#/\.\./|^\.\.#; $s =~ tr#\\#/#; my ($o) = grep { -f } "$tmp/at/$s", "$qui$f"; next unless $o;
+    my $d = "$tmp/pacchetti"; mkdir $d; my @x = split m#/#, $f; pop @x; for (@x) { $d .= "/$_"; mkdir $d; }
+    $o =~ m#^\Q$tmp\E/# ? rename($o, "$tmp/pacchetti/$f") : symlink($o, "$tmp/pacchetti/$f");
+}
+while ($m =~ /<MsiPackage\b([^>]*)>(.*?)<\/MsiPackage>/gs) {
+    my ($a, $dentro) = (tag($1), $2); my ($id) = $dentro =~ /<PayloadRef\b[^>]*\bId="([^"]*)"/; $id //= $a->{Id}; my $v = $pay{$id} or next;
+    my $f = "$tmp/pacchetti/$v->[0]"; next unless -f $f;
+    open(my $q, '-|', 'msiinfo', 'suminfo', $f) or next; my $sm = join '', <$q>; close $q;
+    next if $sm =~ /^Template:\s*Arm/mi; print "$f\n";
+}

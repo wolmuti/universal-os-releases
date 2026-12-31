@@ -1,0 +1,38 @@
+// Caselle con figure (ComboBoxEx32).
+#define UNICODE
+#include "gui.h"
+#include <commctrl.h>
+#include <windowsx.h>
+typedef struct { int im, sel, ov, ind; LPARAM l; } Ci;
+typedef struct { HWND c; HIMAGELIST il; DWORD ex; } Cx;
+static Ci *ci(Cx *x, INT_PTR i) { LRESULT r = SendMessageW(x->c, CB_GETITEMDATA, i, 0); return r == CB_ERR || !r ? 0 : (Ci *)r; }
+static void fit(HWND h, Cx *x) { RECT r, q; GetWindowRect(h, &r); GetClientRect(h, &q); SetWindowPos(x->c, 0, 0, 0, q.right, 200, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); GetWindowRect(x->c, &q); if (q.bottom - q.top != r.bottom - r.top) SetWindowPos(h, 0, 0, 0, r.right - r.left, q.bottom - q.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
+static void lineh(HWND h, Cx *x) { HDC d = GetDC(h); HFONT f = (HFONT)SendMessageW(x->c, WM_GETFONT, 0, 0), o = f ? SelectObject(d, f) : 0; TEXTMETRICW t; GetTextMetricsW(d, &t); if (o) SelectObject(d, o); ReleaseDC(h, d); int k = t.tmHeight + 2, w, z; if (x->il && ImageList_GetIconSize(x->il, &w, &z)) k = MAXI(k, z); SendMessageW(x->c, CB_SETITEMHEIGHT, -1, k); SendMessageW(x->c, CB_SETITEMHEIGHT, 0, k); fit(h, x); }
+static LRESULT CALLBACK cbex(HWND h, UINT m, WPARAM a, LPARAM l) {
+    Cx *x = (Cx *)GetWindowLongPtrW(h, 0); if (!x && m != WM_NCCREATE) return DefWindowProcW(h, m, a, l);
+    switch (m) {
+    case WM_NCCREATE: x = xalloc(sizeof *x); SetWindowLongPtrW(h, 0, (LONG_PTR)x); SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) & ~(WS_VSCROLL | WS_HSCROLL | WS_BORDER)); return TRUE;
+    case WM_CREATE: { CREATESTRUCTW *s = (void *)l; x->c = CreateWindowExW(0, L"ComboBox", 0, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPSIBLINGS | s->style & (3 | CBS_AUTOHSCROLL | WS_DISABLED) | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, 0, 0, s->cx, MAXI(s->cy, 100), h, (HMENU)GetWindowLongPtrW(h, GWLP_ID), s->hInstance, 0); lineh(h, x); return 0; }
+    case WM_NCDESTROY: xfree(x); SetWindowLongPtrW(h, 0, 0); return 0;
+    case WM_SIZE: if (x->c) fit(h, x); return 0; case WM_SETFOCUS: SetFocus(x->c); return 0; case WM_ERASEBKGND: return 1; case WM_PAINT: ValidateRect(h, 0); return 0; case WM_ENABLE: EnableWindow(x->c, (BOOL)a); return 0;
+    case WM_SETFONT: SendMessageW(x->c, m, a, l); lineh(h, x); return 0; case WM_GETFONT: case WM_SETTEXT: case WM_GETTEXT: case WM_GETTEXTLENGTH: case WM_CUT: case WM_COPY: case WM_PASTE: case WM_CLEAR: return SendMessageW(x->c, m, a, l); case WM_GETDLGCODE: return SendMessageW(x->c, m, a, l);
+    case WM_COMMAND: if ((HWND)l == x->c) return SendMessageW(GetParent(h), m, MAKEWPARAM(GetWindowLongPtrW(h, GWLP_ID), HIWORD(a)), (LPARAM)h); break;
+    case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORSTATIC: case WM_CTLCOLORDLG: return SendMessageW(GetParent(h), m, a, l);
+    case WM_MEASUREITEM: { MEASUREITEMSTRUCT *q = (void *)l; q->itemHeight = 18; return TRUE; } case WM_DELETEITEM: { DELETEITEMSTRUCT *q = (void *)l; Ci *i = (Ci *)q->itemData; xfree(i); return TRUE; }
+    case WM_DRAWITEM: { DRAWITEMSTRUCT *q = (void *)l; if ((int)q->itemID < 0) return TRUE; Ci *i = ci(x, q->itemID); HBRUSH b = CreateSolidBrush(GetBkColor(q->hDC)); FillRect(q->hDC, &q->rcItem, b); DeleteObject(b); int X = q->rcItem.left + 2, w, z; if (i && !(q->itemState & ODS_COMBOBOXEDIT)) X += i->ind * 10;
+        if (x->il && ImageList_GetIconSize(x->il, &w, &z)) { if (i && !(x->ex & CBES_EX_NOEDITIMAGE && q->itemState & ODS_COMBOBOXEDIT)) { int k = q->itemState & ODS_SELECTED ? i->sel : i->im; if (k >= 0) ImageList_Draw(x->il, k, q->hDC, X, (q->rcItem.top + q->rcItem.bottom - z) / 2, ILD_TRANSPARENT); } X += w + 4; }
+        int n = (int)SendMessageW(x->c, CB_GETLBTEXTLEN, q->itemID, 0); WCHAR *t = xalloc(n * 2 + 16); SendMessageW(x->c, CB_GETLBTEXT, q->itemID, (LPARAM)t); RECT r = q->rcItem; r.left = X; SetBkMode(q->hDC, TRANSPARENT); DrawTextW(q->hDC, t, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS); xfree(t); return TRUE; }
+    case CBEM_INSERTITEMA: case CBEM_INSERTITEMW: case CBEM_SETITEMA: case CBEM_SETITEMW: { COMBOBOXEXITEMW *q = (void *)l; WCHAR *own = 0; const WCHAR *t = 0; int A = m == CBEM_INSERTITEMA || m == CBEM_SETITEMA; INT_PTR k = q->iItem;
+        if (q->mask & CBEIF_TEXT) { if (q->pszText == LPSTR_TEXTCALLBACKW || !q->pszText) t = L""; else t = A ? (own = A2W((char *)q->pszText)) : q->pszText; }
+        if (uenv("OSU_DEBUG") && t) LOG("cbex testo %S mask %x A %d", t, q->mask, A);
+        if (m == CBEM_SETITEMA || m == CBEM_SETITEMW) { if (k == -1) { if (t) SendMessageW(x->c, WM_SETTEXT, 0, (LPARAM)t); xfree(own); return TRUE; } Ci *i = ci(x, k); if (!i) { xfree(own); return FALSE; } if (q->mask & CBEIF_IMAGE) i->im = q->iImage; if (q->mask & CBEIF_SELECTEDIMAGE) i->sel = q->iSelectedImage; if (q->mask & CBEIF_INDENT) i->ind = q->iIndent; if (q->mask & CBEIF_LPARAM) i->l = q->lParam; if (t) { INT_PTR s = SendMessageW(x->c, CB_GETCURSEL, 0, 0); Ci *n = xalloc(sizeof *n); *n = *i; SendMessageW(x->c, CB_DELETESTRING, k, 0); SendMessageW(x->c, CB_INSERTSTRING, k, (LPARAM)t); SendMessageW(x->c, CB_SETITEMDATA, k, (LPARAM)n); if (s >= 0) SendMessageW(x->c, CB_SETCURSEL, s, 0); } InvalidateRect(x->c, 0, 0); xfree(own); return TRUE; }
+        INT_PTR r = SendMessageW(x->c, CB_INSERTSTRING, k, (LPARAM)(t ? t : L"")); xfree(own); if (r < 0) return r; Ci *i = xalloc(sizeof *i); i->im = q->mask & CBEIF_IMAGE ? q->iImage : -1; i->sel = q->mask & CBEIF_SELECTEDIMAGE ? q->iSelectedImage : i->im; i->ind = q->mask & CBEIF_INDENT ? q->iIndent : 0; i->l = q->mask & CBEIF_LPARAM ? q->lParam : 0; SendMessageW(x->c, CB_SETITEMDATA, r, (LPARAM)i); return r; }
+    case CBEM_GETITEMA: case CBEM_GETITEMW: { COMBOBOXEXITEMW *q = (void *)l; INT_PTR k = q->iItem; WCHAR *t = 0; if (q->mask & CBEIF_TEXT && q->pszText && q->cchTextMax > 0) { if (k == -1) { int n = GetWindowTextLengthW(x->c); t = xalloc(n * 2 + 16); GetWindowTextW(x->c, t, n + 1); } else { int n = (int)SendMessageW(x->c, CB_GETLBTEXTLEN, k, 0); if (n < 0) return FALSE; t = xalloc(n * 2 + 16); SendMessageW(x->c, CB_GETLBTEXT, k, (LPARAM)t); } if (m == CBEM_GETITEMA) outA(t, (char *)q->pszText, q->cchTextMax); else lstrcpynW(q->pszText, t, q->cchTextMax); xfree(t); } if (k == -1) k = SendMessageW(x->c, CB_GETCURSEL, 0, 0); Ci *i = ci(x, k), z = { -1, -1 }; if (!i) i = &z; if (q->mask & CBEIF_IMAGE) q->iImage = i->im; if (q->mask & CBEIF_SELECTEDIMAGE) q->iSelectedImage = i->sel; if (q->mask & CBEIF_INDENT) q->iIndent = i->ind; if (q->mask & CBEIF_LPARAM) q->lParam = i->l; return TRUE; }
+    case CBEM_SETIMAGELIST: { HIMAGELIST o = x->il; x->il = (HIMAGELIST)l; lineh(h, x); InvalidateRect(x->c, 0, 1); return (LRESULT)o; } case CBEM_GETIMAGELIST: return (LRESULT)x->il; case CBEM_GETCOMBOCONTROL: return (LRESULT)x->c; case CBEM_GETEDITCONTROL: { COMBOBOXINFO i = { sizeof i }; SendMessageW(x->c, CB_GETCOMBOBOXINFO, 0, (LPARAM)&i); return (LRESULT)(i.hwndItem == x->c ? 0 : i.hwndItem); } case CBEM_SETEXTENDEDSTYLE: { DWORD o = x->ex, k = a ? (DWORD)a : ~0u; x->ex = o & ~k | (DWORD)l & k; return o; } case CBEM_GETEXTENDEDSTYLE: return x->ex; case CBEM_HASEDITCHANGED: return FALSE;
+    case CB_GETITEMDATA: { Ci *i = ci(x, a); return i ? i->l : CB_ERR; } case CB_SETITEMDATA: { Ci *i = ci(x, a); if (!i) return CB_ERR; i->l = l; return 0; }
+    }
+    if (m >= 0x140 && m <= 0x165) { LRESULT r = SendMessageW(x->c, m, a, l); if ((m == CB_ADDSTRING || m == CB_INSERTSTRING) && r >= 0) { Ci *i = xalloc(sizeof *i); i->im = i->sel = -1; SendMessageW(x->c, CB_SETITEMDATA, r, (LPARAM)i); } if (m == CB_SETITEMHEIGHT) fit(h, x); return r; }
+    return DefWindowProcW(h, m, a, l);
+}
+
+void cbx_init(void) { reg_sys(L"ComboBoxEx32", cbex, 0, sizeof(void *), 32512); }

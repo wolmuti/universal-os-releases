@@ -1,0 +1,62 @@
+mi apri il terminale	=	Some(Open([3]))
+avviami transmission grazie	=	Some(Open([21]))
+fammi partire spotify	=	None
+apri il pannello di controllo	=	Some(Open([6]))
+apri word	=	Some(Open([18]))
+apri musica	=	Some(Folder("/dati/Musica"))
+open my pictures	=	Some(Folder("/dati/Immagini"))
+apri le impostazioni degli utenti	=	Some(Section(1))
+modalità notte	=	Some(Theme(false))
+light theme please	=	Some(Theme(true))
+colore viola	=	Some(Accent(2))
+alza la musica	=	Some(Volume(20, true))
+volume più basso	=	Some(Volume(-20, true))
+imposta il volume a 45	=	Some(Volume(45, false))
+schermo più luminoso	=	None
+raise the brightness	=	Some(Light(20, true))
+quanto fa 1000 diviso 8?	=	Some(Sum("1000/8"))
+15% of 80	=	Some(Sum("15/100*80"))
+il 5 per mille del 2024	=	None
+what time is it?	=	Some(Clock)
+che giorno è oggi?	=	Some(Day)
+non spegnere il computer	=	None
+riavvia il computer tra un'ora	=	None
+my internet is slow	=	None
+non funziona internet	=	Some(Problem(0))
+apri il file gatto.png e mandalo a Luca	=	None
+cancella il volume del disco	=	None
+come si cambia la risoluzione dello schermo?	pannello	risoluzione
+come collego la mia pennetta usb?	file	Esterni
+come faccio a cambiare la password?	utenti	
+come si installa un file deb?	programmi	.deb
+posso usare i programmi del mac?	programmi	Mac
+come si apre un file apk?	programmi	
+come faccio a torna alla versione precedente?	aggiornamenti	
+come mando un feedback?	feedback	
+come cerco un file?	file	Cerca
+come uso la calcolatrice?	desktop	Calcolatrice
+come metto un appuntamento nel calendario?	desktop	Calendario
+come imposto un indirizzo ip fisso?	rete	Indirizzo fisso
+come collego una tastiera bluetooth?	rete	bbina
+come faccio una copia di tutto il computer?	recupero	
+come mi proteggo dai virus?	sicurezza	
+come cambio la lingua?	pannello	lingua
+come si coltivano i pomodori?	-	
+come si dice gatto in francese?	-	
+posso avere un prestito?	-	
+how do I set a fixed ip address?	en:rete	Fixed
+how do I encrypt my documents?	en:utenti	
+how can I search for a file?	en:file	
+how do I install a mac app?	en:programmi	Mac
+how do I scan a sheet of paper?	en:desktop	can
+how do I send feedback?	en:feedback	
+how do I open the shared folders of another computer?	en:rete	
+how do I back up the computer?	en:recupero	
+how do I fix my car?	-	
+how can I learn spanish?	-	
+riassumi il testo copiato	=	Some(Text(false, Clipboard))
+puoi riassumere notes.txt?	=	Some(Text(false, File(4)))
+traduci in inglese	=	Some(Text(true, Clipboard))
+translate notes.txt into English	=	Some(Text(true, File(4)))
+traduci in tedesco il testo copiato	=	None
+riassumi la seconda guerra mondiale	=	None

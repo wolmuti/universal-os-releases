@@ -1,4 +1,4 @@
-//! Libreria di sistema minima per i programmi utente nativi di OS Universale.
+//! Libreria di sistema minima per i programmi utente nativi di Wolmuti OS.
 //! Le chiamate di sistema usano "int 0x80": rax = numero, rdi/rsi = argomenti.
 
 #![no_std]

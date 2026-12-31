@@ -1,0 +1,5 @@
+Prove della scrittura NTFS fuori dal sistema: il codice del nucleo compilato su Linux (Cargo.toml,
+src/main.rs) lavora su immagini fatte con mkntfs; chk.py controlla il volume in modo indipendente.
+  prova.sh   una prova a caso; semi.sh quaranta prove con blocchi e misure diverse
+  vero.sh    parte da un volume creato da Windows (dal pacchetto dissect.ntfs, tests/_data/ntfs.bin.gz)
+Servono i pacchetti ntfs-3g e libntfs-3g in /tmp/nt; il programma va compilato in /tmp/nt/h.

@@ -1,0 +1,48 @@
+# Ogni giorno confronta i componenti di Wolmuti OS (librerie del kernel, pacchetti Ubuntu, Firefox)
+# con le vulnerabilita' note. Se c'e' qualcosa da aggiornare tiene aperta una segnalazione (Issue)
+# in questo deposito, che arriva anche per email a chi lo segue; quando e' tutto a posto la chiude.
+name: Controllo vulnerabilità
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency: vulnerabilita
+jobs:
+  controllo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Confronto
+        id: c
+        run: |
+          set +e
+          python3 tools/vulnerabilita.py rapporto.md
+          e=$?
+          echo "esito=$e" >> "$GITHUB_OUTPUT"
+          cat rapporto.md >> "$GITHUB_STEP_SUMMARY"
+          [ $e -le 2 ]
+      - name: Segnalazione
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ESITO: ${{ steps.c.outputs.esito }}
+          TITOLO: Componenti da aggiornare per la sicurezza
+        run: |
+          n=$(gh issue list --state open --search "in:title \"$TITOLO\"" --json number --jq '.[0].number // empty')
+          case $ESITO in
+            1) if [ -n "$n" ]; then
+                 gh issue view "$n" --json body --jq .body > prima.md
+                 # Un commento (e quindi un avviso) solo quando l'elenco cambia.
+                 if ! diff -q <(tr -d '\r' < prima.md) rapporto.md >/dev/null; then
+                   gh issue edit "$n" --body-file rapporto.md
+                   gh issue comment "$n" --body "L'elenco è cambiato."
+                 fi
+               else
+                 gh issue create --title "$TITOLO" --body-file rapporto.md
+               fi ;;
+            0) if [ -n "$n" ]; then gh issue close "$n" --comment "Tutti i componenti sono aggiornati."; fi ;;
+            2) echo "Una fonte non risponde: riprovo domani." ;;
+          esac

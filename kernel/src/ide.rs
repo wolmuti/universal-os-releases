@@ -1,5 +1,5 @@
-//! Driver IDE/ATA in modalita' PIO (porte classiche): dischi ATA e lettori CD ATAPI.
-//! E' il controller predefinito di VirtualBox e quello che VMware offre per dischi e CD.
+//! Dischi e lettori CD: elenco comune e driver IDE/ATA in modalita' PIO (porte classiche).
+//! Gli altri dischi passano dai driver `ahci`, `nvme`, `scsi` e `virtio`.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -12,16 +12,27 @@ pub enum Kind {
     Atapi,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bus {
+    Ide { base: u16, ctrl: u16, slave: bool },
+    Ahci(usize),
+    Nvme(usize),
+    Scsi(usize),
+    Virtio(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct Drive {
     pub id: usize,
-    pub base: u16,
-    pub ctrl: u16,
-    pub slave: bool,
+    pub bus: Bus,
     pub kind: Kind,
     pub model: String,
     pub sectors: u64, // settori da 512 byte (ATA)
     pub lba48: bool,
+    /// Misura vera dei settori del disco.
+    pub block: usize,
+    /// Il dispositivo USB da cui arriva: puo' essere staccato.
+    pub usb: Option<crate::usb::Handle>,
 }
 
 pub static DRIVES: Mutex<Vec<Drive>> = Mutex::new(Vec::new());
@@ -47,9 +58,6 @@ fn outb(p: u16, v: u8) {
 }
 fn inw(p: u16) -> u16 {
     unsafe { Port::<u16>::new(p).read() }
-}
-fn outw(p: u16, v: u16) {
-    unsafe { Port::<u16>::new(p).write(v) }
 }
 
 fn delay400(ctrl: u16) {
@@ -96,7 +104,7 @@ fn wait_drq(base: u16) -> Result<(), &'static str> {
     Err("disco non risponde (timeout)")
 }
 
-fn ident_string(words: &[u16]) -> String {
+pub fn ident_string(words: &[u16]) -> String {
     let mut s = String::new();
     for w in words {
         for b in [(w >> 8) as u8, *w as u8] {
@@ -159,17 +167,50 @@ pub fn init() -> usize {
     for (base, ctrl) in [(0x1F0u16, 0x3F6u16), (0x170, 0x376)] {
         for slave in [false, true] {
             if let Some((kind, model, sectors, lba48)) = probe(base, ctrl, slave) {
-                list.push(Drive { id: list.len(), base, ctrl, slave, kind, model, sectors, lba48 });
+                list.push(Drive { id: list.len(), bus: Bus::Ide { base, ctrl, slave }, kind, model, sectors, lba48, block: 512, usb: None });
             }
         }
     }
-    let n = list.len();
+    if !list.is_empty() {
+        dma_init();
+    }
+    crate::ahci::init(&mut list);
+    crate::nvme::init(&mut list);
+    crate::scsi::init(&mut list);
+    crate::virtio::init(&mut list);
+    crate::hyperv::init(&mut list);
     *DRIVES.lock() = list;
-    n
+    crate::usb::init();
+    DRIVES.lock().len()
+}
+
+impl Drive {
+    pub fn bus_name(&self) -> &'static str {
+        match self.bus {
+            Bus::Ide { .. } => "IDE",
+            Bus::Ahci(_) => "SATA",
+            Bus::Nvme(_) => "NVMe",
+            Bus::Scsi(i) => crate::scsi::bus_name(i),
+            Bus::Virtio(_) => "virtio",
+        }
+    }
 }
 
 pub fn drive(id: usize) -> Option<Drive> {
-    DRIVES.lock().get(id).cloned()
+    DRIVES.lock().iter().find(|d| d.id == id).cloned()
+}
+
+/// Il numero per il prossimo disco: quelli dei dischi staccati non si riusano.
+pub fn next_id() -> usize {
+    static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1000);
+    NEXT.fetch_add(64, core::sync::atomic::Ordering::Relaxed)
+}
+
+/// Ferma un disco esterno prima di staccarlo.
+pub fn stop(d: &Drive) {
+    if let Bus::Scsi(i) = d.bus {
+        crate::scsi::stop(i);
+    }
 }
 
 pub fn first(kind: Kind) -> Option<Drive> {
@@ -188,7 +229,105 @@ fn use_lba48(d: &Drive, lba: u64, count: u16) -> Result<bool, &'static str> {
     }
 }
 
-fn select_lba28(d: &Drive, lba: u64, count: u16) {
+/// Blocco del canale IDE: due core non devono parlargli insieme.
+static CHANNEL: Mutex<()> = Mutex::new(());
+
+// ---------------- DMA (bus master) ----------------
+
+const DMA_MAX: usize = 65536;
+static DMA: Mutex<Option<(u16, u64, u64)>> = Mutex::new(None); // porte, tabella, buffer
+/// Se il DMA non funziona si torna al modo lento per sempre.
+static DMA_OK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn dma_init() {
+    use crate::pci;
+    let Some(d) = pci::scan().into_iter().find(|d| d.class == 1 && d.subclass == 1) else { return };
+    let b = pci::read32(&d, 0x20);
+    let io = (b & 0xFFF0) as u16;
+    if b & 1 == 0 || io == 0 {
+        return;
+    }
+    let c = pci::read32(&d, 4);
+    pci::write32(&d, 4, c & 0xFFFF | 5);
+    if let (Some(t), Some(m)) = (crate::audio::low(0), crate::audio::low(4)) {
+        *DMA.lock() = Some((io, t, m));
+        DMA_OK.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Un trasferimento DMA: `cmd` manda il comando al disco. Il canale e' gia' bloccato.
+fn dma(base: u16, n: usize, write: bool, cmd: impl FnOnce() -> Result<(), &'static str>) -> Result<(), &'static str> {
+    let g = DMA.lock();
+    let (io, table, buf) = g.ok_or("niente DMA")?;
+    let bm = io + if base == 0x170 { 8 } else { 0 };
+    let t = crate::paging::phys_to_virt(table) as *mut u32;
+    unsafe {
+        t.write_volatile(buf as u32);
+        t.add(1).write_volatile((n as u32 & 0xFFFF) | 1 << 31);
+        Port::<u32>::new(bm + 4).write(table as u32);
+    }
+    let dir = if write { 0 } else { 8 };
+    outb(bm, dir);
+    outb(bm + 2, inb(bm + 2) | 6);
+    cmd()?;
+    outb(bm, dir | 1);
+    let t0 = crate::time::mono_ns();
+    let r = loop {
+        let s = inb(bm + 2);
+        let st = inb(base + STATUS);
+        if s & 2 != 0 {
+            break Err("errore DMA");
+        }
+        if st & (ERR | DF) != 0 && st & BSY == 0 {
+            break Err(REFUSED);
+        }
+        if s & 1 == 0 && st & (BSY | DRQ) == 0 {
+            break Ok(());
+        }
+        if crate::time::mono_ns() - t0 > 8_000_000_000 {
+            break Err("DMA scaduto");
+        }
+        core::hint::spin_loop();
+    };
+    outb(bm, 0);
+    outb(bm + 2, inb(bm + 2) | 6);
+    r
+}
+
+fn dma_on() -> bool {
+    DMA_OK.load(core::sync::atomic::Ordering::Relaxed)
+}
+/// Ha detto di no il lettore o il disco (per esempio un lettore senza CD): il DMA in se' va.
+const REFUSED: &str = "comando non riuscito";
+/// Dischi che rifiutano sempre il DMA: dopo qualche volta si smette di chiederlo.
+static REFUSALS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn dma_fail(e: &str, cd: bool) {
+    if e == REFUSED && (cd || REFUSALS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) < 8) {
+        return;
+    }
+    crate::serial_log(format_args!("[ide] {e}: continuo in modo lento"));
+    DMA_OK.store(false, core::sync::atomic::Ordering::Relaxed);
+}
+fn dma_buf(n: usize) -> &'static mut [u8] {
+    let b = DMA.lock().map(|d| d.2).unwrap_or(0);
+    unsafe { core::slice::from_raw_parts_mut(crate::paging::phys_to_virt(b), n) }
+}
+
+struct Ide {
+    base: u16,
+    ctrl: u16,
+    slave: bool,
+}
+
+/// Trasferisce parole da 16 bit con una sola istruzione (molto piu' veloce in macchina virtuale).
+fn insw(p: u16, b: &mut [u8]) {
+    unsafe { core::arch::asm!("rep insw", in("dx") p, inout("rdi") b.as_mut_ptr() => _, inout("rcx") b.len() / 2 => _, options(nostack, preserves_flags)) };
+}
+fn outsw(p: u16, b: &[u8]) {
+    unsafe { core::arch::asm!("rep outsw", in("dx") p, inout("rsi") b.as_ptr() => _, inout("rcx") b.len() / 2 => _, options(nostack, preserves_flags)) };
+}
+
+fn select_lba28(d: &Ide, lba: u64, count: u16) {
     let base = d.base;
     outb(base + DEVSEL, 0xE0 | if d.slave { 0x10 } else { 0 } | ((lba >> 24) & 0x0F) as u8);
     delay400(d.ctrl);
@@ -199,7 +338,7 @@ fn select_lba28(d: &Drive, lba: u64, count: u16) {
     outb(base + LBA2, (lba >> 16) as u8);
 }
 
-fn select_lba(d: &Drive, lba: u64, count: u16) {
+fn select_lba(d: &Ide, lba: u64, count: u16) {
     let base = d.base;
     outb(base + DEVSEL, if d.slave { 0x50 } else { 0x40 }); // LBA
     delay400(d.ctrl);
@@ -215,29 +354,58 @@ fn select_lba(d: &Drive, lba: u64, count: u16) {
     outb(base + LBA2, (lba >> 16) as u8);
 }
 
+/// Byte letti e scritti su tutti i dischi dall'accensione.
+pub static MOVED: [core::sync::atomic::AtomicU64; 2] = [const { core::sync::atomic::AtomicU64::new(0) }; 2];
+
 /// Legge `buf.len() / 512` settori (a blocchi di 64).
 pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+    MOVED[0].fetch_add(buf.len() as u64, core::sync::atomic::Ordering::Relaxed);
     if d.kind != Kind::Ata {
         return Err("non e' un disco");
+    }
+    let io = match d.bus {
+        Bus::Ide { base, ctrl, slave } => Ide { base, ctrl, slave },
+        Bus::Ahci(i) => return crate::ahci::read(d, i, lba, buf),
+        Bus::Nvme(i) => return crate::nvme::read(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::read(i, lba, buf),
+        Bus::Virtio(i) => return crate::virtio::read(i, lba, buf),
+    };
+    let _g = CHANNEL.lock();
+    let mut buf = buf;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = (k / 512) as u16;
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
+            wait_not_busy(io.base)?;
+            dma(io.base, k, false, || {
+                let ext = use_lba48(d, lba, n)?;
+                if ext { select_lba(&io, lba, n) } else { select_lba28(&io, lba, n) }
+                outb(io.base + STATUS, if ext { 0x25 } else { 0xC8 });
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e, false);
+            break;
+        }
+        buf[..k].copy_from_slice(dma_buf(k));
+        buf = &mut buf[k..];
+        lba += n as u64;
     }
     for chunk in buf.chunks_mut(64 * 512) {
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
-            wait_not_busy(d.base)?;
+            wait_not_busy(io.base)?;
             if use_lba48(d, lba, n)? {
-                select_lba(d, lba, n);
-                outb(d.base + STATUS, 0x24); // READ SECTORS EXT
+                select_lba(&io, lba, n);
+                outb(io.base + STATUS, 0x24); // READ SECTORS EXT
             } else {
-                select_lba28(d, lba, n);
-                outb(d.base + STATUS, 0x20); // READ SECTORS
+                select_lba28(&io, lba, n);
+                outb(io.base + STATUS, 0x20); // READ SECTORS
             }
             for s in 0..n as usize {
-                wait_drq(d.base)?;
-                for i in 0..256 {
-                    let w = inw(d.base + DATA);
-                    chunk[s * 512 + i * 2] = w as u8;
-                    chunk[s * 512 + i * 2 + 1] = (w >> 8) as u8;
-                }
+                wait_drq(io.base)?;
+                insw(io.base + DATA, &mut chunk[s * 512..s * 512 + 512]);
             }
             Ok(())
         })?;
@@ -247,35 +415,68 @@ pub fn read(d: &Drive, mut lba: u64, buf: &mut [u8]) -> Result<(), &'static str>
 }
 
 pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+    MOVED[1].fetch_add(buf.len() as u64, core::sync::atomic::Ordering::Relaxed);
     if d.kind != Kind::Ata {
         return Err("non e' un disco");
+    }
+    let io = match d.bus {
+        Bus::Ide { base, ctrl, slave } => Ide { base, ctrl, slave },
+        Bus::Ahci(i) => return crate::ahci::write(d, i, lba, buf),
+        Bus::Nvme(i) => return crate::nvme::write(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::write(i, lba, buf),
+        Bus::Virtio(i) => return crate::virtio::write(i, lba, buf),
+    };
+    let _g = CHANNEL.lock();
+    let mut buf = buf;
+    let mut fast = false;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = (k / 512) as u16;
+        dma_buf(k).copy_from_slice(&buf[..k]);
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
+            wait_not_busy(io.base)?;
+            dma(io.base, k, true, || {
+                let ext = use_lba48(d, lba, n)?;
+                if ext { select_lba(&io, lba, n) } else { select_lba28(&io, lba, n) }
+                outb(io.base + STATUS, if ext { 0x35 } else { 0xCA });
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e, false);
+            break;
+        }
+        buf = &buf[k..];
+        lba += n as u64;
+        fast = true;
+    }
+    if fast {
+        outb(io.base + STATUS, if d.lba48 { 0xEA } else { 0xE7 });
+        wait_not_busy(io.base)?;
     }
     for chunk in buf.chunks(64 * 512) {
         let n = (chunk.len() / 512) as u16;
         x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
-            wait_not_busy(d.base)?;
+            wait_not_busy(io.base)?;
             let ext = use_lba48(d, lba, n)?;
             if ext {
-                select_lba(d, lba, n);
-                outb(d.base + STATUS, 0x34); // WRITE SECTORS EXT
+                select_lba(&io, lba, n);
+                outb(io.base + STATUS, 0x34); // WRITE SECTORS EXT
             } else {
-                select_lba28(d, lba, n);
-                outb(d.base + STATUS, 0x30); // WRITE SECTORS
+                select_lba28(&io, lba, n);
+                outb(io.base + STATUS, 0x30); // WRITE SECTORS
             }
             for s in 0..n as usize {
-                wait_drq(d.base)?;
-                for i in 0..256 {
-                    let w = chunk[s * 512 + i * 2] as u16 | (chunk[s * 512 + i * 2 + 1] as u16) << 8;
-                    outw(d.base + DATA, w);
-                }
+                wait_drq(io.base)?;
+                outsw(io.base + DATA, &chunk[s * 512..s * 512 + 512]);
             }
             // Fine dell'ultimo settore, poi svuota la cache del disco.
-            let st = wait_not_busy(d.base)?;
+            let st = wait_not_busy(io.base)?;
             if st & (ERR | DF) != 0 {
                 return Err("errore del disco in scrittura");
             }
-            outb(d.base + STATUS, if ext { 0xEA } else { 0xE7 }); // FLUSH CACHE (EXT)
-            wait_not_busy(d.base)?;
+            outb(io.base + STATUS, if ext { 0xEA } else { 0xE7 }); // FLUSH CACHE (EXT)
+            wait_not_busy(io.base)?;
             Ok(())
         })?;
         lba += n as u64;
@@ -283,38 +484,73 @@ pub fn write(d: &Drive, mut lba: u64, buf: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Legge settori da 2048 byte da un lettore CD ATAPI.
+/// Legge settori da 2048 byte da un lettore CD ATAPI, molti per comando.
 pub fn read_cd(d: &Drive, lba: u32, buf: &mut [u8]) -> Result<(), &'static str> {
     if d.kind != Kind::Atapi {
         return Err("non e' un lettore CD");
     }
-    for (i, chunk) in buf.chunks_mut(2048).enumerate() {
-        let l = lba + i as u32;
-        x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
-            let base = d.base;
+    let (base, ctrl, slave) = match d.bus {
+        Bus::Ide { base, ctrl, slave } => (base, ctrl, slave),
+        Bus::Ahci(i) => return crate::ahci::read_cd(i, lba, buf),
+        Bus::Scsi(i) => return crate::scsi::read_cd(i, lba, buf),
+        _ => return Err("non e' un lettore CD"),
+    };
+    let _g = CHANNEL.lock();
+    let mut l = lba;
+    let mut buf = buf;
+    while dma_on() && !buf.is_empty() {
+        let k = buf.len().min(DMA_MAX);
+        let n = k.div_ceil(2048);
+        let r = x86_64::instructions::interrupts::without_interrupts(|| {
             wait_not_busy(base)?;
-            outb(base + DEVSEL, if d.slave { 0xB0 } else { 0xA0 });
-            delay400(d.ctrl);
+            dma(base, n * 2048, false, || {
+                outb(base + DEVSEL, if slave { 0xB0 } else { 0xA0 });
+                delay400(ctrl);
+                outb(base + ERROR, 1); // DMA
+                outb(base + LBA1, 0);
+                outb(base + LBA2, 0x08);
+                outb(base + STATUS, 0xA0);
+                wait_drq(base)?;
+                let (a, c) = (l.to_be_bytes(), (n as u32).to_be_bytes());
+                outsw(base + DATA, &[0xA8, 0, a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3], 0, 0]);
+                Ok(())
+            })
+        });
+        if let Err(e) = r {
+            dma_fail(e, true);
+            break;
+        }
+        buf[..k].copy_from_slice(dma_buf(k));
+        buf = &mut buf[k..];
+        l += n as u32;
+    }
+    for chunk in buf.chunks_mut(32 * 2048) {
+        let n = chunk.len().div_ceil(2048) as u32;
+        x86_64::instructions::interrupts::without_interrupts(|| -> Result<(), &'static str> {
+            wait_not_busy(base)?;
+            outb(base + DEVSEL, if slave { 0xB0 } else { 0xA0 });
+            delay400(ctrl);
             outb(base + ERROR, 0); // PIO
             outb(base + LBA1, 0x00);
             outb(base + LBA2, 0x08); // 2048 byte per trasferimento
             outb(base + STATUS, 0xA0); // PACKET
             wait_drq(base)?;
-            let pkt: [u8; 12] = [0xA8, 0, (l >> 24) as u8, (l >> 16) as u8, (l >> 8) as u8, l as u8, 0, 0, 0, 1, 0, 0];
-            for j in 0..6 {
-                outw(base + DATA, pkt[j * 2] as u16 | (pkt[j * 2 + 1] as u16) << 8);
-            }
-            wait_drq(base)?;
-            let bytes = (inb(base + LBA1) as usize) | (inb(base + LBA2) as usize) << 8;
-            let words = bytes.min(2048) / 2;
-            for j in 0..words {
-                let w = inw(base + DATA);
-                chunk[j * 2] = w as u8;
-                chunk[j * 2 + 1] = (w >> 8) as u8;
+            let (a, c) = (l.to_be_bytes(), n.to_be_bytes());
+            outsw(base + DATA, &[0xA8, 0, a[0], a[1], a[2], a[3], c[0], c[1], c[2], c[3], 0, 0]);
+            let mut o = 0;
+            while o < chunk.len() {
+                wait_drq(base)?;
+                let bytes = (inb(base + LBA1) as usize | (inb(base + LBA2) as usize) << 8).min(chunk.len() - o) & !1;
+                if bytes == 0 {
+                    return Err("il lettore CD non manda dati");
+                }
+                insw(base + DATA, &mut chunk[o..o + bytes]);
+                o += bytes;
             }
             wait_not_busy(base)?;
             Ok(())
         })?;
+        l += n;
     }
     Ok(())
 }

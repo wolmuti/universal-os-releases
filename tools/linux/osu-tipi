@@ -1,0 +1,40 @@
+#!/usr/bin/perl
+# osu-tipi <estensione>: i programmi Windows installati che dicono di aprire quel tipo di file, dal
+# registro di Windows (~/Windows/registro.txt). Una riga ciascuno: percorso del programma, tabulazione, nome.
+use strict; use warnings;
+my $e = lc($ARGV[0] // ''); my $win = "$ENV{HOME}/Windows"; my (%v, $k);
+exit if $e eq '';
+open(my $f, '<:raw', "$win/registro.txt") or exit;
+while (<$f>) {
+  chomp;
+  if (/^\[(.*)\]$/) { $k = lc $1; $k =~ s/^hk(?:lm|cu)\\software\\classes\\/hkcr\\/; $v{$k} //= {}; next; }
+  my ($n, $t, $d) = split /\t/; next unless defined $k && defined $t;
+  # Il testo e' in UTF-16: per un percorso basta trasformarlo in UTF-8.
+  my $s = '';
+  if (defined $d && ($t eq '1' || $t eq '2')) { $s = join '', map { chr } unpack('v*', pack('H*', $d)); $s =~ s/\0.*//s; utf8::encode($s); }
+  $v{$k}{lc $n} = $s;
+}
+close $f;
+# Il programma dentro un comando come "C:\...\Acrobat.exe" "%1", cercato sul disco senza guardare le maiuscole.
+sub sul_disco {
+  my $c = shift; return unless $c =~ /^"([^"]+)"/ || $c =~ /^(.*?\.exe)/i; my $p = $1;
+  $p =~ s/%programfiles%/C:\\Program Files/i; $p =~ s/^c:\\//i or return;
+  my $q = $win;
+  for my $x (split /\\/, $p) {
+    if (-e "$q/$x") { $q .= "/$x"; next; }
+    opendir(my $d, $q) or return; my ($y) = grep { lc eq lc $x } readdir $d; closedir $d;
+    return unless defined $y; $q .= "/$y";
+  }
+  return -f $q ? $q : undef;
+}
+my %detto;
+sub dillo {
+  my $p = sul_disco(shift // '') or return; return if $detto{$p}++;
+  my ($n) = $p =~ m{([^/]+)\.exe$}i; print "$p\t" . ($n // $p) . "\n";
+}
+my @p = ($v{"hkcr\\.$e"}{''} // '');
+push @p, grep { $_ ne '' } sort keys %{ $v{"hkcr\\.$e\\openwithprogids"} // {} };
+# I programmi registrati (LibreOffice, Acrobat) dichiarano i loro tipi in "FileAssociations".
+for my $h ('hklm', 'hkcu') { for (sort { $a cmp $b } values %{ $v{"$h\\software\\registeredapplications"} // {} }) { push @p, $v{lc "$h\\$_\\FileAssociations"}{".$e"} // ''; } }
+for (grep { $_ ne '' } @p) { my $x = lc; dillo($v{"hkcr\\$x\\shell\\open\\command"}{''}); }
+for (sort keys %v) { dillo($v{"hkcr\\applications\\$1\\shell\\open\\command"}{''}) if /^hkcr\\\.\Q$e\E\\openwithlist\\([^\\]+)$/; }

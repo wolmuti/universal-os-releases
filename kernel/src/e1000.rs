@@ -2,10 +2,8 @@
 //! Sono le schede virtuali predefinite di VirtualBox (82540EM), VMware (82545EM,
 //! 82574L) e QEMU (82540EM). Funziona a polling, con anelli di descrittori in DMA.
 
-use crate::memory::FRAMES;
 use crate::paging::{map_mmio, phys_to_virt};
 use crate::pci;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
 
@@ -27,12 +25,13 @@ const TDBAH: usize = 0x3804;
 const TDLEN: usize = 0x3808;
 const TDH: usize = 0x3810;
 const TDT: usize = 0x3818;
+const TXDCTL: usize = 0x3828;
 const MTA: usize = 0x5200;
 const RAL: usize = 0x5400;
 const RAH: usize = 0x5404;
 
-const NRX: usize = 64;
-const NTX: usize = 64;
+const NRX: usize = 256;
+const NTX: usize = 256;
 const BUF: usize = 2048;
 
 #[repr(C)]
@@ -67,9 +66,6 @@ pub struct E1000 {
     rx_cur: usize,
     tx_cur: usize,
     pub mac: [u8; 6],
-    pub name: String,
-    pub rx_packets: u64,
-    pub tx_packets: u64,
 }
 
 unsafe impl Send for E1000 {}
@@ -80,24 +76,59 @@ const IDS: &[(u16, &str)] = &[
     (0x1004, "Intel 82543GC"),
     (0x1011, "Intel 82545EM fibra"),
     (0x1026, "Intel 82545GM"),
-    (0x1076, "Intel 82541GI"),
-    (0x107C, "Intel 82541PI"),
     (0x10D3, "Intel 82574L (e1000e)"),
-    (0x10EA, "Intel 82577LM"),
-    (0x153A, "Intel I217-LM"),
 ];
+/// Le famiglie dei PC veri: numeri dal primo all'ultimo compresi.
+const FAMILIES: &[(u16, u16, &str)] = &[
+    (0x1008, 0x101E, "Intel PRO/1000"),
+    (0x1075, 0x107C, "Intel 82541/82547"),
+    (0x105E, 0x1060, "Intel 82571"),
+    (0x107D, 0x107F, "Intel 82572"),
+    (0x108B, 0x108C, "Intel 82573"),
+    (0x1096, 0x1096, "Intel 80003ES2"),
+    (0x1098, 0x109A, "Intel 82573"),
+    (0x10B9, 0x10BA, "Intel 82572"),
+    (0x1049, 0x104D, "Intel 82566 (ICH8)"),
+    (0x10BD, 0x10BF, "Intel 82566/82567 (ICH9)"),
+    (0x10C0, 0x10C5, "Intel 82562 (ICH)"),
+    (0x10CB, 0x10CE, "Intel 82567 (ICH)"),
+    (0x10DE, 0x10DF, "Intel 82567 (ICH10)"),
+    (0x10E5, 0x10E5, "Intel 82567 (ICH9)"),
+    (0x10EA, 0x10EB, "Intel 82577"),
+    (0x10EF, 0x10F0, "Intel 82578"),
+    (0x10F5, 0x10F6, "Intel 82567/82574"),
+    (0x150C, 0x150C, "Intel 82583V"),
+    (0x1502, 0x1503, "Intel 82579"),
+    (0x153A, 0x153B, "Intel I217"),
+    (0x1559, 0x155A, "Intel I218"),
+    (0x15A0, 0x15A3, "Intel I218"),
+    (0x156F, 0x1570, "Intel I219"),
+    (0x15B7, 0x15BE, "Intel I219"),
+    (0x15D6, 0x15E3, "Intel I219"),
+    (0x15F4, 0x15F5, "Intel I219"),
+    (0x15F9, 0x15FC, "Intel I219"),
+    (0x0D4C, 0x0D4F, "Intel I219"),
+    (0x0D53, 0x0D55, "Intel I219"),
+    (0x0DC5, 0x0DC8, "Intel I219"),
+    (0x1A1C, 0x1A1F, "Intel I219"),
+    (0x550A, 0x5511, "Intel I219"),
+    (0x57A0, 0x57A1, "Intel I219"),
+];
+
+/// Le schede PCI Express (e1000e) hanno qualche regola in piu' delle PRO/1000 originali.
+fn express(id: u16) -> bool {
+    !matches!(id, 0x1000..=0x1030 | 0x1075..=0x107C)
+}
 
 pub fn supported(d: &pci::Device) -> Option<&'static str> {
     if d.vendor != 0x8086 {
         return None;
     }
-    IDS.iter().find(|i| i.0 == d.device).map(|i| i.1)
+    IDS.iter().find(|i| i.0 == d.device).map(|i| i.1).or_else(|| FAMILIES.iter().find(|f| (f.0..=f.1).contains(&d.device)).map(|f| f.2))
 }
 
 fn dma_page() -> Option<u64> {
-    let p = FRAMES.lock().alloc()?;
-    unsafe { core::ptr::write_bytes(phys_to_virt(p), 0, 4096) };
-    Some(p)
+    crate::memory::alloc_zeroed()
 }
 
 impl E1000 {
@@ -108,7 +139,7 @@ impl E1000 {
         unsafe { write_volatile((self.regs + reg as u64) as *mut u32, v) }
     }
 
-    pub fn init(d: &pci::Device, name: &str) -> Option<E1000> {
+    pub fn init(d: &pci::Device) -> Option<E1000> {
         let phys = pci::bar_mem(d, 0)?;
         pci::enable_bus_master(d);
         let regs = map_mmio(phys, 0x20000)?;
@@ -124,10 +155,11 @@ impl E1000 {
             rx_cur: 0,
             tx_cur: 0,
             mac: [0; 6],
-            name: String::from(name),
-            rx_packets: 0,
-            tx_packets: 0,
         };
+        // Prima si fermano ricezione e trasmissione lasciate accese dal firmware.
+        nic.w(RCTL, 0);
+        nic.w(TCTL, 0);
+        crate::nic::pause(10_000);
         // Reset della scheda.
         nic.w(IMC, 0xFFFF_FFFF);
         nic.w(CTRL, nic.r(CTRL) | (1 << 26));
@@ -206,6 +238,10 @@ impl E1000 {
         // EN | PSP | CT=0x10 | COLD=0x40.
         nic.w(TCTL, (1 << 1) | (1 << 3) | (0x10 << 4) | (0x40 << 12));
         nic.w(TIPG, 0x0060_200A);
+        if express(d.device) {
+            // Descrittori spediti uno per uno, senza aspettare di averne tanti.
+            nic.w(TXDCTL, nic.r(TXDCTL) & !0x3F_3F3F | 1 << 22 | 1 << 16 | 0x1F);
+        }
         Some(nic)
     }
 
@@ -238,9 +274,6 @@ impl E1000 {
         unsafe { write_volatile(self.rx.add(i), RxDesc { addr: self.rx_buf[i], len: 0, csum: 0, status: 0, errors: 0, special: 0 }) };
         self.w(RDT, i as u32);
         self.rx_cur = (i + 1) % NRX;
-        if ok {
-            self.rx_packets += 1;
-        }
         // Pacchetto scartato: restituisci comunque un vettore vuoto per continuare.
         Some(data.unwrap_or_default())
     }
@@ -259,7 +292,6 @@ impl E1000 {
         unsafe { write_volatile(self.tx.add(i), TxDesc { addr: self.tx_buf[i], len: len as u16, cso: 0, cmd: 1 | 2 | 8, status: 0, css: 0, special: 0 }) };
         self.tx_cur = (i + 1) % NTX;
         self.w(TDT, self.tx_cur as u32);
-        self.tx_packets += 1;
         r
     }
 }

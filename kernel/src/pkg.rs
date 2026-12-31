@@ -74,12 +74,12 @@ pub fn add_source(url: &str) -> Result<(), String> {
 fn fetch(source: &str, file: &str, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> {
     if source == "cd" {
         return vfs::with(|v| v.read(&format!("/cd/pacchetti/{file}")).or_else(|_| v.read(&format!("/sistema/pacchetti/{file}"))))
-            .map_err(|e| format!("CD e copia locale: {e}"));
+            .map_err(|e| crate::tf!("CD e copia locale: {e}", "CD and local copy: {e}"));
     }
     let url = format!("{}/{}", source.trim_end_matches('/'), file);
     let r = http::get(&url, progress)?;
     if r.status != 200 {
-        return Err(format!("{url}: errore {} {}", r.status, http::status_text(r.status)));
+        return Err(crate::tf!("{url}: errore {} {}", "{url}: error {} {}", r.status, http::status_text(r.status)));
     }
     Ok(r.body)
 }
@@ -121,9 +121,9 @@ fn save_installed(list: &[Package]) -> Result<(), String> {
 pub fn install(name: &str, progress: &mut dyn FnMut(usize)) -> Result<Package, String> {
     let (all, errors) = available();
     let Some(p) = all.into_iter().find(|p| p.name == name) else {
-        let mut msg = format!("pacchetto '{name}' non trovato");
+        let mut msg = crate::tf!("pacchetto '{name}' non trovato", "package '{name}' not found");
         if !errors.is_empty() {
-            msg.push_str(&format!(" (depositi non raggiungibili: {})", errors.join("; ")));
+            msg.push_str(&crate::tf!(" (depositi non raggiungibili: {})", " (sources not reachable: {})", errors.join("; ")));
         }
         return Err(msg);
     };
@@ -146,7 +146,7 @@ pub fn install(name: &str, progress: &mut dyn FnMut(usize)) -> Result<Package, S
 pub fn remove(name: &str) -> Result<(), String> {
     let mut list = installed();
     if !list.iter().any(|p| p.name == name) {
-        return Err(format!("'{name}' non e' installato"));
+        return Err(crate::tf!("'{name}' non è installato", "'{name}' is not installed"));
     }
     as_root(|v| v.remove(&format!("{APP_DIR}/{name}"))).map_err(String::from)?;
     list.retain(|p| p.name != name);

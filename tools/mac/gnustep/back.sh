@@ -1,0 +1,1 @@
+. /tmp/gs/amb.sh; . /opt/mac/share/GNUstep/Makefiles/GNUstep.sh; cd /tmp/gs/src/gnustep-back; make -j3 debug=yes > /tmp/gs/back.log 2>&1; grep -m5 'error' /tmp/gs/back.log || make install debug=yes >> /tmp/gs/back.log 2>&1

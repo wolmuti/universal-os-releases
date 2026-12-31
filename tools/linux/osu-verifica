@@ -1,0 +1,40 @@
+#!/bin/bash
+# osu-verifica <file>: prima di aprire un programma scaricato ne controlla la firma e, se manca o non
+# e' valida, chiede conferma. Esce con 0 se si puo' aprire. La scelta vale finche' il file non cambia.
+. osu-lingua
+f=$1
+scelta firme 0 && exit 0
+[ -f "$f" ] || exit 0
+f=$(realpath "$f"); n=$(basename "$f")
+case $f in
+  /usr/*|/opt/*) exit 0 ;;                              # viene dallo Store, con la firma gia' controllata
+  "$HOME"/Windows/*|"$HOME"/.wine/*|"$HOME"/Applicazioni/*) exit 0 ;;  # gia' controllato all'installazione
+esac
+# Su un file grande il controllo dura: si dice subito che il doppio clic e' arrivato. Un secondo doppio clic intanto non conta.
+exec 8>"/tmp/verifica-$(printf %s "$f" | cksum | cut -d' ' -f1)"; flock -n 8 || exit 1
+[ "$(stat -c %s "$f")" -gt 20000000 ] && avviso "$(t "Controllo la firma di $n, un momento..." "Checking the signature of $n, one moment...")"
+h=$(sha256sum < "$f" | cut -d' ' -f1)
+grep -qs "^$h" ~/.programmi/accettati && exit 0
+
+stato=$(t "non ha una firma digitale: non si può sapere chi l'ha fatto né se è stato modificato" "has no digital signature: there is no way to know who made it or whether it was changed")
+case ${f,,} in
+  *.exe|*.msi|*.dll)
+    r=$(osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -TSA-CAfile /etc/ssl/certs/ca-certificates.crt -in "$f" 2>&1)
+    chi=$(sed -n 's/.*Subject: .*\/CN=\([^/]*\).*/\1/p' <<<"$r" | head -1)
+    if grep -q 'Signature verification: ok' <<<"$r"; then
+      exit 0
+    elif grep -qiE 'digest.*mismatch|MISMATCH' <<<"$r"; then
+      stato=$(t "è stato MODIFICATO dopo la firma: potrebbe contenere un virus" "was CHANGED after being signed: it may contain a virus")
+    elif [ -n "$chi" ] && grep -q 'CURL failure' <<<"$r"; then
+      stato=$(t "è integro e firmato da \"$chi\", ma non è stato possibile finire il controllo della firma, che passa da Internet" "is intact and signed by \"$chi\", but the signature check, which needs the Internet, could not be completed")
+    elif [ -n "$chi" ]; then
+      stato=$(t "è firmato da \"$chi\", ma non è stato possibile confermare la firma" "is signed by \"$chi\", but the signature could not be confirmed")
+    fi ;;
+  *.apk) stato=$(t "viene da un sito che Wolmuti OS non può controllare" "comes from a site that Wolmuti OS cannot check") ;;
+esac
+domanda "$(t "Aprire $n?" "Open $n?")" \
+  "$(t "Il programma $stato. Aprilo solo se ti fidi del sito da cui l'hai preso." "The program $stato. Open it only if you trust the site you got it from.")" \
+  "$(t "Non aprire|Apri comunque" "Do not open|Open anyway")"
+[ $? = 1 ] || exit 1
+mkdir -p ~/.programmi; echo "$h $n" >> ~/.programmi/accettati
+exit 0

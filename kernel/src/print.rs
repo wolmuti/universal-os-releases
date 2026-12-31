@@ -3,13 +3,19 @@
 use core::fmt::{Arguments, Write};
 use x86_64::instructions::interrupts::without_interrupts;
 
+/// Mentre c'e', raccoglie anche qui quello che si stampa (vedi `shell::ASKED`).
+pub static TAPE: spin::Mutex<Option<alloc::string::String>> = spin::Mutex::new(None);
+
 pub fn _print(args: Arguments) {
     without_interrupts(|| {
+        if let Some(s) = TAPE.lock().as_mut().filter(|s| s.len() < 16_000) {
+            let _ = s.write_fmt(args);
+        }
         let _ = crate::serial::SERIAL.lock().write_fmt(args);
         if let Some(c) = crate::console::CONSOLE.lock().as_mut() {
             let _ = c.write_fmt(args);
         }
-        crate::gui::DIRTY.store(true, core::sync::atomic::Ordering::Release);
+        crate::gui::TERM.store(true, core::sync::atomic::Ordering::Release);
     });
 }
 
