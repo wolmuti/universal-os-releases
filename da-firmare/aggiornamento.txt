@@ -1,0 +1,15 @@
+UniversalOS aggiornamento 1
+numero=8
+data=2026-12-30
+tag=v1.4.1
+critico=0
+sistema=1.4.1
+sistema.file=kernel
+sistema.byte=7954704
+sistema.sha256=0a3dc07b2d5432961ad8bca031a22ab2dc37e8a1a1780e31633c11579607f269
+app=1.4.1
+app.file=applicazioni.img
+app.byte=91127808
+app.sha256=f83627353ddfe621ea20ed36036f037c43ec76cc348b023197b947ff1e3eda36
+note.it=Via gli ultimi punti con il vecchio nome Universal OS. Documenti, impostazioni e copie di sicurezza restano.
+note.en=The last places with the old name Universal OS are gone. Documents, settings and backups stay.
