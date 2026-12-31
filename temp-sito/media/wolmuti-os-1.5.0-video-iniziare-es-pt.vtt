@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.950
+Como instalar o Wolmuti OS numa máquina virtual, a partir do ficheiro ISO.
+
+00:00:04.000 --> 00:00:12.950
+No arranque escolhe a língua com as setas e carrega em Enter.
+
+00:00:13.000 --> 00:00:19.750
+Escolhe «Instalar no computador». «Experimentar sem instalar» não mexe no disco.
+
+00:00:19.800 --> 00:00:25.550
+Escolhe o disco: tudo o que contém será apagado. Usa um disco vazio.
+
+00:00:25.600 --> 00:00:29.850
+Escolhe quanto espaço usar.
+
+00:00:29.900 --> 00:00:34.650
+Escreve o teu nome. A palavra-passe é facultativa.
+
+00:00:34.700 --> 00:00:42.850
+Lê o resumo, aceita o aviso e inicia a instalação.
+
+00:00:42.900 --> 00:00:47.750
+A instalação demora poucos minutos. Aqui está acelerada.
+
+00:00:47.800 --> 00:00:57.950
+No fim retira a ISO e reinicia: o sistema arranca do disco, com o teclado da tua língua.
+
+00:00:58.000 --> 00:01:08.950
+O guia está no ambiente de trabalho. Boa experiência!
