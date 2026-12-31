@@ -2,19 +2,20 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.4.1 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 1.5.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.4.1
+## Cosa c'è di nuovo nella 1.5.0
 
-- **Ultimi nomi vecchi**: le cartelle delle copie di sicurezza, le informazioni di sistema e i dispositivi visti da Android ora dicono Wolmuti OS. Chi ha già una cartella "Universal OS - …" la ritrova: le copie continuano lì.
-
-## Cosa c'è di nuovo nella 1.4.0
-
-- **Nome nuovo**: Universal OS diventa Wolmuti OS. Documenti, impostazioni e programmi restano dove sono.
-- **Cinque lingue**: italiano, inglese, francese, portoghese e spagnolo in finestre, installazione, manuale, condizioni e programmi Windows, Linux e Mac.
-- **Wolmuti AI**: avviso sempre visibile accanto alla casella. Capisce ancora solo italiano e inglese.
-- **Colori e caratteri** comuni ai programmi Wolmuti, più leggibili nei due temi; i pulsanti che eliminano sono rossi.
-- **Condizioni d'uso** riscritte in cinque lingue, con il titolare e come segnalare un problema di sicurezza ([SECURITY.md](SECURITY.md)).
+- Wolmuti AI capisce anche francese, portoghese e spagnolo, e risponde nella lingua del sistema.
+- Tastiere francese, portoghese e spagnola, con gli accenti che aspettano la lettera: valgono nel sistema e nei programmi Windows e Linux.
+- Tasto Windows e barra spaziatrice cambiano tastiera, anche nella schermata d'ingresso.
+- Cronologia degli appunti con il tasto Windows e V: gli ultimi dodici testi copiati, solo in memoria.
+- Luce notturna: colori più caldi sempre o solo la sera, negli orari che scegli.
+- Nel menu Orbita il pallino del logo gira attorno alla W.
+- Video dimostrativi con sottotitoli nelle cinque lingue.
+- All'installazione la tastiera segue la lingua scelta.
+- Tasto Windows con E, I e L: Esplora, Pannello di controllo, blocco del computer.
+- Manuali aggiornati nelle cinque lingue.
 
 Le novità delle versioni precedenti sono nelle [release](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
@@ -35,7 +36,7 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 8 --sistema 1.4.1 kernel --app 1.4.1 applicazioni.img` prepara i file.
+1. `python3 tools/mkaggiornamento.py uscita 9 --sistema 1.5.0 kernel --app 1.5.0 applicazioni.img` prepara i file.
 2. In [wolmuti-os-releases](https://github.com/wolmuti/wolmuti-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.

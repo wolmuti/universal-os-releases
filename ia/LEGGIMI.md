@@ -24,6 +24,10 @@ make -C .. iso IA=/tmp/ia
 
 `modello.stato` conserva i testi fissi già letti: va rifatto quando cambiano i comandi o `aiuto.rs`, altrimenti la prima domanda è più lenta.
 
+**Lingue**: italiano e inglese hanno il loro stato in `modello.stato`. Francese, portoghese e spagnolo partono dallo stato inglese e leggono in più gli esempi di `ALTRE` in `src/aiuto.rs`, fuori dall'impronta: `modello.stato` non cambia. Il risultato si conserva in `~/.cache/wolmuti-ai/` (28 MB per lingua). Le parole frequenti che non passano dal modello stanno in `kernel/src/parole.rs`.
+
+Misure del 31 dicembre 2026 sulle richieste mai usate per i testi (`seconda-*`), comando e file giusti: francese 24 su 28, portoghese 26 su 28, spagnolo 27 su 28. Problemi (`problemi-finale-*`): 11 su 12, 11 su 12, 12 su 12.
+
 Prove: `WOLMUTI_IA=/tmp/ia wolmuti-ia prova it prove/finale-it.txt`. Le richieste `sviluppo-*` sono servite a mettere a punto i testi, le `finale-*` no: per misurare dopo altre modifiche ne servono di nuove. Registri AVX fra processi: `tools/prove/avx/prova.c`.
 
 Misure del 27 dicembre 2026, comando e file giusti sulle 66 richieste `finale-*`, quattro core a 2,1 GHz con AVX2, su Linux:
