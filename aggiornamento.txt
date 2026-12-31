@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=6
-data=2026-12-29
-tag=v1.3.1
+numero=7
+data=2026-12-30
+tag=v1.4.0
 critico=0
-sistema=1.3.1
+sistema=1.4.0
 sistema.file=kernel
-sistema.byte=8225104
-sistema.sha256=19d6241455e392afa453b52a7e8a68a5ffaf9861fdedb5cb7ee785b38002adcb
-app=1.3.1
+sistema.byte=7958848
+sistema.sha256=d98c21bc004e897640ca4fc34185eb6ff688cdb6dc38e1ab53c230d10801dee2
+app=1.4.0
 app.file=applicazioni.img
-app.byte=91115520
-app.sha256=036162b1ba9821553cb385e53bd1298bf8577e90468eaff43c7a48b07c661484
-note.it=Corregge tastiera e mouse su VirtualBox, Acrobat Reader e Inkscape che si chiudevano da soli e il Terminale. Aggiunge i menù nelle finestre e Apri con.
-note.en=Fixes keyboard and mouse on VirtualBox, Acrobat Reader and Inkscape closing by themselves, and the Terminal. Adds menus in the windows and Open with.
+app.byte=91125760
+app.sha256=dd174d4789014b42ad23ef5f976547740b35669db826adaf733172dff98c81ed
+note.it=Il sistema ora si chiama Wolmuti OS e parla cinque lingue: italiano, inglese, francese, portoghese e spagnolo. Documenti e impostazioni restano.
+note.en=The system is now called Wolmuti OS and speaks five languages: Italian, English, French, Portuguese and Spanish. Documents and settings stay.
