@@ -10,7 +10,7 @@ Sistema operativo sperimentale, con un nucleo scritto da zero in Rust. Apre prog
 
 Funziona solo su processori Intel e AMD a 64 bit (x64), non sui processori ARM. Arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-Apri [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) e prendi il file `.iso`. Il manuale PDF allegato a ogni versione spiega come installarlo. Le versioni precedenti, fino alla 1.3.1, si chiamavano "Universal OS" e restano scaricabili.
+Apri [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) e prendi il file `.iso`. Il manuale PDF allegato a ogni versione spiega come installarlo.
 
 Licenza: GNU GPL 2 per il codice di Wolmuti OS; i componenti di altri autori restano sotto le loro licenze. Il nome Wolmuti e il logo non sono compresi nella licenza.
 
@@ -26,7 +26,7 @@ An experimental operating system, with a kernel written from scratch in Rust. It
 
 It only runs on 64-bit Intel and AMD processors (x64), not on ARM processors. It comes without warranty: do not use it for banking, work or important data.
 
-Open [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) and take the `.iso` file. The PDF manual attached to each version explains how to install it. Earlier versions, up to 1.3.1, were called "Universal OS" and can still be downloaded.
+Open [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) and take the `.iso` file. The PDF manual attached to each version explains how to install it.
 
 Licence: GNU GPL 2 for the Wolmuti OS code; third-party components stay under their own licences. The Wolmuti name and logo are not covered by the licence.
 
@@ -42,7 +42,7 @@ Un système d'exploitation expérimental, avec un noyau écrit de zéro en Rust.
 
 Il fonctionne uniquement sur les processeurs Intel et AMD 64 bits (x64), pas sur les processeurs ARM. Il est fourni sans garantie : ne l'utilise pas pour la banque, le travail ou des données importantes.
 
-Ouvre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) et prends le fichier `.iso`. Le manuel PDF joint à chaque version explique comment l'installer. Les versions précédentes, jusqu'à la 1.3.1, s'appelaient « Universal OS » et restent téléchargeables.
+Ouvre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) et prends le fichier `.iso`. Le manuel PDF joint à chaque version explique comment l'installer.
 
 Licence : GNU GPL 2 pour le code de Wolmuti OS ; les composants d'autres auteurs restent sous leurs propres licences. Le nom Wolmuti et le logo ne sont pas couverts par la licence.
 
@@ -58,7 +58,7 @@ Um sistema operativo experimental, com um núcleo escrito de raiz em Rust. Abre 
 
 Só funciona em processadores Intel e AMD de 64 bits (x64), não em processadores ARM. É fornecido sem garantia: não o uses para o banco, o trabalho ou dados importantes.
 
-Abre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) e descarrega o ficheiro `.iso`. O manual PDF junto a cada versão explica como instalá-lo. As versões anteriores, até à 1.3.1, chamavam-se "Universal OS" e continuam disponíveis.
+Abre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) e descarrega o ficheiro `.iso`. O manual PDF junto a cada versão explica como instalá-lo.
 
 Licença: GNU GPL 2 para o código do Wolmuti OS; os componentes de outros autores mantêm as suas licenças. O nome Wolmuti e o logótipo não estão incluídos na licença.
 
@@ -74,7 +74,7 @@ Un sistema operativo experimental, con un núcleo escrito desde cero en Rust. Ab
 
 Solo funciona en procesadores Intel y AMD de 64 bits (x64), no en procesadores ARM. Se entrega sin garantía: no lo uses para el banco, el trabajo o datos importantes.
 
-Abre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) y descarga el archivo `.iso`. El manual PDF adjunto a cada versión explica cómo instalarlo. Las versiones anteriores, hasta la 1.3.1, se llamaban «Universal OS» y siguen disponibles.
+Abre [Releases](https://github.com/wolmuti/wolmuti-os-releases/releases) y descarga el archivo `.iso`. El manual PDF adjunto a cada versión explica cómo instalarlo.
 
 Licencia: GNU GPL 2 para el código de Wolmuti OS; los componentes de otros autores conservan sus licencias. El nombre Wolmuti y el logotipo no están incluidos en la licencia.
 
