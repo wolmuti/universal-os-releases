@@ -1705,6 +1705,9 @@ It may be off, or have a new address. Turn it on and I will look for it again.
 It was in an old Windows format: saving turns it into UTF-8.
 > Estaba en un formato antiguo de Windows: al guardar pasa a UTF-8.
 
+Videos
+> Vídeos
+
 You are writing to an artificial intelligence. It can be wrong: check the proposal before confirming. What you write stays on your computer.
 > Estás escribiendo a una inteligencia artificial. Puede equivocarse: revisa la propuesta antes de confirmar. Lo que escribes se queda en tu ordenador.
 
@@ -3956,7 +3959,7 @@ USB
 > USB
 
 USB and other disks
-> memorias USB y discos
+> USB y otros discos
 
 USB cable
 > Cable USB
@@ -4319,7 +4322,7 @@ Write a request or describe a problem.
 > Escribe una petición o describe un problema.
 
 Write a request or describe a problem. Everything runs on this computer, without the Internet. I open programs and change volume and theme at once; for everything else I wait for your button.
-> Escribe una petición o describe un problema, en italiano o en inglés. Todo ocurre en este ordenador, sin Internet. Abro programas y cambio el volumen y el tema al momento; para lo demás espero tu botón.
+> Escribe una petición o describe un problema. Todo ocurre en este ordenador, sin Internet. Abro programas y cambio el volumen y el tema al momento; para lo demás espero tu botón.
 
 Write at least a few words.
 > Escribe al menos unas palabras.
@@ -4808,7 +4811,7 @@ file without content
 > archivo sin contenido
 
 files on the desktop
-> archivos en el escritorio
+> en el escritorio
 
 find files by name, and text files by content too, from the current folder
 > busca archivos por nombre, y los textos también por contenido, desde la carpeta en la que estás
@@ -5013,9 +5016,6 @@ move a file to the Trash, from where you can get it back
 
 move to a folder ('cd ..' goes back)
 > va a una carpeta ('cd ..' vuelve atrás)
-
-name
-> nombre
 
 name not found (DNS)
 > nombre no encontrado (DNS)
@@ -6136,3 +6136,86 @@ Feedback
 
 Computer
 > Ordenador
+{} keyboard
+> Teclado {}
+
+It is
+> El modo está
+
+, from
+> , de
+
+to
+> a
+
+, with colours that are
+> , con colores
+
+You have not copied any text yet.
+> Todavía no has copiado ningún texto.
+
+Clear the history
+> Vaciar el historial
+
+Night light
+> Luz nocturna
+
+French
+> francés
+
+Portuguese
+> portugués
+
+Spanish
+> español
+
+always on
+> siempre activado
+
+on in the evening
+> activado por la noche
+
+slightly warm
+> poco cálidos
+
+warm
+> cálidos
+
+very warm
+> muy cálidos
+
+Choose a disk.
+> Elige un disco.
+
+RAID 10 needs 4, 6 or 8 disks.
+> El RAID 10 necesita 4, 6 u 8 discos.
+
+RAID 1 needs 2 to 4 disks.
+> El RAID 1 necesita de 2 a 4 discos.
+
+RAID 0 needs 2 to 8 disks.
+> El RAID 0 necesita de 2 a 8 discos.
+
+Choose a free space with Install here.
+> Elige un espacio libre con Instalar aquí.
+
+Accept the notice first.
+> Acepta primero el aviso.
+
+Writing the new system
+> Escribiendo el sistema nuevo
+
+ARM64 programs
+> Programas ARM64
+
+GCC and make
+> GCC y make
+
+Mac components
+> Componentes Mac
+
+Android components
+> Componentes Android
+
+Full Android
+> Android completo

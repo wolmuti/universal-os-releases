@@ -113,6 +113,8 @@ mod nic;
 mod ospite;
 mod pagine;
 mod paging;
+mod parole;
+mod tastiere;
 mod process;
 mod programs;
 mod gdt;
@@ -208,6 +210,8 @@ extern "C" fn kmain() -> ! {
     // La lingua scelta nel menu di avvio vale finche' non se ne salva una nelle impostazioni.
     let cmdline = CMDLINE.response().map(|r| r.cmdline()).unwrap_or("");
     lingua::from_boot(cmdline);
+    // La tastiera segue la lingua: l'ordine e' lo stesso.
+    settings::SETTINGS.lock().keyboard = lingua::code() as usize;
 
     let mut resolution = (0, 0);
     if let Some(resp) = FRAMEBUFFER.response() {

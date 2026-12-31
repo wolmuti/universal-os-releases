@@ -3,7 +3,7 @@
 <p><b>Version {versione} bêta, réservée à l'étude et aux essais.</b> Le système est gratuit, il n'est pas vendu et il est fourni sans garantie. Il fonctionne sur les ordinateurs avec un processeur Intel ou AMD 64 bits, pas sur ceux avec un processeur ARM. Utilise-le sur une machine virtuelle ou un ordinateur d'essai, et garde ailleurs une copie de ce dont tu as besoin. Ne l'utilise pas pour la banque, le travail ou des données importantes.</p>
 <p>Ce manuel s'ouvre depuis l'icône sur le bureau, depuis Orbite et depuis le Terminal avec <code>manual</code>. Il se lit aussi sans Internet.</p>
 <h2>Vidéos</h2>
-<p><b>Vidéos à venir.</b> Les vidéos de Wolmuti OS ne sont pas encore prêtes : quand elles le seront, tu les trouveras ici et sur la page de Wolmuti OS sur wolmuti.com. Pour commencer, lis le <a href="#avvio">premier chapitre</a>.</p>
+<p>Deux vidéos, <b>Présentation</b> et <b>Premiers pas</b>, sont sur la page de <a href="https://wolmuti.com/fr/wolmuti-os-fr/">Wolmuti OS sur wolmuti.com</a>, avec sous-titres en cinq langues. Regarde-les dans le navigateur d'un autre ordinateur ou dans Firefox, depuis le Store. Ici tu trouves tout par écrit : commence par le <a href="#avvio">premier chapitre</a>.</p>
 <h2>Sommaire</h2>
 <ul>
 <li><a href="#avvio">1. Premier démarrage et installation</a></li>
@@ -78,7 +78,7 @@
 
 <h2 id="desktop">2. Le bureau et Orbite</h2>
 <ul>
-<li><b>Orbite</b> est le menu principal : il s'ouvre avec le premier bouton <b>en bas à gauche</b> ou avec la touche Windows. Au centre se trouvent les programmes principaux, à gauche les fenêtres ouvertes et tes dossiers, à droite tous les programmes avec le système d'où ils viennent.</li>
+<li><b>Orbite</b> est le menu principal : il s'ouvre avec le premier bouton <b>en bas à gauche</b> ou avec la touche Windows. Autour de la planète se trouvent les programmes principaux, en bas tes dossiers et l'arrêt, en haut la recherche et <b>Tous les programmes</b>.</li>
 <li>À côté d'Orbite se trouvent les programmes que tu utilises le plus et ceux qui sont ouverts, puis Wolmuti AI. Un clic ouvre un programme ou ramène sa fenêtre.</li>
 <li>Avec Orbite ouverte, écris tout de suite pour chercher un programme, un fichier ou une commande.</li>
 <li>À droite, sur le bureau, tu vois les rendez-vous du jour et l'activité de la mémoire, du disque et du processeur.</li>
@@ -86,6 +86,10 @@
 <li><b>Clic droit</b> sur le bureau : Nouveau, Coller, Ranger les icônes, Changer le fond d'écran, Réglages de l'écran et Ouvrir le Terminal. Sur un fichier : Ouvrir, Ouvrir avec, Couper, Copier, Renommer, Compresser, Mettre à la corbeille, Propriétés. Les mêmes commandes existent dans Fichiers.</li>
 <li>En bas tu trouves Mettre à jour, Personnaliser, Panneau, Avis, Se déconnecter, Redémarrer et Éteindre.</li>
 <li>Copier et coller : <b>Ctrl+C</b> et <b>Ctrl+V</b> portent le texte entre programmes Windows, programmes Linux et bureau. Dans le Terminal, Ctrl+V colle la première ligne et n'appuie pas sur Entrée à ta place ; <code>clipboard</code> montre le texte copié.</li>
+<li><b>Touche Windows et V</b> : les derniers textes copiés, à coller de nouveau. Ils restent seulement en mémoire et disparaissent quand tu te déconnectes ; <b>Vider l'historique</b> les enlève tout de suite.</li>
+<li><b>Touche Windows et barre d'espace</b> : passe au clavier suivant parmi italien, américain, français, portugais et espagnol. Cela marche aussi sur l'écran d'entrée, où le bouton en bas à gauche indique celui que tu utilises. À l'installation, le clavier suit la langue choisie. Les accents qui attendent la lettre fonctionnent : par exemple ^ puis e écrit ê.</li>
+<li>Autres raccourcis avec la touche Windows : <b>E</b> ouvre Fichiers, <b>I</b> le Panneau de configuration, <b>L</b> verrouille l'ordinateur. Dans une machine virtuelle, ton ordinateur peut les garder pour lui.</li>
+<li><b>Éclairage nocturne</b> : dans le Panneau de configuration, sous Écran, il rend les couleurs plus chaudes toujours ou seulement le soir, aux heures que tu choisis.</li>
 <li><b>Alt+Tab</b> passe d'une fenêtre à l'autre, <b>Alt+F4</b> ferme celle qui est active.</li>
 <li>Pour une capture d'écran, appuie sur la touche <b>Impr. écran</b> : tu la trouves dans Images.</li>
 <li>En haut à droite se trouvent réseau, volume, langue et heure. Un clic sur le <b>réseau</b> ouvre un menu avec l'état, les réseaux Wi-Fi et les ordinateurs proches ; un clic sur la langue permet de choisir parmi les cinq ; un clic sur l'heure ouvre le calendrier.</li>
@@ -93,13 +97,13 @@
 </ul>
 
 <h3>Wolmuti AI</h3>
-<p>Le bouton <b>Wolmuti AI</b>, à côté d'Orbite, ouvre une fenêtre où tu écris une demande, par exemple <i>make a folder called Holidays</i>, ou racontes un problème, par exemple <i>the internet is not working</i>.</p>
+<p>Le bouton <b>Wolmuti AI</b>, à côté d'Orbite, ouvre une fenêtre où tu écris une demande, par exemple <i>crée un dossier qui s'appelle Vacances</i>, ou racontes un problème, par exemple <i>internet ne marche pas</i>.</p>
 <ul>
 <li>C'est une intelligence artificielle et elle peut se tromper : vérifie la proposition avant de confirmer. Elle utilise le modèle Qwen3.5 à 0,8 milliard de paramètres, sous licence Apache 2.0.</li>
 <li>Elle fonctionne entièrement sur ton ordinateur : ce que tu écris ne va pas sur Internet.</li>
-<li>Pour l'instant elle comprend les demandes en italien et en anglais, pas encore en français.</li>
+<li>Elle comprend les demandes en français, italien, anglais, portugais et espagnol : écris dans la langue du système. Les premières fois que tu changes de langue, elle met quelques secondes de plus.</li>
 <li>Elle comprend tout de suite les demandes courantes, même sans le modèle téléchargé : ouvrir un programme, un fichier ou un réglage, volume, luminosité, thème, calculs et heure. Elle les fait sans demander, car un bouton permet de revenir en arrière.</li>
-<li>Aux questions comme <i>how do I print a document?</i> elle répond avec le bon passage du manuel anglais.</li>
+<li>Aux questions comme <i>comment imprimer un document ?</i> elle répond avec le bon passage de ce manuel.</li>
 <li>Elle résume un texte ou le traduit en anglais : copie-le avec Ctrl+C et appuie sur <b>Résumer</b> ou <b>Traduire</b>. Elle peut se tromper : vérifie noms, dates et nombres. Il faut le modèle téléchargé.</li>
 <li>Pour tout le reste elle te montre la commande, et <b>rien ne démarre tant que tu n'appuies pas sur Exécuter</b>.</li>
 <li>Pour un problème, elle contrôle le système et propose un remède, qui ne démarre qu'avec ton bouton. À la fin elle prépare un <b>avis</b> avec le problème et la solution : tu le relis et tu l'envoies, si tu veux.</li>
@@ -114,6 +118,8 @@
 <li><b>Calculatrice</b> : écris aussi des expressions entières, par exemple <code>(12+3)*4</code>.</li>
 <li><b>Calendrier</b> : choisis le jour et écris le rendez-vous. S'il commence par l'heure, par exemple <code>15:30 dentiste</code>, un rappel apparaît à cette heure dans la barre du haut.</li>
 </ul>
+<h3>Éteindre et redémarrer</h3>
+<p>Pour <b>éteindre</b> ou redémarrer l'ordinateur, ouvre Orbite et appuie sur <b>Éteindre</b> ou <b>Redémarrer</b>, en bas.</p>
 
 <h2 id="file">3. Fichiers, dossiers et Corbeille</h2>
 <p><b>Fichiers</b> montre à gauche les emplacements :</p>
@@ -229,7 +235,7 @@
 <li><b>Protection</b> : avertissement pour les programmes sans signature, défense contre les rançongiciels, copies des documents.</li>
 <li><b>Réseau et Wi-Fi</b> : câble, adresse IP, Wi-Fi, Bluetooth.</li>
 <li><b>Partages</b> : dossiers ouverts aux autres ordinateurs et mots de passe réseau.</li>
-<li><b>Écran</b> : résolution et apparence. <b>Son</b> : volume, d'où il sort et un essai.</li>
+<li><b>Écran</b> : résolution, éclairage nocturne et apparence. <b>Son</b> : volume, d'où il sort et un essai.</li>
 <li><b>Disques</b> : espace, disques connectés, installation.</li>
 <li><b>Date et heure</b> : fuseau horaire et heure exacte par Internet.</li>
 <li><b>Mises à jour</b> : vérification quotidienne et Mettre à jour.</li>
@@ -357,8 +363,6 @@
 <li>Son USB et microphone, y compris celui des casques Bluetooth. La webcam ne s'utilise que depuis l'Appareil photo : pas d'appels vidéo.</li>
 <li>Wi-Fi, Bluetooth, imprimantes et scanners USB, webcam, batterie et pavé tactile : les pilotes sont là, mais nous les avons essayés seulement avec des appareils simulés.</li>
 <li>Les claviers intégrés de certains portables récents et beaucoup d'autres composants des vrais ordinateurs.</li>
-<li>Claviers français, portugais et espagnols : pour l'instant tu choisis entre la disposition italienne et l'américaine.</li>
-<li>Wolmuti AI en français : elle comprend l'italien et l'anglais.</li>
 <li>Graphisme 3D : il est calculé par le processeur, donc jeux et programmes 3D sont lents ou ne fonctionnent pas.</li>
 <li>Beaucoup de programmes Windows et Mac, dont Microsoft Office, les programmes Mac réservés aux processeurs Apple et les apps Android liées à Google.</li>
 <li>L'impression depuis les programmes Windows a été essayée sur une imprimante réseau simulée et en PDF, jamais sur une vraie imprimante. Dans un PDF enregistré par Acrobat, derrière une image transparente peut apparaître un cadre plus sombre.</li>

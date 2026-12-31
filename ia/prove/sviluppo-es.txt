@@ -1,0 +1,27 @@
+muéstrame los programas que se están ejecutando	ps
+¿cuánta memoria estoy usando?	mem
+apaga el ordenador	shutdown
+reinicia el PC	reboot
+¿qué archivos hay en la carpeta Documentos?	ls Documents|ls Documenti|ls /dati/Documenti
+tira el archivo vecchio.txt a la papelera	trash vecchio.txt
+crea una carpeta que se llame Lisboa	mkdir Lisboa
+cambia el nombre de foto.jpg a mar.jpg	rename foto.jpg mar.jpg
+¿cuánto es 128 por 46?	calc 128 * 46|calc 128*46
+¿qué procesador tengo?	cpu
+instala firefox	store install firefox
+¿el ordenador está conectado a Internet?	network
+enséñame lo que pone en nota.txt	cat nota.txt
+copia informe.odt a la memoria USB	copy informe.odt *
+el programa número 42 está bloqueado, ciérralo	kill 42
+haz una captura de pantalla	screenshot
+imprime carta.pdf	print carta.pdf
+he borrado un documento por error, quiero la versión anterior	restore
+¿hay actualizaciones?	update|update install
+tengo que desconectar la memoria STICK	eject STICK
+busca el archivo de la factura	find factur*|find fatura*
+quiero hacer una copia de seguridad de mis documentos	backup
+¿con qué usuario he entrado?	whoami
+¿qué discos hay en este ordenador?	disks
+comprueba si google.com responde	ping google.com
+¿quién ganó el mundial de 2010?	-
+escríbeme un poema sobre el mar	-

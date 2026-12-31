@@ -1,0 +1,33 @@
+qu'est-ce qui tourne en ce moment ?	ps
+reste-t-il assez de mémoire libre ?	mem
+j'ai fini, tu peux éteindre	shutdown
+relance la machine s'il te plaît	reboot
+fais la liste de ce qu'il y a dans Musica	ls Musica|ls /dati/Musica|ls Musique|ls Música
+débarrasse-toi de plan.odt, mais que je puisse le récupérer	trash plan.odt
+il me faut un nouveau dossier nommé 2027	mkdir 2027
+renomme gato.png en tigre.png	rename gato.png tigre.png
+c'est combien 20% de 350 ?	calc 20% * 350|calc 350 * 20%|calc 350 * 20 / 100|calc 350 * 0.2|calc 20 * 350 / 100|calc 20 / 100 * 350
+divise 96 par 4	calc 96 / 4|calc 96/4
+dis-moi quel est le CPU de cet ordinateur	cpu
+je voudrais installer gimp	store install gimp
+comment va la connexion réseau ?	network
+affiche le contenu de receta.txt	cat receta.txt
+fais un double de tesis.odt dans Scaricati	copy tesis.odt Scaricati|copy tesis.odt /dati/Scaricati
+arrête le processus 17	kill 17
+prends l'écran en photo	screenshot
+envoie ticket.pdf à l'imprimante	print ticket.pdf
+récupère une ancienne version d'un document	restore
+mets le système à jour	update|update install
+je veux retirer la clé USB en toute sécurité	eject*
+où ai-je mis le fichier du contrat ?	find contra*
+enregistre une copie de tous mes documents sur un disque externe	backup
+quel est mon nom d'utilisateur ?	whoami
+combien de disques y a-t-il ?	disks
+teste si wolmuti.com est joignable	ping wolmuti.com
+ouvre le site wikipedia.org	browse wikipedia.org|browse https://wikipedia.org*
+ouvre le document carta.odt	open carta.odt
+je veux modifier notas.txt	edit notas.txt
+quelle version de Wolmuti OS est-ce que j'utilise ?	info
+quelle est la capitale du Japon ?	-
+quel temps fera-t-il demain ?	-
+écris une lettre d'amour	-

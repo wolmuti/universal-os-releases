@@ -1,4 +1,4 @@
-//! Disposizioni della tastiera: italiana (predefinita) e americana, scelte nella Plancia.
+//! Disposizioni della tastiera, una per lingua: si scelgono nel Pannello di controllo o con Win+Spazio.
 
 use pc_keyboard::{DecodedKey, HandleControl, KeyCode, KeyboardLayout, Modifiers, layouts::Us104Key};
 
@@ -6,8 +6,12 @@ pub struct Layout;
 
 impl KeyboardLayout for Layout {
     fn map_keycode(&self, k: KeyCode, m: &Modifiers, h: HandleControl) -> DecodedKey {
-        if crate::settings::SETTINGS.lock().keyboard != 0 {
+        let n = crate::settings::SETTINGS.lock().keyboard;
+        if n == 1 {
             return Us104Key.map_keycode(k, m, h);
+        }
+        if n > 1 {
+            return other(n, k, m, h);
         }
         // (normale, maiuscolo, AltGr, AltGr + maiuscolo)
         let t = match k {
@@ -40,6 +44,88 @@ impl KeyboardLayout for Layout {
             (true, false) => t.2,
             (true, true) => t.3,
         })
+    }
+}
+
+/// Francese, portoghese e spagnola: tutto cio' che non e' in tabella sta dov'e' sull'americana.
+fn other(n: usize, k: KeyCode, m: &Modifiers, h: HandleControl) -> DecodedKey {
+    let french = n == 2;
+    let k = match k {
+        KeyCode::Q if french => KeyCode::A,
+        KeyCode::A if french => KeyCode::Q,
+        KeyCode::W if french => KeyCode::Z,
+        KeyCode::Z if french => KeyCode::W,
+        // La M sta accanto alla L: con Ctrl vale come sulle altre.
+        KeyCode::Oem1 if french && m.is_ctrl() && !m.is_altgr() => KeyCode::M,
+        k => k,
+    };
+    let table = match n {
+        2 => &crate::tastiere::FR,
+        3 => &crate::tastiere::PT,
+        _ => &crate::tastiere::ES,
+    };
+    let ctrl_m = french && k == KeyCode::M && m.is_ctrl() && !m.is_altgr();
+    let Some(t) = table.iter().find(|t| t.0 == k).filter(|_| !ctrl_m && (k != KeyCode::E || m.is_altgr())) else {
+        return Us104Key.map_keycode(k, m, h);
+    };
+    let c = |v: u16| char::from_u32(v as u32).unwrap_or('\0');
+    let letter = c(t.1).is_lowercase() && c(t.1).to_uppercase().eq([c(t.2)]);
+    let v = if m.is_altgr() && t.3 != 0 { t.3 } else if if letter { m.is_caps() } else { m.is_shifted() } { t.2 } else { t.1 };
+    DecodedKey::Unicode(c(v))
+}
+
+/// I segni che aspettano la lettera: da soli, e che cosa diventano.
+const DEAD: [(char, char, &str, &str); 5] = [
+    ('\u{300}', '`', "aeiou", "àèìòù"),
+    ('\u{301}', '´', "aeiouyc", "áéíóúýç"),
+    ('\u{302}', '^', "aeiou", "âêîôû"),
+    ('\u{303}', '~', "aon", "ãõñ"),
+    ('\u{308}', '¨', "aeiouy", "äëïöüÿ"),
+];
+static WAITING: spin::Mutex<Option<char>> = spin::Mutex::new(None);
+
+/// Un tasto battuto, con gli accenti messi insieme alla lettera: nessuno, uno o due segni.
+pub fn compose(key: DecodedKey) -> [Option<DecodedKey>; 2] {
+    let mut w = WAITING.lock();
+    let one = |k| [Some(k), None];
+    let c = match key {
+        DecodedKey::Unicode(c) => c,
+        // Maiusc, Ctrl e simili non tolgono l'accento in attesa.
+        DecodedKey::RawKey(k) => {
+            if !matches!(k, KeyCode::LShift | KeyCode::RShift | KeyCode::LControl | KeyCode::RControl | KeyCode::LAlt | KeyCode::RAltGr | KeyCode::RAlt2 | KeyCode::CapsLock) {
+                *w = None;
+            }
+            return one(key);
+        }
+    };
+    let dead = DEAD.iter().find(|d| d.0 == c);
+    let Some(d) = w.take().and_then(|p| DEAD.iter().find(|d| d.0 == p)) else {
+        return match dead {
+            Some(_) => {
+                *w = Some(c);
+                [None, None]
+            }
+            None => one(key),
+        };
+    };
+    let alone = DecodedKey::Unicode(d.1);
+    if c == ' ' || c == d.0 {
+        return one(alone);
+    }
+    if let Some(e) = dead {
+        return [Some(alone), Some(DecodedKey::Unicode(e.1))];
+    }
+    // Cancella ed Esc tolgono solo l'accento.
+    if c == '\u{8}' || c == '\u{1b}' {
+        return [None, None];
+    }
+    if c.is_control() {
+        return one(key);
+    }
+    let low = c.to_lowercase().next().unwrap_or(c);
+    match d.2.chars().position(|x| x == low).and_then(|i| d.3.chars().nth(i)) {
+        Some(r) => one(DecodedKey::Unicode(if c == low { r } else { r.to_uppercase().next().unwrap_or(r) })),
+        None => [Some(alone), Some(key)],
     }
 }
 

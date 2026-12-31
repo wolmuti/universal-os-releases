@@ -2,19 +2,20 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.4.1 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
+**Version 1.5.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.4.1
+## What is new in 1.5.0
 
-- **Last old names**: backup folders, system information and the devices Android sees now say Wolmuti OS. If you already have a "Universal OS - …" folder it is still found: backups continue there.
-
-## What is new in 1.4.0
-
-- **New name**: Universal OS becomes Wolmuti OS. Documents, settings and programs stay where they are.
-- **Five languages**: Italian, English, French, Portuguese and Spanish in windows, setup, manual, terms and Windows, Linux and Mac programs.
-- **Wolmuti AI**: a notice always visible next to the box. It still understands only Italian and English.
-- **Colours and typefaces** shared by all Wolmuti programs, easier to read in both themes; buttons that delete are red.
-- **Terms of use** rewritten in five languages, with the owner and how to report a security problem ([SECURITY.md](SECURITY.md)).
+- Wolmuti AI also understands French, Portuguese and Spanish, and answers in the language of the system.
+- French, Portuguese and Spanish keyboards, with accents that wait for the letter: they work in the system and in Windows and Linux programs.
+- Windows key and space bar change the keyboard, on the sign-in screen too.
+- Clipboard history with the Windows key and V: the last twelve texts you copied, in memory only.
+- Night light: warmer colours always or only in the evening, at the hours you choose.
+- In the Orbit menu the dot of the logo travels around the W.
+- Demo videos with subtitles in the five languages.
+- During installation the keyboard follows the chosen language.
+- Windows key with E, I and L: Files, Control panel, lock the computer.
+- Updated manuals in the five languages.
 
 What was new in earlier versions is in the [releases](https://github.com/wolmuti/wolmuti-os-releases/releases).
 

@@ -121,18 +121,20 @@ pub fn pump_keys() -> bool {
             let kb = g.get_or_insert_with(|| Keyboard::new(ScancodeSet1::new(), crate::keyboard::Layout, HandleControl::MapLettersToUnicode));
             kb.add_byte(sc).ok().flatten().and_then(|ev| kb.process_keyevent(ev))
         };
-        let Some(key) = key else { continue };
-        if taken || crate::gui::on_key(&key) {
-            continue;
+        let Some(key) = key.filter(|_| !taken) else { continue };
+        for key in crate::keyboard::compose(key).into_iter().flatten() {
+            if crate::gui::on_key(&key) {
+                continue;
+            }
+            TYPED.lock().push_back(match key {
+                DecodedKey::Unicode(c) => c,
+                DecodedKey::RawKey(KeyCode::Return) => '\n',
+                DecodedKey::RawKey(KeyCode::Backspace) => '\u{8}',
+                DecodedKey::RawKey(KeyCode::ArrowUp) => UP,
+                DecodedKey::RawKey(KeyCode::ArrowDown) => DOWN,
+                _ => continue,
+            });
         }
-        TYPED.lock().push_back(match key {
-            DecodedKey::Unicode(c) => c,
-            DecodedKey::RawKey(KeyCode::Return) => '\n',
-            DecodedKey::RawKey(KeyCode::Backspace) => '\u{8}',
-            DecodedKey::RawKey(KeyCode::ArrowUp) => UP,
-            DecodedKey::RawKey(KeyCode::ArrowDown) => DOWN,
-            _ => continue,
-        });
     }
     got
 }

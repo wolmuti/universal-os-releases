@@ -1,0 +1,12 @@
+la page ne se charge pas, pas de connexion	problem-internet
+le réseau est coupé depuis hier	problem-internet
+les enceintes ne sortent aucun bruit	problem-sound
+la vidéo est muette	problem-sound
+il dit qu'il n'y a pas assez d'espace sur le disque	problem-space
+le PC rame beaucoup aujourd'hui	problem-slow
+il met une éternité à ouvrir une fenêtre	problem-slow
+j'ai lancé l'impression et rien ne sort	problem-printer
+libreoffice plante dès que je le lance	problem-program
+vlc refuse de démarrer	problem-program
+je n'arrive pas à installer la nouvelle version du système	problem-update
+le pavé tactile ne répond plus	problem-other

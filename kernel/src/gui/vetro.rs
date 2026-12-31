@@ -212,7 +212,7 @@ impl Gui {
                         self.back.round_rect(bx - 3, ty - 3, TILE + 6, TILE + 6, 14, acc);
                     }
                     self.back.shade(bx, ty, TILE, TILE, 11, 0xFFFFFF, if over { 0xBCD2F5 } else { 0xCFDDF5 });
-                    symbol(&mut self.back, bx + 3, ty + 3, TILE - 6);
+                    symbol(&mut self.back, bx + 3, ty + 3, TILE - 6, 148);
                     if let Some(p) = work {
                         rail(&mut self.back, bx, y + h - 8, TILE, p.clamp(3, 100) as u64, acc);
                     }
@@ -426,30 +426,30 @@ impl Gui {
     }
 }
 
-/// Il simbolo di wolmuti, scuro, in un quadrato di lato `s`.
-pub fn symbol(c: &mut Canvas, x: i32, y: i32, s: i32) {
+/// Il simbolo di wolmuti, scuro, in un quadrato di lato `s`, con il pallino al posto `dot` dell'orbita.
+/// Nella meta' alta dell'orbita il pallino passa dietro la W.
+pub fn symbol(c: &mut Canvas, x: i32, y: i32, s: i32, dot: usize) {
     const N: i32 = 96;
-    for v in 0..s {
-        for u in 0..s {
-            let (px, py) = (x + u, y + v);
-            if px < c.clip.0 || py < c.clip.1 || px >= c.clip.2 || py >= c.clip.3 {
-                continue;
+    let layer = |c: &mut Canvas, l: usize, col: u32| {
+        for v in 0..s {
+            for u in 0..s {
+                // Quattro punti a meta' strada bastano per misure vicine all'originale.
+                let a: u32 = [(1, 1), (3, 1), (1, 3), (3, 3)].iter().map(|(du, dv)| SYMBOL[((((v * 4 + dv) * N / (s * 4)).min(N - 1) * N + ((u * 4 + du) * N / (s * 4)).min(N - 1)) * 2) as usize + l] as u32).sum();
+                if a != 0 {
+                    c.fill_alpha(x + u, y + v, 1, 1, col, a / 4);
+                }
             }
-            // Quattro punti a meta' strada bastano per misure vicine all'originale.
-            let mut t = [0u32; 4];
-            for (du, dv) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
-                let i = ((((v * 4 + dv) * N / (s * 4)).min(N - 1) * N + ((u * 4 + du) * N / (s * 4)).min(N - 1)) * 4) as usize;
-                let p = &SYMBOL[i..i + 4];
-                let a = p[3] as u32;
-                t = [t[0] + p[0] as u32 * a, t[1] + p[1] as u32 * a, t[2] + p[2] as u32 * a, t[3] + a];
-            }
-            if t[3] == 0 {
-                continue;
-            }
-            let col = rgb((t[0] / t[3]) as u8, (t[1] / t[3]) as u8, (t[2] / t[3]) as u8);
-            // La luce del simbolo e' bianca: sul fondo chiaro diventa blu.
-            let col = blend(col, 0x0B1F3A, if t[0] / t[3] > 200 { 215 } else { 40 });
-            c.fill_alpha(px, py, 1, 1, col, t[3] / 4);
         }
+    };
+    let at = (N * N * 2) as usize + dot % 150 * 4;
+    let p = |k: usize| i16::from_le_bytes([SYMBOL[at + k], SYMBOL[at + k + 1]]) as i32;
+    let ball = |c: &mut Canvas| c.circle((x + s / 2) * 4 + p(0) * s / 4096, (y + s / 2) * 4 + p(2) * s / 4096, (s * 4 * 50 / 1000).max(8), 0, 0x0B1F3A);
+    layer(c, 0, 0x778198);
+    if dot % 150 >= 75 {
+        ball(c);
+    }
+    layer(c, 1, 0x4FA1E0);
+    if dot % 150 < 75 {
+        ball(c);
     }
 }

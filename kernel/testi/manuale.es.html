@@ -3,7 +3,7 @@
 <p><b>Versión {versione} beta, solo para estudio y pruebas.</b> El sistema es gratuito, no se vende y se entrega sin garantías. Funciona en ordenadores con procesador Intel o AMD de 64 bits, no en los que tienen procesador ARM. Úsalo en una máquina virtual o en un ordenador de prueba, y guarda en otro sitio una copia de lo que necesitas. No lo uses para el banco, el trabajo o datos importantes.</p>
 <p>Este manual se abre con el icono del escritorio, desde Órbita y desde el Terminal con <code>manual</code>. Se lee también sin Internet.</p>
 <h2>Vídeos</h2>
-<p><b>Vídeos en camino.</b> Los vídeos de Wolmuti OS todavía no están listos: cuando lo estén los encontrarás aquí y en la página de Wolmuti OS en wolmuti.com. Para empezar lee el <a href="#avvio">primer capítulo</a>.</p>
+<p>Dos vídeos, <b>Presentación</b> y <b>Primeros pasos</b>, están en la página de <a href="https://wolmuti.com/es/wolmuti-os-es/">Wolmuti OS en wolmuti.com</a>, con subtítulos en cinco idiomas. Míralos en el navegador de otro ordenador o en Firefox, desde la Store. Aquí lo tienes todo por escrito: empieza por el <a href="#avvio">primer capítulo</a>.</p>
 <h2>Índice</h2>
 <ul>
 <li><a href="#avvio">1. Primer arranque e instalación</a></li>
@@ -78,7 +78,7 @@
 
 <h2 id="desktop">2. El escritorio y Órbita</h2>
 <ul>
-<li><b>Órbita</b> es el menú principal: se abre con el primer botón <b>abajo a la izquierda</b> o con la tecla Windows. En el centro están los programas principales, a la izquierda las ventanas abiertas y tus carpetas, a la derecha todos los programas con el sistema del que vienen.</li>
+<li><b>Órbita</b> es el menú principal: se abre con el primer botón <b>abajo a la izquierda</b> o con la tecla Windows. Alrededor del planeta están los programas principales, abajo tus carpetas y el apagado, arriba la búsqueda y <b>Todos los programas</b>.</li>
 <li>Junto a Órbita están los programas que más usas y los abiertos, y después Wolmuti AI. Un clic abre un programa o trae de vuelta su ventana.</li>
 <li>Con Órbita abierta escribe enseguida para buscar un programa, un archivo o un comando.</li>
 <li>A la derecha, en el escritorio, ves las citas del día y la actividad de memoria, disco y procesador.</li>
@@ -86,6 +86,10 @@
 <li><b>Clic derecho</b> en el escritorio: Nuevo, Pegar, Ordenar los iconos, Cambiar el fondo, Ajustes de pantalla y Abrir el Terminal. En un archivo: Abrir, Abrir con, Cortar, Copiar, Cambiar el nombre, Comprimir, Mover a la Papelera, Propiedades. Los mismos comandos están en Archivos.</li>
 <li>Abajo encuentras Actualizar, Personalizar, Panel, Opinión, Salir, Reiniciar y Apagar.</li>
 <li>Copiar y pegar: <b>Ctrl+C</b> y <b>Ctrl+V</b> llevan el texto entre programas Windows, programas Linux y escritorio. En el Terminal Ctrl+V pega la primera línea y no pulsa Intro por ti; <code>clipboard</code> muestra el texto copiado.</li>
+<li><b>Tecla Windows y V</b>: los últimos textos copiados, para pegarlos otra vez. Están solo en la memoria y desaparecen al salir; <b>Vaciar el historial</b> los quita enseguida.</li>
+<li><b>Tecla Windows y barra espaciadora</b>: pasa al teclado siguiente entre italiano, americano, francés, portugués y español. También funciona en la pantalla de entrada, donde el botón de abajo a la izquierda dice cuál estás usando. En la instalación el teclado sigue el idioma elegido. Los acentos que esperan la letra funcionan: por ejemplo ´ y después e escribe é.</li>
+<li>Otros atajos con la tecla Windows: <b>E</b> abre Archivos, <b>I</b> el Panel de control, <b>L</b> bloquea el ordenador. En una máquina virtual tu ordenador puede quedárselos.</li>
+<li><b>Luz nocturna</b>: en el Panel de control, en Pantalla, hace los colores más cálidos siempre o solo por la noche, a las horas que elijas.</li>
 <li><b>Alt+Tab</b> pasa de una ventana a otra, <b>Alt+F4</b> cierra la activa.</li>
 <li>Para una captura de pantalla pulsa la tecla <b>Impr Pant</b>: la encuentras en Imágenes.</li>
 <li>Arriba a la derecha están red, volumen, idioma y hora. Un clic en la <b>red</b> abre un menú con el estado, las redes Wi-Fi y los ordenadores cercanos; uno en el idioma permite elegir entre los cinco; uno en la hora abre el calendario.</li>
@@ -93,13 +97,13 @@
 </ul>
 
 <h3>Wolmuti AI</h3>
-<p>El botón <b>Wolmuti AI</b>, junto a Órbita, abre una ventana donde escribes una petición, por ejemplo <i>make a folder called Holidays</i>, o cuentas un problema, por ejemplo <i>the internet is not working</i>.</p>
+<p>El botón <b>Wolmuti AI</b>, junto a Órbita, abre una ventana donde escribes una petición, por ejemplo <i>crea una carpeta llamada Vacaciones</i>, o cuentas un problema, por ejemplo <i>internet no funciona</i>.</p>
 <ul>
 <li>Es una inteligencia artificial y puede equivocarse: revisa la propuesta antes de confirmar. Usa el modelo Qwen3.5 de 0,8 mil millones de parámetros, con licencia Apache 2.0.</li>
 <li>Funciona toda en tu ordenador: lo que escribes no va a Internet.</li>
-<li>Por ahora entiende las peticiones en italiano y en inglés, todavía no en español.</li>
+<li>Entiende las peticiones en español, italiano, inglés, francés y portugués: escribe en el idioma del sistema. Las primeras veces que cambias de idioma tarda unos segundos más.</li>
 <li>Entiende enseguida las peticiones habituales, también sin el modelo descargado: abrir un programa, un archivo o un ajuste, volumen, brillo, tema, cálculos y hora. Las hace sin preguntar, porque hay un botón para volver atrás.</li>
-<li>A preguntas como <i>how do I print a document?</i> responde con el pasaje adecuado del manual en inglés.</li>
+<li>A preguntas como <i>¿cómo se imprime un documento?</i> responde con el pasaje adecuado de este manual.</li>
 <li>Resume un texto o lo traduce al inglés: cópialo con Ctrl+C y pulsa <b>Resumir</b> o <b>Traducir</b>. Puede equivocarse: revisa nombres, fechas y números. Hace falta el modelo descargado.</li>
 <li>Para todo lo demás te enseña el comando, y <b>nada arranca hasta que pulsas Ejecutar</b>.</li>
 <li>Con un problema revisa el sistema y propone un remedio, que solo arranca con tu botón. Al final prepara una <b>opinión</b> con el problema y la solución: la relees y la envías, si quieres.</li>
@@ -114,6 +118,8 @@
 <li><b>Calculadora</b>: escribe también expresiones enteras, por ejemplo <code>(12+3)*4</code>.</li>
 <li><b>Calendario</b>: elige el día y escribe la cita. Si empieza por la hora, por ejemplo <code>15:30 dentista</code>, a esa hora aparece un aviso en la barra de arriba.</li>
 </ul>
+<h3>Apagar y reiniciar</h3>
+<p>Para <b>apagar</b> o reiniciar el ordenador, abre Órbita y pulsa <b>Apagar</b> o <b>Reiniciar</b>, abajo.</p>
 
 <h2 id="file">3. Archivos, carpetas y Papelera</h2>
 <p><b>Archivos</b> muestra a la izquierda los lugares:</p>
@@ -229,7 +235,7 @@
 <li><b>Protección</b>: aviso para los programas sin firma, defensa contra ransomware, copias de los documentos.</li>
 <li><b>Red y Wi-Fi</b>: cable, dirección IP, Wi-Fi, Bluetooth.</li>
 <li><b>Compartidos</b>: carpetas abiertas a los otros ordenadores y contraseñas de red.</li>
-<li><b>Pantalla</b>: resolución y aspecto. <b>Audio</b>: volumen, por dónde sale y una prueba.</li>
+<li><b>Pantalla</b>: resolución, luz nocturna y aspecto. <b>Audio</b>: volumen, por dónde sale y una prueba.</li>
 <li><b>Discos</b>: espacio, discos conectados, instalación.</li>
 <li><b>Fecha y hora</b>: zona horaria y hora exacta por Internet.</li>
 <li><b>Actualizaciones</b>: comprobación diaria y Actualizar.</li>
@@ -357,8 +363,6 @@
 <li>Audio USB y micrófono, incluido el de los auriculares Bluetooth. La webcam se usa solo desde la Cámara: no hay videollamadas.</li>
 <li>Wi-Fi, Bluetooth, impresoras y escáneres USB, webcam, batería y panel táctil: los controladores están, pero los hemos probado solo con dispositivos simulados.</li>
 <li>Los teclados integrados de algunos portátiles recientes y muchas otras piezas de los ordenadores reales.</li>
-<li>Teclados español, francés y portugués: por ahora eliges entre la distribución italiana y la americana.</li>
-<li>Wolmuti AI en español: entiende italiano e inglés.</li>
 <li>Gráficos 3D: los calcula el procesador, así que juegos y programas 3D van lentos o no funcionan.</li>
 <li>Muchos programas Windows y Mac, entre ellos Microsoft Office, los programas Mac solo para procesadores Apple y las apps Android ligadas a Google.</li>
 <li>La impresión desde los programas Windows se ha probado con una impresora de red simulada y en PDF, nunca con una impresora real. En un PDF guardado por Acrobat, detrás de una imagen transparente puede aparecer un recuadro más oscuro.</li>

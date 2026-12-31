@@ -1,0 +1,33 @@
+¿qué se está ejecutando ahora mismo?	ps
+¿queda suficiente memoria libre?	mem
+ya he terminado, puedes apagar	shutdown
+vuelve a arrancar el equipo, por favor	reboot
+haz una lista de lo que hay en Musica	ls Musica|ls /dati/Musica|ls Musique|ls Música
+deshazte de plan.odt, pero que pueda recuperarlo	trash plan.odt
+necesito una carpeta nueva con el nombre 2027	mkdir 2027
+ponle a gato.png el nombre tigre.png	rename gato.png tigre.png
+¿cuánto es el 20% de 350?	calc 20% * 350|calc 350 * 20%|calc 350 * 20 / 100|calc 350 * 0.2|calc 20 * 350 / 100|calc 20 / 100 * 350
+divide 96 entre 4	calc 96 / 4|calc 96/4
+dime qué CPU tiene este ordenador	cpu
+me gustaría instalar gimp	store install gimp
+¿cómo está la conexión de red?	network
+muestra el contenido de receta.txt	cat receta.txt
+haz un duplicado de tesis.odt en Scaricati	copy tesis.odt Scaricati|copy tesis.odt /dati/Scaricati
+termina el proceso 17	kill 17
+saca una foto de la pantalla	screenshot
+manda ticket.pdf a la impresora	print ticket.pdf
+recupera una versión antigua de un documento	restore
+actualiza el sistema	update|update install
+quiero quitar la memoria USB de forma segura	eject*
+¿dónde he puesto el archivo del contrato?	find contra*
+guarda una copia de todos mis documentos en un disco externo	backup
+¿cuál es mi nombre de usuario?	whoami
+¿cuántos discos hay?	disks
+prueba si se puede llegar a wolmuti.com	ping wolmuti.com
+abre la página web wikipedia.org	browse wikipedia.org|browse https://wikipedia.org*
+abre el documento carta.odt	open carta.odt
+quiero modificar notas.txt	edit notas.txt
+¿qué versión de Wolmuti OS estoy usando?	info
+¿cuál es la capital de Japón?	-
+¿qué tiempo hará mañana?	-
+escribe una carta de amor	-

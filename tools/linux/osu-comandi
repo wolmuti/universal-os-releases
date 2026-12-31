@@ -4,7 +4,7 @@
 PATH=$PATH:/usr/lib/osu-comandi; export PATH
 # tr_ <italiano> <inglese> [francese portoghese spagnolo]: vedi t in osu-lingua.
 case $LANG in it*) tr_() { printf '%s\n' "$1"; };; fr*) tr_() { printf '%s\n' "${3:-$2}"; };; pt*) tr_() { printf '%s\n' "${4:-$2}"; };; es*) tr_() { printf '%s\n' "${5:-$2}"; };; *) tr_() { printf '%s\n' "$2"; };; esac
-male() { tr_ "$1" "$2" >&2; return 1; }
+male() { tr_ "$@" >&2; return 1; }
 cita() { printf %s "$1" | sed "s/'/'\\\\''/g; 1s/^/'/; \$s/\$/'/"; }
 sep() {
   O=" "; A=

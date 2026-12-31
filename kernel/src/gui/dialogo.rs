@@ -488,6 +488,9 @@ pub fn draw_login(c: &mut Canvas, hits: &mut Vec<Hit>, back: &Canvas, l: Option<
     for (i, s) in wrap(msg, (w - 60).min(560)).iter().enumerate() {
         c.text((w - text_width(s)) / 2, y + 96 + i as i32 * 20, s, if l.error.is_empty() { C_TEXT() } else { C_ERR() });
     }
+    // Chi scrive la password deve sapere con quale tastiera.
+    let k = settings::KEYBOARDS[SETTINGS.lock().keyboard];
+    button(c, hits, 20, h - 50, &tf!("Tastiera {}", "{} keyboard", t(k.0, k.1)), Action::Keyboard, false);
     let off = t("Spegni", "Shut down");
     button(c, hits, w - text_width(off) - 44, h - 50, off, Action::PowerOff, false);
 }

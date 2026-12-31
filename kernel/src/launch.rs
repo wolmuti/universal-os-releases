@@ -186,7 +186,7 @@ pub fn mount_apps() {
 
 /// Lo script che avvia il server X legge da qui la misura dello schermo.
 pub fn set_screen(w: usize, h: usize) {
-    let k = if crate::settings::SETTINGS.lock().keyboard == 0 { "it" } else { "us" };
+    let k = crate::settings::LAYOUTS[crate::settings::SETTINGS.lock().keyboard];
     let (l, t, b) = crate::settings::bars();
     let (mw, mh) = if crate::schermo::can_change() { (1920, 1200) } else { (w, h) };
     smp::with_bkl(|| {
@@ -382,7 +382,7 @@ pub fn programs() -> Vec<Program> {
     // Le schede dei programmi presi dallo Store le scrive osu-negozio.
     for (path, text) in cards(crate::negozio::CARDS.to_string()) {
         out.push(Program {
-            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, t("nome", "name")), kind: field(&text, "genere"), origin: if field(&text, "sistema") == "android" { Origin::Android } else { Origin::Linux },
+            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, crate::lingua::two("nome", "name")), kind: field(&text, "genere"), origin: if field(&text, "sistema") == "android" { Origin::Android } else { Origin::Linux },
             run: field(&text, "avvio").split('\t').map(|s| s.to_string()).collect(), remove: Remove::Shop(field(&text, "programma")), size: 0, hidden: false,
         });
     }

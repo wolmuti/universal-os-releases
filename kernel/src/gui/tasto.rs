@@ -138,6 +138,13 @@ impl Gui {
         }
     }
 
+    /// Sceglie la prima voce: chi apre il menu dalla tastiera continua da li'.
+    pub(super) fn menu_first(&mut self) {
+        if let Some(m) = &mut self.menu {
+            m.main.hot = Some(0);
+        }
+    }
+
     pub(super) fn menu_close(&mut self) {
         if self.menu.take().is_some() {
             DIRTY.store(true, Ordering::Release);

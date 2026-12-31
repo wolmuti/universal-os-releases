@@ -89,6 +89,28 @@ pub fn tick() {
 
 const CLIP: &str = "/tmp/.osu-appunti";
 const MAX: usize = 4 << 20;
+/// Gli ultimi testi copiati, il piu' recente per primo. Stanno solo in memoria.
+static HISTORY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const KEPT: usize = 12;
+
+fn remember(s: &str) {
+    // I testi enormi restano solo negli appunti.
+    if s.trim().is_empty() || s.len() > 100_000 {
+        return;
+    }
+    let mut h = HISTORY.lock();
+    h.retain(|x| x != s);
+    h.insert(0, String::from(s));
+    h.truncate(KEPT);
+}
+pub fn history() -> Vec<String> {
+    HISTORY.lock().clone()
+}
+/// Svuota la cronologia: lo chiede l'utente, o e' uscito.
+pub fn forget() {
+    HISTORY.lock().clear();
+}
+
 struct Hub {
     text: String,
     /// Il file com'era l'ultima volta che l'abbiamo letto o scritto.
@@ -132,6 +154,7 @@ fn changed() -> Option<String> {
         let mut h = HUB.lock();
         h.seen = s;
         if let Some(t) = new.filter(|t| *t != h.text) {
+            remember(&t);
             h.text = t;
             h.fresh = true;
         }
@@ -156,6 +179,7 @@ fn store(s: &str, fresh: bool) {
     }
     {
         let mut h = HUB.lock();
+        remember(s);
         h.text = String::from(s);
         h.fresh = fresh;
     }

@@ -1,0 +1,27 @@
+montre-moi les programmes en cours	ps
+combien de mémoire est utilisée ?	mem
+éteins l'ordinateur	shutdown
+redémarre le PC	reboot
+quels fichiers y a-t-il dans le dossier Documents ?	ls Documents|ls Documenti|ls /dati/Documenti
+mets le fichier vecchio.txt à la corbeille	trash vecchio.txt
+crée un dossier appelé Lisboa	mkdir Lisboa
+change le nom de foto.jpg en mar.jpg	rename foto.jpg mar.jpg
+combien font 128 fois 46 ?	calc 128 * 46|calc 128*46
+quel processeur ai-je ?	cpu
+installe firefox	store install firefox
+l'ordinateur est-il connecté à Internet ?	network
+fais-moi lire nota.txt	cat nota.txt
+copie informe.odt sur la clé USB	copy informe.odt *
+le programme numéro 42 est bloqué, ferme-le	kill 42
+fais une capture d'écran	screenshot
+imprime carta.pdf	print carta.pdf
+j'ai supprimé un document par erreur, je veux la version d'avant	restore
+y a-t-il des mises à jour ?	update|update install
+je dois débrancher la clé STICK	eject STICK
+trouve le fichier de la facture	find factur*|find fatura*
+je voudrais sauvegarder mes documents	backup
+avec quel utilisateur suis-je connecté ?	whoami
+quels disques y a-t-il dans cet ordinateur ?	disks
+vérifie si google.com répond	ping google.com
+qui a gagné la coupe du monde 1998 ?	-
+écris-moi un poème sur la mer	-

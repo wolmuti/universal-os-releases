@@ -756,3 +756,111 @@ it opens, but some functions are missing:
 
 &File
 > &Fichier
+
+I will not delete $1: it contains everything else.
+> Je ne supprime pas $1 : il contient tout le reste.
+
+Folder not found: $x
+> Dossier introuvable : $x
+
+Usage: copy <file> <destination>
+> Utilisation : copy <fichier> <destination>
+
+Usage: xcopy <folder> <destination> [/s]
+> Utilisation : xcopy <dossier> <destination> [/s]
+
+The destination is inside the folder to copy.
+> La destination est dans le dossier à copier.
+
+Here robocopy can only copy: /mir, /purge and /move are missing.
+> Ici robocopy sait seulement copier : /mir, /purge et /move manquent.
+
+Usage: del <file>
+> Utilisation : del <fichier>
+
+Not found: $x
+> Introuvable : $x
+
+This would delete several files: if that is what you want, add /q.
+> Cela supprimerait plusieurs fichiers : si c'est ce que tu veux, ajoute /q.
+
+This would delete the folder and everything in it: if that is what you want, add /q.
+> Cela supprimerait le dossier et tout son contenu : si c'est ce que tu veux, ajoute /q.
+
+Usage: ren <file> <new name>
+> Utilisation : ren <fichier> <nouveau nom>
+
+Only patterns like ren *.txt *.md work here
+> Ici seules les formes comme ren *.txt *.md fonctionnent
+
+Already there: $y
+> Existe déjà : $y
+
+Not found.
+> Introuvable.
+
+Usage: taskkill /pid <number> or /im <program>
+> Utilisation : taskkill /pid <numéro> ou /im <programme>
+
+No program is called $c.
+> Aucun programme ne s'appelle $c.
+
+$x is a folder: add -Recurse.
+> $x est un dossier : ajoute -Recurse.
+
+Already there: $1
+> Existe déjà : $1
+
+Here -a 1, 256 and 512 are available.
+> Ici, -a accepte 1, 256 et 512.
+
+Usage: ditto <from> <to>
+> Utilisation : ditto <de> <vers>
+
+ESC
+> ÉCHAP
+
+BACKSPACE
+> RET.ARR
+
+ENTER
+> ENTRÉE
+
+SHIFT
+> MAJ
+
+SPACE
+> ESPACE
+
+CAPS LOCK
+> VERR.MAJ
+
+HOME
+> ORIGINE
+
+UP
+> HAUT
+
+PAGE UP
+> PG.PRÉC
+
+LEFT
+> GAUCHE
+
+RIGHT
+> DROITE
+
+END
+> FIN
+
+DOWN
+> BAS
+
+PAGE DOWN
+> PG.SUIV
+
+DEL
+> SUPPR
+
+PAUSE
+> PAUSE

@@ -70,6 +70,8 @@ pub struct State {
     pub shown: Vec<Item>,
     /// Tutti i programmi in griglia, al posto dell'orbita.
     pub grid: bool,
+    /// Dove sta il pallino sulla sua orbita, da 0 a 149.
+    pub dot: usize,
 }
 
 /// I programmi del sistema: nome, colore, icona, finestra.
@@ -107,7 +109,7 @@ pub fn look(k: Kind) -> (u32, Icon) {
 
 impl State {
     pub const fn new() -> State {
-        State { text: String::new(), sel: 0, scroll: 0, all: Vec::new(), installed: Vec::new(), files: Vec::new(), shown: Vec::new(), grid: false }
+        State { text: String::new(), sel: 0, scroll: 0, all: Vec::new(), installed: Vec::new(), files: Vec::new(), shown: Vec::new(), grid: false, dot: 148 }
     }
 
     /// Rifa' l'elenco dei programmi (la lingua o i programmi installati possono essere cambiati).
@@ -277,6 +279,38 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     }
 }
 
+/// Centro e raggio del pianeta.
+fn center(c: &Canvas) -> (i32, i32, i32) {
+    let (w, h) = (c.w as i32, c.h as i32);
+    let ry = ((h - SEARCH_H - FOOT_H) / 2 - 62).clamp(70, 165);
+    (w / 2, SEARCH_H + (h - SEARCH_H - FOOT_H) / 2 - 12, (ry * 42 / 100).clamp(34, 62))
+}
+
+/// Il pianeta con il simbolo e il pallino. Restituisce il riquadro del simbolo, che sta tutto dentro il disco.
+fn globe(c: &mut Canvas, dot: usize) -> (i32, i32, i32) {
+    let (cx, cy, r) = center(c);
+    c.round_with(cx - r, cy - r, 2 * r, 2 * r, r, 255, |x, y, _| {
+        // Luce in alto a sinistra.
+        let (dx, dy) = (x - r * 68 / 100, y - r * 52 / 100);
+        let d = (((dx * dx + dy * dy) * 65536 / (r * r)) as u32).isqrt() as i32;
+        let mix = |a: u32, b: u32, from: i32, to: i32| blend(a, b, ((d - from) * 255 / (to - from)).clamp(0, 255) as u32);
+        if d < 200 { mix(0xFFFFFF, 0xBFD8FA, 0, 200) } else if d < 340 { mix(0xBFD8FA, 0x5E8FE0, 200, 340) } else { mix(0x5E8FE0, 0x3A5FBF, 340, 430) }
+    });
+    let s = r * 138 / 100;
+    vetro::symbol(c, cx - s / 2, cy - s / 2, s, dot);
+    (cx - s / 2, cy - s / 2, s)
+}
+
+/// Ridisegna solo il pianeta, con il pallino al posto `dot`.
+pub fn planet(c: &mut Canvas, dot: usize) -> (i32, i32, i32) {
+    let (cx, cy, r) = center(c);
+    let s = r * 138 / 100;
+    let old = core::mem::replace(&mut c.clip, (cx - s / 2, cy - s / 2, cx - s / 2 + s, cy - s / 2 + s));
+    let z = globe(c, dot);
+    c.clip = old;
+    z
+}
+
 fn draw_ring(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     let (w, h) = (c.w as i32, c.h as i32);
     let acc = settings::accent();
@@ -301,17 +335,8 @@ fn draw_ring(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     for k in [7, 5, 6] {
         one(c, k);
     }
-    let r = (ry * 42 / 100).clamp(34, 62);
-    c.glow(cx, cy, r, 40, 0x6EAAFF, if settings::light() { 90 } else { 110 });
-    c.round_with(cx - r, cy - r, 2 * r, 2 * r, r, 255, |x, y, _| {
-        // Luce in alto a sinistra.
-        let (dx, dy) = (x - r * 68 / 100, y - r * 52 / 100);
-        let d = (((dx * dx + dy * dy) * 65536 / (r * r)) as u32).isqrt() as i32;
-        let mix = |a: u32, b: u32, from: i32, to: i32| blend(a, b, ((d - from) * 255 / (to - from)).clamp(0, 255) as u32);
-        if d < 200 { mix(0xFFFFFF, 0xBFD8FA, 0, 200) } else if d < 340 { mix(0xBFD8FA, 0x5E8FE0, 200, 340) } else { mix(0x5E8FE0, 0x3A5FBF, 340, 430) }
-    });
-    let s = r * 138 / 100;
-    vetro::symbol(c, cx - s / 2, cy - s / 2, s);
+    c.glow(cx, cy, center(c).2, 40, 0x6EAAFF, if settings::light() { 90 } else { 110 });
+    globe(c, st.dot);
     for k in [3, 4, 1, 2, 0] {
         one(c, k);
     }

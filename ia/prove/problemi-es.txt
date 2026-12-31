@@ -1,0 +1,14 @@
+no funciona Internet	problem-internet
+no puedo abrir las páginas web	problem-internet
+el Wi-Fi no se conecta	problem-internet
+no oigo nada	problem-sound
+se ha ido el sonido	problem-sound
+el disco está lleno	problem-space
+ya no tengo espacio para guardar	problem-space
+el ordenador va muy lento	problem-slow
+todo se queda congelado unos segundos	problem-slow
+la impresora no imprime	problem-printer
+firefox no se abre	problem-program
+el programa se cierra solo	problem-program
+la actualización falla	problem-update
+la webcam no funciona	problem-other

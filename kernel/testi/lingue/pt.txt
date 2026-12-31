@@ -1705,6 +1705,9 @@ It may be off, or have a new address. Turn it on and I will look for it again.
 It was in an old Windows format: saving turns it into UTF-8.
 > Estava num formato antigo do Windows: ao guardar passa a UTF-8.
 
+Videos
+> Vídeos
+
 You are writing to an artificial intelligence. It can be wrong: check the proposal before confirming. What you write stays on your computer.
 > Estás a escrever a uma inteligência artificial. Pode errar: verifica a proposta antes de confirmar. O que escreves fica no teu computador.
 
@@ -4319,7 +4322,7 @@ Write a request or describe a problem.
 > Escreve um pedido ou descreve um problema.
 
 Write a request or describe a problem. Everything runs on this computer, without the Internet. I open programs and change volume and theme at once; for everything else I wait for your button.
-> Escreve um pedido ou descreve um problema, em italiano ou em inglês. Tudo acontece neste computador, sem Internet. Abro logo programas e mudo o volume e o tema; para o resto espero pelo teu botão.
+> Escreve um pedido ou descreve um problema. Tudo acontece neste computador, sem Internet. Abro logo programas e mudo o volume e o tema; para o resto espero pelo teu botão.
 
 Write at least a few words.
 > Escreve pelo menos algumas palavras.
@@ -5013,9 +5016,6 @@ move a file to the Trash, from where you can get it back
 
 move to a folder ('cd ..' goes back)
 > vai para uma pasta ('cd ..' volta atrás)
-
-name
-> nome
 
 name not found (DNS)
 > nome não encontrado (DNS)
@@ -6136,3 +6136,86 @@ Feedback
 
 Computer
 > Computador
+{} keyboard
+> Teclado {}
+
+It is
+> O modo está
+
+, from
+> , das
+
+to
+> às
+
+, with colours that are
+> , com cores
+
+You have not copied any text yet.
+> Ainda não copiaste nenhum texto.
+
+Clear the history
+> Limpar o histórico
+
+Night light
+> Luz noturna
+
+French
+> francês
+
+Portuguese
+> português
+
+Spanish
+> espanhol
+
+always on
+> sempre ligado
+
+on in the evening
+> ligado à noite
+
+slightly warm
+> pouco quentes
+
+warm
+> quentes
+
+very warm
+> muito quentes
+
+Choose a disk.
+> Escolhe um disco.
+
+RAID 10 needs 4, 6 or 8 disks.
+> O RAID 10 precisa de 4, 6 ou 8 discos.
+
+RAID 1 needs 2 to 4 disks.
+> O RAID 1 precisa de 2 a 4 discos.
+
+RAID 0 needs 2 to 8 disks.
+> O RAID 0 precisa de 2 a 8 discos.
+
+Choose a free space with Install here.
+> Escolhe um espaço livre com Instalar aqui.
+
+Accept the notice first.
+> Aceita primeiro o aviso.
+
+Writing the new system
+> A escrever o sistema novo
+
+ARM64 programs
+> Programas ARM64
+
+GCC and make
+> GCC e make
+
+Mac components
+> Componentes Mac
+
+Android components
+> Componentes Android
+
+Full Android
+> Android completo
