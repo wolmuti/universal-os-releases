@@ -462,7 +462,12 @@ static void dal(struct dal_kernel *k) {
     case D_CHIUDI: if (f) { if (ha_protocollo(f->w, a_delete)) messaggio(f->w, a_delete); else XKillClient(dpy, f->w); } break;
     case D_SCHERMO: schermo(); break;
     case D_SOTTO: XLowerWindow(dpy, k->xid); break;
-    case D_TASTIERA: if (system(k->a ? "setxkbmap -rules evdev -model pc105 us" : "setxkbmap -rules evdev -model pc105 it")) {} break;
+    case D_TASTIERA: {
+        static const char *nomi[] = {"it", "us", "fr", "pt", "es"}; char c[64];
+        snprintf(c, sizeof c, "setxkbmap -rules evdev -model pc105 %s", nomi[k->a < 0 || k->a > 4 ? 0 : k->a]);
+        if (system(c)) {}
+        break;
+    }
     }
 }
 

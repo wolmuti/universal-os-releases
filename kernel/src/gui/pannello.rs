@@ -585,6 +585,9 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
     let installed = vfs::with(|v| v.installed);
     y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM()) + 10;
+    y = heading(c, x, y, t("Luce notturna", "Night light"));
+    let l = super::notte::sentence();
+    y = sentence(c, hits, x, y, maxw, &l.iter().map(|(s, a)| (s.as_str(), *a)).collect::<Vec<_>>(), C_TEXT()) + 10;
     y = heading(c, x, y, t("Aspetto", "Appearance"));
     y = sentence(c, hits, x, y, maxw, &[(t("Sfondo, colore e posizione della barra.", "Wallpaper, colour and taskbar position."), None)], C_TEXT());
     button(c, hits, x, y, t("Personalizza", "Personalize"), Action::Open(Kind::Custom), true);

@@ -504,18 +504,18 @@ pub fn boot_entry(d: &Drive, start: u64) {
 }
 
 pub fn progress_text() -> Option<(String, u32)> {
-    let say = |it: &str, en: &str| String::from(t(it, en));
+    let say = String::from;
     match &INSTALLER.lock().step {
         Step::Idle => None,
-        Step::Copying { done, total } => Some((say("Copio il sistema sul disco", "Copying the system to the disk"), (done * 10 / (*total).max(1)) as u32 + 1)),
-        Step::Partitioning => Some((say("Creo le partizioni", "Creating the partitions"), 12)),
-        Step::FormatSystem => Some((say("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)"), 14)),
-        Step::FormatData => Some((say("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)"), 17)),
+        Step::Copying { done, total } => Some((say(t("Copio il sistema sul disco", "Copying the system to the disk")), (done * 10 / (*total).max(1)) as u32 + 1)),
+        Step::Partitioning => Some((say(t("Creo le partizioni", "Creating the partitions")), 12)),
+        Step::FormatSystem => Some((say(t("Preparo la partizione di sistema (UFS)", "Preparing the system partition (UFS)")), 14)),
+        Step::FormatData => Some((say(t("Preparo la partizione dati (exFAT)", "Preparing the data partition (exFAT)")), 17)),
         Step::Apps { done, total } => Some((tf!("Copio lo strato per i programmi: {} MB su {}", "Copying the program layer: {} of {} MB", done >> 20, total >> 20), 20 + (done * 59 / (*total).max(1)) as u32)),
         Step::Model { done, total } => Some((tf!("Copio Wolmuti AI: {} MB su {}", "Copying Wolmuti AI: {} of {} MB", done >> 20, total >> 20), 79 + (done * 20 / (*total).max(1)) as u32)),
         Step::Restore { done, total } => Some((tf!("Riporto la copia sul disco: {} MB su {}", "Writing the copy to the disk: {} of {} MB", done, total), 1 + (done * 98 / (*total).max(1)) as u32)),
-        Step::Upgrade => Some((say("Scrivo il sistema nuovo", "Writing the new system"), 99)),
-        Step::Done => Some((say("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart"), 100)),
+        Step::Upgrade => Some((say(t("Scrivo il sistema nuovo", "Writing the new system")), 99)),
+        Step::Done => Some((say(t("Fatto: togli il CD o la chiavetta e riavvia", "Done: remove the CD or USB stick and restart")), 100)),
         Step::Failed(e) => Some((tf!("Installazione non riuscita: {}", "Installation failed: {}", err(e)), 0)),
     }
 }

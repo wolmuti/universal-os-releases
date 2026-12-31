@@ -20,8 +20,12 @@ pub struct Settings {
     pub picture: String,
     pub mouse_speed: usize,
     pub real_clock: bool,
-    /// 0 italiana, 1 americana
+    /// Posizione in KEYBOARDS, nello stesso ordine delle lingue.
     pub keyboard: usize,
+    /// Luce notturna: 0 spenta, 1 sempre, 2 dalle `night.0` alle `night.1`; quanto e' calda (0..2).
+    pub night_mode: usize,
+    pub warmth: usize,
+    pub night: (u8, u8),
     /// Se un programma Windows chiede funzioni che ci mancano, lo si prova con Wine.
     pub wine: bool,
     /// Controllo quotidiano degli aggiornamenti.
@@ -54,7 +58,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, wine: true, daily: true, net_speed: true, light: 0, lid: true,
+        accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, night_mode: 0, warmth: 1, night: (20, 7), wine: true, daily: true, net_speed: true, light: 0, lid: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
@@ -75,7 +79,13 @@ pub const ACCENTS: [(&str, &str, u32); 5] = [
     ("Rosa", "Pink", rgb(0xFF, 0x7A, 0xB6)),
 ];
 // lingue
-pub const KEYBOARDS: [(&str, &str); 2] = [("italiana", "Italian"), ("americana", "American")];
+pub const KEYBOARDS: [(&str, &str); 5] = [("italiana", "Italian"), ("americana", "American"), ("francese", "French"), ("portoghese", "Portuguese"), ("spagnola", "Spanish")];
+/// Come le chiama X11.
+pub const LAYOUTS: [&str; 5] = ["it", "us", "fr", "pt", "es"];
+// lingue
+pub const NIGHT: [(&str, &str); 3] = [("spenta", "off"), ("sempre accesa", "always on"), ("accesa la sera", "on in the evening")];
+// lingue
+pub const WARMTH: [(&str, &str); 3] = [("poco caldi", "slightly warm"), ("caldi", "warm"), ("molto caldi", "very warm")];
 // lingue
 pub const SPEEDS: [(&str, &str, i32); 3] = [("lenta", "slow", 1), ("normale", "normal", 2), ("veloce", "fast", 3)];
 
@@ -154,6 +164,10 @@ pub fn load() {
             "immagine" => s.picture = v.trim().into(),
             "mouse" => s.mouse_speed = n % SPEEDS.len(),
             "tastiera" => s.keyboard = n % KEYBOARDS.len(),
+            "notte" => s.night_mode = n % NIGHT.len(),
+            "calore" => s.warmth = n % WARMTH.len(),
+            "notte-dalle" => s.night.0 = (n % 24) as u8,
+            "notte-alle" => s.night.1 = (n % 24) as u8,
             "orologio" => s.real_clock = n == 1,
             "lingua" => lingua::set(n as u8),
             "wine" => s.wine = n == 1,
@@ -180,8 +194,8 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
-        s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
+        s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.night_mode, s.warmth, s.night.0, s.night.1, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
         time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|")
     )
 }

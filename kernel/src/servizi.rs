@@ -410,6 +410,7 @@ fn logout() {
     crate::ospite::copy("");
     crate::smb::forget();
     crate::shell::FORGET.store(true, core::sync::atomic::Ordering::Release);
+    crate::ospite::forget();
 }
 
 fn json(s: &str) -> String {

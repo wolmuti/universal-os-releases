@@ -6139,3 +6139,72 @@ Feedback
 
 Computer
 > Computador
+{} keyboard
+> Teclado {}
+
+It is
+> O modo está
+
+, from
+> , das
+
+to
+> às
+
+, with colours that are
+> , com cores
+
+You have not copied any text yet.
+> Ainda não copiou nenhum texto.
+
+Clear the history
+> Limpar o histórico
+
+Night light
+> Luz noturna
+
+French
+> francês
+
+Portuguese
+> português
+
+Spanish
+> espanhol
+
+always on
+> sempre ligado
+
+on in the evening
+> ligado à noite
+
+slightly warm
+> pouco quentes
+
+warm
+> quentes
+
+very warm
+> muito quentes
+
+Choose a disk.
+> Escolhe um disco.
+
+RAID 10 needs 4, 6 or 8 disks.
+> O RAID 10 precisa de 4, 6 ou 8 discos.
+
+RAID 1 needs 2 to 4 disks.
+> O RAID 1 precisa de 2 a 4 discos.
+
+RAID 0 needs 2 to 8 disks.
+> O RAID 0 precisa de 2 a 8 discos.
+
+Choose a free space with Install here.
+> Escolhe um espaço livre com Instalar aqui.
+
+Accept the notice first.
+> Aceita primeiro o aviso.
+
+Writing the new system
+> A escrever o sistema novo
+

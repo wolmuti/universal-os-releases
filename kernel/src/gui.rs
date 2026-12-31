@@ -9,6 +9,7 @@ mod blocco;
 mod bluetooth;
 pub mod calcola;
 mod dialogo;
+mod notte;
 mod negozio;
 mod orbita;
 mod pannello;
@@ -53,6 +54,7 @@ static GUI: Mutex<Option<Gui>> = Mutex::new(None);
 
 const TITLE: i32 = 36;
 const ROW_H: i32 = 28;
+/// Il simbolo: 96x96 coppie (orbita, W), poi 150 posti del pallino, due numeri di 16 bit ciascuno.
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
 /// Scritte sopra il colore scelto dall'utente.
 fn ink() -> u32 {
@@ -158,6 +160,11 @@ enum Action {
     MouseSpeed,
     Clock,
     Keyboard,
+    /// Luce notturna: modo, calore, dalle, alle.
+    Night(u8),
+    /// Cronologia degli appunti: usa una voce, o svuotala.
+    Clip(usize),
+    ClipClear,
     Daily,
     Panel(pannello::Pa),
     Shop(negozio::Sh),
@@ -446,6 +453,8 @@ struct Jobs {
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
     resize: Option<(usize, usize)>,
+    /// La tastiera e' cambiata: lo devono sapere anche i programmi che partono dopo.
+    keyboard: bool,
 }
 
 pub struct Gui {
@@ -479,6 +488,12 @@ pub struct Gui {
     cursor_img: (u32, [u32; 24], [u32; 24]),
     title_click: (usize, u64),
     keys: crate::keyboard::Raw,
+    /// Il tasto Windows e' premuto e finora nessun altro.
+    win_alone: bool,
+    /// Quando battere Ctrl+V dopo una scelta dalla cronologia degli appunti (0 = niente).
+    paste_at: u64,
+    /// Il fotogramma del simbolo in Orbita.
+    planet: usize,
     damage: Option<(i32, i32, i32, i32)>,
     cursor_at: (i32, i32),
     /// Il pulsante della barra sotto il puntatore.
@@ -664,6 +679,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor_img: (0, [0; 24], [0; 24]),
         title_click: (usize::MAX, 0),
         keys: crate::keyboard::Raw::new(),
+        win_alone: false,
+        paste_at: 0,
+        planet: 0,
         damage: None,
         cursor_at: (0, 0),
         dock_hot: None,
@@ -1712,19 +1730,30 @@ impl Gui {
 
     /// Tasto per l'applicazione in primo piano; false se in primo piano c'e' altro.
     fn scancode(&mut self, sc: u8) -> bool {
-        if self.login.is_some() {
-            self.keys.add(sc);
-            return false;
-        }
         let Some((code, press, repeat)) = self.keys.add(sc) else {
-            return self.xfocus != 0;
+            return self.login.is_none() && self.xfocus != 0;
         };
-        let alt = self.keys.held(64);
-        // Tasto Windows: menu Orbita. Alt+Tab: finestra successiva. Alt+F4: chiudi.
-        if press && (code == 133 || code == 134) {
-            self.toggle_orbita();
+        // Tasto Windows: da solo apre Orbita quando si lascia, con un altro tasto e' una scorciatoia.
+        if code == 133 || code == 134 {
+            if press {
+                self.win_alone |= !repeat;
+            } else if core::mem::take(&mut self.win_alone) && self.login.is_none() {
+                self.toggle_orbita();
+            }
+            return self.login.is_none();
+        }
+        if self.keys.held(133) || self.keys.held(134) {
+            self.win_alone &= !press;
+            if press && !repeat {
+                self.win_key(code);
+            }
             return true;
         }
+        if self.login.is_some() {
+            return false;
+        }
+        let alt = self.keys.held(64);
+        // Alt+Tab: finestra successiva. Alt+F4: chiudi.
         // Ctrl+Maiusc+Esc e Ctrl+Alt+Canc: Gestione attivita'.
         let ctrl = self.keys.held(37) || self.keys.held(105);
         if press && ctrl && (code == 9 && (self.keys.held(50) || self.keys.held(62)) || code == 119 && alt) {
@@ -1754,14 +1783,14 @@ impl Gui {
             }
             return true;
         }
-        if self.xfocus == 0 {
+        if self.xfocus == 0 || self.menu.is_some() {
             if !press {
                 ponte::send(Ev::Key(code, false));
             }
             return false;
         }
         if finestre::mine(self.xfocus) {
-            finestre::send(self.xfocus, finestre::E_KEY, 0, 0, code as i32, press as i32, 0);
+            finestre::send(self.xfocus, finestre::E_KEY, SETTINGS.lock().keyboard as i32, 0, code as i32, press as i32, 0);
         } else if !repeat {
             ponte::send(Ev::Key(code, press));
         }
@@ -1972,11 +2001,19 @@ impl Gui {
                         Action::Theme(l) => settings::LIGHT.store(l, Ordering::Relaxed),
                         Action::MouseSpeed => s.mouse_speed = (s.mouse_speed + 1) % settings::SPEEDS.len(),
                         Action::Keyboard => {
-                            s.keyboard = (s.keyboard + 1) % settings::KEYBOARDS.len();
-                            ponte::send(Ev::Keyboard(s.keyboard as i32));
+                            drop(s);
+                            return self.next_keyboard();
                         }
                         Action::Daily => s.daily = !s.daily,
-                        Action::Language(n) => crate::lingua::set(n),
+                        Action::Language(n) => {
+                            crate::lingua::set(n);
+                            // Finche' si prova, la tastiera segue la lingua; sul disco resta quella scelta.
+                            if !vfs::with(|v| v.installed) {
+                                s.keyboard = n as usize % settings::KEYBOARDS.len();
+                                ponte::send(Ev::Keyboard(s.keyboard as i32));
+                                self.jobs.keyboard = true;
+                            }
+                        }
                         _ => s.real_clock = !s.real_clock,
                     }
                 }
@@ -2004,6 +2041,9 @@ impl Gui {
                 self.save_settings();
                 self.windows.iter_mut().for_each(|w| w.stale = true);
             }
+            Action::Night(n) => self.night_change(n),
+            Action::Clip(i) => self.clip_use(i),
+            Action::ClipClear => crate::ospite::forget(),
             Action::Open(k) => {
                 let i = self.index_of(Kind::Orbita);
                 self.windows[i].visible = false; // il fuoco lo sistema `show`
@@ -3051,7 +3091,9 @@ impl Gui {
     fn present(&mut self, r: (i32, i32, i32, i32)) {
         let fb = &self.fb;
         let dim = crate::energia::DIM.load(Ordering::Relaxed);
-        let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0) && dim >= 256;
+        // Di sera meno verde e molto meno blu.
+        let (dg, db) = notte::scale(dim);
+        let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0) && dim >= 256 && db >= 256;
         let (x0, x1) = (r.0 as usize, r.2 as usize);
         for y in r.1 as usize..r.3 as usize {
             let src = &self.back.px[y * fb.w + x0..y * fb.w + x1];
@@ -3061,7 +3103,7 @@ impl Gui {
                     core::ptr::copy_nonoverlapping(src.as_ptr() as *const u8, row, src.len() * 4);
                 } else {
                     for (x, &p) in src.iter().enumerate() {
-                        let (r, g, b) = (((p >> 16) & 0xFF) * dim >> 8, ((p >> 8) & 0xFF) * dim >> 8, (p & 0xFF) * dim >> 8);
+                        let (r, g, b) = (((p >> 16) & 0xFF) * dim >> 8, ((p >> 8) & 0xFF) * dg >> 8, (p & 0xFF) * db >> 8);
                         let v = (r << fb.shifts.0) | (g << fb.shifts.1) | (b << fb.shifts.2);
                         let o = row.add(x * fb.bpp);
                         for k in 0..fb.bpp {
@@ -3306,6 +3348,7 @@ pub fn poll() {
             }
             g.inst_tick();
             g.energy_tick();
+            g.night_tick(false);
             // La rete e la batteria cambiano mentre si guarda.
             if now > g.trial.at + 2500 && g.windows[g.index_of(Kind::Trial)].visible {
                 g.trial.at = now;
@@ -3326,6 +3369,8 @@ pub fn poll() {
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
         }
+        g.planet_tick(now);
+        g.clip_tick(now);
         if g.assistant.waiting() && now > g.assistant.seen + 90 {
             g.assistant.seen = now;
             g.stale(Kind::Assistant);
@@ -3462,6 +3507,9 @@ fn run_jobs() {
     if jobs.bars {
         launch::set_screen(w, h);
         ponte::send(Ev::Screen);
+    }
+    if jobs.keyboard {
+        launch::set_screen(w, h);
     }
     if let Some((w, h)) = jobs.resize {
         resize(w, h);

@@ -186,7 +186,7 @@ pub fn mount_apps() {
 
 /// Lo script che avvia il server X legge da qui la misura dello schermo.
 pub fn set_screen(w: usize, h: usize) {
-    let k = if crate::settings::SETTINGS.lock().keyboard == 0 { "it" } else { "us" };
+    let k = crate::settings::LAYOUTS[crate::settings::SETTINGS.lock().keyboard];
     let (l, t, b) = crate::settings::bars();
     let (mw, mh) = if crate::schermo::can_change() { (1920, 1200) } else { (w, h) };
     smp::with_bkl(|| {

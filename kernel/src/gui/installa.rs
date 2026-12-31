@@ -121,31 +121,31 @@ impl Setup {
 
     /// Che cosa manca per andare avanti.
     fn missing(&self) -> Result<(), String> {
-        let s = |it: &str, en: &str| Err(String::from(t(it, en)));
+        let s = |x: &str| Err(String::from(x));
         match self.page {
             0 => {
                 if self.picked.is_empty() {
-                    return s("Scegli un disco.", "Choose a disk.");
+                    return s(t("Scegli un disco.", "Choose a disk."));
                 }
                 if self.group && !raid::fits(self.level, self.picked.len()) {
                     return match self.level {
-                        10 => s("Il RAID 10 vuole 4, 6 o 8 dischi.", "RAID 10 needs 4, 6 or 8 disks."),
-                        1 => s("Il RAID 1 vuole da 2 a 4 dischi.", "RAID 1 needs 2 to 4 disks."),
-                        _ => s("Il RAID 0 vuole da 2 a 8 dischi.", "RAID 0 needs 2 to 8 disks."),
+                        10 => s(t("Il RAID 10 vuole 4, 6 o 8 dischi.", "RAID 10 needs 4, 6 or 8 disks.")),
+                        1 => s(t("Il RAID 1 vuole da 2 a 4 dischi.", "RAID 1 needs 2 to 4 disks.")),
+                        _ => s(t("Il RAID 0 vuole da 2 a 8 dischi.", "RAID 0 needs 2 to 8 disks.")),
                     };
                 }
                 drives(&self.picked).iter().try_for_each(install::usable).map_err(|e| err(&e))
             }
-            1 if self.beside && self.gap.is_none() => s("Scegli uno spazio libero con Installa qui.", "Choose a free space with Install here."),
+            1 if self.beside && self.gap.is_none() => s(t("Scegli uno spazio libero con Installa qui.", "Choose a free space with Install here.")),
             1 => self.plan().layout().map(|_| ()).map_err(|e| err(&e)),
             2 => {
                 crate::utenti::valid_name(&self.user[0]).map_err(err)?;
                 if self.user[1] != self.user[2] {
-                    return s("Le due password sono diverse.", "The two passwords are different.");
+                    return s(t("Le due password sono diverse.", "The two passwords are different."));
                 }
                 Ok(())
             }
-            3 if !self.accepted => s("Prima accetta l'avviso.", "Accept the notice first."),
+            3 if !self.accepted => s(t("Prima accetta l'avviso.", "Accept the notice first.")),
             _ => Ok(()),
         }
     }

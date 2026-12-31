@@ -21,6 +21,7 @@ all: out/lingue_c.h out/osu64.dll out/osu32.dll out/bloccnote.exe out/osuarm.dll
 out/lingue_c.h: ../tools/lingue.py $(wildcard ../tools/lingue/*.txt programmi/*.c src/*.c) | out/o64
 	python3 ../tools/lingue.py c $@
 out/o64/draw.o out/o32/draw.o out/oa/draw.o out/bloccnote.exe: out/lingue_c.h
+out/o64/user.o out/o32/user.o out/oa/user.o: src/tastiere.h
 out/o64/dw.o out/o32/dw.o: src/dw_vuoti.h
 out/o64/load.o out/o32/load.o: src/riserva.h
 out/o64/%.o: src/%.c src/osu.h src/gui.h | out/o64
