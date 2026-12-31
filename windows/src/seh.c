@@ -156,7 +156,7 @@ void WINAPI RtlUnwindEx(PVOID target, PVOID tip, PEXCEPTION_RECORD r, PVOID ret,
         if (!f) { if (!inst(c.Rsp)) break; c.Rip = *(u64 *)c.Rsp; c.Rsp += 8; if (!c.Rip) break; continue; }
         PEXCEPTION_ROUTINE h = RtlVirtualUnwind(UNW_FLAG_UHANDLER, base, pc, f, &nx, &data, &est, 0); if (!inst(est)) break; int last = est == P(target); if (last) r->ExceptionFlags |= 0x20;
         if (h) { d.ControlPc = pc; d.ImageBase = base; d.FunctionEntry = f; d.EstablisherFrame = est; d.TargetIp = P(tip); d.ContextRecord = &c; d.LanguageHandler = h; d.HandlerData = data; d.ScopeIndex = 0; c.Rax = P(ret); h(r, (void *)est, &c, &d); r->ExceptionFlags &= ~0x40; }
-        if (last) { c.Rax = P(ret); c.Rip = P(tip); if (r->ExceptionCode == 0x80000029 && r->NumberParameters >= 1) { extern void osu_consol(CONTEXT *, void *, EXCEPTION_RECORD *); osu_consol(&c, (void *)r->ExceptionInformation[0], r); } if (cx) *cx = c; osu_restore(&c); }
+        if (last) { c.Rax = P(ret); c.Rip = P(tip); if (r->ExceptionCode == 0x80000029 && r->NumberParameters >= 1) { extern void osu_consol(CONTEXT *, void *, EXCEPTION_RECORD *); osu_consol(&c, (void *)r->ExceptionInformation[0], r); } if (cx) memcpy(cx, &c, offsetof(CONTEXT, VectorRegister)); /* come Windows: non oltre lo stato x87/SSE (il CONTEXT di Free Pascal e' piu' corto) */ osu_restore(&c); }
         if (est > P(target) && target) break; c = nx; if (!c.Rip && !trap_ctx(&c, est)) break;
     }
     die(r, &c);
