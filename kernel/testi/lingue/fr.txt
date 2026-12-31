@@ -6155,7 +6155,7 @@ to
 > , avec des couleurs
 
 You have not copied any text yet.
-> Vous n'avez encore copié aucun texte.
+> Tu n'as encore copié aucun texte.
 
 Clear the history
 > Vider l'historique
