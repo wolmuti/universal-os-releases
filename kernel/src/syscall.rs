@@ -1303,6 +1303,16 @@ fn open(dir: i32, pa: u64, flags: u32, mode: u32) -> R {
         return Err(EOPNOTSUPP);
     }
     let w = fs::walk(&base(dir, &p)?, &p, flags & O_NOFOLLOW == 0 && flags & (O_CREAT | O_EXCL) != O_CREAT | O_EXCL)?;
+    // Un montaggio di sola lettura non lascia scrivere ne' creare file (i dispositivi restano scrivibili).
+    if w.m != 0 && crate::monta::sola_lettura(w.m) {
+        let scrive = match &w.node {
+            Some(n) => flags & 3 != 0 && flags & O_PATH == 0 && matches!(n.i.g().kind, Kind::File | Kind::Dir(_)),
+            None => flags & O_CREAT != 0,
+        };
+        if scrive {
+            return Err(EROFS);
+        }
+    }
     let uid = proc().uid;
     let n = match w.node {
         Some(n) => {

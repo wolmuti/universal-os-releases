@@ -14,13 +14,18 @@ def leggi(sec, fino=None):
         if fino and fino.encode() in o: break
     return o.decode(errors='replace')
 def manda(c): 
-    for ch in c: s.send(ch.encode()); time.sleep(0.02)
+    for ch in c:   # se la macchina e' occupata la seriale si riempie: si riprova per un minuto
+        for _ in range(300):
+            try: s.send(ch.encode()); break
+            except socket.timeout: pass
+        time.sleep(0.02)
 def cmd(c, sec=4, fino='wolmuti '): leggi(0.3); manda(c + '\r'); return leggi(sec, None)
 def foto(n): subprocess.run(['python3', '/root/lab/q.py', vm, 'foto:' + n], check=False); os.replace(f'/root/p/{vm}-{n}.png', D + n + '.png')
 def diversi(a, b):
     r = subprocess.run(['compare', '-metric', 'AE', '-fuzz', '4%', D + a + '.png', D + b + '.png', 'null:'], capture_output=True, text=True)
     m = re.match(r'[\d.e+]+', r.stderr.strip()); return int(float(m[0])) if m else -1
 def pids(): return {int(m[1]): m[2] for m in re.finditer(r'^\s+(\d+)\s+(\S+)\s+\w+', cmd('ps', 4), re.M)}
+cmd('linux sh -c "osu-avvia true &"', 30)   # la sessione parte col primo programma: non va contata
 prima = pids(); foto('_vuoto')
 for riga in open(elenco):
     if not riga.strip() or riga.startswith('#'): continue

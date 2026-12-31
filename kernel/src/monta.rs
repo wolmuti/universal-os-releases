@@ -100,6 +100,11 @@ pub fn sotto(ns: u32, n: &Arc<Node>, m: u32) -> Option<(Arc<Node>, u32)> {
     TAVOLE.g().get(&ns)?.iter().rev().find(|x| uguale(&x.cosa, n) && stesso(x.id, m)).map(|x| (x.su.clone(), x.dentro))
 }
 
+/// Il montaggio `m` dello spazio di chi chiama e' di sola lettura?
+pub fn sola_lettura(m: u32) -> bool {
+    m != OVUNQUE && TAVOLE.g().get(&proc().sp.monta).is_some_and(|v| v.iter().any(|x| x.id == m && x.ro))
+}
+
 fn puo() -> Result<u32, i32> {
     let p = proc();
     if p.sp.monta == 0 || !p.sp.utente || p.sp.caps.eff >> 21 & 1 == 0 {

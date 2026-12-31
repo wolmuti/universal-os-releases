@@ -12,9 +12,13 @@ def leggi(sec):
         try: o += s.recv(65536)
         except socket.timeout: pass
     return o.decode(errors='replace')
+def manda(ch):   # se la macchina e' occupata la seriale si riempie: si riprova per un minuto
+    for _ in range(300):
+        try: s.send(ch.encode()); return
+        except socket.timeout: pass
 def cmd(c, sec=4):
     leggi(0.3)
-    for ch in c + '\r': s.send(ch.encode()); time.sleep(0.015)
+    for ch in c + '\r': manda(ch); time.sleep(0.015)
     return leggi(sec)
 def foto(n): subprocess.run(['python3', '/root/lab/q.py', vm, 'foto:' + n], check=False); os.replace(f'/root/p/{vm}-{n}.png', D + n + '.png')
 def diversi(a, b):
