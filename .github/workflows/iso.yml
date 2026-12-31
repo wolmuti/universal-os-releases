@@ -1,18 +1,31 @@
-# Compila l'immagine ISO avviabile di Wolmuti OS (BIOS + UEFI) a ogni modifica su main
-# o a richiesta (Actions › Compila ISO › Run workflow).
+# Compila l'immagine ISO avviabile di Wolmuti OS (BIOS + UEFI) dai sorgenti del ramo sorgenti/main:
+# a richiesta (Actions › Compila ISO › Run workflow), quando una PR cambia questo file e a ogni
+# modifica dei sorgenti, se lo stesso file si trova anche in sorgenti/main.
+# Non crea release e non firma niente: legge soltanto.
 # La ISO si scarica dalla pagina dell'esecuzione, sezione «Artifacts».
 name: Compila ISO
 on:
   push:
-    branches: [main]
+    branches: [sorgenti/main]
+  pull_request:
+    paths: [.github/workflows/iso.yml]
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iso
+  cancel-in-progress: true
 jobs:
   iso:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: sorgenti/main
+          persist-credentials: false
       - name: Strumenti
-        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools gcc mingw-w64 libzstd1 libx11-dev libxtst-dev libxdamage-dev libxfixes-dev
+        run: sudo apt-get update && sudo apt-get install -y xorriso mtools dosfstools gcc mingw-w64 clang lld gcc-aarch64-linux-gnu busybox-static qemu-user-static libzstd1 libx11-dev libxtst-dev libxdamage-dev libxfixes-dev
       - name: Rust (versione indicata in rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -52,3 +65,4 @@ jobs:
           name: wolmuti-os-${{ env.VERSIONE }}-iso
           path: dist/*
           compression-level: 0
+          retention-days: 7
