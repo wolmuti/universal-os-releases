@@ -184,7 +184,14 @@ fn say(p: u32, text: &str) {
 
 /// Il nome di un programma del catalogo, o il pacchetto stesso.
 pub fn name_of(id: &str) -> &str {
-    CATALOG.iter().find(|i| i.id == id).map(|i| i.name).unwrap_or(id)
+    match id {
+        "arm64" => t("Programmi ARM64", "ARM64 programs"),
+        "gcc" => t("GCC e make", "GCC and make"),
+        "mac" => t("Componenti Mac", "Mac components"),
+        "android" => t("Componenti Android", "Android components"),
+        "android-completo" => t("Android completo", "Full Android"),
+        _ => CATALOG.iter().find(|i| i.id == id).map(|i| i.name).unwrap_or(id),
+    }
 }
 
 /// Rilegge dal disco che cosa e' installato.

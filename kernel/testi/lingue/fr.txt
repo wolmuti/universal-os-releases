@@ -5017,9 +5017,6 @@ move a file to the Trash, from where you can get it back
 move to a folder ('cd ..' goes back)
 > va dans un dossier ('cd ..' revient en arrière)
 
-name
-> nom
-
 name not found (DNS)
 > nom introuvable (DNS)
 
@@ -6208,3 +6205,17 @@ Accept the notice first.
 Writing the new system
 > J'écris le nouveau système
 
+ARM64 programs
+> Programmes ARM64
+
+GCC and make
+> GCC et make
+
+Mac components
+> Composants Mac
+
+Android components
+> Composants Android
+
+Full Android
+> Android complet

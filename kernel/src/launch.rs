@@ -382,7 +382,7 @@ pub fn programs() -> Vec<Program> {
     // Le schede dei programmi presi dallo Store le scrive osu-negozio.
     for (path, text) in cards(crate::negozio::CARDS.to_string()) {
         out.push(Program {
-            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, t("nome", "name")), kind: field(&text, "genere"), origin: if field(&text, "sistema") == "android" { Origin::Android } else { Origin::Linux },
+            id: format!("store:{}", path.rsplit('/').next().unwrap_or("")), name: field(&text, crate::lingua::two("nome", "name")), kind: field(&text, "genere"), origin: if field(&text, "sistema") == "android" { Origin::Android } else { Origin::Linux },
             run: field(&text, "avvio").split('\t').map(|s| s.to_string()).collect(), remove: Remove::Shop(field(&text, "programma")), size: 0, hidden: false,
         });
     }
