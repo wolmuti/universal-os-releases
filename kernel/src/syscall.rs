@@ -556,19 +556,19 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             Ok(p.len() as u64 + 1)
         }
         80 | 81 => {
-            let n = if nr == 80 { find(AT_FDCWD, &path(a[0])?, true)? } else { file::get(fd)?.node().cloned().ok_or(ENOTDIR)? };
+            let (n, m) = if nr == 80 { punto(&path(a[0])?, true)? } else { (file::get(fd)?.node().cloned().ok_or(ENOTDIR)?, u32::MAX) };
             if !n.is_dir() {
                 return Err(ENOTDIR);
             }
             if !fs::may(&n, proc().uid, 1) {
                 return Err(EACCES);
             }
-            proc().cwd = n;
+            (proc().cwd, proc().sp.cwd_m) = (n, m);
             fs_shared();
             ok
         }
         161 => {
-            let n = find(AT_FDCWD, &path(a[0])?, true)?;
+            let (n, m) = punto(&path(a[0])?, true)?;
             if !n.is_dir() {
                 return Err(ENOTDIR);
             }
@@ -585,6 +585,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
                 (proc().no_new_privs, proc().sp.stretta) = (true, true);
             }
             proc().root = (!Arc::ptr_eq(&n, &fs::root())).then_some(n);
+            proc().sp.radice_m = m;
             fs_shared();
             ok
         }
@@ -1140,6 +1141,16 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         321 if proc().droid => crate::bpf::call(a[0] as u32, a[1], a[2] as usize),
         272 | 308 if android_root() => ok,
         272 => unshare(a[0]),
+        // Montaggi dentro uno spazio isolato (vedi monta.rs).
+        165 if proc().sp.monta != 0 => {
+            let s = |x: u64| if x == 0 { Ok(String::new()) } else { path(x).map(String::from) };
+            let (da, tipo, dati) = (s(a[0])?, s(a[2])?, s(a[4]).unwrap_or_default());
+            let su = punto(&path(a[1])?, true)?;
+            let da = if a[3] & 0x1000 != 0 && a[3] & 0x20 == 0 { Some(find(AT_FDCWD, &da, true)?) } else { None };
+            crate::monta::monta(da, su, &tipo, a[3], &dati).map(|_| 0)
+        }
+        166 if proc().sp.monta != 0 => crate::monta::smonta(punto(&path(a[0])?, a[1] & 8 == 0)?).map(|_| 0),
+        155 if proc().sp.monta != 0 => crate::monta::scambia(punto(&path(a[0])?, true)?, punto(&path(a[1])?, true)?).map(|_| 0),
         101 | 155 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
             // Ogni numero sconosciuto viene segnalato una volta sola.
@@ -1390,7 +1401,22 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             n.truncate(0);
         }
     }
-    let full = n.path();
+    // In uno spazio dei montaggi il nome e' quello per cui si e' passati, non quello della cartella collegata.
+    let full = if process::mount_ns() != 0 && p.starts_with('/') {
+        let mut v: Vec<&str> = Vec::new();
+        for x in p.split('/') {
+            match x {
+                "" | "." => {}
+                ".." => drop(v.pop()),
+                x => v.push(x),
+            }
+        }
+        format!("/{}", v.join("/"))
+    } else if process::mount_ns() != 0 {
+        crate::monta::nome_di(&n).unwrap_or_else(|| n.path())
+    } else {
+        n.path()
+    };
     file::install(File::named(FileKind::Node(n), flags, full), cloexec, 0).map(|x| x as u64)
 }
 
@@ -1534,15 +1560,22 @@ fn fs_shared() {
     if p.sp.fs == 0 {
         return;
     }
-    let (g, cwd, root, umask, me, stretta) = (p.sp.fs, p.cwd.clone(), p.root.clone(), p.umask, cur_proc().pid, p.sp.stretta);
+    let (g, cwd, root, umask, me, stretta, m) = (p.sp.fs, p.cwd.clone(), p.root.clone(), p.umask, cur_proc().pid, p.sp.stretta, (p.sp.radice_m, p.sp.cwd_m));
     let l: Vec<Arc<process::Process>> = process::PROCS.g().values().filter(|x| x.pid != me && x.p.g().sp.fs == g).cloned().collect();
     for x in l {
         let x = x.p.g();
         (x.cwd, x.root, x.umask) = (cwd.clone(), root.clone(), umask);
+        (x.sp.radice_m, x.sp.cwd_m) = m;
         if stretta {
             (x.sp.stretta, x.no_new_privs) = (true, true);
         }
     }
+}
+
+/// Una cartella e il montaggio in cui la si e' trovata.
+fn punto(p: &str, follow: bool) -> Result<(Arc<Node>, u32), i32> {
+    let w = fs::walk(&base(AT_FDCWD, p)?, p, follow)?;
+    Ok((w.node.ok_or(ENOENT)?, w.m))
 }
 
 fn unshare(flags: u64) -> R {
@@ -1551,7 +1584,7 @@ fn unshare(flags: u64) -> R {
     if flags & !(0x7E02_0000 | 0x200 | 0x400 | 0x4_0000 | 0x800 | 0x100 | 0x10000) != 0 {
         return Err(EINVAL);
     }
-    if nuovi != 0 && (p.droid || nuovi & 0x2_0000 != 0 || nuovi & 0x1000_0000 == 0 && !p.sp.utente) {
+    if nuovi != 0 && (p.droid || nuovi & 0x1000_0000 == 0 && !p.sp.utente) {
         return Err(EPERM);
     }
     if flags & (0x1000_0000 | 0x800 | 0x100 | 0x10000) != 0 && p.threads.len() > 1 {
@@ -1562,6 +1595,9 @@ fn unshare(flags: u64) -> R {
     }
     p.sp.prossimo |= nuovi & 0x2000_0000 != 0;
     p.sp.rete |= nuovi & 0x4000_0000 != 0;
+    if nuovi & 0x2_0000 != 0 {
+        (p.sp.monta, p.sp.fs) = (crate::monta::nuovo(p.sp.monta), 0);
+    }
     if flags & (0x200 | 0x1000_0000) != 0 {
         p.sp.fs = 0;
     }
@@ -2771,7 +2807,7 @@ pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -
     let nuovi = flags & 0x7E02_0000;
     if nuovi != 0 {
         let p = proc();
-        if nuovi & 0x2_0000 != 0 || flags & 0x10000 != 0 || p.droid || nuovi & 0x1000_0000 == 0 && !p.sp.utente {
+        if flags & 0x10000 != 0 || p.droid || nuovi & 0x1000_0000 == 0 && !p.sp.utente {
             return Err(if flags & 0x10000 != 0 { EINVAL } else { EPERM });
         }
     }
@@ -2834,6 +2870,9 @@ pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -
         cp.new_user_space();
     }
     cp.sp.rete |= nuovi & 0x4000_0000 != 0;
+    if nuovi & 0x2_0000 != 0 {
+        cp.sp.monta = crate::monta::nuovo(pp.sp.monta);
+    }
     cp.cmdline = pp.cmdline.clone();
     cp.tty = pp.tty.clone();
     cp.rlimit = pp.rlimit;

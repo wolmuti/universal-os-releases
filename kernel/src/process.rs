@@ -223,6 +223,9 @@ pub struct Spazi {
     pub stretta: bool,
     /// Ha un suo spazio dei montaggi.
     pub monta: u32,
+    /// I montaggi in cui si trovano la sua radice e la sua cartella corrente (u32::MAX = non si sa).
+    pub radice_m: u32,
+    pub cwd_m: u32,
 }
 impl Proc {
     /// Entra in uno spazio degli utenti nuovo: finche' non scrive le tabelle e' "nessuno".
@@ -233,7 +236,7 @@ impl Proc {
     }
 }
 impl Spazi {
-    pub const NONE: Spazi = Spazi { init: 0, prossimo: false, rete: false, utente: false, uid: 0, gid: 0, caps: Caps::NONE, fs: 0, fuori: (0, 0), scritte: 0, stretta: false, monta: 0 };
+    pub const NONE: Spazi = Spazi { init: 0, prossimo: false, rete: false, utente: false, uid: 0, gid: 0, caps: Caps::NONE, fs: 0, fuori: (0, 0), scritte: 0, stretta: false, monta: 0, radice_m: 0, cwd_m: 0 };
 }
 pub static FS_GROUP: AtomicU32 = AtomicU32::new(1);
 
@@ -849,6 +852,14 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
     Some((p, t))
 }
 
+/// Lo spazio dei montaggi del processo in esecuzione; 0 = quello del sistema.
+pub fn mount_ns() -> u32 {
+    if !READY.load(Ordering::Acquire) {
+        return 0;
+    }
+    current().proc.as_ref().map(|p| p.p.g().sp.monta).unwrap_or(0)
+}
+
 /// La radice del processo in esecuzione, se ne ha una sua.
 pub fn own_root() -> Option<Arc<crate::fs::Node>> {
     if !READY.load(Ordering::Acquire) {
@@ -967,6 +978,7 @@ pub fn exit_thread(code: i32) -> ! {
     pp.threads.retain(|&s| s != t.slot);
     if pp.threads.is_empty() {
         crate::sem::exit(p.pid);
+        crate::monta::lascia(pp.sp.monta, p.pid);
         if !pp.exiting {
             pp.code = (code & 0xFF) << 8;
         }

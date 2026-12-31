@@ -373,8 +373,9 @@ int WINAPI GetNumberFormatW(LCID l, DWORD f, LPCWSTR v, const NUMBERFMTW *p, LPW
 // ---------------- processi ----------------
 extern char **uenvp(void);
 int is_console_exe(const char *u) { i64 fd = sys3(S_OPEN, P(u), 0x80000, 0); if (fd < 0) return -1; u8 b[1024]; i64 n = sys4(S_PREAD, fd, P(b), 1024, 0); sys1(S_CLOSE, fd); if (n < 256 || b[0] != 'M' || b[1] != 'Z') return -1; u32 o = *(u32 *)(b + 60); if (o > 900) return 0; return *(u16 *)(b + o + 24 + 68) == 3; }
+int g_eleva; // il prossimo programma avviato ha i permessi di amministratore (ShellExecute con "runas")
 i64 spawn(char **av, char **ev, int fds[3], const char *cd, int newcon) {
-    int p[2]; sys2(S_PIPE2, P(p), 0x80000); u64 a64[256], e64[512]; int n = 0; for (; av[n] && n < 255; n++) a64[n] = P(av[n]); a64[n] = 0; n = 0; for (; ev[n] && n < 511; n++) e64[n] = P(ev[n]); e64[n] = 0;
+    int p[2]; sys2(S_PIPE2, P(p), 0x80000); u64 a64[256], e64[512]; int n = 0; for (; av[n] && n < 255; n++) a64[n] = P(av[n]); a64[n] = 0; n = 0; for (; ev[n] && n < 510; n++) e64[n] = P(ev[n]); if (g_eleva) e64[n++] = P("OSU_AMMINISTRA=1"); e64[n] = 0;
     i64 pid = sys0(S_FORK);
     if (pid == 0) {
         for (int i = 0; i < 3; i++) if (fds && fds[i] >= 0) fds[i] = (int)sc(S_FCNTL, fds[i], 0, 20, 0, 0, 0);

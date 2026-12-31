@@ -556,12 +556,16 @@ fn pid_content(path: &str) -> Vec<u8> {
                 u = pp.uid, g = pp.gid, v = total / 1024, r = rss * 4
             );
         }
-        "mounts" => s.push_str(MOUNTS),
+        "mounts" => {
+            s.push_str(MOUNTS);
+            s.push_str(&crate::monta::elenco(pp.sp.monta, pp.root.as_ref(), pp.sp.radice_m, false));
+        }
         "mountinfo" => {
             for (i, l) in MOUNTS.lines().enumerate() {
                 let f: Vec<&str> = l.split(' ').collect();
                 let _ = write!(s, "{} {} 0:{} / {} {} - {} {} rw\n", 20 + i, if i == 0 { 1 } else { 20 }, 20 + i, f[1], f[3], f[2], f[0]);
             }
+            s.push_str(&crate::monta::elenco(pp.sp.monta, pp.root.as_ref(), pp.sp.radice_m, true));
         }
         "cgroup" => s.push_str("0::/\n"),
         "oom_score_adj" | "oom_score" => s.push_str("0\n"),

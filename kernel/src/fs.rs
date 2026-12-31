@@ -921,6 +921,8 @@ pub struct Walk {
     pub node: Option<Arc<Node>>,
     /// Il percorso finiva con '/'.
     pub slash: bool,
+    /// Il montaggio in cui si trova il punto d'arrivo (vedi monta.rs); 0 fuori dagli spazi dei montaggi.
+    pub m: u32,
 }
 
 /// Cartelle in comune fra il sistema e chi ha una radice sua (le app Android).
@@ -935,7 +937,8 @@ const SHARED_ETC: [&str; 5] = ["passwd", "group", "hosts", "resolv.conf", "local
 
 /// I percorsi assoluti partono dalla radice del processo.
 pub fn walk(start: &Arc<Node>, path: &str, follow: bool) -> Result<Walk, i32> {
-    walk_d(start, path, follow, 0, crate::process::own_root().as_ref())
+    let ns = crate::process::mount_ns();
+    walk_d(start, path, follow, 0, crate::process::own_root().as_ref(), ns, if ns != 0 { crate::monta::partenza(start, path) } else { 0 })
 }
 
 /// Il percorso come lo vede il processo in esecuzione.
@@ -953,7 +956,7 @@ pub fn seen(path: &str) -> String {
     }
 }
 
-fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&Arc<Node>>) -> Result<Walk, i32> {
+fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&Arc<Node>>, ns: u32, mut m: u32) -> Result<Walk, i32> {
     if depth > 40 {
         return Err(ELOOP);
     }
@@ -964,14 +967,20 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let slash = path.ends_with('/');
     if parts.is_empty() {
-        return Ok(Walk { parent: cur.clone(), name: String::from("."), node: Some(cur), slash });
+        return Ok(Walk { parent: cur.clone(), name: String::from("."), node: Some(cur), slash, m });
     }
     for (k, part) in parts.iter().enumerate() {
         let last = k + 1 == parts.len();
         if !cur.is_dir() {
             return Err(ENOTDIR);
         }
+        // In uno spazio dei montaggi: da una cartella montata ".." porta sopra il punto in cui e' montata.
+        let su = if ns != 0 && *part == ".." && !crate::monta::e_radice(&cur, m) { crate::monta::sotto(ns, &cur, m) } else { None };
         let mut next = match own {
+            _ if su.is_some() => su.and_then(|(s, d)| {
+                m = d;
+                s.lookup("..")
+            }),
             Some(o) if Arc::ptr_eq(&cur, o) && shared(part) => root().lookup(part),
             Some(_) if (*part == crate::android::COMMON || *part == crate::android::COMMON_OLD) && crate::android::shares(&cur) => crate::android::common(),
             Some(_) if *part == ".." && crate::android::common().is_some_and(|c| Arc::ptr_eq(&c, &cur)) => crate::android::shelf(),
@@ -980,15 +989,20 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
             Some(o) if *part == ".." && (Arc::ptr_eq(&cur, o) || cur.lookup("..").is_some_and(|n| Arc::ptr_eq(&n, &root()))) => Some(o.clone()),
             _ => cur.lookup(part),
         };
+        if ns != 0 {
+            if let Some((x, id)) = next.as_ref().and_then(|n| crate::monta::sopra(ns, n, m)) {
+                (next, m) = (Some(x), id);
+            }
+        }
         if let Some(n) = &next {
             if !last || follow || slash {
                 match &n.i.g().kind {
                     Kind::Link(t) => {
-                        let w = walk_d(&cur, t, true, depth + 1, own)?;
+                        let w = walk_d(&cur, t, true, depth + 1, own, ns, if t.starts_with('/') && ns != 0 { crate::monta::partenza(&cur, t) } else { m })?;
                         if last {
                             return Ok(Walk { slash, ..w });
                         }
-                        next = w.node;
+                        (next, m) = (w.node, w.m);
                     }
                     Kind::Magic(t, _) => next = Some(t.clone()),
                     _ => {}
@@ -996,7 +1010,7 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
             }
         }
         if last {
-            return Ok(Walk { parent: cur, name: part.to_string(), node: next, slash });
+            return Ok(Walk { parent: cur, name: part.to_string(), node: next, slash, m });
         }
         cur = next.ok_or(ENOENT)?;
     }
@@ -1007,7 +1021,7 @@ pub fn lookup(path: &str) -> Option<Arc<Node>> {
     if !ready() {
         return None;
     }
-    walk_d(&root(), path, true, 0, None).ok()?.node
+    walk_d(&root(), path, true, 0, None, 0, 0).ok()?.node
 }
 
 pub fn link_node(to: &str) -> Arc<Node> {
@@ -1020,7 +1034,7 @@ pub fn mkdirs(path: &str, mode: u32, uid: u32) -> Arc<Node> {
 }
 pub fn mkdirs_at(mut cur: Arc<Node>, path: &str, mode: u32, uid: u32) -> Arc<Node> {
     for p in path.split('/').filter(|p| !p.is_empty()) {
-        cur = match walk_d(&cur, p, true, 0, None).ok().and_then(|w| w.node) {
+        cur = match walk_d(&cur, p, true, 0, None, 0, 0).ok().and_then(|w| w.node) {
             Some(n) => n,
             None => {
                 let d = Node::dir(mode);
@@ -1082,6 +1096,10 @@ pub fn init(img: Option<&'static Image>) {
     proc.i.g().volatile = true;
     root.attach("proc", proc);
     let sys = volatile("/sys", 0o555, 0);
+    // Le cartelle che ogni Linux ha: c'e' chi le collega in blocco dentro i suoi recinti.
+    for d in ["block", "bus", "class", "dev", "devices", "firmware", "fs", "kernel", "module", "power"] {
+        mkdirs(&format!("/sys/{d}"), 0o755, 0);
+    }
     let _ = sys;
     let cpus = crate::gdt::NCPU.load(Ordering::Relaxed);
     let range = if cpus > 1 { format!("0-{}\n", cpus - 1) } else { String::from("0\n") };

@@ -33,6 +33,7 @@ def aspetta(sec, passo=15):
         if not nuovi(): return round(time.time() - t0)
     return -1
 H = '/home/utente'
+cmd('linux sh -c "osu-avvia true &"', 30)   # la sessione (Xvfb, dbus, audio) parte col primo programma: non va contata
 prima = pids(); foto('_vuoto')
 for riga in open(elenco):
     if not riga.strip() or riga.startswith('#'): continue
