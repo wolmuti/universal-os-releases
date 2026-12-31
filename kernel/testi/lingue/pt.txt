@@ -4322,7 +4322,7 @@ Write a request or describe a problem.
 > Escreve um pedido ou descreve um problema.
 
 Write a request or describe a problem. Everything runs on this computer, without the Internet. I open programs and change volume and theme at once; for everything else I wait for your button.
-> Escreve um pedido ou descreve um problema, em italiano ou em inglês. Tudo acontece neste computador, sem Internet. Abro logo programas e mudo o volume e o tema; para o resto espero pelo teu botão.
+> Escreve um pedido ou descreve um problema. Tudo acontece neste computador, sem Internet. Abro logo programas e mudo o volume e o tema; para o resto espero pelo teu botão.
 
 Write at least a few words.
 > Escreve pelo menos algumas palavras.

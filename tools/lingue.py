@@ -153,7 +153,7 @@ def word(s, i):
 
 def script(s):
     """(inizio, fine, inglese) di ogni t dello script; l'inglese senza le virgolette esterne."""
-    for m in re.finditer(r"(?:(?<=\$\()|(?<=[;{)] )|(?<=&& )|(?<=then )|(?<=\n)|(?<=\n  )|(?<=    ))(?:t|tr_) (?=\S)", s):
+    for m in re.finditer(r"(?:(?<=\$\()|(?<=[;{)] )|(?<=&& )|(?<=\|\| )|(?<=then )|(?<=else )|(?<=\n)|(?<=\n  )|(?<=    ))(?:t|tr_|male) (?=\S)", s):
         a = word(s, m.end())
         if s[a:a + 1] != " ":
             continue

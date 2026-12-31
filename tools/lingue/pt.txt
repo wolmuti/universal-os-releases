@@ -756,3 +756,111 @@ it opens, but some functions are missing:
 
 &File
 > &Ficheiro
+
+I will not delete $1: it contains everything else.
+> Não elimino $1: contém tudo o resto.
+
+Folder not found: $x
+> Pasta não encontrada: $x
+
+Usage: copy <file> <destination>
+> Utilização: copy <ficheiro> <destino>
+
+Usage: xcopy <folder> <destination> [/s]
+> Utilização: xcopy <pasta> <destino> [/s]
+
+The destination is inside the folder to copy.
+> O destino está dentro da pasta a copiar.
+
+Here robocopy can only copy: /mir, /purge and /move are missing.
+> Aqui o robocopy só sabe copiar: faltam /mir, /purge e /move.
+
+Usage: del <file>
+> Utilização: del <ficheiro>
+
+Not found: $x
+> Não encontrado: $x
+
+This would delete several files: if that is what you want, add /q.
+> Isto eliminaria vários ficheiros: se é o que queres, acrescenta /q.
+
+This would delete the folder and everything in it: if that is what you want, add /q.
+> Isto eliminaria a pasta e tudo o que contém: se é o que queres, acrescenta /q.
+
+Usage: ren <file> <new name>
+> Utilização: ren <ficheiro> <nome novo>
+
+Only patterns like ren *.txt *.md work here
+> Aqui só funcionam formas como ren *.txt *.md
+
+Already there: $y
+> Já existe: $y
+
+Not found.
+> Não encontrado.
+
+Usage: taskkill /pid <number> or /im <program>
+> Utilização: taskkill /pid <número> ou /im <programa>
+
+No program is called $c.
+> Nenhum programa se chama $c.
+
+$x is a folder: add -Recurse.
+> $x é uma pasta: acrescenta -Recurse.
+
+Already there: $1
+> Já existe: $1
+
+Here -a 1, 256 and 512 are available.
+> Aqui -a aceita 1, 256 e 512.
+
+Usage: ditto <from> <to>
+> Utilização: ditto <de> <para>
+
+ESC
+> ESC
+
+BACKSPACE
+> BACKSPACE
+
+ENTER
+> ENTER
+
+SHIFT
+> SHIFT
+
+SPACE
+> ESPAÇO
+
+CAPS LOCK
+> CAPS LOCK
+
+HOME
+> HOME
+
+UP
+> CIMA
+
+PAGE UP
+> PAGE UP
+
+LEFT
+> ESQUERDA
+
+RIGHT
+> DIREITA
+
+END
+> END
+
+DOWN
+> BAIXO
+
+PAGE DOWN
+> PAGE DOWN
+
+DEL
+> DEL
+
+PAUSE
+> PAUSA
