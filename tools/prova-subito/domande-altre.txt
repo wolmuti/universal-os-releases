@@ -111,3 +111,9 @@ traduce al inglés el texto copiado	es:=	Some(Text(true, Clipboard))
 ¿cómo conecto unos auriculares Bluetooth?	es:rete	
 ¿cómo cambio el fondo de pantalla?	es:desktop	
 cuéntame una historia	es:-	
+come si spegne il computer?	desktop	spegnere
+comment éteindre l'ordinateur	fr:desktop	éteindre
+como desligo o computador	pt:desktop	desligar
+cómo apago el ordenador	es:desktop	apagar
+como apago el ordenador	es:desktop	apagar
+how do i turn off the computer	en:desktop	shut down
