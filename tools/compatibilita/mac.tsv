@@ -1,0 +1,27 @@
+# Programmi Mac della misura di compatibilita': id, nome, indirizzo del file ufficiale, processore
+skim	Skim	https://downloads.sourceforge.net/project/skim-app/Skim/Skim-1.4.15/Skim-1.4.15.dmg	intel
+bibdesk	BibDesk	https://downloads.sourceforge.net/project/bibdesk/BibDesk/BibDesk-1.8.2/BibDesk-1.8.2.zip	intel
+burn	Burn	https://downloads.sourceforge.net/project/burn-osx/Burn/3.1.10/burn-3.1.10.zip	intel
+seashore	Seashore	https://downloads.sourceforge.net/project/seashore/v0.6.6%20-%20legacy%20version%20-%20latest%20on%20github%20or%20app%20store/v0.6.6.zip	intel
+paintbrush	Paintbrush	https://downloads.sourceforge.net/project/paintbrush/Paintbrush%202.x/Paintbrush%202.6.0/Paintbrush-2.6.0.zip	intel
+fugu	Fugu	https://downloads.sourceforge.net/project/fugussh/Unstable/fugu-1.2.1pre1/Fugu-1.2.1pre1.zip	intel
+aquamacs	Aquamacs	https://downloads.sourceforge.net/project/aquamacs/Releases/Aquamacs-Emacs-2.3-UB.dmg	intel
+macpass	MacPass	https://downloads.sourceforge.net/project/macpass.mirror/0.8.2/MacPass-0.8.2.zip	intel
+keka	Keka	https://downloads.sourceforge.net/project/keka.mirror/v1.6.8/Keka-1.6.8.zip	intel
+gitup	GitUp	https://downloads.sourceforge.net/project/gitup.mirror/v1.6.0/GitUp.zip	intel
+platypus	Platypus	https://downloads.sourceforge.net/project/platypus.mirror/v5.5.0/platypus5.5.0.zip	intel
+chrome	Google Chrome	https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg	universale
+textmate	TextMate	https://downloads.sourceforge.net/project/textmate.mirror/v2.0.23/TextMate_2.0.23.tbz	intel
+tigervnc	TigerVNC	https://downloads.sourceforge.net/project/tigervnc/stable/1.16.0/TigerVNC-1.16.0.dmg	intel
+audacity	Audacity	https://downloads.sourceforge.net/project/audacity/Audacity-4.0.2/audacity-macOS-4.0.2-x86_64.dmg	intel
+scribus	Scribus	https://downloads.sourceforge.net/project/scribus/scribus/1.6.7/scribus-1.6.7.dmg	intel
+gnucash	GnuCash	https://downloads.sourceforge.net/project/gnucash/gnucash%20%28stable%29/5.18/Gnucash-Intel-5.18-1.dmg	intel
+freeplane	Freeplane	https://downloads.sourceforge.net/project/freeplane/freeplane%20stable/Freeplane-1.13.5-intel.dmg	intel
+peazip	PeaZip	https://downloads.sourceforge.net/project/peazip/11.5.0/peazip-11.5.0.DARWIN.x86_64.dmg	intel
+tuxpaint	Tux Paint	https://downloads.sourceforge.net/project/tuxpaint/tuxpaint/0.9.35/TuxPaint-0.9.35.dmg	intel
+dosbox	DOSBox	https://downloads.sourceforge.net/project/dosbox/dosbox/0.74-3/DOSBox-0.74-3-3.dmg	intel
+openoffice	Apache OpenOffice	https://downloads.sourceforge.net/project/openofficeorg.mirror/4.1.17/binaries/en-US/Apache_OpenOffice_4.1.17_MacOS_x86-64_install_en-US.dmg	intel
+avidemux	Avidemux	https://downloads.sourceforge.net/project/avidemux/avidemux/2.8.1/Avidemux_2.8.1v2_Monterey_Qt6.dmg	intel
+doublecmd-arm	Double Commander	https://downloads.sourceforge.net/project/doublecmd/Double%20Commander/v1.2.13/doublecmd-1.2.13.cocoa.aarch64.dmg	apple
+scribus-arm	Scribus	https://downloads.sourceforge.net/project/scribus/scribus/1.6.7/scribus-1.6.7-arm64.dmg	apple
+# Da aggiungere: Transmission, Sequel Pro, MacVim, KeePassXC, VLC (siti non raggiungibili da qui)
