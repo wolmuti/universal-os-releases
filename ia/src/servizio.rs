@@ -103,7 +103,7 @@ pub fn servi() -> Result<()> {
         let Some(d) = d[..n].strip_suffix(b"\0") else { continue };
         let d = String::from_utf8_lossy(d).into_owned();
         let (Some(tipo), Some(l), Some(testo)) = (d.get(..1), d.get(1..2), d.get(2..)) else { continue };
-        let l = (l == "1") as usize;
+        let l = l.parse().unwrap_or(1).min(crate::LINGUE.len() - 1);
         if pronto.is_none() {
             let (mut letti, mut detti) = (0, 0);
             let r = Pronto::carica(&mut |b| {
@@ -169,7 +169,7 @@ fn collega() -> Result<UnixStream> {
 
 pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
     if crate::cerca(crate::MODELLO).is_none() {
-        return Err(rotto(["il modello non c'è", "the model is missing"][l]));
+        return Err(rotto(["il modello non c'è", "the model is missing", "le modèle est absent", "falta o modelo", "falta el modelo"][l]));
     }
     let mut testo: String = testo.chars().filter(|c| *c != '\0').collect();
     while testo.len() > MASSIMO {
@@ -187,14 +187,14 @@ pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
         s.read_exact(&mut b)?;
         let t = String::from_utf8_lossy(&b);
         if (h[0] != b'p' || t.is_empty()) && avanza {
-            eprint!("\r{:44}\r", "");
+            eprint!("\r{:48}\r", "");
             avanza = false;
         }
         match h[0] {
             b'p' if t.is_empty() => {}
             b'p' => {
                 avanza = true;
-                eprint!("\r{} {t} MB", ["Accendo Wolmuti AI...", "Starting Wolmuti AI..."][l]);
+                eprint!("\r{} {t} MB", ["Accendo Wolmuti AI...", "Starting Wolmuti AI...", "Démarrage de Wolmuti AI...", "A iniciar o Wolmuti AI...", "Iniciando Wolmuti AI..."][l]);
             }
             b't' => {
                 if std::mem::take(&mut segno) {

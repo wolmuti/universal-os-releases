@@ -422,10 +422,10 @@ impl Gui {
         // Prima quello che si capisce senza modello: e' immediato e non consuma.
         let files: Vec<&str> = self.orbita.files.iter().map(|f| f.0.rsplit('/').next().unwrap_or("")).collect();
         let programs: Vec<&str> = self.orbita.all.iter().map(|i| i.name.as_str()).collect();
-        if let Some(n) = subito::understand(&s, &programs, &files) {
+        if let Some(n) = subito::understand(&s, crate::lingua::code() as usize, &programs, &files) {
             return self.assistant_now(n);
         }
-        let how = subito::question(&s);
+        let how = subito::question(&s, crate::lingua::code() as usize);
         if how && self.assistant_manual(&s, true) || !self.assistant.here && self.assistant_manual(&s, false) {
             return;
         }
@@ -693,8 +693,7 @@ impl Gui {
 
     /// Risponde con il manuale, se c'e' il punto giusto.
     fn assistant_manual(&mut self, s: &str, sure: bool) -> bool {
-        // L'AI capisce solo italiano e inglese: nelle altre lingue cerca nel manuale inglese (stesse ancore).
-        let mut l = subito::manual(s, crate::pagine::manual_ai(), sure);
+        let mut l = subito::manual(s, crate::lingua::code() as usize, crate::pagine::manual().0, sure);
         if l.is_empty() {
             return false;
         }

@@ -113,6 +113,7 @@ mod nic;
 mod ospite;
 mod pagine;
 mod paging;
+mod parole;
 mod process;
 mod programs;
 mod gdt;

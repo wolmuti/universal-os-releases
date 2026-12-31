@@ -1,0 +1,12 @@
+la página no carga, sin conexión	problem-internet
+la red está caída desde ayer	problem-internet
+los altavoces no suenan	problem-sound
+el vídeo no tiene sonido	problem-sound
+dice que no hay espacio suficiente en el disco	problem-space
+hoy el PC va a tirones	problem-slow
+tarda una eternidad en abrir una ventana	problem-slow
+he mandado imprimir y no sale nada	problem-printer
+libreoffice se cierra en cuanto lo abro	problem-program
+vlc no arranca	problem-program
+no consigo instalar la nueva versión del sistema	problem-update
+el panel táctil ha dejado de responder	problem-other

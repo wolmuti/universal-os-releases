@@ -1,0 +1,28 @@
+¿qué programas hay abiertos en segundo plano?	ps
+¿cuánta RAM queda?	mem
+me voy, apágalo todo	shutdown
+haz que el ordenador se reinicie	reboot
+muestra lo que contiene la carpeta Video	ls Video|ls /dati/Video|ls Vidéo
+manda lista.odt a la papelera	trash lista.odt
+añade una carpeta Recetas	mkdir Recetas
+uno.odt tiene que llamarse dos.odt	rename uno.odt dos.odt
+calcula 7 por 12	calc 7 * 12|calc 7*12
+necesito vlc, instálalo	store install vlc
+busco un programa para retocar fotos	store search *
+¿estoy en línea?	network
+¿qué dice apuntes.txt?	cat apuntes.txt
+pon una copia de foto.jpg en Musica	copy foto.jpg Musica|copy foto.jpg /dati/Musica
+pasa plano.pdf a Immagini, sin dejar copia	move plano.pdf Immagini|move plano.pdf /dati/Immagini
+cierra a la fuerza el programa 88	kill 88
+captura lo que veo en la pantalla	screenshot
+necesito horario.pdf en papel	print horario.pdf
+¿existe una versión más nueva del sistema?	update|update install
+¿dónde está mi pasaporte escaneado?	find pasap*|find passap*
+pon mis documentos a salvo en el disco externo	backup
+muestra los discos conectados	disks
+¿example.org está en línea?	ping example.org
+abre la imagen boda.jpg	open boda.jpg
+tengo que corregir tareas.txt	edit tareas.txt
+cuéntame la historia de Roma	-
+¿cuánto mide la Torre Eiffel?	-
+dame una receta de tarta	-

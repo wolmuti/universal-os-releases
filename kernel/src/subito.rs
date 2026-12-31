@@ -3,9 +3,11 @@
 //! immediata, non consuma memoria e c'e' anche dove il modello non e' stato scaricato.
 //!
 //! La regola e' non indovinare: una richiesta si riconosce solo se TUTTE le sue parole sono previste.
-//! Il resto va al modello. Questo file non usa il resto del kernel, cosi' tools/prova-subito lo prova
+//! Il resto va al modello. `lang` e' la lingua, da `lingua::ALL`: italiano e inglese valgono sempre insieme,
+//! le altre passano da parole.rs. Questo file non usa altro del kernel, cosi' tools/prova-subito lo prova
 //! da solo.
 
+use crate::parole;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -58,11 +60,13 @@ pub fn words(s: &str) -> Vec<String> {
     // "wi-fi" e "wi fi" sono la stessa parola di "wifi".
     for c in s.replace("Wi-Fi", "wifi").replace("wi-fi", "wifi").replace("Wi-fi", "wifi").chars().chain([' ']) {
         let c = match c {
-            'à' | 'á' | 'À' => 'a',
-            'è' | 'é' | 'È' | 'É' => 'e',
-            'ì' | 'í' | 'Ì' => 'i',
-            'ò' | 'ó' | 'Ò' => 'o',
-            'ù' | 'ú' | 'Ù' => 'u',
+            'à' | 'á' | 'À' | 'Á' | 'â' | 'Â' | 'ã' | 'Ã' => 'a',
+            'è' | 'é' | 'È' | 'É' | 'ê' | 'Ê' | 'ë' => 'e',
+            'ì' | 'í' | 'Ì' | 'Í' | 'î' | 'Î' | 'ï' => 'i',
+            'ò' | 'ó' | 'Ò' | 'Ó' | 'ô' | 'Ô' | 'õ' | 'Õ' => 'o',
+            'ù' | 'ú' | 'Ù' | 'Ú' | 'û' | 'ü' | 'Ü' => 'u',
+            'ç' | 'Ç' => 'c',
+            'ñ' | 'Ñ' => 'n',
             c => c.to_ascii_lowercase(),
         };
         if c.is_alphanumeric() {
@@ -74,6 +78,24 @@ pub fn words(s: &str) -> Vec<String> {
     v
 }
 
+/// Le parole di una richiesta in francese, portoghese o spagnolo, con quelle conosciute in inglese.
+fn english(own: Vec<String>, lang: usize) -> Vec<String> {
+    if lang < 2 {
+        return own;
+    }
+    let list = parole::WORDS[lang - 2];
+    // Prima le espressioni di piu' parole.
+    let mut line = String::from(" ") + &own.join(" ") + " ";
+    for (e, w) in list.iter().filter(|x| x.1.starts_with(',')) {
+        for w in w.split(',').filter(|w| !w.is_empty()) {
+            line = line.replace(&(String::from(" ") + w + " "), &(String::from(" ") + e + " "));
+        }
+    }
+    line.split_whitespace().flat_map(|w| {
+        let e = list.iter().find(|x| !x.1.starts_with(',') && is(w, x.1)).map_or(w, |x| x.0);
+        e.split(' ').map(String::from).collect::<Vec<_>>()
+    }).collect()
+}
 
 /// Parole che non cambiano il senso di una richiesta.
 const EMPTY: &str = " il lo la i gli le l un uno una di del dello della dei degli delle d a al allo alla ai agli alle in nel nello nella nei sul sullo sulla con per da dal dalla e o mi me ti ci si che favore cortesia piacere grazie ciao ehi puoi potresti riesci vorrei voglio vuoi devo dovrei posso potrei bisogno ho adesso ora subito questo questa questi mio mia miei mie tuo po poco the an my me to of in on at please can could you i want would like d need now this that for it with some hey hi hello thanks wolmuti ai ia ";
@@ -81,7 +103,7 @@ const PC: &str = " pc computer macchina sistema machine system universal os tutt
 const OPEN: &str = " apri aprire aprimi aprirmi aprila aprilo avvia avviare avviami lancia lanciare lanciami open start launch ";
 const APP: &str = " programma programmi app applicazione finestra program application window ";
 const ASK: &str = " come cosa cos dove quando quale quali perche chi quanto quanta quanti how what where when which why who does do is are should ";
-const FILE: &str = " file files documento documenti document documents foglio foto photo cartella folder pdf immagine picture canzone song video si chiama chiamato chiamata called named messo messa salvato salvata sta stanno e put saved is did dove where trova trovami trovare cerca cercami cercare find search look ";
+const FILE: &str = " file files documento documenti document documents foglio foto photo cartella folder pdf immagine picture canzone song video si chiama chiamato chiamata called named messo messa salvato salvata sta stanno e put saved is did dove where trova trovami trovare cerca cercami cercare find search look have ";
 
 fn is(w: &str, l: &str) -> bool {
     l.split(' ').any(|x| x == w) && !w.is_empty()
@@ -183,8 +205,11 @@ fn writing(text: &str, w: &[&str], files: &[&str]) -> Option<Now> {
 }
 
 /// Il conto scritto con cifre e segni, se la richiesta e' tutta un conto.
-fn sum(text: &str) -> Option<String> {
+fn sum(text: &str, lang: usize) -> Option<String> {
     let mut s = String::from(" ") + &text.to_lowercase().replace(['?', '=', '!'], " ") + " ";
+    for (a, b) in if lang > 1 { parole::SUMS[lang - 2] } else { &[] } {
+        s = s.replace(a, b);
+    }
     for (a, b) in [
         ("quant'è", " "), ("quanto è", " "), ("quanto e'", " "), ("quanto fa", " "), ("quanto fanno", " "), ("calcola", " "), ("calcolami", " "), ("what is", " "), ("what's", " "),
         ("how much is", " "), ("calculate", " "), ("compute", " "), ("diviso per", "/"), ("diviso", "/"), ("divided by", "/"), ("moltiplicato per", "*"), ("multiplied by", "*"),
@@ -232,11 +257,11 @@ fn number(v: &[&str]) -> Option<i32> {
 }
 
 /// Capisce `text`, se e' una delle richieste previste. `files` sono i nomi, senza la cartella.
-pub fn understand(text: &str, programs: &[&str], files: &[&str]) -> Option<Now> {
-    if let Some(s) = sum(text) {
+pub fn understand(text: &str, lang: usize, programs: &[&str], files: &[&str]) -> Option<Now> {
+    if let Some(s) = sum(text, lang) {
         return Some(Now::Sum(s));
     }
-    let own = words(text);
+    let own = english(words(text), lang);
     let v: Vec<&str> = own.iter().map(|s| s.as_str()).filter(|w| w.parse::<u32>().is_ok() || !is(w, EMPTY)).collect();
     let whole: Vec<&str> = own.iter().map(|s| s.as_str()).collect();
     if let Some(n) = writing(text, &whole, files) {
@@ -424,11 +449,11 @@ fn strip(s: &str) -> String {
 
 /// Cerca nel manuale la risposta a una domanda. `sure`: la domanda chiede come si fa qualcosa, quindi
 /// basta una somiglianza minore. Al massimo tre risposte, la migliore per prima.
-pub fn manual(question: &str, html: &str, sure: bool) -> Vec<Page> {
+pub fn manual(question: &str, lang: usize, html: &str, sure: bool) -> Vec<Page> {
     let own = words(&question.to_lowercase().replace("back up", "backup"));
-    let mut ask: Vec<&str> = own.iter().map(|w| w.as_str()).filter(|w| w.len() > 1 && !is(w, EMPTY) && !is(w, VAGUE) && !is(w, PC)).collect();
+    let mut ask: Vec<&str> = own.iter().map(|w| w.as_str()).filter(|w| w.len() > 1 && !is(w, EMPTY) && !is(w, VAGUE) && !is(w, PC) && (lang < 2 || !is(w, parole::VAGUE[lang - 2]))).collect();
     // "Documento" c'e' in tutto il manuale: conta solo se non c'e' altro.
-    let common = " documento documenti document documents ";
+    let common = " documento documenti document documents documentos ordinateur computador ordenador ";
     if ask.iter().any(|w| !is(w, common)) {
         ask.retain(|w| !is(w, common));
     }
@@ -464,7 +489,7 @@ pub fn manual(question: &str, html: &str, sure: bool) -> Vec<Page> {
         }
     }
     let n = blocks.len().max(1) as f32;
-    let hit = |w: &str, l: &[String]| l.iter().any(|x| like(w, x)) || SAME.iter().filter(|s| s.0 == w).any(|s| l.iter().any(|x| like(s.1, x)));
+    let hit = |w: &str, l: &[String]| l.iter().any(|x| like(w, x)) || (if lang > 1 { parole::SAME[lang - 2] } else { &SAME[..] }).iter().filter(|s| s.0 == w).any(|s| l.iter().any(|x| like(s.1, x)));
     // Una parola rara dice di piu' di una che c'e' dappertutto.
     let weight: Vec<f32> = ask.iter().map(|w| {
         let seen = blocks.iter().filter(|b| hit(w, &b.words)).count() as f32;
@@ -530,9 +555,12 @@ fn page(i: usize, blocks: &[Block], chapters: &[(String, String, Vec<String>)], 
 
 /// La richiesta chiede come si fa o a che cosa serve qualcosa? Allora risponde il manuale. Le altre
 /// domande ("quanti dischi ci sono?") vanno al modello.
-pub fn question(text: &str) -> bool {
+pub fn question(text: &str, lang: usize) -> bool {
     let w = words(text);
     let l = w.join(" ") + " ";
+    if lang > 1 {
+        return parole::HOW[lang - 2].iter().any(|q| l.starts_with(q)) && !["comment ca va ", "comment vas tu ", "comment tu t ", "como estas ", "como te llamas ", "como te chamas ", "como vai "].iter().any(|q| l.starts_with(q));
+    }
     let l = l.trim_start_matches("scusa ").trim_start_matches("ciao ").trim_start_matches("mi dici ").trim_start_matches("spiegami ").trim_start_matches("dimmi ").trim_start_matches("tell me ").trim_start_matches("explain ");
     ["come ", "cos e ", "cosa e ", "che cos e ", "che cosa e ", "a cosa serve ", "a che serve ", "si puo ", "si possono ", "posso ", "how do ", "how can ", "how to ", "how does ", "can i ", "what does "].iter().any(|q| l.starts_with(q))
         && !["come va ", "come stai ", "come ti chiami ", "come si chiama "].iter().any(|q| l.starts_with(q))

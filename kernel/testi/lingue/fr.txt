@@ -1705,6 +1705,9 @@ It may be off, or have a new address. Turn it on and I will look for it again.
 It was in an old Windows format: saving turns it into UTF-8.
 > Il était dans un ancien format de Windows : l'enregistrement le convertit en UTF-8.
 
+Videos
+> Vidéos
+
 You are writing to an artificial intelligence. It can be wrong: check the proposal before confirming. What you write stays on your computer.
 > Tu écris à une intelligence artificielle. Elle peut se tromper : vérifie la proposition avant de confirmer. Ce que tu écris reste sur ton ordinateur.
 

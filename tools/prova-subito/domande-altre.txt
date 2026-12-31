@@ -1,0 +1,113 @@
+# francese
+ouvre firefox	fr:=	Some(Open([17]))
+peux-tu ouvrir gimp s'il te plaît ?	fr:=	Some(Open([20]))
+ouvre le navigateur	fr:=	Some(Open([17]))
+ouvre les réglages du wifi	fr:=	Some(Section(5))
+réglages imprimantes	fr:=	Some(Section(12))
+ouvre le dossier Documents	fr:=	Some(Folder("/dati/Documenti"))
+ouvre les téléchargements	fr:=	Some(Folder("/dati/Scaricati"))
+où ai-je mis la photo gatto ?	fr:=	Some(Files([3]))
+mets le thème sombre	fr:=	Some(Theme(false))
+passe en mode clair	fr:=	Some(Theme(true))
+je ne veux pas le thème sombre	fr:=	None
+mets la couleur verte	fr:=	None
+mets la couleur vert	fr:=	Some(Accent(1))
+monte le son	fr:=	Some(Volume(20, true))
+baisse le volume de 10	fr:=	Some(Volume(-10, true))
+volume à 30%	fr:=	Some(Volume(30, false))
+coupe le son	fr:=	Some(Volume(0, false))
+luminosité au maximum	fr:=	Some(Light(100, false))
+combien font 12 fois 3 ?	fr:=	Some(Sum("12*3"))
+combien font 22% de 1500 ?	fr:=	Some(Sum("22/100*1500"))
+quelle heure est-il ?	fr:=	Some(Clock)
+quel jour sommes-nous ?	fr:=	None
+quel jour est-on ?	fr:=	Some(Day)
+éteins l'ordinateur	fr:=	Some(Command("spegni", "shutdown"))
+redémarre	fr:=	Some(Command("riavvia", "reboot"))
+y a-t-il des mises à jour ?	fr:=	Some(Command("aggiorna", "update"))
+Internet ne marche pas	fr:=	Some(Problem(0))
+je n'entends plus la musique	fr:=	Some(Problem(1))
+le disque est plein	fr:=	Some(Problem(2))
+l'ordinateur est très lent	fr:=	Some(Problem(3))
+l'imprimante n'imprime pas	fr:=	Some(Problem(4))
+résume le texte copié	fr:=	Some(Text(false, Clipboard))
+traduis en anglais le texte copié	fr:=	Some(Text(true, Clipboard))
+comment imprimer un document ?	fr:file	mprim
+comment récupérer un fichier supprimé ?	fr:recupero	
+comment connecter un casque Bluetooth ?	fr:rete	
+comment changer le fond d'écran ?	fr:desktop	
+raconte-moi une histoire	fr:-	
+# portoghese
+abre o firefox	pt:=	Some(Open([17]))
+podes abrir o gimp, por favor?	pt:=	Some(Open([20]))
+abre o navegador	pt:=	Some(Open([17]))
+abre as definições do wifi	pt:=	Some(Section(5))
+definições de impressoras	pt:=	Some(Section(12))
+abre a pasta Documentos	pt:=	Some(Folder("/dati/Documenti"))
+abre as transferências	pt:=	Some(Folder("/dati/Scaricati"))
+onde pus a foto gatto?	pt:=	Some(Files([3]))
+põe o tema escuro	pt:=	Some(Theme(false))
+passa para o modo claro	pt:=	Some(Theme(true))
+não quero o tema escuro	pt:=	None
+põe a cor verde	pt:=	Some(Accent(1))
+aumenta o volume	pt:=	Some(Volume(20, true))
+baixa o volume de 10	pt:=	Some(Volume(-10, true))
+volume a 30%	pt:=	Some(Volume(30, false))
+silencia o som	pt:=	Some(Volume(0, false))
+brilho no máximo	pt:=	Some(Light(100, false))
+quanto é 12 vezes 3?	pt:=	Some(Sum("12*3"))
+quanto é 22% de 1500?	pt:=	Some(Sum("22/100*1500"))
+que horas são?	pt:=	Some(Clock)
+que dia é hoje?	pt:=	Some(Day)
+desliga o computador	pt:=	Some(Command("spegni", "shutdown"))
+reinicia	pt:=	Some(Command("riavvia", "reboot"))
+há atualizações?	pt:=	Some(Command("aggiorna", "update"))
+a Internet não funciona	pt:=	Some(Problem(0))
+não ouço a música	pt:=	Some(Problem(1))
+o disco está cheio	pt:=	Some(Problem(2))
+o computador está muito lento	pt:=	Some(Problem(3))
+a impressora não imprime	pt:=	Some(Problem(4))
+resume o texto copiado	pt:=	Some(Text(false, Clipboard))
+traduz para inglês o texto copiado	pt:=	Some(Text(true, Clipboard))
+como imprimir um documento?	pt:file	mprim
+como recuperar um ficheiro eliminado?	pt:recupero	
+como ligar auscultadores Bluetooth?	pt:rete	
+como mudar o fundo do ecrã?	pt:desktop	
+conta-me uma história	pt:-	
+# spagnolo
+abre firefox	es:=	Some(Open([17]))
+¿puedes abrir gimp, por favor?	es:=	Some(Open([20]))
+abre el navegador	es:=	Some(Open([17]))
+abre los ajustes del wifi	es:=	Some(Section(5))
+ajustes de impresoras	es:=	Some(Section(12))
+abre la carpeta Documentos	es:=	Some(Folder("/dati/Documenti"))
+abre las descargas	es:=	Some(Folder("/dati/Scaricati"))
+¿dónde he puesto la foto gatto?	es:=	Some(Files([3]))
+pon el tema oscuro	es:=	Some(Theme(false))
+cambia al modo claro	es:=	Some(Theme(true))
+no quiero el tema oscuro	es:=	None
+pon el color verde	es:=	Some(Accent(1))
+sube el volumen	es:=	Some(Volume(20, true))
+baja el volumen 10	es:=	Some(Volume(10, false))
+volumen al 30%	es:=	Some(Volume(30, false))
+quita el sonido	es:=	Some(Volume(0, false))
+brillo al máximo	es:=	Some(Light(100, false))
+¿cuánto es 12 por 3?	es:=	Some(Sum("12*3"))
+¿cuánto es el 22% de 1500?	es:=	Some(Sum("22/100*1500"))
+¿qué hora es?	es:=	Some(Clock)
+¿qué día es hoy?	es:=	Some(Day)
+apaga el ordenador	es:=	Some(Command("spegni", "shutdown"))
+reinicia	es:=	Some(Command("riavvia", "reboot"))
+¿hay actualizaciones?	es:=	Some(Command("aggiorna", "update"))
+no funciona Internet	es:=	Some(Problem(0))
+no oigo la música	es:=	Some(Problem(1))
+el disco está lleno	es:=	Some(Problem(2))
+el ordenador va muy lento	es:=	Some(Problem(3))
+la impresora no imprime	es:=	Some(Problem(4))
+resume el texto copiado	es:=	Some(Text(false, Clipboard))
+traduce al inglés el texto copiado	es:=	Some(Text(true, Clipboard))
+¿cómo se imprime un documento?	es:file	mprim
+¿cómo recupero un archivo eliminado?	es:recupero	
+¿cómo conecto unos auriculares Bluetooth?	es:rete	
+¿cómo cambio el fondo de pantalla?	es:desktop	
+cuéntame una historia	es:-	

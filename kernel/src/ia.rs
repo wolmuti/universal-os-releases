@@ -5,7 +5,7 @@
 
 use crate::console::{ACCENT, DIM, FG, WARN};
 use crate::file::{File, FileKind, O_WRONLY};
-use crate::lingua::{en, t};
+use crate::lingua::t;
 use crate::print::set_color;
 use crate::smp::with_bkl;
 use crate::{kprint, kprintln, say, tf, vfs};
@@ -25,7 +25,8 @@ const NEED: u64 = (1300 << 20) / 4096;
 const NEVER: [&str; 16] = ["rm", "linux", "admin", "permessi", "cambiaslot", "versioni", "installa", "esegui", "programmi", "pacchetti", "manuale", "aiuto", "impronta", "risolvi", "ia", "spiega"];
 /// Comandi con file che devono gia' esserci: (nome, quante parole sono file).
 const FILES: [(&str, usize); 10] = [("ls", 1), ("cd", 1), ("cat", 1), ("copia", 2), ("sposta", 2), ("rinomina", 1), ("cestina", 1), ("apri", 1), ("modifica", 1), ("stampa", 1)];
-const FOLDERS: [&str; 6] = ["Documenti", "Scrivania", "Scaricati", "Immagini", "Musica", "Video"];
+// lingue
+const FOLDERS: [(&str, &str); 6] = [("Documenti", "Documents"), ("Scrivania", "Desktop"), ("Scaricati", "Downloads"), ("Immagini", "Pictures"), ("Musica", "Music"), ("Video", "Videos")];
 
 fn model() -> bool {
     ["/sistema/ia/modello.gguf", "/cd/ia/modello.gguf"].iter().any(|p| vfs::with(|v| v.entry(p)).is_ok())
@@ -118,7 +119,7 @@ fn run(job: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, Stri
         *p.readers.g() += 1;
         File::new(FileKind::PipeW(p.clone()), O_WRONLY)
     });
-    let pid = crate::launch::start(&[PROGRAM, job, if en() { "en" } else { "it" }, text], "/", Some(out), None, &[], crate::utenti::uid())?;
+    let pid = crate::launch::start(&[PROGRAM, job, crate::lingua::short(), text], "/", Some(out), None, &[], crate::utenti::uid())?;
     let mut answer: Option<Vec<u8>> = None;
     let mut live: Vec<u8> = Vec::new();
     let mut halted = false;
@@ -206,11 +207,16 @@ fn resolve(c: &str, cwd: &str) -> String {
         if x.contains('/') || x.contains(['"', '\'']) {
             continue;
         }
+        // Le cartelle dell'utente anche con il nome che si vede: "Documents", "Imagens", "Descargas".
+        if let Some(f) = FOLDERS.iter().find(|f| [f.0, f.1, t(f.0, f.1)].iter().any(|n| crate::subito::words(n) == crate::subito::words(x))) {
+            *x = alloc::format!("/dati/{}", f.0);
+            continue;
+        }
         let there = |p: &str| vfs::with(|v| v.entry(p)).is_ok();
         if there(&crate::comandi::absolute(cwd, x)) {
             continue;
         }
-        let places = core::iter::once(alloc::format!("/dati/{x}")).chain(FOLDERS.iter().map(|f| alloc::format!("/dati/{f}/{x}")));
+        let places = core::iter::once(alloc::format!("/dati/{x}")).chain(FOLDERS.iter().map(|f| alloc::format!("/dati/{}/{x}", f.0)));
         if let Some(p) = places.into_iter().find(|p| there(p)) {
             *x = p;
         }

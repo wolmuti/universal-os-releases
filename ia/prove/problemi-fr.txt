@@ -1,0 +1,14 @@
+Internet ne marche pas	problem-internet
+je n'arrive pas à ouvrir les sites	problem-internet
+le Wi-Fi ne se connecte pas	problem-internet
+je n'entends rien	problem-sound
+il n'y a plus de son	problem-sound
+le disque est plein	problem-space
+je n'ai plus de place pour enregistrer	problem-space
+l'ordinateur est très lent	problem-slow
+tout se fige pendant quelques secondes	problem-slow
+l'imprimante n'imprime pas	problem-printer
+firefox ne s'ouvre pas	problem-program
+le programme se ferme tout seul	problem-program
+la mise à jour échoue	problem-update
+la webcam ne fonctionne pas	problem-other
