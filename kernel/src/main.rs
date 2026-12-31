@@ -50,6 +50,7 @@ mod energia;
 mod schede;
 mod scsi;
 mod seccomp;
+mod sem;
 mod virtio;
 mod proc;
 mod signal;

@@ -221,6 +221,9 @@ impl Inet {
     }
 
     pub fn connect(self: &Arc<Inet>, a: Addr, nonblock: bool) -> Result<(), i32> {
+        if crate::process::proc().sp.rete {
+            return Err(crate::errno::ENETUNREACH);
+        }
         if !self.stream {
             let p = self.local.g().1;
             self.udp_open(if p != 0 { p } else { LPORT.fetch_add(1, Ordering::Relaxed) }, false)?;

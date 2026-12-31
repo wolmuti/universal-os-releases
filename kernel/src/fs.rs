@@ -927,7 +927,8 @@ pub struct Walk {
 const SHARED: [&str; 7] = ["proc", "dev", "sys", "tmp", "run", "home", "dati"];
 /// Android completo vede i documenti solo dalla sua cartella in comune (android::common).
 fn shared(name: &str) -> bool {
-    SHARED[..if crate::process::proc().droid { 3 } else { 7 }].contains(&name)
+    let p = crate::process::proc();
+    !p.sp.stretta && SHARED[..if p.droid { 3 } else { 7 }].contains(&name)
 }
 /// Anche utenti, nomi di rete e ora sono quelli del sistema.
 const SHARED_ETC: [&str; 5] = ["passwd", "group", "hosts", "resolv.conf", "localtime"];
@@ -974,7 +975,7 @@ fn walk_d(start: &Arc<Node>, path: &str, follow: bool, depth: u32, own: Option<&
             Some(o) if Arc::ptr_eq(&cur, o) && shared(part) => root().lookup(part),
             Some(_) if (*part == crate::android::COMMON || *part == crate::android::COMMON_OLD) && crate::android::shares(&cur) => crate::android::common(),
             Some(_) if *part == ".." && crate::android::common().is_some_and(|c| Arc::ptr_eq(&c, &cur)) => crate::android::shelf(),
-            Some(o) if SHARED_ETC.contains(part) && o.lookup("etc").is_some_and(|e| Arc::ptr_eq(&e, &cur)) => root().lookup("etc").and_then(|e| e.lookup(part)),
+            Some(o) if SHARED_ETC.contains(part) && !crate::process::proc().sp.stretta && o.lookup("etc").is_some_and(|e| Arc::ptr_eq(&e, &cur)) => root().lookup("etc").and_then(|e| e.lookup(part)),
             // Non si sale sopra la propria radice, nemmeno passando da una cartella in comune.
             Some(o) if *part == ".." && (Arc::ptr_eq(&cur, o) || cur.lookup("..").is_some_and(|n| Arc::ptr_eq(&n, &root()))) => Some(o.clone()),
             _ => cur.lookup(part),

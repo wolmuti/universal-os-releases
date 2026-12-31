@@ -178,6 +178,7 @@ pub struct Proc {
     pub ruid: u32,
     pub groups: Vec<u32>,
     pub caps: Caps,
+    pub sp: Spazi,
 }
 
 /// Capacita' dei processi di Android: le leggono e le cambiano init e zygote.
@@ -196,12 +197,67 @@ impl Caps {
     pub const FULL: Caps = Caps { eff: ALL_CAPS, perm: ALL_CAPS, inh: 0, amb: 0, keep: false };
 }
 
+/// Spazi isolati di un processo (clone e unshare con CLONE_NEW...): li usano i programmi che chiudono
+/// in un recinto le loro parti esposte a Internet. Un processo isolato non guadagna mai nulla sul sistema:
+/// utente e capacita' qui dentro valgono solo come li vede lui.
+#[derive(Clone, Copy)]
+pub struct Spazi {
+    /// Il primo processo del suo spazio dei processi, che lui vede col numero 1; 0 se non e' isolato.
+    pub init: u32,
+    /// Ha chiesto uno spazio dei processi nuovo per i prossimi figli.
+    pub prossimo: bool,
+    /// Senza rete.
+    pub rete: bool,
+    /// Ha un suo spazio degli utenti: `uid`, `gid` e `caps` sono quelli che vede.
+    pub utente: bool,
+    pub uid: u32,
+    pub gid: u32,
+    pub caps: Caps,
+    /// Gruppo di processi che condividono cartella corrente e radice (CLONE_FS); 0 = nessuno.
+    pub fs: u32,
+    /// Utente e gruppo come li vede lo spazio di fuori: servono a leggere le tabelle uid_map e gid_map.
+    pub fuori: (u32, u32),
+    /// Tabelle gia' scritte: 1 utenti, 2 gruppi.
+    pub scritte: u8,
+    /// La radice scelta (chroot) e' stretta: non mostra nemmeno le cartelle in comune col sistema.
+    pub stretta: bool,
+    /// Ha un suo spazio dei montaggi.
+    pub monta: u32,
+}
+impl Proc {
+    /// Entra in uno spazio degli utenti nuovo: finche' non scrive le tabelle e' "nessuno".
+    pub fn new_user_space(&mut self) {
+        let s = &mut self.sp;
+        s.fuori = if s.utente { (s.uid, s.gid) } else { (self.uid, self.gid) };
+        (s.utente, s.uid, s.gid, s.caps, s.scritte) = (true, 65534, 65534, Caps::FULL, 0);
+    }
+}
+impl Spazi {
+    pub const NONE: Spazi = Spazi { init: 0, prossimo: false, rete: false, utente: false, uid: 0, gid: 0, caps: Caps::NONE, fs: 0, fuori: (0, 0), scritte: 0, stretta: false, monta: 0 };
+}
+pub static FS_GROUP: AtomicU32 = AtomicU32::new(1);
+
+/// Il numero vero del processo che chi chiama vede come `pid`.
+pub fn real_pid(pid: u32) -> u32 {
+    if pid != 1 || this().current == 0 {
+        return pid;
+    }
+    match current().proc.as_ref() {
+        Some(p) => {
+            let p = p.p.g();
+            if p.sp.init != 0 { p.sp.init } else if p.droid { DROID.load(Ordering::Relaxed) } else { pid }
+        }
+        None => pid,
+    }
+}
+
 /// L'init di Android: per i processi della sua radice e' il numero 1.
 pub static DROID: AtomicU32 = AtomicU32::new(0);
 
 /// Il numero con cui un processo di Android vede `pid`.
 pub fn seen_pid(pid: u32) -> u32 {
-    if pid != 0 && pid == DROID.load(Ordering::Relaxed) && proc().droid { 1 } else { pid }
+    let p = proc();
+    if pid != 0 && (pid == p.sp.init || pid == DROID.load(Ordering::Relaxed) && p.droid) { 1 } else { pid }
 }
 
 #[derive(Clone, Copy)]
@@ -257,10 +313,10 @@ pub fn proc() -> &'static mut Proc {
     unsafe { &mut *(cur_proc().p.g() as *mut Proc) }
 }
 pub fn by_tid(tid: u32) -> Option<&'static mut Thread> {
-    TIDS.g().get(&tid).and_then(|s| thread(*s))
+    TIDS.g().get(&real_pid(tid)).and_then(|s| thread(*s))
 }
 pub fn by_pid(pid: u32) -> Option<Arc<Process>> {
-    let pid = if pid == 1 && this().current != 0 && current().proc.as_ref().is_some_and(|p| p.p.g().droid) { DROID.load(Ordering::Relaxed) } else { pid };
+    let pid = real_pid(pid);
     PROCS.g().get(&pid).cloned()
 }
 
@@ -783,7 +839,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
             ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd, root: None,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
-            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), net: 0, app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE,
+            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), net: 0, app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE, sp: Spazi::NONE,
         }),
         child_wq: WaitQueue::new(),
         exit_wq: WaitQueue::new(),
@@ -910,6 +966,7 @@ pub fn exit_thread(code: i32) -> ! {
     }
     pp.threads.retain(|&s| s != t.slot);
     if pp.threads.is_empty() {
+        crate::sem::exit(p.pid);
         if !pp.exiting {
             pp.code = (code & 0xFF) << 8;
         }
@@ -966,6 +1023,15 @@ fn end_process(p: &Arc<Process>) {
     let kids: Vec<Arc<Process>> = PROCS.g().values().filter(|c| c.p.g().ppid == p.pid).cloned().collect();
     let mut heir = 0;
     let mut a = pp.ppid;
+    // In uno spazio dei processi gli orfani vanno al suo primo processo; se e' lui a finire, finiscono tutti.
+    if pp.sp.init == p.pid {
+        let all: Vec<Arc<Process>> = PROCS.g().values().filter(|c| c.pid != p.pid && c.p.g().sp.init == p.pid).cloned().collect();
+        for c in all {
+            signal::send_process(&c, signal::SigInfo::new(9, 0x80));
+        }
+    } else if pp.sp.init != 0 && PROCS.g().get(&pp.sp.init).is_some_and(|i| !i.p.g().exiting) {
+        (heir, a) = (pp.sp.init, 0);
+    }
     while let Some(x) = by_pid(a) {
         if x.p.g().subreaper {
             heir = a;

@@ -58,6 +58,8 @@ pub struct Epoll {
 }
 
 pub enum FileKind {
+    /// Una tabella degli utenti di uno spazio isolato (/proc/N/uid_map e simili), aperta per scriverla.
+    Mappa(String),
     Node(Arc<Node>),
     PipeR(Arc<Pipe>),
     PipeW(Arc<Pipe>),
@@ -399,6 +401,7 @@ impl File {
                 }
                 Ok(k)
             }
+            FileKind::Mappa(c) => crate::proc::write_map(c, &mm::read_vec(a, n.min(4000))?).map(|_| n),
             FileKind::Domanda(r) => {
                 *r.g() = Some(crate::guardia::free_question(&String::from_utf8_lossy(&mm::read_vec(a, n.min(4000))?))?);
                 Ok(n)
@@ -510,7 +513,7 @@ impl File {
             FileKind::Radio => crate::schede::usb_poll(w),
             FileKind::Energia => crate::energia::poll_file(w),
             FileKind::Inotify => 0,
-            FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
+            FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) | FileKind::Mappa(_) => OUT,
             FileKind::PidFd(p) => {
                 add(&p.exit_wq);
                 if p.p.g().zombie { IN } else { 0 }

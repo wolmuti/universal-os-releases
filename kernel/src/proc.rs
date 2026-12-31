@@ -1,5 +1,6 @@
 //! /proc: informazioni sui processi e sul sistema, generate al momento.
 
+use crate::errno::{EINVAL, EPERM, ESRCH};
 use crate::file::{File, FileKind};
 use crate::fs::{Kind, Node, S_IFDIR, S_IFLNK, S_IFREG};
 use crate::process::{self, Process, State, Thread};
@@ -11,8 +12,11 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 use core::sync::atomic::Ordering;
 
-const PID_DIRS: [&str; 3] = ["fd", "fdinfo", "task"];
-const PID_FILES: [&str; 18] = [
+const PID_DIRS: [&str; 4] = ["fd", "fdinfo", "task", "ns"];
+/// Gli spazi di un processo, come li elenca /proc/N/ns.
+const SPAZI: [&str; 8] = ["user", "pid", "net", "mnt", "ipc", "uts", "cgroup", "time"];
+const PID_FILES: [&str; 21] = [
+    "uid_map", "gid_map", "setgroups",
     "cmdline", "comm", "stat", "statm", "status", "maps", "smaps", "smaps_rollup", "environ", "auxv", "mounts", "mountinfo", "cgroup", "oom_score_adj", "oom_score", "limits", "io", "loginuid",
 ];
 const PID_LINKS: [&str; 3] = ["exe", "cwd", "root"];
@@ -67,6 +71,46 @@ fn magic(n: Arc<Node>, p: String) -> Arc<Node> {
     Node::new(Kind::Magic(n, p), S_IFLNK | 0o777)
 }
 
+pub fn is_map(path: &str) -> bool {
+    matches!(path.rsplit('/').next(), Some("uid_map" | "gid_map" | "setgroups"))
+}
+
+/// Scrive la tabella degli utenti o dei gruppi di uno spazio isolato: righe "dentro fuori quanti".
+/// Puo' farlo il processo stesso o chi lo ha creato, e una volta sola.
+pub fn write_map(path: &str, data: &[u8]) -> Result<(), i32> {
+    let mut it = path.split('/');
+    let p = it.next().and_then(|x| x.parse().ok()).and_then(owner).ok_or(ESRCH)?;
+    let name = path.rsplit('/').next().unwrap_or("");
+    let me = process::cur_proc().pid;
+    let pp = p.p.g();
+    if !pp.sp.utente || p.pid != me && pp.ppid != me {
+        return Err(EPERM);
+    }
+    if name == "setgroups" {
+        return Ok(());
+    }
+    let user = name == "uid_map";
+    let bit = if user { 1 } else { 2 };
+    if pp.sp.scritte & bit != 0 {
+        return Err(EPERM);
+    }
+    let out = if user { pp.sp.fuori.0 } else { pp.sp.fuori.1 };
+    let mut found = None;
+    for l in core::str::from_utf8(data).map_err(|_| EINVAL)?.lines() {
+        let v: Vec<u32> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if v.len() != 3 || v[2] == 0 {
+            return Err(EINVAL);
+        }
+        if out >= v[1] && out - v[1] < v[2] {
+            found = Some(v[0] + (out - v[1]));
+        }
+    }
+    let id = found.ok_or(EPERM)?;
+    pp.sp.scritte |= bit;
+    if user { pp.sp.uid = id } else { pp.sp.gid = id }
+    Ok(())
+}
+
 fn owner(pid: u32) -> Option<Arc<Process>> {
     process::by_pid(pid).or_else(|| process::by_tid(pid).and_then(|t| t.proc.clone()))
 }
@@ -97,6 +141,7 @@ pub fn fd_name(f: &File) -> String {
         FileKind::Energia => "/dev/osu-energia".into(),
         FileKind::Input(_) => "/dev/input/event".into(),
         FileKind::Console | FileKind::Domanda(_) => "/dev/console".into(),
+        FileKind::Mappa(c) => format!("/proc/{c}"),
     }
 }
 
@@ -139,7 +184,12 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
     match rest.as_slice() {
         [] | ["task", _] => {
             if rest.is_empty() && PID_DIRS.contains(&name) || !rest.is_empty() && name.starts_with("fd") {
-                return Some(own(dir(full), pid));
+                let n = own(dir(full), pid);
+                if name == "task" {
+                    // C'e' chi conta i thread dal numero di collegamenti di questa cartella.
+                    n.i.g().nlink = 2 + pp.threads.len() as u32;
+                }
+                return Some(n);
             }
             if name == "exe" {
                 return Some(magic(crate::fs::lookup(&pp.exe)?, pp.exe.clone()));
@@ -153,7 +203,13 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
                 let at = if process::own_root().is_some() || pp.root.is_none() { "/".into() } else { r.path() };
                 return Some(magic(r, at));
             }
-            PID_FILES.contains(&name).then(|| own(file(full), pid))
+            PID_FILES.contains(&name).then(|| {
+                let n = own(file(full), pid);
+                if is_map(name) {
+                    n.i.g().mode = S_IFREG | 0o644;
+                }
+                n
+            })
         }
         ["task"] => {
             let t: u32 = name.parse().ok()?;
@@ -164,12 +220,32 @@ pub fn child(base: &str, name: &str) -> Option<Arc<Node>> {
             let f = pp.files.g().fds.get(name.parse::<usize>().ok()?)?.as_ref()?.0.clone();
             Some(match f.node() {
                 Some(n) => magic(n.clone(), fd_name(&f)),
-                None => link(fd_name(&f)),
+                // Tubi, socket e simili non hanno un nome sul disco, ma chi li guarda da qui deve trovarli:
+                // un tubo si puo' anche riaprire (/dev/fd/N).
+                None => {
+                    let n = match &f.kind {
+                        FileKind::PipeR(q) | FileKind::PipeW(q) => Node::new(Kind::Fifo(q.clone()), 0o010600),
+                        FileKind::Unix(_) | FileKind::Inet(_) | FileKind::Netlink(_) => Node::new(Kind::File, 0o140777),
+                        _ => Node::new(Kind::File, 0o100600),
+                    };
+                    (n.i.g().uid, n.i.g().gid) = (pp.uid, pp.gid);
+                    magic(n, fd_name(&f))
+                }
             })
         }
         [.., "fdinfo"] => {
             pp.files.g().fds.get(name.parse::<usize>().ok()?)?.as_ref()?;
             Some(file(full))
+        }
+        ["ns"] => {
+            let k = SPAZI.iter().position(|s| *s == name)?;
+            let id = match k {
+                0 => pp.sp.utente as u32 * (1 + pp.sp.fuori.0 % 1000),
+                1 => pp.sp.init,
+                2 => pp.sp.rete as u32,
+                _ => 0,
+            };
+            Some(magic(Node::from_bytes(name, b""), format!("{name}:[{}]", 4026531835u32 + k as u32 + id * 16)))
         }
         _ => None,
     }
@@ -228,6 +304,11 @@ pub fn list(base: &str) -> Vec<(String, u64, u32)> {
                 if f.is_some() {
                     add(&format!("{i}"), if last == "fd" { S_IFLNK } else { S_IFREG });
                 }
+            }
+        }
+        "ns" => {
+            for n in SPAZI {
+                add(n, S_IFLNK);
             }
         }
         "task" => {
@@ -484,6 +565,16 @@ fn pid_content(path: &str) -> Vec<u8> {
         }
         "cgroup" => s.push_str("0::/\n"),
         "oom_score_adj" | "oom_score" => s.push_str("0\n"),
+        "uid_map" | "gid_map" => {
+            let sp = &pp.sp;
+            let user = name == "uid_map";
+            if !sp.utente {
+                s.push_str("         0          0 4294967295\n");
+            } else if sp.scritte & (if user { 1 } else { 2 }) != 0 {
+                let _ = write!(s, "{:10} {:10} {:10}\n", if user { sp.uid } else { sp.gid }, if user { sp.fuori.0 } else { sp.fuori.1 }, 1);
+            }
+        }
+        "setgroups" => s.push_str(if pp.sp.utente { "deny\n" } else { "allow\n" }),
         "loginuid" => s.push_str("1000\n"),
         "limits" => {
             s.push_str("Limit                     Soft Limit           Hard Limit           Units     \n");
