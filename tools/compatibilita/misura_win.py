@@ -19,7 +19,10 @@ def manda(ch):   # se la macchina e' occupata la seriale si riempie: si riprova 
 def cmd(c, sec=4):
     leggi(0.3)
     for ch in c + '\r': manda(ch); time.sleep(0.015)
-    return leggi(sec)
+    # aspetta che torni l'invito del Terminale (la macchina puo' essere lenta), al massimo sec + 40 secondi
+    o = leggi(min(sec, 1.5)); t = time.time()
+    while time.time() - t < sec + 40 and not re.search(r'wolmuti [^\n]*> ?$', o.rstrip('\n')): o += leggi(0.5)
+    return o
 def foto(n): subprocess.run(['python3', '/root/lab/q.py', vm, 'foto:' + n], check=False); os.replace(f'/root/p/{vm}-{n}.png', D + n + '.png')
 def diversi(a, b):
     r = subprocess.run(['compare', '-metric', 'AE', '-fuzz', '4%', D + a + '.png', D + b + '.png', 'null:'], capture_output=True, text=True)
@@ -54,7 +57,7 @@ for riga in open(elenco):
         durata = aspetta(900) if opz != 'zip' else 0
         foto(i + '-inst')
         if durata < 0: chiudi()
-        r = cmd(f'linux find {H}/Windows -iname "{exe}"', 12)
+        r = cmd(f'linux find {H}/Windows -iname "{exe}"', 30)
         trovati = [l.strip() for l in r.splitlines() if l.strip().startswith(H)]
         dove = trovati[0] if trovati else ''
     reg = cmd('linux tail -c 500 /tmp/registro-windows.txt', 4)

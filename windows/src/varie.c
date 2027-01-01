@@ -184,3 +184,12 @@ LONG WINAPI QueryDisplayConfig(UINT32 f, UINT32 *np, DISPLAYCONFIG_PATH_INFO *p,
 LONG WINAPI DisplayConfigGetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER *h) { return ERROR_NOT_SUPPORTED; }
 LONG WINAPI DisplayConfigSetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER *h) { return ERROR_NOT_SUPPORTED; }
 BOOL WINAPI IsValidDpiAwarenessContext(DPI_AWARENESS_CONTEXT c) { intptr_t v = (intptr_t)c; return v >= -5 && v <= -1; }
+
+// Tracciamento degli eventi (ETW) vecchia maniera: la libreria dei compiti paralleli di Visual C++ si registra all'avvio. Nessuno ascolta.
+ULONG WINAPI RegisterTraceGuidsW(void *richiamo, void *ctx, const GUID *g, ULONG n, void *t, LPCWSTR img, LPCWSTR ris, u64 *h) { if (h) *h = 0x7e57; return 0; }
+ULONG WINAPI RegisterTraceGuidsA(void *richiamo, void *ctx, const GUID *g, ULONG n, void *t, LPCSTR img, LPCSTR ris, u64 *h) { if (h) *h = 0x7e57; return 0; }
+ULONG WINAPI UnregisterTraceGuids(u64 h) { return 0; }
+ULONG WINAPI TraceEvent(u64 h, void *e) { return 0; }
+u64 WINAPI GetTraceLoggerHandle(void *b) { SetLastError(ERROR_INVALID_PARAMETER); return (u64)-1; }
+UCHAR WINAPI GetTraceEnableLevel(u64 h) { return 0; }
+ULONG WINAPI GetTraceEnableFlags(u64 h) { return 0; }
