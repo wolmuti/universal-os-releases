@@ -240,6 +240,10 @@ pub fn access(n: &Arc<Node>, write: bool) -> Result<(), i32> {
 }
 
 pub fn internet() -> Result<(), i32> {
+    // Il controllo dei genitori vale per tutti i programmi dell'utente.
+    if crate::genitori::net_blocked() {
+        return Err(EACCES);
+    }
     match mine() {
         Some(a) => permit(&a, INTERNET),
         None => Ok(()),

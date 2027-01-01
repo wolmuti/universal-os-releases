@@ -17,6 +17,10 @@ pub enum Pa {
     Password(u32),
     RenameUser(u32),
     ToggleAdmin(u32),
+    /// Accende o spegne l'utente ospite.
+    Guest,
+    /// Controllo dei genitori per questo utente.
+    Limits(u32),
     Vault,
     RemoveUser(u32),
     Lock,
@@ -302,12 +306,29 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         if u.admin {
             tx += pill(c, tx, y + 6, t("amministratore", "administrator"), C_WARN()) + 6;
         }
-        if !u.locked() {
+        let lim = crate::genitori::get(u.uid);
+        if u.uid == utenti::GUEST {
+            pill(c, tx, y + 6, t("quando esce non resta niente", "nothing is kept on sign out"), C_DIM());
+        } else if lim.any() {
+            let mut s = lim.hours();
+            if lim.daily != 0 {
+                s = format!("{}{}{} min", s, if s.is_empty() { "" } else { ", " }, lim.daily);
+            }
+            if !lim.net {
+                s = format!("{}{}{}", s, if s.is_empty() { "" } else { ", " }, t("senza Internet", "no Internet"));
+            }
+            pill(c, tx, y + 6, &s, settings::accent());
+        } else if !u.locked() {
             pill(c, tx, y + 6, t("senza password", "no password"), C_DIM());
         } else if u.uid == me.uid && crate::cassaforte::active() {
             pill(c, tx, y + 6, t("documenti cifrati", "encrypted documents"), C_OK());
         }
         y += 38;
+        if u.uid == utenti::GUEST {
+            c.fill(x, y - 4, maxw, 1, C_BORDER());
+            y += 6;
+            continue;
+        }
         if me.admin || u.uid == me.uid {
             let mut bx = x + 40;
             bx += button(c, hits, bx, y, t("Password", "Password"), Action::Panel(Pa::Password(u.uid)), false) + 8;
@@ -318,7 +339,10 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
             if me.admin && u.uid != utenti::FIRST {
                 bx += button(c, hits, bx, y, if u.admin { t("Togli amministratore", "Make standard") } else { t("Rendi amministratore", "Make administrator") }, Action::Panel(Pa::ToggleAdmin(u.uid)), false) + 8;
                 if u.uid != me.uid {
-                    button(c, hits, bx, y, t("Elimina", "Delete"), Action::Panel(Pa::RemoveUser(u.uid)), false);
+                    bx += button(c, hits, bx, y, t("Elimina", "Delete"), Action::Panel(Pa::RemoveUser(u.uid)), false) + 8;
+                }
+                if !u.admin {
+                    button(c, hits, bx, y, t("Limiti", "Limits"), Action::Panel(Pa::Limits(u.uid)), false);
                 }
             }
             y += 38;
@@ -332,6 +356,7 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
     if me.admin {
         bx += button(c, hits, bx, y + 4, t("+ Nuovo utente", "+ New user"), Action::Panel(Pa::NewUser), true) + 8;
+        bx += button(c, hits, bx, y + 4, if utenti::guest_on() { t("Togli l'ospite", "Remove the guest") } else { t("+ Ospite", "+ Guest") }, Action::Panel(Pa::Guest), false) + 8;
         let root = vfs::with(|v| v.cred.uid == 0);
         bx += button(c, hits, bx, y + 4, if root { t("Torna utente normale", "Stop being administrator") } else { t("Lavora come amministratore", "Work as administrator") }, Action::Admin, false) + 8;
     }
@@ -1043,6 +1068,19 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::Guest if admin => {
+                let on = !utenti::guest_on();
+                self.panel_say(utenti::set_guest(on), if on { t("Utente ospite creato: entra senza password e quando esce non resta niente di suo.", "Guest user created: signs in without a password and nothing is kept on sign out.") } else { t("Utente ospite tolto.", "Guest user removed.") });
+            }
+            Pa::Limits(id) if admin => {
+                let l = crate::genitori::get(id);
+                let mut d = Dialog::new(What::Limits(id), &tf!("Limiti per {}", "Limits for {}", name_of(id)), t("Fuori orario o a tempo finito l'utente non entra; cinque minuti prima della fine riceve un avviso, poi i suoi programmi si chiudono. Lascia vuoto per non mettere limiti.", "Outside the hours or when time is up the user cannot sign in; five minutes before the end a notice appears, then the programs are closed. Leave empty for no limit."));
+                d.field(t("Orario permesso (per esempio 8:00-20:30)", "Allowed hours (for example 8:00-20:30)"), &l.hours(), false);
+                d.field(t("Minuti al giorno", "Minutes a day"), &if l.daily == 0 { String::new() } else { format!("{}", l.daily) }, false);
+                d.field(t("Internet (sì o no)", "Internet (yes or no)"), if l.net { t("sì", "yes") } else { "no" }, false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
             Pa::ToggleAdmin(id) if admin => {
                 let on = utenti::list().iter().any(|u| u.uid == id && u.admin);
                 self.panel_say(utenti::set_admin(id, !on), t("Fatto.", "Done."));
@@ -1052,7 +1090,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {

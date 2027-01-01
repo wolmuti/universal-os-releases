@@ -18,6 +18,8 @@ pub enum Job {
     Login(u32, String),
     /// Chiude tutto e torna alla schermata degli utenti.
     Logout,
+    /// Come Logout, per il controllo dei genitori.
+    TimeUp,
     AddUser(String, String, bool),
     /// L'amministratore cambia la password: serve la sua, se ne ha una.
     Password(u32, String),
@@ -114,6 +116,10 @@ fn run(j: Job) {
     match j {
         Job::Login(id, password) => login(id, &password),
         Job::Logout => logout(),
+        Job::TimeUp => {
+            logout();
+            gui::login_note(t("Il tempo al computer è finito: i programmi sono stati chiusi.", "Computer time is over: the programs were closed.").into());
+        }
         Job::AddUser(name, password, admin) => s(utenti::add(&name, &password, admin), t("Utente creato.", "User created.")),
         Job::Password(id, password) => s(self::password(id, &password), if password.is_empty() { t("Password tolta.", "Password removed.") } else { t("Password cambiata.", "Password changed.") }),
         Job::BecomeAdmin(password) => {
@@ -305,6 +311,9 @@ fn login(id: u32, password: &str) {
     if new.is_none() && !utenti::check(&u, password) {
         return refuse(t("Password sbagliata", "Wrong password").into());
     }
+    if let Err(e) = crate::genitori::allowed(id) {
+        return refuse(e);
+    }
     if !gui::session_open() {
         if crate::cassaforte::has(&u) {
             if let Err(e) = unlock(&u, password, new) {
@@ -405,6 +414,10 @@ fn logout() {
     }
     crate::store::flush();
     vfs::with(|v| v.cred = utenti::cred());
+    if utenti::uid() == utenti::GUEST {
+        utenti::wipe_guest();
+    }
+    crate::genitori::pause();
     crate::cassaforte::close();
     gui::session_closed();
     crate::ospite::copy("");

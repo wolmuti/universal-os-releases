@@ -3555,6 +3555,13 @@ pub fn poll() {
                 }
             }
             g.keys_tick(now);
+            if g.session {
+                match crate::genitori::tick() {
+                    Some(0) => crate::servizi::push(crate::servizi::Job::TimeUp),
+                    Some(m) => g.toast = (tf!("Fra {} min il tempo al computer finisce: salva il lavoro.", "Computer time ends in {} min: save your work.", m), now + 60_000),
+                    None => {}
+                }
+            }
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
                 g.toast = (m, now + 60_000);
             }
@@ -4471,8 +4478,15 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     let url = normalize(input);
     let err_page = |title: &str, msg: &str, url: &str| -> html::Page {
         let src = format!(
-            "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>Indirizzo: {url}</p><p>Se il sito usa HTTPS, puoi provare la versione semplificata: <a href=\"http://frogfind.com/read.php?a={u}\">apri con FrogFind</a>.</p><p><a href=\"{HOME}\">Torna alla pagina iniziale</a></p>",
-            u = html::urlencode(url)
+            "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>{}: {url}</p>{}<p><a href=\"{HOME}\">{}</a></p>",
+            t("Indirizzo", "Address"),
+            // Il consiglio serve solo quando il sito non si apre, non quando Internet e' spento apposta.
+            if crate::genitori::net_blocked() {
+                String::new()
+            } else {
+                format!("<p>{} <a href=\"http://frogfind.com/read.php?a={}\">{}</a>.</p>", t("Se il sito usa HTTPS, puoi provare la versione semplificata:", "If the site uses HTTPS, you can try the simplified version:"), html::urlencode(url), t("apri con FrogFind", "open with FrogFind"))
+            },
+            t("Torna alla pagina iniziale", "Back to the home page"),
         );
         html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols, &none)
     };
@@ -4514,6 +4528,9 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     }
     if !net::available() {
         return (err_page(t("Nessuna rete", "No network"), t("Non ho trovato una scheda di rete compatibile. Nelle impostazioni della VM scegli una scheda Intel PRO/1000 (e1000) collegata in NAT.", "I found no compatible network card. In the VM settings choose an Intel PRO/1000 (e1000) card connected through NAT."), &url), url.clone(), false, None, Vec::new());
+    }
+    if crate::genitori::net_blocked() {
+        return (err_page(t("Internet è spento", "Internet is off"), t("Per questo utente Internet è spento dal controllo dei genitori. Lo può riaccendere un amministratore dal Pannello di controllo, alla voce Utenti.", "Internet is turned off for this user by parental controls. An administrator can turn it back on in the Control panel, under Users."), &url), url.clone(), false, None, Vec::new());
     }
     let mut last = 0usize;
     let r = http::get(&url, &mut |n| {

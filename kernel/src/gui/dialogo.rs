@@ -39,6 +39,8 @@ pub enum What {
     Vault,
     VaultCode(String),
     VaultOff,
+    /// Controllo dei genitori per questo utente.
+    Limits(u32),
     /// Solo da leggere.
     Info,
 }
@@ -301,6 +303,13 @@ impl Gui {
                         return Err(err(e));
                     }
                     self.panel_say(r, t("Nome cambiato.", "Name changed."));
+                }
+                What::Limits(id) => {
+                    let net = !matches!(d.value(2).to_lowercase().as_str(), "no" | "n" | "non" | "não" | "nao" | "0");
+                    if let Err(e) = crate::genitori::set(*id, d.value(0), d.value(1), net) {
+                        return Err(e);
+                    }
+                    self.panel_say(Ok(()), t("Limiti salvati.", "Limits saved."));
                 }
                 What::RemoveUser(id) => {
                     let r = utenti::remove(*id);

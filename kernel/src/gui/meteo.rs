@@ -105,6 +105,9 @@ fn body(url: &str) -> Result<String, String> {
 /// Cerca la citta' (se c'e' un nome da cercare) e prende il tempo. Fuori dal blocco del desktop.
 pub fn fetch(find: Option<String>, place: Place) -> Result<(Place, Sky), String> {
     let mut place = place;
+    if crate::genitori::net_blocked() {
+        return Err(String::from(t("Internet è spento dal controllo dei genitori.", "Internet is turned off by parental controls.")));
+    }
     if let Some(name) = find {
         let lang = crate::lingua::short();
         let s = body(&format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={}&format=json", encode(&name), lang))?;

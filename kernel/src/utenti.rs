@@ -16,6 +16,9 @@ use spin::Mutex;
 use x86_64::instructions::interrupts::without_interrupts;
 
 pub const FIRST: u32 = 1000;
+/// L'ospite: entra senza password e quando esce non resta niente di suo.
+pub const GUEST: u32 = 59_999;
+const GUEST_DIR: &str = "ospite";
 const PATH: &str = "/config/utenti.txt";
 const ROUNDS: u32 = 60_000;
 const MAX: usize = 12;
@@ -172,7 +175,7 @@ pub fn add(name: &str, password: &str, admin: bool) -> Result<(), &'static str> 
     if l.iter().any(|u| u.name.to_lowercase() == name.to_lowercase()) {
         return Err("esiste gia' un utente con questo nome");
     }
-    let id = l.iter().map(|u| u.uid).max().unwrap_or(FIRST) + 1;
+    let id = l.iter().map(|u| u.uid).filter(|u| *u != GUEST).max().unwrap_or(FIRST) + 1;
     let plain: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     // Un utente tolto puo' aver lasciato la sua cartella cifrata: il nome non si riusa.
     let dir = if plain.trim_matches('-').is_empty() || l.iter().any(|u| u.dir == plain) || plain == "utente" || crate::cassaforte::has_dir(&plain) { format!("{plain}{id}") } else { plain };
@@ -215,6 +218,9 @@ fn set_hash(id: u32, password: &str) {
 }
 
 pub fn set_password(id: u32, password: &str) -> Result<(), &'static str> {
+    if id == GUEST {
+        return Err("l'ospite non ha password");
+    }
     set_hash(id, password);
     save()
 }
@@ -235,7 +241,7 @@ pub fn rename(id: u32, name: &str) -> Result<(), &'static str> {
 
 pub fn set_admin(id: u32, on: bool) -> Result<(), &'static str> {
     with(|l| {
-        if let Some(u) = l.iter_mut().find(|u| u.uid == id && u.uid != FIRST) {
+        if let Some(u) = l.iter_mut().find(|u| u.uid == id && u.uid != FIRST && u.uid != GUEST) {
             u.admin = on;
         }
     });
@@ -249,11 +255,86 @@ pub fn remove(id: u32) -> Result<(), &'static str> {
     }
     with(|l| l.retain(|u| u.uid != id));
     crate::condividi::forget(id);
+    crate::genitori::forget(id);
     save()
+}
+
+/// L'utente ospite c'e'?
+pub fn guest_on() -> bool {
+    with(|l| l.iter().any(|u| u.uid == GUEST))
+}
+
+/// Accende o spegne l'utente ospite.
+pub fn set_guest(on: bool) -> Result<(), &'static str> {
+    if uid() == GUEST {
+        return Err("questo utente non si puo' togliere");
+    }
+    if on == guest_on() {
+        return Ok(());
+    }
+    if on {
+        let name = t("Ospite", "Guest");
+        if with(|l| l.iter().any(|u| u.name.to_lowercase() == name.to_lowercase() || u.dir == GUEST_DIR)) {
+            return Err("esiste gia' un utente con questo nome");
+        }
+        with(|l| l.push(User { uid: GUEST, name: name.into(), dir: GUEST_DIR.into(), admin: false, salt: String::new(), hash: String::new() }));
+        vfs::with(|v| {
+            let f = v.system.as_mut().ok_or("sistema non montato")?;
+            let p = format!("/utenti/{GUEST_DIR}");
+            let _ = f.mkdir(&p, ROOT_CRED, 0o700);
+            f.chown(&p, GUEST as u16, GUEST as u16, ROOT_CRED)
+        })?;
+    } else {
+        wipe_guest();
+        with(|l| l.retain(|u| u.uid != GUEST));
+    }
+    save()
+}
+
+/// Toglie tutto cio' che l'ospite ha lasciato: documenti, impostazioni, file dei programmi.
+pub fn wipe_guest() {
+    let suffix = format!("-{GUEST}");
+    vfs::with(|v| {
+        let (base, cred) = (core::mem::take(&mut v.base), v.cred);
+        v.cred = ROOT_CRED;
+        let dir = format!("/dati/Utenti/{GUEST_DIR}");
+        if v.exists(&dir) {
+            if let Err(e) = v.remove(&dir) {
+                crate::serial_log(format_args!("[utenti] ospite: {e}"));
+            }
+        }
+        // Le impostazioni dell'ospite hanno il suo numero nel nome.
+        for e in v.list("/sistema/config").unwrap_or_default() {
+            if !e.is_dir && e.name.contains(&suffix) {
+                let _ = v.remove(&format!("/sistema/config/{}", e.name));
+            }
+        }
+        (v.base, v.cred) = (base, cred);
+    });
+    crate::smp::with_bkl(|| {
+        if let Some(h) = crate::fs::lookup(&format!("/home/{GUEST_DIR}")) {
+            empty(&h, 0);
+        }
+    });
+}
+
+/// Svuota una cartella dei programmi, con tutto quello che contiene.
+fn empty(dir: &alloc::sync::Arc<crate::fs::Node>, depth: u32) {
+    for (name, ..) in dir.names() {
+        let Some(n) = dir.lookup(&name) else { continue };
+        let is_dir = n.is_dir();
+        if is_dir && depth < 32 {
+            empty(&n, depth + 1);
+        }
+        let _ = dir.remove(&name, is_dir);
+    }
 }
 
 /// Entra nel sistema come `u`: da qui cartelle, impostazioni e programmi sono i suoi.
 pub fn enter(u: &User) {
+    if u.uid == GUEST {
+        wipe_guest();
+    }
     CURRENT.store(u.uid, Ordering::Relaxed);
     crate::esterni::hide_copies();
     vfs::with(|v| {

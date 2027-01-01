@@ -6461,3 +6461,59 @@ Password copied: I will clear it from the clipboard in 30 seconds.
 > Mot de passe copié : je l'efface du presse-papiers dans 30 secondes.
 Wrong main password.
 > Mot de passe principal incorrect.
+Type the hours like this: 8:00-20:30 (empty = always).
+> Écrivez l'horaire ainsi : 8:00-20:30 (vide = toujours).
+Limits only apply to users who are not administrators.
+> Les limites ne valent que pour les utilisateurs non administrateurs.
+Minutes a day go from 5 to 1439 (empty = no limit).
+> Les minutes par jour vont de 5 à 1439 (vide = sans limite).
+You cannot use the computer at this time. Allowed hours: {}.
+> Vous ne pouvez pas utiliser l'ordinateur à cette heure. Horaire autorisé : {}.
+Your computer time for today is over.
+> Votre temps d'ordinateur pour aujourd'hui est terminé.
+Computer time ends in {} min: save your work.
+> Le temps d'ordinateur se termine dans {} min : enregistrez votre travail.
+Internet is off
+> Internet est coupé
+Internet is turned off for this user by parental controls. An administrator can turn it back on in the Control panel, under Users.
+> Internet est coupé pour cet utilisateur par le contrôle parental. Un administrateur peut le rétablir dans le Panneau de configuration, rubrique Utilisateurs.
+Limits saved.
+> Limites enregistrées.
+Internet is turned off by parental controls.
+> Internet est coupé par le contrôle parental.
+nothing is kept on sign out
+> rien n'est conservé à la déconnexion
+no Internet
+> sans Internet
+Limits
+> Limites
+Remove the guest
+> Retirer l'invité
++ Guest
+> + Invité
+Guest user created: signs in without a password and nothing is kept on sign out.
+> Utilisateur invité créé : il entre sans mot de passe et rien n'est conservé à sa sortie.
+Guest user removed.
+> Utilisateur invité retiré.
+Limits for {}
+> Limites pour {}
+Outside the hours or when time is up the user cannot sign in; five minutes before the end a notice appears, then the programs are closed. Leave empty for no limit.
+> Hors horaire ou temps écoulé, l'utilisateur ne peut pas entrer ; cinq minutes avant la fin un avis apparaît, puis ses programmes sont fermés. Laissez vide pour ne pas mettre de limite.
+Allowed hours (for example 8:00-20:30)
+> Horaire autorisé (par exemple 8:00-20:30)
+Minutes a day
+> Minutes par jour
+Internet (yes or no)
+> Internet (oui ou non)
+Computer time is over: the programs were closed.
+> Le temps d'ordinateur est terminé : les programmes ont été fermés.
+Guest
+> Invité
+Address
+> Adresse
+If the site uses HTTPS, you can try the simplified version:
+> Si le site utilise HTTPS, vous pouvez essayer la version simplifiée :
+open with FrogFind
+> ouvrir avec FrogFind
+Back to the home page
+> Retour à la page d'accueil
