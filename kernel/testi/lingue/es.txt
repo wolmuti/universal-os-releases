@@ -6221,3 +6221,5 @@ Full Android
 > Android completo
 not available on ARM64
 > no disponible en ARM64
+On ARM64 only Linux programs can be installed for now.
+> En ARM64 por ahora solo se pueden instalar programas Linux.

@@ -103,6 +103,12 @@ pub static CATALOG: &[Item] = &[
 ];
 
 /// Ubuntu Base 24.04: la piu' recente per prima. Le impronte vengono da SHA256SUMS, firmato da Ubuntu.
+#[cfg(target_arch = "aarch64")]
+const BASE: [(&str, &str); 2] = [
+    ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz", "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"),
+    ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-arm64.tar.gz", "04207713ece899c3740823d33690441ad3a7f0ded1101aca744e2b0f37ac7ff2"),
+];
+#[cfg(target_arch = "x86_64")]
 const BASE: [(&str, &str); 2] = [
     ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz", "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"),
     ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz", "c1e67ef7b17a6300e136118bd1dc04725009cb376c1aad10abcf8cd453628d58"),
@@ -261,6 +267,11 @@ fn run(op: &Op) -> Result<String, String> {
     }
     if !crate::net::configured() && !matches!(op, Op::Remove(_)) {
         return Err(t("Non c'è rete: controllala nel Pannello di controllo, alla voce Rete.", "There is no network: check it in the Control panel, under Network.").into());
+    }
+    // Su ARM64 per ora ci sono solo i programmi Linux: meglio dirlo subito che fallire a meta'.
+    #[cfg(target_arch = "aarch64")]
+    if matches!(op, Op::Install(id) if matches!(id.as_str(), "wine" | "arm64" | "android-completo") || CATALOG.iter().any(|i| i.id == id && matches!(i.group, WINDOWS | MAC | ANDROID))) {
+        return Err(t("Su ARM64 per ora si installano solo i programmi Linux.", "On ARM64 only Linux programs can be installed for now.").into());
     }
     if let Op::Install(id) = op {
         if let Some(Item { how: How::File(url, sum), name, .. }) = CATALOG.iter().find(|i| i.id == id) {

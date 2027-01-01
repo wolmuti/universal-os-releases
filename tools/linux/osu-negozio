@@ -57,11 +57,12 @@ arm64_togli() {
 
 firefox() {
   local L T=/var/cache/firefox v b u; L=$(t it en-US fr pt-PT es-ES)
+  local so=linux64; [ "$(uname -m)" = aarch64 ] && so=linux64-aarch64
   mkdir -p $T; cd $T || return 1
   metti 2 30 libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libxt6t64 curl gpgv || return 1
   passo 32 "$(t "Cerco l'ultima versione" "Looking for the latest version")..."
   # L'ultima versione la dice solo il sito di Mozilla: altrove si rischia di prenderne una vecchia.
-  v=$(curl -sfIL --max-time 20 "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=$L" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/\([0-9.]*\)/.*|\1|p' | tail -1)
+  v=$(curl -sfIL --max-time 20 "https://download.mozilla.org/?product=firefox-latest-ssl&os=$so&lang=$L" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/\([0-9.]*\)/.*|\1|p' | tail -1)
   [ -n "$v" ] || return 1
   [ "$(sed -n 's/^Version=//p' /opt/firefox/application.ini 2>/dev/null)" = "$v" ] && return 0
   for b in https://archive.mozilla.org/pub https://download-installer.cdn.mozilla.net/pub; do
@@ -71,7 +72,7 @@ firefox() {
   [ -n "$u" ] || return 1
   # La chiave di Mozilla e' inclusa nel sistema: senza la sua firma il pacchetto non si usa.
   gpgv --keyring /usr/share/osu/mozilla.gpg somme.asc somme >>$registro 2>&1 || fallito "$(t "La firma di Mozilla non è valida: non installo." "Mozilla's signature is not valid: not installing.")"
-  local f=linux-x86_64/$L/firefox-$v.tar.xz n
+  local f=linux-$(uname -m)/$L/firefox-$v.tar.xz n
   passo 35 "$(t "Scarico" "Downloading") Firefox $v..."
   curl -sfL -o ff.tar.xz "$u/$f" & local pid=$!
   while kill -0 $pid 2>/dev/null; do n=$(stat -c %s ff.tar.xz 2>/dev/null || echo 0); passo $((35 + n / 2500000)) "$(t "Scarico" "Downloading") Firefox $v..."; sleep 1; done
@@ -213,10 +214,12 @@ azione=$1; shift
 fare=$(t "Installo" "Installing"); [ "$azione" = togli ] && fare=$(t "Tolgo" "Removing")
 case $azione in
   base)
+    # Per ARM64 Ubuntu tiene i pacchetti in un archivio a parte ("ports").
+    if [ "$(uname -m)" = aarch64 ]; then a=http://ports.ubuntu.com/ubuntu-ports; b=$a; else a=http://archive.ubuntu.com/ubuntu; b=http://security.ubuntu.com/ubuntu; fi
     cat > /etc/apt/sources.list <<S
-deb http://archive.ubuntu.com/ubuntu noble main universe
-deb http://archive.ubuntu.com/ubuntu noble-updates main universe
-deb http://security.ubuntu.com/ubuntu noble-security main universe
+deb $a noble main universe
+deb $a noble-updates main universe
+deb $b noble-security main universe
 S
     rm -f /etc/apt/sources.list.d/ubuntu.sources
     printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d
