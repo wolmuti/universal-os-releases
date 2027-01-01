@@ -316,6 +316,35 @@ id m_getAssociated(id o, const void *k); void m_setAssociated(id o, const void *
 }
 + (NSGraphicsContext *)graphicsContextWithGraphicsPort:(void *)c flipped:(BOOL)f { return [self graphicsContextWithCGContext:c flipped:f]; }
 @end
+// Disegnare dentro un'immagine a punti (NSBitmapImageRep): il disegno va direttamente nella sua memoria.
+// Cosi' nascono le icone che i programmi si disegnano da soli (le barre di Skim).
+static char chiave_rep; static int rep_conv; static void copia(OSUContesto *c, int dentro);
+static NSGraphicsContext *ctx_di_rep(id classe, SEL s, NSBitmapImageRep *rep) {
+    extern id CGBitmapContextCreate(u8 *, size_t, size_t, size_t, size_t, OSUSpazio *, u32); extern void CGContextScaleCTM(OSUContesto *, CGFloat, CGFloat);
+    if (!rep || [rep bitsPerPixel] != 32 || [rep isPlanar] || ![rep bitmapData]) return nil;
+    NSInteger w = [rep pixelsWide], h = [rep pixelsHigh]; NSSize z = [rep size];
+    BOOL primo = ([rep bitmapFormat] & NSAlphaFirstBitmapFormat) != 0;
+    BOOL pre = !([rep bitmapFormat] & NSAlphaNonpremultipliedBitmapFormat), alfa = [rep hasAlpha];
+    // I byte dell'immagine sono in un altro ordine rispetto a cairo: si disegna su una copia e si riporta alla fine.
+    rep_conv = 1; OSUContesto *c = CGBitmapContextCreate([rep bitmapData], w, h, 8, [rep bytesPerRow], nil, !alfa ? (primo ? 6 : 5) : pre ? (primo ? 2 : 1) : (primo ? 4 : 3)); rep_conv = 0; if (!c) return nil;
+    if (c->conv) copia(c, 1);
+    if (z.width > 0 && z.height > 0 && (z.width != w || z.height != h)) CGContextScaleCTM(c, w / z.width, h / z.height);
+    NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithCGContext:c flipped:NO];
+    if (g) { m_setAssociated(g, &chiave_rep, rep, 0x301); m_setAssociated(g, "osu-rep-ctx", c, 0x301); }
+    return g;
+}
+// Quando il contesto smette di essere quello corrente, il disegno torna nei byte dell'immagine.
+static void rep_riporta(NSGraphicsContext *g) { OSUContesto *c = g ? m_getAssociated(g, "osu-rep-ctx") : nil; if (c && c->conv && c->s) { [g flushGraphics]; copia(c, 0); } }
+static IMP ctx_imposta_v, ctx_ripristina_v;
+static void ctx_imposta(id k, SEL s, NSGraphicsContext *n) { NSGraphicsContext *v = [NSGraphicsContext currentContext]; ((void (*)(id, SEL, id))ctx_imposta_v)(k, s, n); if (v && v != n) rep_riporta(v); }
+static void ctx_ripristina(id k, SEL s) { NSGraphicsContext *v = [NSGraphicsContext currentContext]; ((void (*)(id, SEL))ctx_ripristina_v)(k, s); if (v && v != [NSGraphicsContext currentContext]) rep_riporta(v); }
+void cocoa_ctx_rep(void) {
+    Class m = object_getClass((id)objc_getClass("NSGraphicsContext"));
+    ctx_imposta_v = class_replaceMethod(m, @selector(setCurrentContext:), (IMP)ctx_imposta, "v24@0:8@16");
+    ctx_ripristina_v = class_replaceMethod(m, @selector(restoreGraphicsState), (IMP)ctx_ripristina, "v16@0:8");
+    class_replaceMethod(m, @selector(graphicsContextWithBitmapImageRep:), (IMP)ctx_di_rep, "@24@0:8@16");
+}
+
 // I programmi del Mac chiedono qui il contesto di cairo; GNUstep lo usa solo dentro la sua parte grafica.
 @implementation NSGraphicsContext (OSUPorta)
 - (void *)graphicsPort { return [self osuPorta]; }
@@ -372,7 +401,7 @@ VIS id CGBitmapContextCreateWithData(u8 *d, size_t w, size_t h, size_t bpc, size
     c->bpp = al == 7 || c->grigio ? 8 : 32; if (!bpr) bpr = w * c->bpp / 8 + 15 & ~15; c->bpr = bpr;
     if (!d) d = c->miei = calloc(h, bpr); c->dati = d;
     if (al == 7 && bpr % 4 == 0) c->s = cairo_image_surface_create_for_data(d, CAIRO_FORMAT_A8, w, h, bpr);
-    else if (!c->grigio && bpr % 4 == 0 && al && al != 3 && al != 4 && ((primo && ord == 2) || (!primo && ord != 2))) { c->scambia = !primo; c->s = cairo_image_surface_create_for_data(d, al >= 5 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32, w, h, bpr); }
+    else if (!rep_conv && !c->grigio && bpr % 4 == 0 && al && al != 3 && al != 4 && ((primo && ord == 2) || (!primo && ord != 2))) { c->scambia = !primo; c->s = cairo_image_surface_create_for_data(d, al >= 5 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32, w, h, bpr); }
     else { c->conv = 1; c->s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h); }
     c->cr = cairo_create(c->s); cairo_matrix_init(&c->base, 1, 0, 0, -1, 0, h); c->st[0] = fresco; c->testo = CGAffineTransformIdentity;
     return c;

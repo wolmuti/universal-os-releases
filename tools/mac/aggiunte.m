@@ -570,7 +570,14 @@ static id coll_crea(id v, SEL s, id nome, NSIndexPath *dove) {
     if (dove) { [a setObject:dove forKey:e]; [b setObject:e forKey:dove]; }
     return e;
 }
+// Su macOS addSubview: non passa dalla addSubview:positioned:relativeTo: della sottoclasse. Chi ridefinisce la
+// seconda per girare le viste a una vista interna (SKGradientView di Skim) qui finiva per aggiungere la vista a se stessa.
+static void (*sopra_vero)(id, SEL, id, NSInteger, id);
+static void aggiungi_vista(NSView *v, SEL s, NSView *figlia) { sopra_vero(v, @selector(addSubview:positioned:relativeTo:), figlia, NSWindowAbove, nil); }
 void cocoa_salva(void) {
+    { extern void cocoa_ctx_rep(void); cocoa_ctx_rep(); }
+    sopra_vero = (void *)class_getMethodImplementation(objc_getClass("NSView"), @selector(addSubview:positioned:relativeTo:));
+    class_replaceMethod(objc_getClass("NSView"), @selector(addSubview:), (IMP)aggiungi_vista, "v24@0:8@16");
     class_replaceMethod(objc_getClass("NSCollectionView"), @selector(registerClass:forItemWithIdentifier:), (IMP)coll_registra, "v32@0:8#16@24");
     class_replaceMethod(objc_getClass("NSCollectionView"), @selector(makeItemWithIdentifier:forIndexPath:), (IMP)coll_crea, "@32@0:8@16@24");
     docc_vero = (void *)class_replaceMethod(objc_getClass("NSDocumentController"), @selector(init), (IMP)docc_init, "@16@0:8");
