@@ -78,10 +78,13 @@ static void metodi(struct ap_metodi *l, per_metodo f, void *ctx) {
         } else { void **q = (void **)p; f(ctx, q[0], q[1], (IMP)q[2]); }
     }
 }
-static void aggiungi(void *c, const char *n, const char *t, IMP i) { class_addMethod((Class)c, sel_registerTypedName(n, t), i, t); }
+// +load dei programmi Mac lo chiamiamo noi, una volta sola: se finisse fra i metodi della classe, la libreria
+// ObjC lo richiamerebbe quando piu' tardi si carica un modulo con una classe figlia (il disegno delle finestre).
+#define E_LOAD(c, n) (!strcmp(n, "load") && class_isMetaClass((Class)(c)))
+static void aggiungi(void *c, const char *n, const char *t, IMP i) { if (E_LOAD(c, n)) return; class_addMethod((Class)c, sel_registerTypedName(n, t), i, t); }
 // Attenzione: class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia nella classe che lo presta, per tutti.
 static IMP rimpiazza(Class c, SEL s, IMP i, const char *t) { return class_addMethod(c, s, i, t) ? 0 : class_replaceMethod(c, s, i, t); }
-static void sostituisci(void *c, const char *n, const char *t, IMP i) { rimpiazza((Class)c, sel_registerTypedName(n, t), i, t); }
+static void sostituisci(void *c, const char *n, const char *t, IMP i) { if (E_LOAD(c, n)) return; rimpiazza((Class)c, sel_registerTypedName(n, t), i, t); }
 
 // ---------------- protocolli ----------------
 
@@ -976,6 +979,7 @@ static NSString *bundle_path(NSBundle *b, SEL s) { NSString *p = [b bundlePath];
 static NSURL *bundle_url(NSBundle *b, SEL s) { return [NSURL fileURLWithPath:bundle_path(b, s)]; }
 static NSBundle *principale(Class c, SEL s) { static NSBundle *b; if (!b) b = [[NSBundle alloc] initWithPath:cartella_app]; return b; }
 static NSBundle *bundle_di_classe(Class c, SEL s, Class k) {
+    if (!k || !class_getName(k)) return principale(c, s);
     if (!tab_get(&nostre, k)) return [NSBundle bundleForClass:k];
     const char *f = cocoa_file(tab_get(&origini, k)); NSString *p = f ? [NSString stringWithUTF8String:f] : nil;
     NSRange r = [p rangeOfString:@"/Contents/MacOS/" options:NSBackwardsSearch], q = [p rangeOfString:@".framework/" options:NSBackwardsSearch];
@@ -1056,6 +1060,32 @@ static IMP m_imp_blocco(id blocco) {
 }
 static id m_imp_blocco_di(IMP i) { unsigned char *c = (void *)i; id b = nil; if (c && c[0] == 0x48 && c[1] == 0x89 && c[2] == 0xfe && c[3] == 0x48 && c[4] == 0xbf) memcpy(&b, c + 5, 8); return b; }
 static BOOL m_imp_togli(IMP i) { return m_imp_blocco_di(i) != nil; }
+// GNUstep (compilato senza blocchi) tiene il blocco cosi' com'e': se stava sulla pila di chi chiama, quando arriva
+// l'avviso non c'e' piu'. Lo copiamo prima.
+static id (*osserva_vero)(id, SEL, id, id, id, id);
+static id osserva(id c, SEL s, id nome, id ogg, id coda, id blocco) { return osserva_vero(c, s, nome, ogg, coda, blocco ? m_Block_copy(blocco) : nil); }
+// Le distanze fra parentesi del formato visivo ("-(>=8)-", "-(12@250)-") GNUstep non le capisce: diventano
+// distanze semplici. Un formato che resta incomprensibile non deve fermare il programma: nessun vincolo.
+static NSArray *(*formato_vero)(id, SEL, NSString *, NSUInteger, id, id);
+static NSArray *formato(id c, SEL s, NSString *f, NSUInteger o, id metriche, id viste) {
+    NSMutableString *m = [NSMutableString stringWithString:f ? f : @""]; NSUInteger da = 0;
+    for (;;) {
+        NSRange a = [m rangeOfString:@"-(" options:0 range:NSMakeRange(da, [m length] - da)]; if (a.location == NSNotFound) break;
+        NSRange b = [m rangeOfString:@")-" options:0 range:NSMakeRange(a.location, [m length] - a.location)]; if (b.location == NSNotFound) break;
+        NSString *dentro = [m substringWithRange:NSMakeRange(a.location + 2, b.location - a.location - 2)];
+        NSRange v = [dentro rangeOfString:@","]; if (v.location != NSNotFound) dentro = [dentro substringToIndex:v.location];
+        v = [dentro rangeOfString:@"@"]; if (v.location != NSNotFound) dentro = [dentro substringToIndex:v.location];
+        dentro = [dentro stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"=<> "]];
+        NSString *nuovo = [NSString stringWithFormat:@"-%@-", dentro];
+        [m replaceCharactersInRange:NSMakeRange(a.location, b.location + 2 - a.location) withString:nuovo]; da = a.location + [nuovo length] - 1;
+    }
+    @try { return formato_vero(c, s, m, o, metriche, viste); }
+    @catch (id e) { if (parla) fprintf(stderr, "osu-mac: formato dei vincoli non capito: %s\n", [f UTF8String]); return [NSArray array]; }
+}
+static void osserva_prepara(void) {
+    formato_vero = (void *)class_replaceMethod(object_getClass((id)[NSLayoutConstraint class]), @selector(constraintsWithVisualFormat:options:metrics:views:), (IMP)formato, "@48@0:8@16Q24@32@40");
+    osserva_vero = (void *)class_replaceMethod([NSNotificationCenter class], @selector(addObserverForName:object:queue:usingBlock:), (IMP)osserva, "@48@0:8@16@24@32@40");
+}
 // Una classe creata con objc_allocateClassPair e non ancora registrata: in questa libreria la madre e' ancora
 // soltanto un nome, e chi cerca un metodo ereditato cadrebbe (TransformerKit lo fa in +load).
 struct cl_gnu { struct cl_gnu *meta; void *madre; const char *nome; long versione; unsigned long info; };
@@ -1125,6 +1155,11 @@ void *cocoa_trova(const char *n) {
     if (!strcmp(n, "_NSConcreteGlobalBlock")) return b_globale;
     if (!strcmp(n, "_NSConcreteMallocBlock")) return b_memoria;
     if (!strcmp(n, "__CFConstantStringClassReference")) return objc_getClass("NSConstantString");
+    // @YES e @NO dei compilatori recenti puntano all'oggetto stesso, non alla variabile che lo contiene.
+    if (!strcmp(n, "__kCFBooleanTrue")) return [NSNumber numberWithBool:YES];
+    if (!strcmp(n, "__NSArray0__struct")) { static id v; if (!v) v = [[NSArray alloc] init]; return v; }
+    if (!strcmp(n, "__NSDictionary0__struct")) { static id v; if (!v) v = [[NSDictionary alloc] init]; return v; }
+    if (!strcmp(n, "__kCFBooleanFalse")) return [NSNumber numberWithBool:NO];
     if (!strcmp(n, "kCFBooleanTrue")) return &cf_costanti[0];
     if (!strcmp(n, "kCFBooleanFalse")) return &cf_costanti[1];
     if (!strcmp(n, "kCFPreferencesCurrentApplication")) return &cf_costanti[2];
@@ -1209,6 +1244,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void), cocoa_pdf(void); cocoa_tema(); cocoa_pdf(); }
+    osserva_prepara();
     { extern void cocoa_tipi(void); cocoa_tipi(); extern void cocoa_salva(void); cocoa_salva(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio

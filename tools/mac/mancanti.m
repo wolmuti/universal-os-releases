@@ -169,3 +169,54 @@ void cocoa_menu(void) {
 - (void)setRequiresSecureCoding:(BOOL)s {}
 - (BOOL)requiresSecureCoding { return NO; }
 @end
+
+// Numeri, elenchi e dizionari costanti scritti dal compilatore dentro il programma (Xcode 13 e seguenti):
+// oggetti gia' pronti nel file, con una forma fissa. Non si contano e non si liberano.
+#define ETERNO - (id)retain { return self; } - (oneway void)release {} - (id)autorelease { return self; } - (NSUInteger)retainCount { return UINT_MAX; } \
+    - (void)dealloc { if (0) [super dealloc]; } - (id)copyWithZone:(NSZone *)z { return self; }
+@interface NSConstantIntegerNumber : NSNumber { @public const char *osu_tipo; long long osu_v; } @end
+@implementation NSConstantIntegerNumber
+ETERNO
+- (const char *)objCType { return osu_tipo && *osu_tipo ? osu_tipo : "q"; }
+- (void)getValue:(void *)p {
+    switch (*[self objCType]) { case 'c': case 'C': case 'B': *(char *)p = osu_v; break; case 's': case 'S': *(short *)p = osu_v; break; case 'i': case 'I': *(int *)p = osu_v; break; default: *(long long *)p = osu_v; }
+}
+- (BOOL)boolValue { return osu_v != 0; } - (char)charValue { return osu_v; } - (unsigned char)unsignedCharValue { return osu_v; }
+- (short)shortValue { return osu_v; } - (unsigned short)unsignedShortValue { return osu_v; } - (int)intValue { return osu_v; } - (unsigned)unsignedIntValue { return osu_v; }
+- (long)longValue { return osu_v; } - (unsigned long)unsignedLongValue { return osu_v; } - (long long)longLongValue { return osu_v; } - (unsigned long long)unsignedLongLongValue { return osu_v; }
+- (NSInteger)integerValue { return osu_v; } - (NSUInteger)unsignedIntegerValue { return osu_v; }
+- (float)floatValue { return osu_v; } - (double)doubleValue { return osu_v; }
+- (NSString *)descriptionWithLocale:(id)l { return [NSString stringWithFormat:@"%lld", osu_v]; }
+- (NSUInteger)hash { return (NSUInteger)osu_v; }
+- (BOOL)isEqualToNumber:(NSNumber *)n { return n && [n doubleValue] == (double)osu_v; }
+- (NSComparisonResult)compare:(NSNumber *)n { double a = osu_v, b = [n doubleValue]; return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame; }
+@end
+#define VIRGOLA(Nome, tipo, lettera) \
+@interface Nome : NSNumber { @public tipo osu_v; } @end \
+@implementation Nome \
+ETERNO \
+- (const char *)objCType { return lettera; } - (void)getValue:(void *)p { *(tipo *)p = osu_v; } \
+- (BOOL)boolValue { return osu_v != 0; } - (char)charValue { return osu_v; } - (unsigned char)unsignedCharValue { return osu_v; } \
+- (short)shortValue { return osu_v; } - (unsigned short)unsignedShortValue { return osu_v; } - (int)intValue { return osu_v; } - (unsigned)unsignedIntValue { return osu_v; } \
+- (long)longValue { return osu_v; } - (unsigned long)unsignedLongValue { return osu_v; } - (long long)longLongValue { return osu_v; } - (unsigned long long)unsignedLongLongValue { return osu_v; } \
+- (NSInteger)integerValue { return osu_v; } - (NSUInteger)unsignedIntegerValue { return osu_v; } - (float)floatValue { return osu_v; } - (double)doubleValue { return osu_v; } \
+- (NSString *)descriptionWithLocale:(id)l { return [NSString stringWithFormat:@"%g", (double)osu_v]; } - (NSUInteger)hash { return (NSUInteger)(long long)osu_v; } \
+- (BOOL)isEqualToNumber:(NSNumber *)n { return n && [n doubleValue] == (double)osu_v; } \
+- (NSComparisonResult)compare:(NSNumber *)n { double a = osu_v, b = [n doubleValue]; return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame; } \
+@end
+VIRGOLA(NSConstantFloatNumber, float, "f")
+VIRGOLA(NSConstantDoubleNumber, double, "d")
+@interface NSConstantArray : NSArray { @public NSUInteger osu_n; id *osu_o; } @end
+@implementation NSConstantArray
+ETERNO
+- (NSUInteger)count { return osu_n; }
+- (id)objectAtIndex:(NSUInteger)i { if (i >= osu_n) [NSException raise:NSRangeException format:@"index %lu beyond bounds (%lu)", (unsigned long)i, (unsigned long)osu_n]; return osu_o[i]; }
+@end
+@interface NSConstantDictionary : NSDictionary { @public NSUInteger osu_opz, osu_n; id *osu_k, *osu_o; } @end
+@implementation NSConstantDictionary
+ETERNO
+- (NSUInteger)count { return osu_n; }
+- (id)objectForKey:(id)k { if (k) for (NSUInteger i = 0; i < osu_n; i++) if (osu_k[i] == k || [osu_k[i] isEqual:k]) return osu_o[i]; return nil; }
+- (NSEnumerator *)keyEnumerator { return [[NSArray arrayWithObjects:osu_k count:osu_n] objectEnumerator]; }
+- (NSEnumerator *)objectEnumerator { return [[NSArray arrayWithObjects:osu_o count:osu_n] objectEnumerator]; }
+@end
