@@ -21,6 +21,15 @@ pub const O_EXCL: u32 = 0o200;
 pub const O_TRUNC: u32 = 0o1000;
 pub const O_APPEND: u32 = 0o2000;
 pub const O_NONBLOCK: u32 = 0o4000;
+/// Una voce di epoll nella memoria del programma: nei PC e' compatta (12 byte), su ARM64 allineata (16).
+#[cfg(target_arch = "x86_64")]
+pub const EPOLL_VOCE: u64 = 12;
+#[cfg(target_arch = "x86_64")]
+pub const EPOLL_DATO: u64 = 4;
+#[cfg(target_arch = "aarch64")]
+pub const EPOLL_VOCE: u64 = 16;
+#[cfg(target_arch = "aarch64")]
+pub const EPOLL_DATO: u64 = 8;
 pub const O_DIRECTORY: u32 = 0o200000;
 pub const O_NOFOLLOW: u32 = 0o400000;
 pub const O_CLOEXEC: u32 = 0o2000000;
@@ -637,8 +646,8 @@ impl Epoll {
                 if i.events & EPOLLONESHOT != 0 {
                     i.off = true;
                 }
-                mm::put(a + n as u64 * 12, r)?;
-                mm::put(a + n as u64 * 12 + 4, i.data)?;
+                mm::put(a + n as u64 * EPOLL_VOCE, r)?;
+                mm::put(a + n as u64 * EPOLL_VOCE + EPOLL_DATO, i.data)?;
                 n += 1;
             }
             if n > 0 || last_chance || deadline == 0 {

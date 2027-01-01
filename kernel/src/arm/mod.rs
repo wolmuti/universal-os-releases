@@ -104,6 +104,7 @@ pub mod instructions {
     }
 }
 
+pub mod chiamate;
 pub mod gic;
 pub mod porte;
 pub mod psci;

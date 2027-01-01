@@ -56,13 +56,33 @@ pub fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
     f as u32 & !known != 0
 }
 
+/// Come ci presentiamo ai filtri sulle chiamate di sistema.
+#[cfg(target_arch = "x86_64")]
+const ARCH: u32 = 0xC000_003E;
+#[cfg(target_arch = "aarch64")]
+const ARCH: u32 = 0xC000_00B7;
+
 pub fn dispatch(regs: &mut Regs) {
-    let nr = regs.orig;
-    let a = regs.args();
+    #[cfg(target_arch = "x86_64")]
+    let (nr, a) = (regs.orig, regs.args());
+    // Su ARM64 numeri e qualche argomento sono diversi: da qui in poi valgono quelli dei PC.
+    #[cfg(target_arch = "aarch64")]
+    let (nr, a) = {
+        let mut a = regs.args();
+        match crate::arm::chiamate::traduci(regs.orig, &mut a) {
+            Some(n) => (n, a),
+            None => {
+                if TRACE.load(Ordering::Relaxed) {
+                    crate::serial_log(format_args!("[{}] chiamata ARM64 {} sconosciuta", current().tid, regs.orig));
+                }
+                return regs.set_ret(-(ENOSYS as i64) as u64);
+            }
+        }
+    };
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} {:x} {:x} {:x} {:x} {:x} {:x}", current().tid, nr, a[0], a[1], a[2], a[3], a[4], a[5]));
     }
-    if let Some(r) = crate::seccomp::check(regs, 0xC000_003E) {
+    if let Some(r) = crate::seccomp::check(regs, ARCH) {
         regs.set_ret(r);
         return;
     }
@@ -83,6 +103,9 @@ pub fn dispatch(regs: &mut Regs) {
         _ => call(nr, a),
     };
     regs.set_ret(match r {
+        #[cfg(target_arch = "aarch64")]
+        Ok(v) => crate::arm::chiamate::risultato(regs.orig, &regs.args(), v),
+        #[cfg(target_arch = "x86_64")]
         Ok(v) => v,
         Err(e) => -(e as i64) as u64,
     });
@@ -489,7 +512,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         }
         63 => {
             let mut b = [0u8; 390];
-            for (i, s) in ["Linux", "wolmuti-os", "6.8.0-osu", "#1 SMP PREEMPT Wolmuti OS", "x86_64", "(none)"].iter().enumerate() {
+            for (i, s) in ["Linux", "wolmuti-os", "6.8.0-osu", "#1 SMP PREEMPT Wolmuti OS", MACCHINA, "(none)"].iter().enumerate() {
                 b[i * 65..i * 65 + s.len()].copy_from_slice(s.as_bytes());
             }
             put(a[0], b)?;
@@ -936,7 +959,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             let f = file::get(fd)?;
             let FileKind::Epoll(e) = &f.kind else { return Err(EINVAL) };
             let t = file::get(a[2] as i32)?;
-            let (ev, d) = if a[1] != 2 { (get::<u32>(a[3])?, get::<u64>(a[3] + 4)?) } else { (0, 0) };
+            let (ev, d) = if a[1] != 2 { (get::<u32>(a[3])?, get::<u64>(a[3] + file::EPOLL_DATO)?) } else { (0, 0) };
             e.ctl(a[1] as i32, a[2] as i32, &t, ev, d).map(|_| 0)
         }
         218 => {
@@ -1714,7 +1737,34 @@ fn node_size(n: &Node) -> u64 {
     }
 }
 
-fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u64, size: u64, t: [u64; 3]) -> [u64; 18] {
+#[cfg(target_arch = "x86_64")]
+const MACCHINA: &str = "x86_64";
+#[cfg(target_arch = "aarch64")]
+const MACCHINA: &str = "aarch64";
+
+type StatBuf = [u64; 18];
+
+/// Scrive `struct stat` nella memoria del programma: su ARM64 e' piu' corta e in un altro ordine.
+#[cfg(target_arch = "x86_64")]
+fn put_stat(a: u64, s: StatBuf) -> Result<(), i32> {
+    put(a, s)
+}
+#[cfg(target_arch = "aarch64")]
+fn put_stat(a: u64, s: StatBuf) -> Result<(), i32> {
+    let mut g = [0u64; 16];
+    g[0] = s[0];
+    g[1] = s[1];
+    g[2] = s[3] & 0xFFFF_FFFF | s[2].min(u32::MAX as u64) << 32;
+    g[3] = s[3] >> 32 | (s[4] & 0xFFFF_FFFF) << 32;
+    g[4] = s[5];
+    g[6] = s[6];
+    g[7] = s[7] & 0xFFFF_FFFF;
+    g[8] = s[8];
+    g[9..15].copy_from_slice(&s[9..15]);
+    put(a, g)
+}
+
+fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u64, size: u64, t: [u64; 3]) -> StatBuf {
     let mut s = [0u64; 18];
     s[0] = dev;
     s[1] = ino;
@@ -1731,15 +1781,15 @@ fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u
     }
     s
 }
-fn node_stat(n: &Arc<Node>) -> [u64; 18] {
+fn node_stat(n: &Arc<Node>) -> StatBuf {
     let i = n.i.g();
     stat_buf(dev_of(n), n.ino, i.nlink.max(if n.is_dir() { 2 } else { 0 }) as u64, i.mode, i.uid, i.gid, rdev(&i.kind), node_size(n), [i.atime, i.mtime, i.ctime])
 }
 fn stat_out(n: &Arc<Node>, a: u64) -> R {
-    put(a, node_stat(n))?;
+    put_stat(a, node_stat(n))?;
     Ok(0)
 }
-fn file_stat(f: &Arc<File>) -> [u64; 18] {
+fn file_stat(f: &Arc<File>) -> StatBuf {
     if let Some(n) = f.node() {
         return node_stat(n);
     }
@@ -1762,7 +1812,7 @@ fn file_stat(f: &Arc<File>) -> [u64; 18] {
     stat_buf(0xD, ino, 1, mode, proc().uid, if rd >> 8 == 136 { 5 } else { proc().gid }, rd, 0, [real_ns(); 3])
 }
 fn fstat(fd: i32, a: u64) -> R {
-    put(a, file_stat(&file::get(fd)?))?;
+    put_stat(a, file_stat(&file::get(fd)?))?;
     Ok(0)
 }
 
