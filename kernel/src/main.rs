@@ -26,6 +26,7 @@ mod audio;
 mod avvisi;
 mod backup;
 mod cassaforte;
+mod portachiavi;
 mod cavi;
 mod cavo;
 mod cerca;

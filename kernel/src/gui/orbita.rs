@@ -48,6 +48,7 @@ pub fn key(i: &Item) -> String {
             Kind::Weather => "meteo",
             Kind::Memo => "foglietti",
             Kind::Voice => "registratore",
+            Kind::Keys => "portachiavi",
             Kind::Devices => "periferiche",
             Kind::Disks => "dischi",
             Kind::Scan => "scansione",
@@ -79,7 +80,7 @@ pub struct State {
 }
 
 /// I programmi del sistema: nome, colore, icona, finestra.
-fn native() -> [(&'static str, u32, Icon, Kind); 22] {
+fn native() -> [(&'static str, u32, Icon, Kind); 23] {
     [
         ("Wolmuti AI", 0x7CB8FF, Icon::Spark, Kind::Assistant),
         ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
@@ -98,6 +99,7 @@ fn native() -> [(&'static str, u32, Icon, Kind); 22] {
         (t("Meteo", "Weather"), 0x5FD3A0, Icon::Cloud, Kind::Weather),
         (t("Note veloci", "Quick notes"), 0xFFC857, Icon::Note, Kind::Memo),
         (t("Registratore vocale", "Voice recorder"), 0xFF7A7A, Icon::Mic, Kind::Voice),
+        (t("Portachiavi", "Keyring"), 0xB08CFF, Icon::Key, Kind::Keys),
         (t("Gestione periferiche", "Device manager"), 0x7CB8FF, Icon::Cable, Kind::Devices),
         (t("Utilità disco", "Disk utility"), 0x4CD18C, Icon::Disk, Kind::Disks),
         (t("Scansione", "Scan"), 0x7CB8FF, Icon::Scanner, Kind::Scan),
@@ -583,6 +585,7 @@ pub fn title(k: Kind) -> String {
         Kind::Weather => t("Meteo", "Weather"),
         Kind::Memo => t("Note veloci", "Quick notes"),
         Kind::Voice => t("Registratore vocale", "Voice recorder"),
+        Kind::Keys => t("Portachiavi", "Keyring"),
         Kind::Install => t("Installazione", "Installation"),
         Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => "",
     };

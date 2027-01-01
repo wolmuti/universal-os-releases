@@ -6405,3 +6405,59 @@ Saved in Music: {}
 > Guardada em Música: {}
 I cannot play it: {}
 > Não consigo reproduzi-la: {}
+One moment: working on the password…
+> Um momento: a fazer as contas com a palavra-passe…
+Keyring
+> Porta-chaves
+Type the main password to open it.
+> Escreva a palavra-passe principal para o abrir.
+Keep the passwords of your sites and programs here, locked with one main password.
+> Guarde aqui as palavras-passe dos seus sites e programas, fechadas com uma única palavra-passe principal.
+Make it at least 8 characters long. If you forget it, the passwords cannot be recovered.
+> Escolha-a com pelo menos 8 caracteres. Se a esquecer, as palavras-passe não podem ser recuperadas.
+Main password
+> Palavra-passe principal
+Once more
+> Mais uma vez
+Create the keyring
+> Criar o porta-chaves
+Lock the keyring
+> Fechar o porta-chaves
+No passwords yet. Add the first one below.
+> Ainda não há palavras-passe. Adicione a primeira aqui em baixo.
+No entry with this name.
+> Nenhuma entrada com este nome.
+Really delete
+> Eliminar mesmo
+Hide
+> Ocultar
+Show
+> Mostrar
+Copy password
+> Copiar palavra-passe
+Copy user
+> Copiar utilizador
+{} entries: turn the wheel
+> {} entradas: rode a roda do rato
+Edit the entry
+> Editar a entrada
+New entry
+> Nova entrada
+Site or program
+> Site ou programa
+Make up a password
+> Inventar uma palavra-passe
+The main password needs at least 8 characters.
+> A palavra-passe principal precisa de pelo menos 8 caracteres.
+The two passwords are not the same.
+> As duas palavras-passe não são iguais.
+Keyring locked.
+> Porta-chaves fechado.
+At least the name and the password are needed.
+> São precisos pelo menos o nome e a palavra-passe.
+User name copied.
+> Nome de utilizador copiado.
+Password copied: I will clear it from the clipboard in 30 seconds.
+> Palavra-passe copiada: daqui a 30 segundos tiro-a da área de transferência.
+Wrong main password.
+> Palavra-passe principal errada.

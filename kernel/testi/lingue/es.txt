@@ -6405,3 +6405,59 @@ Saved in Music: {}
 > Guardada en Música: {}
 I cannot play it: {}
 > No puedo reproducirla: {}
+One moment: working on the password…
+> Un momento: trabajando con la contraseña…
+Keyring
+> Llavero
+Type the main password to open it.
+> Escribe la contraseña principal para abrirlo.
+Keep the passwords of your sites and programs here, locked with one main password.
+> Guarda aquí las contraseñas de tus sitios y programas, cerradas con una sola contraseña principal.
+Make it at least 8 characters long. If you forget it, the passwords cannot be recovered.
+> Elígela de al menos 8 caracteres. Si la olvidas, las contraseñas no se pueden recuperar.
+Main password
+> Contraseña principal
+Once more
+> Otra vez
+Create the keyring
+> Crear el llavero
+Lock the keyring
+> Cerrar el llavero
+No passwords yet. Add the first one below.
+> Todavía no hay contraseñas. Añade la primera aquí abajo.
+No entry with this name.
+> Ninguna entrada con este nombre.
+Really delete
+> Eliminar de verdad
+Hide
+> Ocultar
+Show
+> Mostrar
+Copy password
+> Copiar contraseña
+Copy user
+> Copiar usuario
+{} entries: turn the wheel
+> {} entradas: gira la rueda
+Edit the entry
+> Editar la entrada
+New entry
+> Entrada nueva
+Site or program
+> Sitio o programa
+Make up a password
+> Inventar una contraseña
+The main password needs at least 8 characters.
+> La contraseña principal necesita al menos 8 caracteres.
+The two passwords are not the same.
+> Las dos contraseñas no son iguales.
+Keyring locked.
+> Llavero cerrado.
+At least the name and the password are needed.
+> Hacen falta al menos el nombre y la contraseña.
+User name copied.
+> Nombre de usuario copiado.
+Password copied: I will clear it from the clipboard in 30 seconds.
+> Contraseña copiada: la borro del portapapeles en 30 segundos.
+Wrong main password.
+> Contraseña principal incorrecta.

@@ -66,16 +66,16 @@ struct Header {
     slots: [Slot; 2],
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     (s.len() % 2 == 0).then_some(())?;
     s.as_bytes().chunks(2).map(|c| u8::from_str_radix(core::str::from_utf8(c).ok()?, 16).ok()).collect()
 }
 
 /// La chiave ricavata da un segreto: lenta e affamata di memoria apposta.
-fn stretch(secret: &str, salt: &[u8; 16], memory: u32, rounds: u32) -> R<[u8; 32]> {
+pub(crate) fn stretch(secret: &str, salt: &[u8; 16], memory: u32, rounds: u32) -> R<[u8; 32]> {
     if !(8..=1 << 20).contains(&memory) || !(1..=64).contains(&rounds) {
         return Err("chiave della cartella cifrata rovinata");
     }

@@ -9,6 +9,7 @@ mod barra;
 mod blocco;
 mod bluetooth;
 pub mod calcola;
+mod chiavi;
 mod campana;
 mod dialogo;
 mod notte;
@@ -133,6 +134,8 @@ pub enum Kind {
     Memo,
     /// Registratore vocale.
     Voice,
+    /// Portachiavi delle password.
+    Keys,
     /// Blocco note.
     Notes,
     /// Avanzamento delle installazioni.
@@ -254,6 +257,7 @@ enum Action {
     Weather(meteo::Me),
     Memo(foglietti::Fo),
     Tape(voce::Vo),
+    Keys(chiavi::Ky),
     Note(blocco::No),
     SetWallpaper,
     Private,
@@ -503,6 +507,8 @@ struct Jobs {
     /// Registratore: campioni da salvare, file da far sentire.
     voice: Option<Vec<i16>>,
     voice_play: Option<String>,
+    /// Portachiavi: i conti con la password principale.
+    keys: Option<chiavi::Job>,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
     resize: Option<(usize, usize)>,
@@ -593,6 +599,7 @@ pub struct Gui {
     weather: meteo::State,
     memo: foglietti::State,
     voice: voce::State,
+    vault: chiavi::State,
     note: blocco::State,
     browser: BrowserState,
     orbita: orbita::State,
@@ -709,6 +716,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Weather, (wi - meteo::SIZE.0) / 2 - 30, TOPBAR + 60, meteo::SIZE.0, meteo::SIZE.1, false),
         mk(Kind::Memo, (wi - foglietti::SIZE.0) / 2 + 20, TOPBAR + 40, foglietti::SIZE.0, foglietti::SIZE.1, false),
         mk(Kind::Voice, (wi - voce::SIZE.0) / 2 - 50, TOPBAR + 44, voce::SIZE.0, voce::SIZE.1, false),
+        mk(Kind::Keys, (wi - chiavi::SIZE.0) / 2, TOPBAR + 36, chiavi::SIZE.0, chiavi::SIZE.1, false),
         mk(Kind::Notes, side + 10, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
@@ -810,6 +818,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         weather: meteo::State::load(),
         memo: foglietti::State::load(),
         voice: voce::State::new(),
+        vault: chiavi::State::new(),
         note: blocco::State::new(),
         browser: BrowserState {
             address: String::new(),
@@ -1389,6 +1398,7 @@ impl Gui {
             Kind::Camera => self.camera.opened(),
             Kind::Weather => self.weather_opened(),
             Kind::Voice => self.voice_opened(),
+            Kind::Keys => self.keys_opened(),
             Kind::Trial => self.jobs.trial = true,
             Kind::Assistant => (self.jobs.assistant, self.jobs.scan) = (true, true),
             _ => {}
@@ -2338,6 +2348,7 @@ impl Gui {
             Action::Weather(a) => self.weather_act(a),
             Action::Memo(a) => self.memo_act(a),
             Action::Tape(a) => self.voice_act(a),
+            Action::Keys(a) => self.keys_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
             Action::Up if self.files.searched => {
@@ -2845,6 +2856,9 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Feedback)) {
                 self.feedback_scroll(-ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Keys)) {
+                self.keys_scroll(-ev.wheel);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Memo)) {
                 self.memo_scroll(-ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -3028,6 +3042,7 @@ impl Gui {
                 Kind::Weather => meteo::draw(&mut self.windows[i].content, &mut hits, &self.weather),
                 Kind::Memo => foglietti::draw(&mut self.windows[i].content, &mut hits, &self.memo),
                 Kind::Voice => voce::draw(&mut self.windows[i].content, &mut hits, &self.voice),
+                Kind::Keys => chiavi::draw(&mut self.windows[i].content, &mut hits, &self.vault),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Notices => campana::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Emoji => faccine::draw(&mut self.windows[i].content, &mut hits, &self.emoji),
@@ -3379,7 +3394,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 taken = g.shop_key(key);
             } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
             } else if g.top() == Some(g.index_of(Kind::Disks)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.disks_key(key) {
-            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes | Kind::Processes | Kind::Clock | Kind::Weather | Kind::Memo))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
+            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes | Kind::Processes | Kind::Clock | Kind::Weather | Kind::Memo | Kind::Keys))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
                 match k {
                     Kind::Calc => g.calc_key(key),
                     Kind::Processes => g.tasks_key(key),
@@ -3387,6 +3402,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                     Kind::Clock => g.clock_key(key),
                     Kind::Weather => g.weather_key(key),
                     Kind::Memo => g.memo_key(key),
+                    Kind::Keys => g.keys_key(key),
                     _ => g.note_key(key),
                 }
             } else {
@@ -3538,6 +3554,7 @@ pub fn poll() {
                     g.damage(z);
                 }
             }
+            g.keys_tick(now);
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
                 g.toast = (m, now + 60_000);
             }
@@ -3821,6 +3838,13 @@ fn run_jobs() {
             done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
         }
     }
+    if let Some(j) = jobs.keys {
+        let mut r = Some(match j {
+            chiavi::Job::Create(m) => crate::portachiavi::Ring::create(&m).map(Some),
+            chiavi::Job::Open(m) => crate::portachiavi::Ring::open(&m),
+        });
+        done(&mut |g| g.keys_done(r.take().unwrap()));
+    }
     if let Some(v) = jobs.voice {
         let mut r = Some(voce::save(v));
         done(&mut |g| g.voice_saved(r.take().unwrap()));
@@ -3982,6 +4006,7 @@ pub fn window(name: &str) {
             "meteo" => Kind::Weather,
             "foglietti" => Kind::Memo,
             "registratore" => Kind::Voice,
+            "portachiavi" => Kind::Keys,
             "pannello" => Kind::Panel,
             _ => Kind::Files,
         }),
@@ -4074,6 +4099,7 @@ pub fn session_closed() {
         g.assistant = assistente::State::new();
         g.agenda = agenda::State::new();
         (g.clock, g.weather, g.memo) = (orologio::State::new(), meteo::State::new(), foglietti::State::new());
+        g.vault = chiavi::State::new();
         g.note = blocco::State::new();
         g.panel.programs = None;
         g.panel.copies.clear();

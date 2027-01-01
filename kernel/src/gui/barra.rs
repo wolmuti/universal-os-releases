@@ -39,7 +39,7 @@ fn voices(k: Kind) -> &'static [Voice] {
         Kind::Shop => &[File, Go, Window, Help],
         Kind::Calc => &[Edit, Window, Help],
         Kind::Calendar | Kind::Panel => &[Go, Window, Help],
-        Kind::Clock | Kind::Weather | Kind::Memo | Kind::Voice => &[Window, Help],
+        Kind::Clock | Kind::Weather | Kind::Memo | Kind::Voice | Kind::Keys => &[Window, Help],
         Kind::Processes => &[View, Window, Help],
         Kind::Assistant | Kind::Devices => &[File, Window, Help],
         Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Install => &[],

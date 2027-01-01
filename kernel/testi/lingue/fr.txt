@@ -6405,3 +6405,59 @@ Saved in Music: {}
 > Enregistré dans Musique : {}
 I cannot play it: {}
 > Impossible de le lire : {}
+One moment: working on the password…
+> Un instant : calcul en cours avec le mot de passe…
+Keyring
+> Trousseau
+Type the main password to open it.
+> Écrivez le mot de passe principal pour l'ouvrir.
+Keep the passwords of your sites and programs here, locked with one main password.
+> Gardez ici les mots de passe de vos sites et programmes, protégés par un seul mot de passe principal.
+Make it at least 8 characters long. If you forget it, the passwords cannot be recovered.
+> Choisissez-le d'au moins 8 caractères. Si vous l'oubliez, les mots de passe ne peuvent pas être récupérés.
+Main password
+> Mot de passe principal
+Once more
+> Encore une fois
+Create the keyring
+> Créer le trousseau
+Lock the keyring
+> Fermer le trousseau
+No passwords yet. Add the first one below.
+> Aucun mot de passe pour l'instant. Ajoutez le premier ci-dessous.
+No entry with this name.
+> Aucune entrée avec ce nom.
+Really delete
+> Supprimer vraiment
+Hide
+> Masquer
+Show
+> Afficher
+Copy password
+> Copier le mot de passe
+Copy user
+> Copier l'utilisateur
+{} entries: turn the wheel
+> {} entrées : tournez la molette
+Edit the entry
+> Modifier l'entrée
+New entry
+> Nouvelle entrée
+Site or program
+> Site ou programme
+Make up a password
+> Inventer un mot de passe
+The main password needs at least 8 characters.
+> Le mot de passe principal doit avoir au moins 8 caractères.
+The two passwords are not the same.
+> Les deux mots de passe ne sont pas identiques.
+Keyring locked.
+> Trousseau fermé.
+At least the name and the password are needed.
+> Il faut au moins le nom et le mot de passe.
+User name copied.
+> Nom d'utilisateur copié.
+Password copied: I will clear it from the clipboard in 30 seconds.
+> Mot de passe copié : je l'efface du presse-papiers dans 30 secondes.
+Wrong main password.
+> Mot de passe principal incorrect.
