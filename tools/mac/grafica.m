@@ -318,10 +318,10 @@ id m_getAssociated(id o, const void *k); void m_setAssociated(id o, const void *
 @end
 // Disegnare dentro un'immagine a punti (NSBitmapImageRep): il disegno va direttamente nella sua memoria.
 // Cosi' nascono le icone che i programmi si disegnano da soli (le barre di Skim).
-static char chiave_rep; static int rep_conv; static void copia(OSUContesto *c, int dentro);
+static char chiave_rep; static int rep_conv; static IMP ctx_rep_v; static void copia(OSUContesto *c, int dentro);
 static NSGraphicsContext *ctx_di_rep(id classe, SEL s, NSBitmapImageRep *rep) {
     extern id CGBitmapContextCreate(u8 *, size_t, size_t, size_t, size_t, OSUSpazio *, u32); extern void CGContextScaleCTM(OSUContesto *, CGFloat, CGFloat);
-    if (!rep || [rep bitsPerPixel] != 32 || [rep isPlanar] || ![rep bitmapData]) return nil;
+    if (!rep || [rep bitsPerPixel] != 32 || [rep isPlanar] || ![rep bitmapData]) { if (getenv("OSU_MAC_DIAGNOSI")) fprintf(stderr, "osu-mac: contesto su immagine non a 32 bit (%d)\n", rep ? (int)[rep bitsPerPixel] : -1); return ctx_rep_v ? ((id (*)(id, SEL, id))ctx_rep_v)(classe, s, rep) : nil; }
     NSInteger w = [rep pixelsWide], h = [rep pixelsHigh]; NSSize z = [rep size];
     BOOL primo = ([rep bitmapFormat] & NSAlphaFirstBitmapFormat) != 0;
     BOOL pre = !([rep bitmapFormat] & NSAlphaNonpremultipliedBitmapFormat), alfa = [rep hasAlpha];
@@ -331,10 +331,20 @@ static NSGraphicsContext *ctx_di_rep(id classe, SEL s, NSBitmapImageRep *rep) {
     if (z.width > 0 && z.height > 0 && (z.width != w || z.height != h)) CGContextScaleCTM(c, w / z.width, h / z.height);
     NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithCGContext:c flipped:NO];
     if (g) { m_setAssociated(g, &chiave_rep, rep, 0x301); m_setAssociated(g, "osu-rep-ctx", c, 0x301); }
+    if (g && c->conv && c->s) { size_t n = (size_t)cairo_image_surface_get_stride(c->s) * c->h; m_setAssociated(g, "osu-rep-ombra", [NSMutableData dataWithBytes:cairo_image_surface_get_data(c->s) length:n], 0x301); }
     return g;
 }
 // Quando il contesto smette di essere quello corrente, il disegno torna nei byte dell'immagine.
-static void rep_riporta(NSGraphicsContext *g) { OSUContesto *c = g ? m_getAssociated(g, "osu-rep-ctx") : nil; if (c && c->conv && c->s) { [g flushGraphics]; copia(c, 0); } }
+// Solo se dall'ultima volta e' stato disegnato qualcosa: un programma puo' aver gia' liberato i byte di un'immagine
+// che non usa piu' (Lazarus tiene vivi i contesti), e li' non si deve scrivere.
+static void rep_riporta(NSGraphicsContext *g) {
+    OSUContesto *c = g ? m_getAssociated(g, "osu-rep-ctx") : nil; if (!c || !c->conv || !c->s) return;
+    [g flushGraphics]; cairo_surface_flush(c->s);
+    size_t n = (size_t)cairo_image_surface_get_stride(c->s) * c->h; u8 *ora = cairo_image_surface_get_data(c->s); NSMutableData *o = m_getAssociated(g, "osu-rep-ombra");
+    if (o && [o length] == n && !memcmp([o bytes], ora, n)) return;
+    if (!o) { o = [NSMutableData dataWithLength:n]; m_setAssociated(g, "osu-rep-ombra", o, 0x301); }
+    memcpy([o mutableBytes], ora, n); copia(c, 0);
+}
 static IMP ctx_imposta_v, ctx_ripristina_v;
 static void ctx_imposta(id k, SEL s, NSGraphicsContext *n) { NSGraphicsContext *v = [NSGraphicsContext currentContext]; ((void (*)(id, SEL, id))ctx_imposta_v)(k, s, n); if (v && v != n) rep_riporta(v); }
 static void ctx_ripristina(id k, SEL s) { NSGraphicsContext *v = [NSGraphicsContext currentContext]; ((void (*)(id, SEL))ctx_ripristina_v)(k, s); if (v && v != [NSGraphicsContext currentContext]) rep_riporta(v); }
@@ -342,7 +352,7 @@ void cocoa_ctx_rep(void) {
     Class m = object_getClass((id)objc_getClass("NSGraphicsContext"));
     ctx_imposta_v = class_replaceMethod(m, @selector(setCurrentContext:), (IMP)ctx_imposta, "v24@0:8@16");
     ctx_ripristina_v = class_replaceMethod(m, @selector(restoreGraphicsState), (IMP)ctx_ripristina, "v16@0:8");
-    class_replaceMethod(m, @selector(graphicsContextWithBitmapImageRep:), (IMP)ctx_di_rep, "@24@0:8@16");
+    ctx_rep_v = class_replaceMethod(m, @selector(graphicsContextWithBitmapImageRep:), (IMP)ctx_di_rep, "@24@0:8@16");
 }
 
 // I programmi del Mac chiedono qui il contesto di cairo; GNUstep lo usa solo dentro la sua parte grafica.
