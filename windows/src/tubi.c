@@ -97,7 +97,7 @@ BOOL WINAPI GetMailslotInfo(HANDLE h, LPDWORD a, LPDWORD b, LPDWORD c, LPDWORD d
 HANDLE tubo_apri(LPCWSTR n, DWORD fl) { // CreateFile su un canale
     const WCHAR *ca = nome_cassetta(n); if (ca) { char p[90]; percorso(ca, p); u8 in[112]; int l = indirizzo(in, p), fd = (int)sys3(S_SOCKET, 1, 2 | 0x80000, 0); if (sys3(S_CONN, fd, P(in), l) >= 0) return cassetta(fd); sys1(S_CLOSE, fd); if (n[2] == '*') return CreateFileW(L"NUL", GENERIC_WRITE, 3, 0, OPEN_EXISTING, 0, 0); FAIL(ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     char p[90]; percorso(nome_tubo(n), p); u8 in[112]; int l = indirizzo(in, p), msg = 0, fd = sock(0); i64 r = sys3(S_CONN, fd, P(in), l);
-    if (r < 0 && r != -2 && r != -111) { sys1(S_CLOSE, fd); fd = sock(msg = 1); r = sys3(S_CONN, fd, P(in), l); } if (r < 0) { sys1(S_CLOSE, fd); FAIL(r == -11 ? ERROR_PIPE_BUSY : ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
+    if (r < 0 && r != -2 && r != -111) { sys1(S_CLOSE, fd); fd = sock(msg = 1); r = sys3(S_CONN, fd, P(in), l); } if (r < 0) { sys1(S_CLOSE, fd); if (r == -111) sys1(S_UNLINK, P(p)); /* nessuno ascolta piu': il tubo e' rimasto da un programma chiuso male, e WaitNamedPipe continuerebbe a dire che c'e' (OpenOffice ci girava all'infinito) */ FAIL(r == -11 ? ERROR_PIPE_BUSY : ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     struct Tubo *t = xalloc(sizeof *t); t->msg = msg; t->ov = !!(fl & FILE_FLAG_OVERLAPPED); Obj *o = onew(O_FILE); o->fd = fd; o->tu = t; HANDLE h = hnew(o); SetLastError(0); return h;
 }
 #define TUBO(R) Obj *o = hget(h, O_FILE); if (!o) return R; if (!o->tu) FAIL(ERROR_INVALID_FUNCTION, R)
