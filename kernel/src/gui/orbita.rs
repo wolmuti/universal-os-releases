@@ -44,6 +44,10 @@ pub fn key(i: &Item) -> String {
             Kind::Notes => "note",
             Kind::Calc => "calcolatrice",
             Kind::Calendar => "calendario",
+            Kind::Clock => "orologio",
+            Kind::Weather => "meteo",
+            Kind::Memo => "foglietti",
+            Kind::Voice => "registratore",
             Kind::Devices => "periferiche",
             Kind::Disks => "dischi",
             Kind::Scan => "scansione",
@@ -75,7 +79,7 @@ pub struct State {
 }
 
 /// I programmi del sistema: nome, colore, icona, finestra.
-fn native() -> [(&'static str, u32, Icon, Kind); 18] {
+fn native() -> [(&'static str, u32, Icon, Kind); 22] {
     [
         ("Wolmuti AI", 0x7CB8FF, Icon::Spark, Kind::Assistant),
         ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
@@ -90,6 +94,10 @@ fn native() -> [(&'static str, u32, Icon, Kind); 18] {
         (t("Blocco note", "Notepad"), 0x5FD3A0, Icon::Note, Kind::Notes),
         (t("Calcolatrice", "Calculator"), 0xB08CFF, Icon::Calc, Kind::Calc),
         (t("Calendario", "Calendar"), 0xFFA94D, Icon::Calendar, Kind::Calendar),
+        (t("Orologio e sveglie", "Clock and alarms"), 0x7CB8FF, Icon::Clock, Kind::Clock),
+        (t("Meteo", "Weather"), 0x5FD3A0, Icon::Cloud, Kind::Weather),
+        (t("Note veloci", "Quick notes"), 0xFFC857, Icon::Note, Kind::Memo),
+        (t("Registratore vocale", "Voice recorder"), 0xFF7A7A, Icon::Mic, Kind::Voice),
         (t("Gestione periferiche", "Device manager"), 0x7CB8FF, Icon::Cable, Kind::Devices),
         (t("Utilità disco", "Disk utility"), 0x4CD18C, Icon::Disk, Kind::Disks),
         (t("Scansione", "Scan"), 0x7CB8FF, Icon::Scanner, Kind::Scan),
@@ -571,6 +579,10 @@ pub fn title(k: Kind) -> String {
         Kind::Notes => t("Blocco note", "Notepad"),
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),
+        Kind::Clock => t("Orologio e sveglie", "Clock and alarms"),
+        Kind::Weather => t("Meteo", "Weather"),
+        Kind::Memo => t("Note veloci", "Quick notes"),
+        Kind::Voice => t("Registratore vocale", "Voice recorder"),
         Kind::Install => t("Installazione", "Installation"),
         Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => "",
     };

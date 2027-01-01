@@ -208,6 +208,49 @@ impl Codec {
         }
         false
     }
+    /// Apre la strada da `nid` (convertitore d'ingresso, mixer o selettore) fino al connettore `pin`.
+    fn route_in(&mut self, nid: u32, pin: u32, depth: u32) -> bool {
+        let kind = self.param(nid, 9) >> 20 & 0xF;
+        self.cmd(nid, 0x70500);
+        for (i, c) in self.connections(nid).into_iter().enumerate() {
+            let there = c == pin || (depth < 4 && matches!(self.param(c, 9) >> 20 & 0xF, 2 | 3) && self.route_in(c, pin, depth + 1));
+            if there {
+                if kind != 2 {
+                    self.cmd(nid, 0x70100 | i as u32);
+                }
+                self.gain(nid, i as u32);
+                return true;
+            }
+        }
+        false
+    }
+    /// Il microfono (o l'ingresso di linea) del gruppo `fg`, portato a un convertitore sul flusso 2.
+    fn ear(&mut self, fg: u32) -> bool {
+        let n = self.param(fg, 4);
+        let all = (n >> 16 & 0xFF)..(n >> 16 & 0xFF) + (n & 0xFF);
+        // Prima i microfoni (0xA), poi l'ingresso di linea (8).
+        for want in [0xA, 8] {
+            for pin in all.clone() {
+                if self.param(pin, 9) >> 20 & 0xF != 4 || self.param(pin, 0x0C) & 0x20 == 0 {
+                    continue;
+                }
+                let cfg = self.cmd(pin, 0xF1C00);
+                if cfg >> 30 == 1 || cfg >> 20 & 0xF != want {
+                    continue;
+                }
+                for adc in all.clone() {
+                    if self.param(adc, 9) >> 20 & 0xF == 1 && self.route_in(adc, pin, 0) {
+                        self.cmd(pin, 0x70500);
+                        self.cmd(pin, if want == 0xA { 0x70724 } else { 0x70720 });
+                        self.cmd(adc, 0x20000 | 0x11);
+                        self.cmd(adc, 0x70620);
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
     /// Volume pieno in uscita e sull'ingresso `i`.
     fn gain(&mut self, nid: u32, i: u32) {
         let cap = self.param(nid, 9);
@@ -257,6 +300,7 @@ fn hda(d: &pci::Device, buf: u64) -> Option<Card> {
     w8(base + 0x5C, 3);
     w8(base + 0x4C, 2);
     let mut found = false;
+    let mut ear = false;
     let mut c = Codec { base, corb: phys_to_virt(corb) as *mut u32, rirb: phys_to_virt(rirb) as *mut u64, wp: 0, rp: 0, addr: 0 };
     for a in (0..15).filter(|a| codecs & 1 << a != 0) {
         c.addr = a;
@@ -282,6 +326,10 @@ fn hda(d: &pci::Device, buf: u64) -> Option<Card> {
                     c.cmd(nid, 0x70C02);
                     found = true;
                 }
+            }
+            if found {
+                ear = c.ear(fg);
+                break;
             }
         }
         if found {
@@ -313,6 +361,31 @@ fn hda(d: &pci::Device, buf: u64) -> Option<Card> {
     w32(sd + 0x18, bdl as u32);
     w32(sd + 0x1C, (bdl >> 32) as u32);
     w8(sd + 2, 0x10);
+    // Il primo flusso d'ingresso, per il microfono.
+    if let (true, true, Some(ring), Some(bdl)) = (ear, r16(base) >> 8 & 15 > 0, low(EAR_ORDER), low(0)) {
+        for i in 0..2u64 {
+            let e = phys_to_virt(bdl + i * 16) as *mut u32;
+            let p = ring + i * (EAR_RING as u64 / 2);
+            unsafe {
+                e.write_volatile(p as u32);
+                e.add(1).write_volatile((p >> 32) as u32);
+                e.add(2).write_volatile(EAR_RING as u32 / 2);
+                e.add(3).write_volatile(0);
+            }
+        }
+        let sd = base + 0x80;
+        w8(sd, 1);
+        until(5, || r8(sd) & 1 != 0);
+        w8(sd, 0);
+        until(5, || r8(sd) & 1 == 0);
+        w32(sd + 8, EAR_RING as u32);
+        w16(sd + 0x0C, 1);
+        w16(sd + 0x12, 0x11);
+        w32(sd + 0x18, bdl as u32);
+        w32(sd + 0x1C, (bdl >> 32) as u32);
+        w8(sd + 2, 0x20);
+        *MIC.g() = Some(Mic::new(Ear::Hda { sd }, ring));
+    }
     Some(Card::Hda { base, sd })
 }
 
@@ -349,6 +422,25 @@ fn ac97(d: &pci::Device, buf: u64) -> Option<Card> {
     until(5, || inb(bm + 0x1B) & 2 == 0);
     outl(bm + 0x10, p as u32);
     outb(bm + 0x15, 31);
+    // L'ingresso: microfono, guadagno medio, 48 kHz.
+    if let (Some(ring), Some(p)) = (low(EAR_ORDER), low(0)) {
+        outw(mix + 0x1A, 0);
+        outw(mix + 0x1C, 0x0808);
+        outw(mix + 0x0E, 0x8048);
+        outw(mix + 0x32, 48000);
+        for i in 0..32u64 {
+            let e = phys_to_virt(p + i * 8) as *mut u32;
+            unsafe {
+                e.write_volatile((ring + i * (EAR_RING as u64 / 32)) as u32);
+                e.add(1).write_volatile(EAR_RING as u32 / 64);
+            }
+        }
+        outb(bm + 0x0B, 2);
+        until(5, || inb(bm + 0x0B) & 2 == 0);
+        outl(bm, p as u32);
+        outb(bm + 0x05, 31);
+        *MIC.g() = Some(Mic::new(Ear::Ac97 { bm }, ring));
+    }
     Some(Card::Ac97 { bm })
 }
 
@@ -665,11 +757,173 @@ fn note(n: u32) -> i16 {
     (wave * attack / 65536 * fade / 65536 * fade / 65536 * 2 / 5) as i16
 }
 
+// ---------------- microfono ----------------
+
+const EAR_ORDER: usize = 6;
+/// Il cerchio d'ingresso: poco piu' di un secondo a 48 kHz stereo.
+const EAR_RING: usize = 4096 << EAR_ORDER;
+/// I campioni che escono da qui: una sola voce, 24 kHz.
+pub const EAR_HZ: u32 = 24_000;
+/// Venti minuti.
+const EAR_MAX: usize = EAR_HZ as usize * 60 * 20;
+
+enum Ear {
+    Hda { sd: u64 },
+    Ac97 { bm: u16 },
+}
+
+struct Mic {
+    ear: Ear,
+    buf: u64,
+    pos: usize,
+    on: bool,
+    take: Vec<i16>,
+    peak: u16,
+}
+
+static MIC: Bkl<Option<Mic>> = Bkl::new(None);
+
+impl Mic {
+    fn new(ear: Ear, ring: u64) -> Mic {
+        Mic { ear, buf: phys_to_virt(ring) as u64, pos: 0, on: false, take: Vec::new(), peak: 0 }
+    }
+    fn hw(&self) -> usize {
+        (match self.ear {
+            Ear::Hda { sd } => r32(sd + 4) as usize,
+            Ear::Ac97 { bm } => {
+                let block = EAR_RING / 32;
+                loop {
+                    let c = inb(bm + 0x04);
+                    let left = inw(bm + 0x08) as usize * 2;
+                    if inb(bm + 0x04) == c {
+                        break c as usize * block + block.saturating_sub(left);
+                    }
+                }
+            }
+        }) % EAR_RING
+            & !7
+    }
+    fn run(&mut self, on: bool) {
+        match self.ear {
+            Ear::Hda { sd } => w8(sd, if on { 2 } else { 0 }),
+            Ear::Ac97 { bm } => {
+                outb(bm + 0x05, inb(bm + 0x04).wrapping_sub(1) & 31);
+                outb(bm + 0x0B, on as u8);
+            }
+        }
+        self.on = on;
+        self.pos = self.hw();
+    }
+    /// Porta via quello che e' arrivato: due coppie stereo diventano un campione.
+    fn gather(&mut self) {
+        if !self.on {
+            return;
+        }
+        let h = self.hw();
+        let ring = unsafe { core::slice::from_raw_parts(self.buf as *const i16, EAR_RING / 2) };
+        while self.pos != h {
+            let i = self.pos / 2;
+            let v = (ring[i] as i32 + ring[i + 1] as i32 + ring[i + 2] as i32 + ring[i + 3] as i32) / 4;
+            self.peak = self.peak.max(v.unsigned_abs() as u16);
+            if self.take.len() < EAR_MAX {
+                self.take.push(v as i16);
+            }
+            self.pos = (self.pos + 8) % EAR_RING;
+        }
+        if let Ear::Ac97 { bm } = self.ear {
+            outb(bm + 0x05, inb(bm + 0x04).wrapping_sub(1) & 31);
+        }
+    }
+}
+
+/// C'e' un ingresso da cui registrare?
+pub fn mic() -> bool {
+    crate::smp::with_bkl(|| MIC.g().is_some())
+}
+
+/// Comincia o smette di ascoltare. Smettendo restituisce tutto quello che ha sentito.
+pub fn listen(on: bool) -> Vec<i16> {
+    crate::smp::with_bkl(|| {
+        let Some(m) = MIC.g() else { return Vec::new() };
+        if on {
+            m.take = Vec::new();
+            m.peak = 0;
+            m.run(true);
+            Vec::new()
+        } else {
+            m.gather();
+            m.run(false);
+            core::mem::take(&mut m.take)
+        }
+    })
+}
+
+/// Quanti campioni finora, se si e' arrivati al massimo, e il picco dall'ultima domanda (0-32767).
+pub fn heard() -> (usize, bool, u16) {
+    crate::smp::with_bkl(|| MIC.g().as_mut().map(|m| (m.take.len(), m.take.len() >= EAR_MAX, core::mem::take(&mut m.peak))).unwrap_or((0, false, 0)))
+}
+
+/// Una registrazione da far sentire (una voce, 24 kHz), e a che punto e'.
+static PLAY: Bkl<(Vec<i16>, usize)> = Bkl::new((Vec::new(), 0));
+
+/// Fa sentire questi campioni; una lista vuota ferma.
+pub fn play(samples: Vec<i16>) {
+    crate::smp::with_bkl(|| *PLAY.g() = (samples, 0));
+}
+
+/// Quanti campioni restano da far sentire.
+pub fn playing() -> usize {
+    crate::smp::with_bkl(|| {
+        let p = PLAY.g();
+        p.0.len() - p.1
+    })
+}
+
+fn replay(d: &mut Dev) {
+    let p = PLAY.g();
+    if p.1 >= p.0.len() {
+        if !p.0.is_empty() {
+            *p = (Vec::new(), 0);
+        }
+        return;
+    }
+    d.update();
+    loop {
+        // Ogni campione diventa due coppie stereo: 8 byte.
+        let k = d.room().min((p.0.len() - p.1) * 8) & !7;
+        if k == 0 {
+            break;
+        }
+        let from = &p.0[p.1..];
+        let r = d.add(k, |to| {
+            for (s, v) in to.chunks_exact_mut(8).zip(from) {
+                let v = v.to_le_bytes();
+                for c in s.chunks_exact_mut(2) {
+                    c.copy_from_slice(&v);
+                }
+            }
+            Ok(())
+        });
+        let done = r.unwrap_or(0) / 8;
+        if done == 0 {
+            break;
+        }
+        p.1 += done;
+        if p.1 >= p.0.len() {
+            break;
+        }
+    }
+}
+
 /// Dal ciclo principale, circa 100 volte al secondo.
 pub fn tick() {
     crate::smp::with_bkl(|| {
+        if let Some(m) = MIC.g() {
+            m.gather();
+        }
         if let Some(d) = DEV.g() {
             ring(d);
+            replay(d);
             if d.running {
                 d.update();
                 if d.room() >= 2048 {

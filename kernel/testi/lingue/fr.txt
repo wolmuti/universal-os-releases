@@ -6297,3 +6297,111 @@ Ctrl+Alt+{} now opens {}.
 > Ctrl+Alt+{} ouvre maintenant {}.
 {} no longer has a shortcut.
 > {} n'a plus de raccourci.
+Edit the note
+> Corriger la note
+New note
+> Nouvelle note
+No notes yet. Type something above and press Enter.
+> Aucune note. Écrivez quelque chose ci-dessus et appuyez sur Entrée.
+{} notes: turn the wheel to see them all
+> {} notes : tournez la molette pour les voir toutes
+Type the text first.
+> Écrivez d'abord le texte.
+Copied.
+> Copié.
+City not found.
+> Ville introuvable.
+Answer not understood.
+> Réponse non comprise.
+Clear sky
+> Ciel dégagé
+Mainly clear
+> Plutôt dégagé
+Partly cloudy
+> Peu nuageux
+Overcast
+> Couvert
+Fog
+> Brouillard
+Drizzle
+> Bruine
+Rain
+> Pluie
+Snow
+> Neige
+Showers
+> Averses
+Snow showers
+> Averses de neige
+Thunderstorm
+> Orage
+Changeable
+> Variable
+Find the city
+> Chercher la ville
+Data by Open-Meteo (open-meteo.com). The service receives the name of the city you search.
+> Données d'Open-Meteo (open-meteo.com). Le service reçoit le nom de la ville recherchée.
+Type the name of a city and press Enter.
+> Écrivez le nom d'une ville et appuyez sur Entrée.
+Wind {} km/h, humidity {}%
+> Vent {} km/h, humidité {} %
+Type the name of a city.
+> Écrivez le nom d'une ville.
+It did not work: {}
+> Échec : {}
+Clock and alarms
+> Horloge et alarmes
+Weather
+> Météo
+Quick notes
+> Notes rapides
+Type the time, for example: 7:30 Gym
+> Écrivez l'heure, par exemple : 7:30 Sport
+Time is up ({}).
+> Temps écoulé ({}).
+Alarm for {:02}:{:02}.{}
+> Alarme de {:02}:{:02}.{}
+Alarms
+> Alarmes
+Timer
+> Minuteur
+Stopwatch
+> Chronomètre
+Stop the sound
+> Arrêter le son
+No alarms.
+> Aucune alarme.
+New alarm: time and, if you like, a name
+> Nouvelle alarme : l'heure et, si vous voulez, un nom
+Pause
+> Pause
+Start
+> Démarrer
+Resume
+> Reprendre
+Reset
+> Remettre à zéro
+At the end it rings and a notice appears.
+> À la fin, il sonne et un avis apparaît.
+Lap
+> Tour
+Lap {}
+> Tour {}
+Voice recorder
+> Enregistreur vocal
+Stop and save
+> Arrêter et enregistrer
+Record
+> Enregistrer
+Latest recordings (Music folder)
+> Derniers enregistrements (dossier Musique)
+None yet.
+> Aucun pour l'instant.
+I cannot find a microphone I can use on this computer.
+> Je ne trouve pas de microphone utilisable sur cet ordinateur.
+Recording from the microphone. Twenty minutes at most.
+> Enregistrement depuis le microphone. Vingt minutes au maximum.
+Saved in Music: {}
+> Enregistré dans Musique : {}
+I cannot play it: {}
+> Impossible de le lire : {}
