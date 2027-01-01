@@ -198,3 +198,7 @@ ULONG WINAPI GetTraceEnableFlags(u64 h) { return 0; }
 const u8 *WINAPI gluErrorString(UINT e) { return (const u8 *)(e ? "OpenGL not available" : "no error"); }
 const WCHAR *WINAPI gluErrorUnicodeStringEXT(UINT e) { return e ? L"OpenGL not available" : L"no error"; }
 const u8 *WINAPI gluGetString(UINT n) { return (const u8 *)(n == 100800 ? "1.3" : ""); }
+
+// Guida HTML (file .chm): non c'e' un lettore, si risponde "niente finestra".
+HWND WINAPI HtmlHelpW(HWND h, LPCWSTR f, UINT c, DWORD_PTR d) { return 0; }
+HWND WINAPI HtmlHelpA(HWND h, LPCSTR f, UINT c, DWORD_PTR d) { return 0; }

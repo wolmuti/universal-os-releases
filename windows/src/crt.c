@@ -154,6 +154,7 @@ int _sopen(const char *n, int f, int s, ...) { return _open(n, f, 0600); } int _
 int _sopen_s(int *o, const char *n, int f, int s, int m) { *o = _open(n, f, m); return *o < 0 ? td()->err_no : 0; } int _wsopen_s(int *o, const WCHAR *n, int f, int s, int m) { *o = _wopen(n, f, m); return *o < 0 ? td()->err_no : 0; }
 int _sopen_dispatch(const char *n, int f, int s, int m, int *o, int x) { return _sopen_s(o, n, f, s, m); } int _wsopen_dispatch(const WCHAR *n, int f, int s, int m, int *o, int x) { return _wsopen_s(o, n, f, s, m); }
 int _creat(const char *n, int m) { return _open(n, _O_CREAT_ | _O_TRUNC_ | _O_RW); }
+int _wcreat(const WCHAR *n, int m) { return _wopen(n, _O_CREAT_ | _O_TRUNC_ | _O_RW, 0600); }
 int _close(int fd) { HANDLE h = fh(fd); if (h == INVALID_HANDLE_VALUE) return -1; fds[fd].h = 0; return CloseHandle(h) ? 0 : seterr(); }
 int _read(int fd, void *b, unsigned n) {
     HANDLE h = fh(fd); DWORD g; if (h == INVALID_HANDLE_VALUE) return -1; if (!n) return 0; if (!ReadFile(h, b, n, &g, 0)) return GetLastError() == ERROR_BROKEN_PIPE ? 0 : seterr(); if (!fds[fd].text) return g;
