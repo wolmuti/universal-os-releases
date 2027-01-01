@@ -6763,3 +6763,55 @@ Store programs update automatically.
 > Os programas da Store atualizam-se automaticamente.
 Store programs are updated only by hand.
 > Os programas da Store só são atualizados à mão.
+Compatibility
+> Compatibilidade
+Programs we installed and opened one by one with this version, in a virtual machine: it is not a promise for every computer, and “works” means that it installs and shows its window. Other programs have not been tested: many will work, some will not.
+> Programas que instalámos e abrimos um a um com esta versão, numa máquina virtual: não é uma promessa para todos os computadores, e «funciona» quer dizer que se instala e mostra a sua janela. Os outros programas não foram testados: muitos funcionarão, alguns não.
+{} of {} tested
+> {} de {} testados
+Works
+> Funciona
+With a defect
+> Com um defeito
+Does not work
+> Não funciona
+At start it says “already running”: close the notice and it goes on.
+> Ao arrancar diz «já em execução»: feche o aviso e continua.
+The labels of some buttons are not shown.
+> O texto de alguns botões não aparece.
+Black icons in the toolbar.
+> Ícones pretos na barra de ferramentas.
+No sound.
+> Sem som.
+It needs a Windows driver: not planned.
+> Precisa de um controlador do Windows: não previsto.
+It opens but lists no disks.
+> Abre mas não mostra discos.
+The installer stops with an error.
+> O instalador para com um erro.
+It opens, but without sound.
+> Abre, mas sem som.
+Double title bar.
+> Barra de título a dobrar.
+The installer does not start: use Chrome for Linux from the Store.
+> O instalador não arranca: use o Chrome para Linux da Store.
+The toolbar stays empty.
+> A barra de ferramentas fica vazia.
+32-bit only: it does not open.
+> Só de 32 bits: não abre.
+Only the first window was tested.
+> Só foi testada a primeira janela.
+Black bands in parts of the window.
+> Faixas pretas em partes da janela.
+It does not install: use Chrome for Linux from the Store.
+> Não se instala: use o Chrome para Linux da Store.
+It shows only an empty window.
+> Mostra apenas uma janela vazia.
+Mac build made with Qt, GTK, Java or SDL: it does not open. Use the Linux or Windows version.
+> Versão Mac feita com Qt, GTK, Java ou SDL: não abre. Use a versão Linux ou Windows.
+The file list stays empty.
+> A lista de ficheiros fica vazia.
+It exists only for ARM processors: it does not install on an Intel or AMD PC.
+> Só existe para processadores ARM: não se instala num PC Intel ou AMD.
+In our test it did not finish installing.
+> No nosso teste não acabou de se instalar.

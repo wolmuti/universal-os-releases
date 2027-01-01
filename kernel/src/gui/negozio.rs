@@ -32,6 +32,9 @@ const SIDE: i32 = 170;
 const ROW: i32 = 74;
 const FOOT: i32 = 66;
 const SEARCH: usize = GROUPS.len();
+/// La pagina con i programmi provati da noi.
+const COMPAT: usize = SEARCH + 1;
+const LINE: i32 = 30;
 
 impl ShopState {
     pub fn new() -> ShopState {
@@ -55,13 +58,17 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     let linux = launch::linux();
     c.fill(0, 0, w, h, C_PANEL());
     c.fill(0, 0, SIDE, h, C_SIDE());
-    for i in 0..=SEARCH {
-        let y = 12 + i as i32 * 36 + if i == SEARCH { 14 } else { 0 };
+    for i in 0..=COMPAT {
+        let y = 12 + i as i32 * 36 + if i >= SEARCH { 14 } else { 0 };
         let on = st.group == i;
         if on {
             c.round_rect(8, y, SIDE - 16, 32, 7, C_CHOSEN());
         }
-        let name = if i == SEARCH { t("Cerca ovunque", "Search all") } else { t(GROUPS[i].0, GROUPS[i].1) };
+        let name = match i {
+            SEARCH => t("Cerca ovunque", "Search all"),
+            COMPAT => t("Compatibilità", "Compatibility"),
+            _ => t(GROUPS[i].0, GROUPS[i].1),
+        };
         c.text(20, y + 8, name, if on { C_TEXT() } else { C_DIM() });
         hits.push(Hit { x: 8, y, w: SIDE - 16, h: 32, a: Action::Shop(Sh::Group(i)) });
     }
@@ -72,6 +79,9 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
     let brand = "Wolmuti OS - beta";
     c.write(Font::Small, w - 22 - width(Font::Small, brand), y + 8, brand, C_DIM());
     y += 34;
+    if st.group == COMPAT {
+        return compat(c, st, x, y, maxw, h);
+    }
     let note = match st.group {
         SEARCH => t("Cerca fra tutti i programmi degli archivi di Ubuntu. Non li abbiamo provati uno per uno: alcuni potrebbero non aprirsi.", "Search all the programs in the Ubuntu archives. We have not tried them one by one: some may not open."),
         negozio::WINDOWS => t("Esempi liberi. Puoi aprire anche programmi Windows presi da altri siti: li scegli tu e valgono le loro licenze.", "Free examples. You can also open Windows programs from other sites: you choose them and their licences apply."),
@@ -154,6 +164,53 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &ShopState) {
             c.text(x, bottom + 14 + i as i32 * 18, l, if s.text.is_empty() { C_DIM() } else { color });
         }
         button(c, hits, x + maxw - bw, bottom + 18, up, Action::Shop(if linux { Sh::Upgrade } else { Sh::Base }), false);
+    }
+}
+
+/// I programmi provati da noi uno per uno, sistema per sistema, con l'esito.
+fn compat(c: &mut Canvas, st: &ShopState, x: i32, mut y: i32, maxw: i32, h: i32) {
+    use crate::provati::{SYSTEMS, TESTED, count};
+    let note = t("Programmi che abbiamo installato e aperto uno per uno con questa versione, in una macchina virtuale: non è una promessa per ogni computer, e «funziona» vuol dire che si installa e mostra la sua finestra. Gli altri programmi non sono stati provati: molti andranno, alcuni no.", "Programs we installed and opened one by one with this version, in a virtual machine: it is not a promise for every computer, and “works” means that it installs and shows its window. Other programs have not been tested: many will work, some will not.");
+    for l in wrap(note, maxw) {
+        c.text(x, y, &l, C_DIM());
+        y += 18;
+    }
+    y += 10;
+    // Righe: un titolo per sistema, poi i suoi programmi.
+    let mut lines: Vec<Result<u8, usize>> = Vec::new();
+    for s in 0..SYSTEMS.len() as u8 {
+        lines.push(Ok(s));
+        lines.extend(TESTED.iter().enumerate().filter(|(_, r)| r.1 == s).map(|(i, _)| Err(i)));
+    }
+    let n = ((h - 12 - y) / LINE).max(1) as usize;
+    st.total.set((lines.len(), n));
+    for (k, l) in lines.iter().enumerate().skip(st.scroll).take(n) {
+        let yy = y + (k - st.scroll) as i32 * LINE;
+        match l {
+            Ok(s) => {
+                let (ok, all) = count(*s);
+                let nw = c.write(Font::Bold, x, yy + 6, SYSTEMS[*s as usize], settings::accent());
+                c.write(Font::Small, x + nw + 10, yy + 9, &tf!("{} su {} provati", "{} of {} tested", ok, all), C_DIM());
+                c.fill(x, yy + LINE - 3, maxw, 1, C_BORDER());
+            }
+            Err(i) => {
+                let (name, _, state, about) = TESTED[*i];
+                let (word, color) = match state {
+                    0 => (t("Funziona", "Works"), C_OK()),
+                    1 => (t("Con un difetto", "With a defect"), C_WARN()),
+                    _ => (t("Non funziona", "Does not work"), C_ERR()),
+                };
+                c.circle((x + 8) * 4, (yy + 14) * 4, 20, 0, color);
+                c.text(x + 22, yy + 5, &gfx::fit(Font::Ui, name, 170), C_TEXT());
+                let ww = c.write(Font::Small, x + 200, yy + 8, word, color);
+                c.write(Font::Small, x + 210 + ww.max(96), yy + 8, &gfx::fit(Font::Small, t(about.0, about.1), maxw - 220 - ww.max(96)), C_DIM());
+            }
+        }
+    }
+    if lines.len() > n {
+        let full = n as i32 * LINE;
+        let bh = (full * n as i32 / lines.len() as i32).max(24);
+        c.round_rect(x + maxw + 12, y + (full - bh) * st.scroll.min(lines.len() - n) as i32 / (lines.len() - n) as i32, 5, bh, 2, C_BORDER());
     }
 }
 

@@ -31,6 +31,7 @@ mod genitori;
 mod vpn;
 mod muro;
 mod nuovo;
+mod provati;
 mod telefono;
 mod trasloco;
 mod lontano;
