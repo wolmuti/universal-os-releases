@@ -202,3 +202,10 @@ const u8 *WINAPI gluGetString(UINT n) { return (const u8 *)(n == 100800 ? "1.3" 
 // Guida HTML (file .chm): non c'e' un lettore, si risponde "niente finestra".
 HWND WINAPI HtmlHelpW(HWND h, LPCWSTR f, UINT c, DWORD_PTR d) { return 0; }
 HWND WINAPI HtmlHelpA(HWND h, LPCSTR f, UINT c, DWORD_PTR d) { return 0; }
+
+// Sorveglianza del registro (GLib la cerca all'avvio e non parte se la funzione non esiste): "in attesa", e non cambia mai niente.
+LONG WINAPI NtNotifyChangeMultipleKeys(HANDLE k, ULONG n, void *altre, HANDLE ev, void *apc, void *ctx, void *iosb, ULONG filtro, BOOLEAN albero, void *b, ULONG nb, BOOLEAN asinc) { return asinc ? 0x103 : 0xC0000002; }
+
+BOOL WINAPI EnumDisplaySettingsExW(LPCWSTR n, DWORD i, LPDEVMODEW m, DWORD f) { return EnumDisplaySettingsW(n, i, m); }
+// Elenco dei dispositivi per classe: nessuno. (Con la risposta di riserva 0 sembrava un elenco valido.)
+HANDLE WINAPI SetupDiGetClassDevsA(const GUID *g, LPCSTR e, HWND h, DWORD f) { SetLastError(ERROR_NO_MORE_ITEMS); return INVALID_HANDLE_VALUE; }
