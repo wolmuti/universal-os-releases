@@ -1041,7 +1041,48 @@ static int m_NSApplicationMain(int argc, const char **argv) {
 }
 
 #define F(n, f) { n, (void *)f }
+// imp_implementationWithBlock: un pezzetto di codice che mette il blocco al posto di self, self al posto del
+// selettore, e salta alla funzione del blocco (come fa macOS).
+static IMP m_imp_blocco(id blocco) {
+    static unsigned char *pagina; static int usati;
+    void **b = m_Block_copy(blocco); if (!b) return 0;
+    if (!pagina || usati == 4096 / 32) { pagina = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); usati = 0; if (pagina == MAP_FAILED) { pagina = 0; return 0; } }
+    unsigned char *c = pagina + 32 * usati++, *q = c;
+    *q++ = 0x48; *q++ = 0x89; *q++ = 0xfe;                       // mov %rdi,%rsi
+    *q++ = 0x48; *q++ = 0xbf; memcpy(q, &b, 8); q += 8;           // movabs $blocco,%rdi
+    *q++ = 0x48; *q++ = 0xb8; memcpy(q, &b[2], 8); q += 8;        // movabs $funzione,%rax
+    *q++ = 0xff; *q++ = 0xe0;                                     // jmp *%rax
+    return (IMP)c;
+}
+static id m_imp_blocco_di(IMP i) { unsigned char *c = (void *)i; id b = nil; if (c && c[0] == 0x48 && c[1] == 0x89 && c[2] == 0xfe && c[3] == 0x48 && c[4] == 0xbf) memcpy(&b, c + 5, 8); return b; }
+static BOOL m_imp_togli(IMP i) { return m_imp_blocco_di(i) != nil; }
+// Una classe creata con objc_allocateClassPair e non ancora registrata: in questa libreria la madre e' ancora
+// soltanto un nome, e chi cerca un metodo ereditato cadrebbe (TransformerKit lo fa in +load).
+struct cl_gnu { struct cl_gnu *meta; void *madre; const char *nome; long versione; unsigned long info; };
+static Class madre_vera(Class c) {
+    struct cl_gnu *g = (void *)c;
+    if (!(g->info & 0x10)) return c;
+    Class m = g->madre ? objc_lookUpClass((const char *)g->madre) : Nil;
+    return (g->info & 2) && m ? object_getClass((id)m) : m;
+}
+static Method mac_metodo(Class c, SEL s) {
+    if (!c || !s) return 0;
+    if (!(((struct cl_gnu *)c)->info & 0x10)) return class_getInstanceMethod(c, s);
+    unsigned n = 0; Method *l = class_copyMethodList(c, &n), r = 0;
+    for (unsigned i = 0; i < n && !r; i++) if (sel_isEqual(method_getName(l[i]), s)) r = l[i];
+    free(l);
+    return r ? r : mac_metodo(madre_vera(c), s);
+}
+static Method mac_metodo_classe(Class c, SEL s) { return c ? mac_metodo((Class)((struct cl_gnu *)c)->meta, s) : 0; }
+static IMP mac_imp(Class c, SEL s) {
+    if (c && (((struct cl_gnu *)c)->info & 0x10)) { Method m = mac_metodo(c, s); return m ? method_getImplementation(m) : 0; }
+    return class_getMethodImplementation(c, s);
+}
+static BOOL mac_risponde(Class c, SEL s) { return c && (((struct cl_gnu *)c)->info & 0x10) ? mac_metodo(c, s) != 0 : class_respondsToSelector(c, s); }
+static Class mac_madre(Class c) { return c && (((struct cl_gnu *)c)->info & 0x10) ? madre_vera(c) : class_getSuperclass(c); }
 static const struct { const char *n; void *p; } nomi[] = {
+    F("imp_implementationWithBlock", m_imp_blocco), F("imp_getBlock", m_imp_blocco_di), F("imp_removeBlock", m_imp_togli),
+    F("class_getInstanceMethod", mac_metodo), F("class_getClassMethod", mac_metodo_classe), F("class_getMethodImplementation", mac_imp), F("class_respondsToSelector", mac_risponde), F("class_getSuperclass", mac_madre),
     F("objc_msgSend", porta_msg), F("objc_msgSend_fpret", porta_msg), F("objc_msgSend_fp2ret", porta_msg), F("objc_msgSend_stret", porta_msg_stret),
     F("objc_msgSendSuper", porta_super), F("objc_msgSendSuper2", porta_super2), F("objc_msgSendSuper_stret", porta_super_stret), F("objc_msgSendSuper2_stret", porta_super2_stret),
     F("objc_msgSend_fixup", porta_fix), F("objc_msgSend_fpret_fixup", porta_fix), F("objc_msgSend_stret_fixup", porta_fix_stret), F("objc_msgSendSuper2_fixup", porta_fix_super), F("objc_msgSendSuper2_stret_fixup", porta_fix_super_stret),

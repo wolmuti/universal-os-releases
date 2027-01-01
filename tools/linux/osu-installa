@@ -9,6 +9,7 @@ f=$(realpath "$1"); n=$(basename "$f"); A=~/Applicazioni
 K=$$; detto=; apre=()
 errore() { pro errore $K "$1"; exit 1; }
 fine() { pro fine $K "${1:-$detto}" "${apre[@]}"; exit 0; }
+[ -f "$f" ] || { pro apri $K "$n" archivio "$n" "$(t "Controllo del file" "Checking the file")"; errore "$(t "$n non è un file che si possa installare." "$n is not a file that can be installed.")"; }
 rotto=$(t "Il file $n è rovinato o di un tipo non riconosciuto." "The file $n is damaged or of an unknown type.")
 T=$(mktemp -d ~/.cache/installa.XXXX) || exit 1
 trap 'rm -rf "$T"' EXIT
@@ -258,13 +259,17 @@ S
   *)
     base=${n%.*}; base=${base%.tar}
     apri "$base" archivio "$(t "Estrazione" "Extracting")|$(t "Copia nella cartella" "Copying to the folder")"
-    case ${f,,} in *.gz|*.tgz) z=-z ;; *.xz|*.txz) z=-J ;; *.bz2|*.tbz2) z=-j ;; *.zst) z=--zstd ;; *.tar) z=-- ;; *) z= ;; esac
+    case ${f,,} in *.gz|*.tgz) z=-z ;; *.xz|*.txz) z=-J ;; *.bz2|*.tbz2|*.tbz) z=-j ;; *.zst) z=--zstd ;; *.tar) z=-- ;; *) z= ;; esac
     case ${f,,} in
-      *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.tbz2|*.txz) mkdir "$T/r"
+      *.tar|*.tar.gz|*.tar.xz|*.tar.bz2|*.tar.zst|*.tgz|*.tbz2|*.tbz|*.txz) mkdir "$T/r"
         set -o pipefail; if [ $z = -- ]; then passa "$f" | tar x -C "$T/r" --no-same-owner 2>/dev/null; else passa "$f" | tar x $z -C "$T/r" --no-same-owner 2>/dev/null; fi || errore "$rotto"; set +o pipefail ;;
       *.tar.*) mkdir "$T/r"; tar xf "$f" -C "$T/r" --no-same-owner 2>/dev/null || errore "$rotto" ;;
       *) sette "$T/r" "$f" || errore "$rotto" ;;
     esac
+    # Un archivio compresso che contiene solo un .tar (nomi insoliti): si apre anche quello.
+    if [ "$(ls -A "$T/r" | wc -l)" = 1 ] && solo=$(ls -A "$T/r") && [[ ${solo,,} == *.tar ]] && [ -f "$T/r/$solo" ]; then
+      mkdir "$T/r2" && tar xf "$T/r/$solo" -C "$T/r2" --no-same-owner 2>/dev/null && { rm -rf "$T/r"; mv "$T/r2" "$T/r"; }
+    fi
     if [ -n "$(find "$T/r" -maxdepth 3 -name '*.app' -type d | head -1)" ]; then mac "$T/r"; fine; fi
     d=$(dirname "$f"); case $d/ in /cd/*|/avvio/*) d=/dati/Scaricati ;; esac; [ -w "$d" ] || d=/dati/Scaricati
     c=$d/$base; i=2; while [ -e "$c" ]; do c="$d/$base ($i)"; i=$((i + 1)); done

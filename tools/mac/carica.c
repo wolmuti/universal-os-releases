@@ -16,7 +16,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 
-#define MAXIMG 64
+#define MAXIMG 256
 struct seg { u64 addr, size, off, fsize; int prot; char name[17]; };
 struct tls { u64 start, size, filled; pthread_key_t key; };
 struct img {
@@ -24,8 +24,8 @@ struct img {
     u8 *file, *base;      // file mappato (solo la parte x86-64) e indirizzo dell'intestazione
     long slide;
     struct seg seg[32]; int nseg;
-    struct img *dep[128]; int ndep;
-    char *sys[128];       // nome della libreria di sistema al posto di dep
+    struct img *dep[256]; int ndep;
+    char *sys[256];       // nome della libreria di sistema al posto di dep
     const u8 *exports; u32 exports_n;
     u32 *rebase, *bind, *weak, *lazy; // {off, n} dentro il comando
     const u8 *chained;
@@ -296,7 +296,7 @@ static struct img *carica(const char *path, struct img *from) {
         case 0x33: if (w[3]) { m->exports = h + w[2]; m->exports_n = w[3]; } break;
         case 0x34: m->chained = h + w[2]; break;
         case 0x0C: case 0x18: case 0x1F: case 0x23: {
-            if (m->ndep == 128) return errore("troppe librerie", "too many libraries");
+            if (m->ndep == 256) return errore("troppe librerie", "too many libraries");
             char *n = (char *)c + w[2]; int j = m->ndep++; m->sys[j] = n;
             static const char *const gui[] = { "/AppKit", "/Cocoa", "/Foundation", "/CoreFoundation", "/libobjc", 0 }, *const no_qui[] = { "/SwiftUI", "/UIKit", "/Electron Framework", "libswift", 0 };
             for (int g = 0; gui[g]; g++) if (strstr(n, gui[g])) vuole_cocoa = 1;

@@ -458,8 +458,8 @@ PIU(NSBundle)
 @end
 PIU(NSProcessInfo)
 - (void)disableAutomaticTermination:(id)r { } - (void)enableAutomaticTermination:(id)r { } - (void)disableSuddenTermination { } - (void)enableSuddenTermination { } - (void)setAutomaticTerminationSupportEnabled:(BOOL)b { }
-- (VersioneMac)operatingSystemVersion { VersioneMac v = { 10, 15, 7 }; return v; }
-- (BOOL)isOperatingSystemAtLeastVersion:(VersioneMac)v { return v.majorVersion < 10 || (v.majorVersion == 10 && v.minorVersion <= 15); }
+- (VersioneMac)operatingSystemVersion { VersioneMac v = { 13, 6, 0 }; return v; }   // come kern.osproductversion in sys.c e SystemVersion.plist
+- (BOOL)isOperatingSystemAtLeastVersion:(VersioneMac)v { return v.majorVersion < 13 || (v.majorVersion == 13 && v.minorVersion <= 6); }
 - (id)beginActivityWithOptions:(unsigned long long)o reason:(id)r { return [NSNumber numberWithInt:1]; } - (void)endActivity:(id)a { } - (long)thermalState { return 0; } - (BOOL)isLowPowerModeEnabled { return NO; } - (BOOL)isMacCatalystApp { return NO; }
 @end
 PIU(NSFont)
@@ -544,7 +544,22 @@ static NSString *descrive(NSError *e, SEL s) {
     if (t && [u objectForKey:NSFilePathErrorKey]) t = [NSString stringWithFormat:@"%@: %@", [[u objectForKey:NSFilePathErrorKey] lastPathComponent], t];
     return t ? t : descrive_vero(e, s);
 }
+// Gli strumenti di macOS che qui non ci sono (hdiutil, defaults, osascript...): su macOS esistono sempre,
+// quindi i programmi non si aspettano un'eccezione. Il comando parte e fallisce (codice 1).
+static NSString *(*percorso_vero)(id, SEL);
+static NSString *percorso_strumento(NSTask *t, SEL s) {
+    NSString *v = percorso_vero(t, s), *p;
+    if (v || !(p = [t launchPath])) return v;
+    static const char *const dove[] = { "/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/libexec/", "/System/", 0 };
+    for (int i = 0; dove[i]; i++) if ([p hasPrefix:[NSString stringWithUTF8String:dove[i]]]) return @"/bin/false";
+    return v;
+}
+// Il primo NSDocumentController creato (spesso dal file delle finestre) diventa quello comune e non va piu' liberato.
+static id (*docc_vero)(id, SEL);
+static id docc_init(id o, SEL s) { static int fatto; o = docc_vero(o, s); if (o && !fatto) { fatto = 1; [o retain]; } return o; }
 void cocoa_salva(void) {
+    docc_vero = (void *)class_replaceMethod([NSDocumentController class], @selector(init), (IMP)docc_init, "@16@0:8");
+    percorso_vero = (void *)class_replaceMethod([NSTask class], @selector(validatedLaunchPath), (IMP)percorso_strumento, "@16@0:8");
     descrive_vero = (void *)class_replaceMethod([NSError class], @selector(localizedDescription), (IMP)descrive, "@16@0:8");
     salva_vera = (void *)class_replaceMethod([NSDocument class], @selector(saveDocumentWithDelegate:didSaveSelector:contextInfo:), (IMP)salva, "v@:@:^v"); }
 PIU(NSWindowController) MODIFICHE @end

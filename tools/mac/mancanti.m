@@ -148,3 +148,24 @@ void cocoa_menu(void) {
     m = class_getInstanceMethod([NSView class], @selector(convertSize:fromView:)); conv_size_fromView_vero = (void *)method_setImplementation(m, (IMP)conv_size_fromView);
     m = class_getInstanceMethod([NSView class], @selector(convertSize:toView:)); conv_size_toView_vero = (void *)method_setImplementation(m, (IMP)conv_size_toView);
     menu_vero = (void *)class_replaceMethod([NSMenu class], sel_registerName("_updateMenuWithDelegate"), (IMP)menu_aggiorna, "v@:"); }
+
+// L'archivio "sicuro" dei macOS recenti: qui e' lo stesso archivio a chiavi di sempre.
+@implementation NSKeyedArchiver (OSUSicuro)
+- (id)initRequiringSecureCoding:(BOOL)s { return [self initForWritingWithMutableData:[NSMutableData data]]; }
+- (NSData *)encodedData { [self finishEncoding]; NSMutableData *d = nil; object_getInstanceVariable(self, "_data", (void **)&d); return d; }
+- (void)setRequiresSecureCoding:(BOOL)s {}
+- (BOOL)requiresSecureCoding { return NO; }
+@end
+@implementation NSKeyedUnarchiver (OSUSicuro)
+- (id)initForReadingFromData:(NSData *)d error:(NSError **)e {
+    if (e) *e = nil;
+    @try { return [self initForReadingWithData:d]; } @catch (id x) { if (e) *e = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:nil]; return nil; }
+}
++ (id)unarchivedObjectOfClasses:(NSSet *)c fromData:(NSData *)d error:(NSError **)e {
+    if (e) *e = nil;
+    @try { return d ? [self unarchiveObjectWithData:d] : nil; } @catch (id x) { if (e) *e = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:nil]; return nil; }
+}
++ (id)unarchivedObjectOfClass:(Class)c fromData:(NSData *)d error:(NSError **)e { return [self unarchivedObjectOfClasses:nil fromData:d error:e]; }
+- (void)setRequiresSecureCoding:(BOOL)s {}
+- (BOOL)requiresSecureCoding { return NO; }
+@end
