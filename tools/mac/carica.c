@@ -188,6 +188,9 @@ static void *risolvi(struct img *m, long ord, const char *sym, int weak) {
     else for (int i = 0; i < nimg && !p; i++) if (ord != 0 || &imgs[i] == m) p = esporta(&imgs[i], sym, 0);
     if (!p) p = trova(sym + (*sym == '_'));
     if (!p && ord == -3) p = esporta(m, sym, 0);
+    // Un simbolo "debole" che manca varrebbe zero, ma su un macOS recente ci sono tutti: nei programmi con
+    // finestre si tratta come gli altri (senza contarlo fra le mancanze).
+    if (!p && weak && c_trova) p = !e_funzione(m, sym) ? cella(sym + (*sym == '_')) : segnaposto(sym + (*sym == '_'));
     if (!p && !weak) {
         if (nmanca++ < 2000 && strlen(manca) + 300 < sizeof manca) snprintf(manca + strlen(manca), sizeof manca - strlen(manca), " %s", sym + (*sym == '_'));
         // I dati costanti (kCF..., nomi di classi) diventano una cella vuota, le funzioni un segnaposto.

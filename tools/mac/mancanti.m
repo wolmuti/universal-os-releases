@@ -220,3 +220,55 @@ ETERNO
 - (NSEnumerator *)keyEnumerator { return [[NSArray arrayWithObjects:osu_k count:osu_n] objectEnumerator]; }
 - (NSEnumerator *)objectEnumerator { return [[NSArray arrayWithObjects:osu_o count:osu_n] objectEnumerator]; }
 @end
+
+// CFSTR() quando il compilatore non prepara la stringa nel programma (Free Pascal): una sola per ogni testo, per sempre.
+PUB id __CFStringMakeConstantString(const char *s) {
+    static NSMutableDictionary *t; static NSLock *l;
+    if (!s) return nil;
+    @synchronized([NSString class]) {
+        if (!t) t = [NSMutableDictionary new];
+        NSString *k = [NSString stringWithUTF8String:s]; if (!k) k = [NSString stringWithCString:s encoding:NSISOLatin1StringEncoding];
+        id v = [t objectForKey:k]; if (!v) { [t setObject:k forKey:k]; v = k; }
+        return v;
+    }
+}
+
+// HIShape (le regioni di Carbon che usa ancora Lazarus): un elenco di rettangoli.
+@interface OSUForma : NSObject { @public NSRect *r; int n; } @end
+@implementation OSUForma
+- (void)dealloc { free(r); [super dealloc]; }
+@end
+static OSUForma *fo_nuova(void) { return [OSUForma new]; }
+static void fo_piu(OSUForma *f, NSRect q) { if (!f || NSIsEmptyRect(q)) return; f->r = realloc(f->r, (f->n + 1) * sizeof(NSRect)); f->r[f->n++] = q; }
+static void fo_copia(OSUForma *a, OSUForma *da) { for (int i = 0; da && i < da->n; i++) fo_piu(a, da->r[i]); }
+PUB id HIShapeCreateEmpty(void) { return fo_nuova(); }
+PUB id HIShapeCreateMutable(void) { return fo_nuova(); }
+PUB id HIShapeCreateWithRect(const NSRect *q) { OSUForma *f = fo_nuova(); if (q) fo_piu(f, *q); return f; }
+PUB id HIShapeCreateCopy(OSUForma *a) { OSUForma *f = fo_nuova(); fo_copia(f, a); return f; }
+PUB id HIShapeCreateMutableCopy(OSUForma *a) { return HIShapeCreateCopy(a); }
+PUB BOOL HIShapeIsEmpty(OSUForma *a) { return !a || a->n == 0; }
+PUB BOOL HIShapeIsRectangular(OSUForma *a) { return a && a->n == 1; }
+PUB NSRect *HIShapeGetBounds(OSUForma *a, NSRect *q) { NSRect t = NSZeroRect; for (int i = 0; a && i < a->n; i++) t = i ? NSUnionRect(t, a->r[i]) : a->r[i]; if (q) *q = t; return q; }
+PUB BOOL HIShapeContainsPoint(OSUForma *a, const NSPoint *p) { for (int i = 0; a && p && i < a->n; i++) if (NSPointInRect(*p, a->r[i])) return YES; return NO; }
+PUB int HIShapeSetEmpty(OSUForma *a) { if (a) a->n = 0; return 0; }
+PUB int HIShapeOffset(OSUForma *a, CGFloat dx, CGFloat dy) { for (int i = 0; a && i < a->n; i++) a->r[i] = NSOffsetRect(a->r[i], dx, dy); return 0; }
+PUB int HIShapeUnion(OSUForma *a, OSUForma *b, OSUForma *esito) {
+    OSUForma *t = fo_nuova(); fo_copia(t, a); fo_copia(t, b);
+    if (esito) { esito->n = 0; fo_copia(esito, t); } [t release]; return 0;
+}
+PUB id HIShapeCreateUnion(OSUForma *a, OSUForma *b) { OSUForma *f = fo_nuova(); fo_copia(f, a); fo_copia(f, b); return f; }
+PUB id HIShapeCreateIntersection(OSUForma *a, OSUForma *b) {
+    OSUForma *f = fo_nuova();
+    for (int i = 0; a && i < a->n; i++) for (int j = 0; b && j < b->n; j++) fo_piu(f, NSIntersectionRect(a->r[i], b->r[j]));
+    return f;
+}
+// La differenza esatta non serve quasi mai: un rettangolo coperto del tutto sparisce, gli altri restano.
+PUB id HIShapeCreateDifference(OSUForma *a, OSUForma *b) {
+    OSUForma *f = fo_nuova();
+    for (int i = 0; a && i < a->n; i++) { BOOL coperto = NO; for (int j = 0; b && j < b->n && !coperto; j++) coperto = NSContainsRect(b->r[j], a->r[i]); if (!coperto) fo_piu(f, a->r[i]); }
+    return f;
+}
+PUB int HIShapeReplacePathInCGContext(OSUForma *a, void *ctx) {
+    extern void CGContextBeginPath(void *), CGContextAddRect(void *, NSRect);
+    CGContextBeginPath(ctx); for (int i = 0; a && i < a->n; i++) CGContextAddRect(ctx, a->r[i]); return 0;
+}

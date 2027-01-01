@@ -674,6 +674,7 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
         for (int d = 0; DATI[d]; d++) {
             { OGNI(DATI[d], "__objc_classrefs", void *, c) c[i] = classe_di(c[i]); }
             { OGNI(DATI[d], "__objc_superrefs", void *, c) c[i] = classe_di(c[i]); }
+            { OGNI(DATI[d], "__objc_clsrefs", void *, c) c[i] = classe_di(c[i]); }   // il nome che usa Free Pascal
             { OGNI(DATI[d], "__objc_protorefs", void *, c) c[i] = protocollo(c[i]); }
             { OGNI(DATI[d], "__objc_catlist", struct ap_cat *, c) {
                 Class k = classe_di(c[i]->cls); if (!k) continue;
@@ -1298,6 +1299,8 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void), cocoa_pdf(void); cocoa_tema(); cocoa_pdf(); }
+    // Il disegno si prepara subito: c'e' chi chiede i caratteri prima di creare l'applicazione (Lazarus).
+    if (!getenv("OSU_MAC_PROVA") && getenv("DISPLAY")) { extern BOOL initialize_gnustep_backend(void); initialize_gnustep_backend(); }
     osserva_prepara();
     { extern void cocoa_tipi(void); cocoa_tipi(); extern void cocoa_salva(void); cocoa_salva(); }
     [pool release];

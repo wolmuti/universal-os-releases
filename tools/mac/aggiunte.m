@@ -557,7 +557,22 @@ static NSString *percorso_strumento(NSTask *t, SEL s) {
 // Il primo NSDocumentController creato (spesso dal file delle finestre) diventa quello comune e non va piu' liberato.
 static id (*docc_vero)(id, SEL);
 static id docc_init(id o, SEL s) { static int fatto; o = docc_vero(o, s); if (o && !fatto) { fatto = 1; [o retain]; } return o; }
+// NSCollectionView: in GNUstep makeItemWithIdentifier: richiama la sorgente dei dati, che a sua volta chiama
+// makeItem... (giro senza fine). Come su macOS: si crea un oggetto della classe registrata per quel nome.
+static NSMutableDictionary *coll_classi;   // "indirizzo della vista/nome" -> classe
+static NSString *coll_chiave(id v, id nome) { return [NSString stringWithFormat:@"%p/%@", v, nome]; }
+static void coll_registra(id v, SEL s, Class c, id nome) { if (!coll_classi) coll_classi = [NSMutableDictionary new]; if (c && nome) [coll_classi setObject:c forKey:coll_chiave(v, nome)]; }
+static id coll_crea(id v, SEL s, id nome, NSIndexPath *dove) {
+    Class c = [coll_classi objectForKey:coll_chiave(v, nome)]; if (!c) c = [NSCollectionViewItem class];
+    NSCollectionViewItem *e = [[[c alloc] initWithNibName:nil bundle:nil] autorelease];
+    @try { if (![e view]) [e setView:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]]; } @catch (id x) { [e setView:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]]; }
+    id a = nil, b = nil; object_getInstanceVariable(v, "_itemsToIndexPaths", (void **)&a); object_getInstanceVariable(v, "_indexPathsToItems", (void **)&b);
+    if (dove) { [a setObject:dove forKey:e]; [b setObject:e forKey:dove]; }
+    return e;
+}
 void cocoa_salva(void) {
+    class_replaceMethod(objc_getClass("NSCollectionView"), @selector(registerClass:forItemWithIdentifier:), (IMP)coll_registra, "v32@0:8#16@24");
+    class_replaceMethod(objc_getClass("NSCollectionView"), @selector(makeItemWithIdentifier:forIndexPath:), (IMP)coll_crea, "@32@0:8@16@24");
     docc_vero = (void *)class_replaceMethod(objc_getClass("NSDocumentController"), @selector(init), (IMP)docc_init, "@16@0:8");
     percorso_vero = (void *)class_replaceMethod([NSTask class], @selector(validatedLaunchPath), (IMP)percorso_strumento, "@16@0:8");
     descrive_vero = (void *)class_replaceMethod([NSError class], @selector(localizedDescription), (IMP)descrive, "@16@0:8");

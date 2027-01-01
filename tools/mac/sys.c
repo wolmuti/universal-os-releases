@@ -341,6 +341,18 @@ static int st_m(int r, const struct stat *s, struct m_stat *m) {
     memset(m, 0, sizeof *m); m->dev = s->st_dev; m->mode = s->st_mode; m->nlink = s->st_nlink; m->ino = s->st_ino; m->uid = s->st_uid; m->gid = s->st_gid; m->rdev = s->st_rdev;
     m->a = s->st_atim; m->m = s->st_mtim; m->c = s->st_ctim; m->b = s->st_mtim; m->size = s->st_size; m->blocks = s->st_blocks; m->blksize = s->st_blksize; return 0;
 }
+// I nomi senza "$INODE64" sono, sui Mac Intel, le forme vecchie con il numero di file a 32 bit: le usa ancora
+// Free Pascal (PeaZip). Strutture piu' corte e con i campi in un altro ordine.
+struct v_stat { int dev; u32 ino; u16 mode, nlink; u32 uid, gid; int rdev; struct timespec a, m, c; long size, blocks; int blksize; u32 flags, gen; int l; long q[2]; };
+_Static_assert(sizeof(struct v_stat) == 120, "stat vecchia");
+static int st_v(int r, const struct stat *s, struct v_stat *v) {
+    if (r) return r;
+    memset(v, 0, sizeof *v); v->dev = s->st_dev; v->ino = (u32)s->st_ino ? (u32)s->st_ino : 1; v->mode = s->st_mode; v->nlink = s->st_nlink; v->uid = s->st_uid; v->gid = s->st_gid; v->rdev = s->st_rdev;
+    v->a = s->st_atim; v->m = s->st_mtim; v->c = s->st_ctim; v->size = s->st_size; v->blocks = s->st_blocks; v->blksize = s->st_blksize; return 0;
+}
+static int v_stat(const char *p, struct v_stat *v) { struct stat s; return st_v(stat(p, &s), &s, v); }
+static int v_lstat(const char *p, struct v_stat *v) { struct stat s; return st_v(lstat(p, &s), &s, v); }
+static int v_fstat(int f, struct v_stat *v) { struct stat s; return st_v(fstat(f, &s), &s, v); }
 static int m_stat(const char *p, struct m_stat *m) { struct stat s; return st_m(stat(p, &s), &s, m); }
 static int m_lstat(const char *p, struct m_stat *m) { struct stat s; return st_m(lstat(p, &s), &s, m); }
 static int m_fstat(int f, struct m_stat *m) { struct stat s; return st_m(fstat(f, &s), &s, m); }
@@ -374,6 +386,12 @@ static int m_dirfd(struct m_dir *m) { return dirfd(m->d); }
 static void m_rewinddir(struct m_dir *m) { rewinddir(m->d); }
 static long m_telldir(struct m_dir *m) { return telldir(m->d); }
 static void m_seekdir(struct m_dir *m, long p) { seekdir(m->d, p); }
+struct v_dirent { u32 ino; u16 reclen; u8 type, namlen; char name[256]; };
+static struct v_dirent *v_readdir(struct m_dir *m) {
+    struct dirent *d; size_t n;
+    do { d = readdir(m->d); if (!d) return 0; n = strlen(d->d_name); } while (n > 255);
+    struct v_dirent *v = (void *)&m->e; v->ino = (u32)d->d_ino ? (u32)d->d_ino : 1; v->type = d->d_type; v->namlen = n; v->reclen = (8 + n + 1 + 3) & ~3; memcpy(v->name, d->d_name, n + 1); return v;
+}
 static struct m_dirent *m_readdir(struct m_dir *m) {
     struct dirent *d = readdir(m->d); if (!d) return 0;
     size_t n = strlen(d->d_name); m->e.ino = d->d_ino ? d->d_ino : 1; m->e.off = d->d_off; m->e.type = d->d_type; m->e.namlen = n; m->e.reclen = (21 + n + 1 + 3) & ~3; memcpy(m->e.name, d->d_name, n + 1); return &m->e;
@@ -382,6 +400,11 @@ static int m_readdir_r(struct m_dir *m, struct m_dirent *e, struct m_dirent **r)
 
 struct m_statfs { u32 bsize; int iosize; u64 blocks, bfree, bavail, files, ffree; int fsid[2]; u32 owner, type, flags, sub; char fstype[16], on[1024], from[1024]; u32 res[8]; };
 static int sf(int r, const struct statfs *s, struct m_statfs *m, const char *on) { if (r) return r; memset(m, 0, sizeof *m); m->bsize = m->iosize = s->f_bsize; m->blocks = s->f_blocks; m->bfree = s->f_bfree; m->bavail = s->f_bavail; m->files = s->f_files; m->ffree = s->f_ffree; strcpy(m->fstype, "apfs"); snprintf(m->on, 1024, "%s", on); strcpy(m->from, "/dev/disk1s1"); return 0; }
+static int v_statfs(const char *p, unsigned char *v) {   // forma vecchia, 336 byte
+    struct statfs q; if (statfs(p, &q)) return -1;
+    memset(v, 0, 336); long *l = (long *)(v + 8); l[0] = q.f_bsize; l[1] = q.f_bsize; l[2] = q.f_blocks; l[3] = q.f_bfree; l[4] = q.f_bavail; l[5] = q.f_files; l[6] = q.f_ffree;
+    strcpy((char *)v + 104, "apfs"); strcpy((char *)v + 119, "/"); strcpy((char *)v + 209, "/dev/disk1s1"); return 0;
+}
 static int m_statfs(const char *p, struct m_statfs *m) { struct statfs s; return sf(statfs(p, &s), &s, m, "/"); }
 static int m_fstatfs(int f, struct m_statfs *m) { struct statfs s; return sf(fstatfs(f, &s), &s, m, "/"); }
 struct m_statvfs { u64 bsize, frsize; u32 blocks, bfree, bavail, files, ffree, favail; u64 fsid, flag, namemax; };
@@ -794,11 +817,11 @@ const struct nome funzioni[] = {
     F("dispatch_semaphore_create", m_sem_create), F("dispatch_semaphore_signal", m_sem_signal), F("dispatch_semaphore_wait", m_sem_wait), F("dispatch_time", m_dispatch_time), F("dispatch_release", m_dispatch_release), F("dispatch_retain", m_dispatch_retain),
     F("sigaction", m_sigaction), F("signal", m_signal), F("sigaltstack", m_sigaltstack), F("sigprocmask", m_sigprocmask), F("pthread_sigmask", m_pthread_sigmask), F("sigemptyset", m_sigemptyset), F("sigfillset", m_sigfillset), F("sigaddset", m_sigaddset), F("sigdelset", m_sigdelset), F("sigismember", m_sigismember), F("sigsuspend", m_sigsuspend), F("sigwait", m_sigwait), F("sigpending", m_sigpending),
     F("kill", m_kill), F("killpg", m_killpg), F("raise", m_raise), F("pthread_kill", m_pthread_kill), F("strsignal", m_strsignal), F("wait4", m_wait4), F("waitpid", m_waitpid), F("wait", m_wait),
-    F("open", m_open), F("openat", m_openat), F("fcntl", m_fcntl), F("stat", m_stat), F("lstat", m_lstat), F("fstat", m_fstat), F("fstatat", m_fstatat), F("stat64", m_stat), F("lstat64", m_lstat), F("fstat64", m_fstat), F("fstatat64", m_fstatat),
+    F("open", m_open), F("openat", m_openat), F("fcntl", m_fcntl), F("stat", v_stat), F("lstat", v_lstat), F("fstat", v_fstat), F("stat$INODE64", m_stat), F("lstat$INODE64", m_lstat), F("fstat$INODE64", m_fstat), F("fstatat", m_fstatat), F("stat64", m_stat), F("lstat64", m_lstat), F("fstat64", m_fstat), F("fstatat64", m_fstatat),
     F("unlinkat", m_unlinkat), F("mkdirat", m_mkdirat), F("faccessat", m_faccessat), F("fchmodat", m_fchmodat), F("fchownat", m_fchownat), F("renameat", m_renameat), F("linkat", m_linkat), F("symlinkat", m_symlinkat), F("readlinkat", m_readlinkat), F("renamex_np", m_renamex), F("renameatx_np", m_renameatx),
     F("utimensat", m_utimensat), F("futimens", m_futimens), F("utimes", m_utimes), F("futimes", m_futimes), F("lseek", m_lseek),
-    F("opendir", m_opendir), F("fdopendir", m_fdopendir), F("closedir", m_closedir), F("dirfd", m_dirfd), F("rewinddir", m_rewinddir), F("telldir", m_telldir), F("seekdir", m_seekdir), F("readdir", m_readdir), F("readdir_r", m_readdir_r),
-    F("statfs", m_statfs), F("fstatfs", m_fstatfs), F("statfs64", m_statfs), F("fstatfs64", m_fstatfs), F("statvfs", m_statvfs), F("fstatvfs", m_fstatvfs),
+    F("opendir", m_opendir), F("fdopendir", m_fdopendir), F("closedir", m_closedir), F("dirfd", m_dirfd), F("rewinddir", m_rewinddir), F("telldir", m_telldir), F("seekdir", m_seekdir), F("readdir", v_readdir), F("readdir$INODE64", m_readdir), F("readdir_r", m_readdir_r),
+    F("statfs", v_statfs), F("statfs$INODE64", m_statfs), F("fstatfs$INODE64", m_fstatfs), F("fstatfs", m_fstatfs), F("statfs64", m_statfs), F("fstatfs64", m_fstatfs), F("statvfs", m_statvfs), F("fstatvfs", m_fstatvfs),
     F("OSAtomicCompareAndSwap32", atom_cas32), F("OSAtomicCompareAndSwap32Barrier", atom_cas32), F("OSAtomicAdd32", atom_add32), F("OSAtomicAdd32Barrier", atom_add32), F("OSAtomicIncrement32", atom_inc32), F("OSAtomicIncrement32Barrier", atom_inc32), F("OSAtomicDecrement32", atom_dec32), F("OSAtomicDecrement32Barrier", atom_dec32), F("OSAtomicCompareAndSwap64", atom_cas64), F("OSAtomicCompareAndSwap64Barrier", atom_cas64), F("OSAtomicAdd64", atom_add64), F("OSAtomicAdd64Barrier", atom_add64), F("OSAtomicIncrement64", atom_inc64), F("OSAtomicIncrement64Barrier", atom_inc64), F("OSAtomicDecrement64", atom_dec64), F("OSAtomicDecrement64Barrier", atom_dec64), F("OSAtomicCompareAndSwapInt", atom_cas32), F("OSAtomicCompareAndSwapIntBarrier", atom_cas32), F("OSAtomicCompareAndSwapLong", atom_cas64), F("OSAtomicCompareAndSwapLongBarrier", atom_cas64), F("OSAtomicCompareAndSwapPtr", atom_cas64), F("OSAtomicCompareAndSwapPtrBarrier", atom_cas64), F("OSAtomicOr32", atom_or), F("OSAtomicOr32Barrier", atom_or), F("OSAtomicOr32Orig", atom_oro), F("OSAtomicOr32OrigBarrier", atom_oro), F("OSAtomicAnd32", atom_and), F("OSAtomicAnd32Barrier", atom_and), F("OSAtomicAnd32Orig", atom_ando), F("OSAtomicAnd32OrigBarrier", atom_ando), F("OSAtomicXor32", atom_xor), F("OSAtomicXor32Barrier", atom_xor), F("OSAtomicXor32Orig", atom_xoro), F("OSAtomicXor32OrigBarrier", atom_xoro), F("OSAtomicTestAndSet", atom_set), F("OSAtomicTestAndSetBarrier", atom_set), F("OSAtomicTestAndClear", atom_clr), F("OSAtomicTestAndClearBarrier", atom_clr), F("OSMemoryBarrier", atom_barriera),
     F("getxattr", m_getxattr), F("fgetxattr", m_fgetxattr), F("listxattr", m_listxattr), F("flistxattr", m_flistxattr), F("setxattr", m_setxattr), F("fsetxattr", m_fsetxattr), F("removexattr", m_removexattr), F("fremovexattr", m_fremovexattr), F("rename", m_rename_a), F("unlink", m_unlink_a), F("chflags", zero), F("fchflags", zero), F("lchflags", zero), F("getattrlist", non_qui), F("fgetattrlist", non_qui), F("setattrlist", non_qui), F("fsetattrlist", non_qui), F("getattrlistbulk", non_qui),
     F("clonefile", non_qui), F("fclonefileat", non_qui), F("clonefileat", non_qui), F("copyfile", m_copyfile), F("fcopyfile", m_fcopyfile), F("copyfile_state_alloc", m_copystate), F("copyfile_state_free", m_copystate_free), F("copyfile_state_get", m_copystate_get),
