@@ -646,7 +646,8 @@ fn faraway(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
             }
         }
     }
-    sentence(c, hits, x, y, maxw, &[(t("Risponde solo ai computer della rete locale o della VPN, uno alla volta. Chi si collega vede tutto e può fare tutto quello che fai tu. Questo collegamento non è cifrato: fuori casa usalo solo dentro una VPN, e spegnilo quando non serve.", "It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed."), None)], C_DIM());
+    let y = 8 + sentence(c, hits, x, y, maxw, &[(t("Risponde solo ai computer della rete locale o della VPN, uno alla volta. Chi si collega vede tutto e può fare tutto quello che fai tu. Questo collegamento non è cifrato: fuori casa usalo solo dentro una VPN, e spegnilo quando non serve.", "It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed."), None)], C_DIM());
+    sentence(c, hits, x, y, maxw, &[(t("Per collegarti tu a un altro computer (Windows, Mac, Linux) installa Remmina dallo Store.", "To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store."), None)], C_TEXT());
 }
 
 /// VPN e firewall.

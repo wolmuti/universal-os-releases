@@ -23,6 +23,8 @@ pub enum Di {
     Go,
     Close,
     Eject,
+    /// Chiavetta di installazione.
+    Stick,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,7 +212,13 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
     c.fill(x, y - 8, maxw, 1, C_BORDER());
     match &st.form {
         _ if st.busy => {
-            sentence(c, hits, x, y + 8, maxw, &[(t("Sto lavorando sul disco. Non staccarlo.", "Working on the disk. Do not unplug it."), None)], C_WARN());
+            let p = dischi::STICK.load(core::sync::atomic::Ordering::Relaxed);
+            let y = sentence(c, hits, x, y + 8, maxw, &[(t("Sto lavorando sul disco. Non staccarlo.", "Working on the disk. Do not unplug it."), None)], C_WARN());
+            if p > 0 {
+                c.text(x, y + 6, &tf!("Chiavetta di installazione: {}%", "Installation stick: {}%", p.min(100)), C_TEXT());
+                c.fill(x, y + 32, maxw, 6, C_BORDER());
+                c.fill(x, y + 32, maxw * p.min(100) as i32 / 100, 6, settings::accent());
+            }
         }
         Some(f) => form(c, hits, st, f, x, y, maxw),
         None => actions(c, hits, st, &d, locked, x, y, maxw),
@@ -262,7 +270,9 @@ fn actions(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State, d: &Drive, locked: O
     let mut bx = x + button(c, hits, x, y, t("Cancella e formatta", "Erase and format"), open(Task::Erase), st.map.pieces.is_empty()) + 8;
     bx += button(c, hits, bx, y, if st.map.pieces.is_empty() { t("Prepara senza partizioni", "Prepare with no partitions") } else { t("Togli tutte le partizioni", "Remove all partitions") }, open(Task::Clear), false) + 8;
     if d.usb.is_some() {
-        button(c, hits, bx, y, t("Rimuovi in sicurezza", "Remove safely"), Action::Disks(Di::Eject), false);
+        bx += button(c, hits, bx, y, t("Rimuovi in sicurezza", "Remove safely"), Action::Disks(Di::Eject), false) + 8;
+        let _ = bx;
+        button(c, hits, x, y + 40, t("Chiavetta di installazione…", "Installation stick…"), Action::Disks(Di::Stick), false);
     }
 }
 
@@ -369,6 +379,15 @@ impl Gui {
             }
             Di::Piece(at) => (s.sel, s.form) = (Some(at), None),
             Di::More => s.top = if s.top + ROWS < s.map.pieces.len() { s.top + ROWS } else { 0 },
+            Di::Stick => {
+                let here = dischi::installer();
+                let text = tf!("Tutto il contenuto di {} ({}) verrà cancellato e al suo posto andrà l'installatore di Wolmuti OS, per installarlo su un altro computer. {}", "Everything on {} ({}) will be erased and replaced by the Wolmuti OS installer, to install it on another computer. {}", name(&d), size(d.sectors),
+                    if here { t("Lascia vuoto il percorso per copiare l'installatore da cui è partito questo computer, oppure scrivi dove si trova un file .iso.", "Leave the path empty to copy the installer this computer started from, or type where an .iso file is.") } else { t("Scrivi dove si trova il file .iso scaricato da wolmuti.com, per esempio /dati/Scaricati/wolmuti-os.iso.", "Type where the .iso file downloaded from wolmuti.com is, for example /dati/Scaricati/wolmuti-os.iso.") });
+                let mut dl = Dialog::new(What::Stick(d.id), t("Chiavetta di installazione", "Installation stick"), &text);
+                dl.field(t("File .iso", ".iso file"), if here { "" } else { "/dati/Scaricati/" }, false);
+                dl.buttons = alloc::vec![t("Cancella e scrivi", "Erase and write").into(), t("Annulla", "Cancel").into()];
+                self.dialog_open(dl);
+            }
             Di::Open(k @ (Task::Delete | Task::Clear)) => {
                 let one = s.piece().cloned();
                 let all = s.map.pieces.clone();

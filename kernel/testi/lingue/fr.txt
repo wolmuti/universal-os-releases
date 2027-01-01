@@ -6633,3 +6633,39 @@ Remote desktop: the computer {} now sees and uses this desktop.
 > Bureau à distance : l'ordinateur {} voit et utilise maintenant ce bureau.
 Remote desktop: {} disconnected.
 > Bureau à distance : {} s'est déconnecté.
+This computer did not start from the installer: give an .iso file.
+> Cet ordinateur n'a pas démarré depuis l'installateur : indiquez un fichier .iso.
+An .iso file is needed.
+> Il faut un fichier .iso.
+This file is not a CD image.
+> Ce fichier n'est pas une image de CD.
+The stick is too small: {} are needed.
+> La clé est trop petite : il faut {}.
+Reading the stick back the data does not match: it may be faulty. Try another one.
+> En relisant la clé, les données ne correspondent pas : elle est peut-être défectueuse. Essayez-en une autre.
+Stick ready: remove it safely, then start the other computer from it.
+> Clé prête : retirez-la en toute sécurité, puis démarrez l'autre ordinateur dessus.
+The installation stick can only be made on a USB disk.
+> La clé d'installation ne se prépare que sur un disque USB.
+Type where the .iso file is.
+> Indiquez où se trouve le fichier .iso.
+Installation stick: {}%
+> Clé d'installation : {}%
+Installation stick…
+> Clé d'installation…
+Everything on {} ({}) will be erased and replaced by the Wolmuti OS installer, to install it on another computer. {}
+> Tout le contenu de {} ({}) sera effacé et remplacé par l'installateur de Wolmuti OS, pour l'installer sur un autre ordinateur. {}
+Leave the path empty to copy the installer this computer started from, or type where an .iso file is.
+> Laissez le chemin vide pour copier l'installateur depuis lequel cet ordinateur a démarré, ou indiquez où se trouve un fichier .iso.
+Type where the .iso file downloaded from wolmuti.com is, for example /dati/Scaricati/wolmuti-os.iso.
+> Indiquez où se trouve le fichier .iso téléchargé depuis wolmuti.com, par exemple /dati/Scaricati/wolmuti-os.iso.
+Installation stick
+> Clé d'installation
+.iso file
+> Fichier .iso
+Erase and write
+> Effacer et écrire
+Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
+> Bureau à distance : voyez et utilisez un autre ordinateur, même Windows (RDP) ou avec VNC.
+To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
+> Pour vous connecter vous-même à un autre ordinateur (Windows, Mac, Linux), installez Remmina depuis le Store.

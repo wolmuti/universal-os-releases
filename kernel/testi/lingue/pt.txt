@@ -6633,3 +6633,39 @@ Remote desktop: the computer {} now sees and uses this desktop.
 > Ambiente de trabalho remoto: o computador {} agora vê e usa este ambiente de trabalho.
 Remote desktop: {} disconnected.
 > Ambiente de trabalho remoto: {} desligou-se.
+This computer did not start from the installer: give an .iso file.
+> Este computador não arrancou a partir do instalador: indique um ficheiro .iso.
+An .iso file is needed.
+> É preciso um ficheiro .iso.
+This file is not a CD image.
+> Este ficheiro não é uma imagem de CD.
+The stick is too small: {} are needed.
+> A pen é demasiado pequena: são precisos {}.
+Reading the stick back the data does not match: it may be faulty. Try another one.
+> Ao reler a pen os dados não coincidem: pode estar avariada. Experimente outra.
+Stick ready: remove it safely, then start the other computer from it.
+> Pen pronta: remova-a em segurança e depois arranque o outro computador a partir dela.
+The installation stick can only be made on a USB disk.
+> A pen de instalação só se prepara num disco USB.
+Type where the .iso file is.
+> Escreva onde está o ficheiro .iso.
+Installation stick: {}%
+> Pen de instalação: {}%
+Installation stick…
+> Pen de instalação…
+Everything on {} ({}) will be erased and replaced by the Wolmuti OS installer, to install it on another computer. {}
+> Todo o conteúdo de {} ({}) será apagado e substituído pelo instalador do Wolmuti OS, para o instalar noutro computador. {}
+Leave the path empty to copy the installer this computer started from, or type where an .iso file is.
+> Deixe o caminho vazio para copiar o instalador a partir do qual este computador arrancou, ou escreva onde está um ficheiro .iso.
+Type where the .iso file downloaded from wolmuti.com is, for example /dati/Scaricati/wolmuti-os.iso.
+> Escreva onde está o ficheiro .iso descarregado de wolmuti.com, por exemplo /dati/Scaricati/wolmuti-os.iso.
+Installation stick
+> Pen de instalação
+.iso file
+> Ficheiro .iso
+Erase and write
+> Apagar e escrever
+Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
+> Ambiente de trabalho remoto: veja e use outro computador, também Windows (RDP) ou com VNC.
+To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
+> Para se ligar a outro computador (Windows, Mac, Linux), instale o Remmina a partir da Store.

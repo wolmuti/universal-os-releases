@@ -6633,3 +6633,39 @@ Remote desktop: the computer {} now sees and uses this desktop.
 > Escritorio remoto: el ordenador {} ahora ve y usa este escritorio.
 Remote desktop: {} disconnected.
 > Escritorio remoto: {} se ha desconectado.
+This computer did not start from the installer: give an .iso file.
+> Este ordenador no ha arrancado desde el instalador: indica un archivo .iso.
+An .iso file is needed.
+> Hace falta un archivo .iso.
+This file is not a CD image.
+> Este archivo no es una imagen de CD.
+The stick is too small: {} are needed.
+> La memoria USB es demasiado pequeña: hacen falta {}.
+Reading the stick back the data does not match: it may be faulty. Try another one.
+> Al releer la memoria USB los datos no coinciden: puede estar averiada. Prueba con otra.
+Stick ready: remove it safely, then start the other computer from it.
+> Memoria USB lista: quítala de forma segura y luego arranca el otro ordenador desde ella.
+The installation stick can only be made on a USB disk.
+> La memoria de instalación solo se prepara en un disco USB.
+Type where the .iso file is.
+> Escribe dónde está el archivo .iso.
+Installation stick: {}%
+> Memoria de instalación: {}%
+Installation stick…
+> Memoria de instalación…
+Everything on {} ({}) will be erased and replaced by the Wolmuti OS installer, to install it on another computer. {}
+> Todo el contenido de {} ({}) se borrará y en su lugar irá el instalador de Wolmuti OS, para instalarlo en otro ordenador. {}
+Leave the path empty to copy the installer this computer started from, or type where an .iso file is.
+> Deja la ruta vacía para copiar el instalador desde el que arrancó este ordenador, o escribe dónde está un archivo .iso.
+Type where the .iso file downloaded from wolmuti.com is, for example /dati/Scaricati/wolmuti-os.iso.
+> Escribe dónde está el archivo .iso descargado de wolmuti.com, por ejemplo /dati/Scaricati/wolmuti-os.iso.
+Installation stick
+> Memoria de instalación
+.iso file
+> Archivo .iso
+Erase and write
+> Borrar y escribir
+Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
+> Escritorio remoto: ve y usa otro ordenador, también Windows (RDP) o con VNC.
+To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
+> Para conectarte tú a otro ordenador (Windows, Mac, Linux), instala Remmina desde la Store.

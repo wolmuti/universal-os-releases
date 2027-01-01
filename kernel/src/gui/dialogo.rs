@@ -42,6 +42,8 @@ pub enum What {
     /// Controllo dei genitori per questo utente.
     Limits(u32),
     VpnFile,
+    /// Scrive la chiavetta di installazione su questo disco.
+    Stick(usize),
     WallPorts,
     RemotePassword,
     /// Solo da leggere.
@@ -321,6 +323,13 @@ impl Gui {
                         return Err(t("Servono esattamente otto caratteri: lettere senza accenti, cifre e segni.", "Exactly eight characters are needed: unaccented letters, digits and signs.").into());
                     }
                     self.panel_say(Ok(()), t("Password cambiata.", "Password changed."));
+                }
+                What::Stick(id) => {
+                    let source = String::from(d.value(0).trim());
+                    if source.is_empty() && !crate::dischi::installer() {
+                        return Err(t("Scrivi dove si trova il file .iso.", "Type where the .iso file is.").into());
+                    }
+                    self.disks_run(*id, crate::dischi::Op::Stick { source });
                 }
                 What::WallPorts => {
                     if let Err(e) = crate::muro::set_ports(d.value(0)) {

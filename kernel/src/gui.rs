@@ -3976,6 +3976,10 @@ pub fn panel_changed() {
 pub fn disks_result(r: Result<String, String>) {
     change(|g| g.disks_done(r));
 }
+/// La scrittura della chiavetta e' andata avanti.
+pub fn disks_step() {
+    change(|g| g.stale(Kind::Disks));
+}
 pub fn admin_changed() {
     change(|g| g.files_refresh());
 }
