@@ -2,7 +2,6 @@
 skim	Skim	https://downloads.sourceforge.net/project/skim-app/Skim/Skim-1.4.15/Skim-1.4.15.dmg	intel
 bibdesk	BibDesk	https://downloads.sourceforge.net/project/bibdesk/BibDesk/BibDesk-1.8.2/BibDesk-1.8.2.zip	intel
 burn	Burn	https://downloads.sourceforge.net/project/burn-osx/Burn/3.1.10/burn-3.1.10.zip	intel
-seashore	Seashore	https://downloads.sourceforge.net/project/seashore/v0.6.6%20-%20legacy%20version%20-%20latest%20on%20github%20or%20app%20store/v0.6.6.zip	intel
 paintbrush	Paintbrush	https://downloads.sourceforge.net/project/paintbrush/Paintbrush%202.x/Paintbrush%202.6.0/Paintbrush-2.6.0.zip	intel
 fugu	Fugu	https://downloads.sourceforge.net/project/fugussh/Unstable/fugu-1.2.1pre1/Fugu-1.2.1pre1.zip	intel
 aquamacs	Aquamacs	https://downloads.sourceforge.net/project/aquamacs/Releases/Aquamacs-Emacs-2.3-UB.dmg	intel
@@ -24,4 +23,5 @@ openoffice	Apache OpenOffice	https://downloads.sourceforge.net/project/openoffic
 avidemux	Avidemux	https://downloads.sourceforge.net/project/avidemux/avidemux/2.8.1/Avidemux_2.8.1v2_Monterey_Qt6.dmg	intel
 doublecmd-arm	Double Commander	https://downloads.sourceforge.net/project/doublecmd/Double%20Commander/v1.2.13/doublecmd-1.2.13.cocoa.aarch64.dmg	apple
 scribus-arm	Scribus	https://downloads.sourceforge.net/project/scribus/scribus/1.6.7/scribus-1.6.7-arm64.dmg	apple
+# Seashore tolto: su SourceForge la versione 0.6.6 e' solo il codice sorgente.
 # Da aggiungere: Transmission, Sequel Pro, MacVim, KeePassXC, VLC (siti non raggiungibili da qui)

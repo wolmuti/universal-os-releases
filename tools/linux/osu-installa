@@ -62,7 +62,7 @@ mac() {   # <cartella estratta>: installa la prima applicazione, o il primo coma
         no=$(t "$nome non è un'applicazione Mac riconosciuta." "$nome is not a recognised Mac application."); continue
       fi
       if ! osu-mac --prova "$exe" >"$T/motivo" 2>/dev/null; then
-        no=$(t "$nome non si può aprire" "$nome cannot be opened"): $(sed -n "$(t 1 2 3 4 5)p" "$T/motivo"); continue
+        no="$(t "$nome non si può aprire" "$nome cannot be opened"): $(sed -n "$(t 1 2 3 4 5)p" "$T/motivo")"; continue
       fi
       metti "$app" "$nome.app"
       scheda "mac-$nome" "$nome" mac "$A/$nome.app" osu-avvia osu-mac "$A/$nome.app"
