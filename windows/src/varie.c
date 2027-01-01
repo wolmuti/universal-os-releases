@@ -213,3 +213,14 @@ HANDLE WINAPI SetupDiGetClassDevsA(const GUID *g, LPCSTR e, HWND h, DWORD f) { S
 HRESULT WINAPI DllGetVersion(DWORD *v) { if (!v || v[0] < 20) return E_INVALIDARG; v[1] = 6; v[2] = 10; v[3] = 19041; v[4] = 2; return S_OK; }
 // ntdll: OpenOffice (uwinapi.dll) riconosce Windows NT dal fatto che ntdll esporta LdrUnloadDll, altrimenti si crede su Windows 98.
 LONG WINAPI LdrUnloadDll(HMODULE m) { return FreeLibrary(m) ? 0 : (LONG)0xC0000135; }
+// DirectInput vecchio (prima della versione 8): non c'e', e va detto con un errore e il puntatore a zero (un "riuscito" senza oggetto fa cadere chi lo usa).
+// DirectInput 8: l'oggetto c'e', ma senza nessun apparecchio (elenco vuoto): cosi' chi lo usa solo per le scorciatoie parte senza avvisi.
+static HRESULT WINAPI di_qi(void *t, REFIID i, void **o) { *o = t; return S_OK; } static ULONG WINAPI di_uno(void *t) { return 1; }
+static HRESULT WINAPI di_no2(void *t, void *a, void *b) { return (HRESULT)0x80040154; } static HRESULT WINAPI di_no3(void *t, void *a, void *b, void *c) { return (HRESULT)0x80040154; }
+static HRESULT WINAPI di_enum(void *t, DWORD k, void *cb, void *x, DWORD f) { return S_OK; } static HRESULT WINAPI di_stato(void *t, REFGUID g) { return (HRESULT)0x80040154; } static HRESULT WINAPI di_ok2(void *t, void *a, DWORD b) { return S_OK; }
+static HRESULT WINAPI di_sem(void *t, void *n, void *af, void *cb, void *x, DWORD f) { return S_OK; } static HRESULT WINAPI di_conf(void *t, void *cb, void *p, DWORD f, void *x) { return E_NOTIMPL; }
+static void *const di_v[] = { di_qi, di_uno, di_uno, di_no3 /* CreateDevice */, di_enum, di_stato, di_ok2 /* RunControlPanel */, di_ok2 /* Initialize */, di_no3 /* FindDevice */, di_sem, di_conf };
+HRESULT WINAPI DirectInput8Create(HINSTANCE h, DWORD v, REFIID i, void **o, IUnknown *u) { static void *const ogg = (void *)di_v; if (!o) return E_POINTER; *o = (void *)&ogg; (void)di_no2; return S_OK; }
+HRESULT WINAPI DirectInputCreateEx(HINSTANCE h, DWORD v, REFIID i, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+HRESULT WINAPI DirectInputCreateA(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+HRESULT WINAPI DirectInputCreateW(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
