@@ -396,7 +396,40 @@ BOOL WINAPI CloseHandle(HANDLE h) {
     if (!o) FAIL(ERROR_INVALID_HANDLE, FALSE);
     odrop(o); return TRUE;
 }
+// ---------------- maniglie da un programma Windows a un altro ----------------
+// Chi cede descrive l'oggetto (Porta), chi riceve lo ricostruisce: i file e la memoria condivisa si riaprono da /proc/<pid>/fd/<n>,
+// eventi, mutex e semafori diventano oggetti con stato condiviso (come quelli con nome), i processi viaggiano col loro numero.
+typedef struct { u64 size; u32 tipo, pid; i32 fd; u32 prot, id, flags, append, manual; WCHAR nome[64]; } Porta;
+int osu_fuori_porta(int op, u32 pid, HANDLE h, Porta *d, u64 *r);
+int osu_esporta(HANDLE h, Porta *d) {
+    static LONG conta; u32 me = (u32)sys0(S_GETPID); memset(d, 0, sizeof *d); d->pid = me; d->fd = -1;
+    if (h == GetCurrentProcess()) { d->tipo = O_PROC; d->id = me; return 1; }
+    Obj *o = hget(h, 0); if (!o) return 0; d->tipo = o->type; d->size = o->size; d->prot = o->prot; d->flags = o->flags; d->append = o->append; d->manual = o->manual; d->id = o->id;
+    switch (o->type) {
+    case O_FILE: case O_MAP: if (o->fd < 0) return 0; d->fd = o->fd; return 1;
+    case O_EVENT: case O_MUTEX: case O_SEM:
+        if (o->name && o->sh) { lstrcpynW(d->nome, o->name, 64); if (lstrlenW(o->name) < 64) return 1; }
+        if (!o->sh) { WCHAR n[64]; sfW(n, 64, L"osu-senza-nome-%u-%u", me, (u32)InterlockedIncrement(&conta)); u32 pr = o->owner; if (sh_apri(o, n, 1) <= 0) return 0; if (o->type == O_MUTEX && pr) { o->sh->owner = pr; o->sh->opid = me; } o->name = wdup(n); }
+        if (!o->name) return 0; lstrcpynW(d->nome, o->name, 64); return 1;
+    case O_PROC: case O_TOKEN: return 1;
+    default: return 0;
+    }
+}
+HANDLE osu_importa(const Porta *d) {
+    Obj *o = onew(d->tipo); o->size = d->size; o->prot = d->prot; o->append = d->append; o->manual = d->manual; o->id = d->id;
+    switch (d->tipo) {
+    case O_FILE: case O_MAP: { char p[48]; sfA(p, 48, "/proc/%u/fd/%d", d->pid, d->fd); i64 f = sys3(S_OPEN, P(p), 2 | 0x80000, 0); if (f < 0) f = sys3(S_OPEN, P(p), 0x80000, 0); if (f < 0) { xfree(o); return 0; } o->fd = (int)f; break; }
+    case O_EVENT: case O_MUTEX: case O_SEM: { WCHAR n[64]; memcpy(n, d->nome, sizeof n); n[63] = 0; if (sh_apri(o, n, 0) <= 0) { xfree(o); return 0; } o->name = wdup(n); break; }
+    case O_PROC: case O_TOKEN: break;
+    default: xfree(o); return 0;
+    }
+    return hnew(o);
+}
+static u32 proc_di(HANDLE p, u32 me) { if (p == GetCurrentProcess()) return me; Obj *o = hget(p, O_PROC); return o ? o->id : 0; }
 BOOL WINAPI DuplicateHandle(HANDLE sp, HANDLE s, HANDLE tp, LPHANDLE t, DWORD a, BOOL inh, DWORD op) {
+    { u32 me = (u32)sys0(S_GETPID), da = proc_di(sp, me), verso = proc_di(tp, me); Porta d; u64 r = 0;
+      if (da == me && verso && verso != me && osu_esporta(s, &d) && osu_fuori_porta(4, verso, 0, &d, &r)) { if (t) *t = (HANDLE)(uintptr_t)r; if (op & DUPLICATE_CLOSE_SOURCE && s != GetCurrentProcess()) CloseHandle(s); return TRUE; }
+      if (da && da != me && verso == me && osu_fuori_porta(5, da, s, &d, &r)) { HANDLE n = osu_importa(&d); if (!n) FAIL(ERROR_INVALID_HANDLE, FALSE); if (t) *t = n; return TRUE; } }
     if (s == GetCurrentProcess()) { *t = s; return TRUE; }
     Obj *o = hget(s, 0); if (!o) return FALSE;
     HANDLE n = hnew(o); if (t) *t = n; if (op & DUPLICATE_CLOSE_SOURCE) CloseHandle(s); return TRUE;
@@ -448,9 +481,11 @@ BOOL WINAPI SetWaitableTimer(HANDLE h, const LARGE_INTEGER *d, LONG per, PTIMERA
 }
 BOOL WINAPI CancelWaitableTimer(HANDLE h) { Obj *o = hget(h, O_TIMER); if (o) o->size = 0; return !!o; }
 
+int osu_vivo(u32 p) { return vivo(p); }
 static void proc_poll(Obj *o) {
     int st; if (o->done) return;
     i64 r = sys4(S_WAIT4, o->id, P(&st), 1, 0);
+    if (r == -10 && vivo(o->id)) return;   // non e' figlio nostro (aperto con OpenProcess): finche' vive non e' finito
     if (r == (i64)o->id || r == -10) { o->code = r > 0 ? (st & 0x7F ? 0xC0000005 : st >> 8 & 0xFF) : 0; o->done = 1; }
 }
 int obj_ready(Obj *o, u32 tid) {
@@ -708,6 +743,7 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     for (int i = 0; i < 2; i++) { u8 *u = pp + (RVA64 ? us[i].o64 : us[i].o32); int l = wcslen(us[i].s) * 2; *(u16 *)u = l; *(u16 *)(u + 2) = l + 2; *(void **)(u + (RVA64 ? 8 : 4)) = us[i].s; }
     int r = osu_load_exe(exe, !!uenv("OSU_PROVA"));
     if (r) sys1(S_EXIT_GROUP, r);
+    { extern void fuori_apri(void); fuori_apri(); }   // ascolta gli altri programmi Windows: messaggi alle finestre e maniglie cedute
     DWORD ep = nth(g_exe)->OptionalHeader.AddressOfEntryPoint;
     DWORD c = run_guarded((LPTHREAD_START_ROUTINE)(g_exe + ep), (void *)peb());
     thread_end(c);

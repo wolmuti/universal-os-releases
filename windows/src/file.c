@@ -416,7 +416,9 @@ BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LP
 BOOL WINAPI CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) { WCHAR *a = app ? A2W(app) : 0, *c = cmd ? A2W(cmd) : 0, *d = dir ? A2W(dir) : 0; STARTUPINFOW w; memcpy(&w, si, sizeof w); BOOL r = CreateProcessW(a, c, pa, ta, inh, fl, env, d, &w, pi); DWORD e = GetLastError(); xfree(a); xfree(c); xfree(d); SetLastError(e); return r; }
 UINT WINAPI WinExec(LPCSTR c, UINT s) { STARTUPINFOA si = { sizeof si }; PROCESS_INFORMATION pi; char *t = xmalloc(strlen(c) + 1); strcpy(t, c); BOOL r = CreateProcessA(0, t, 0, 0, 0, 0, 0, 0, &si, &pi); xfree(t); if (!r) return 2; CloseHandle(pi.hProcess); CloseHandle(pi.hThread); return 33; }
 BOOL WINAPI GetExitCodeProcess(HANDLE h, LPDWORD c) { if (h == GetCurrentProcess()) { *c = STILL_ACTIVE; return TRUE; } Obj *o = hget(h, O_PROC); if (!o) return FALSE; obj_ready(o, 0); *c = o->done ? o->code : STILL_ACTIVE; return TRUE; }
-HANDLE WINAPI OpenProcess(DWORD a, BOOL i, DWORD id) { if (id == GetCurrentProcessId()) return GetCurrentProcess(); FAIL(ERROR_ACCESS_DENIED, 0); }
+int osu_vivo(u32 p);
+// Un altro processo: la maniglia serve per aspettarne la fine, chiederne il codice d'uscita o chiuderlo.
+HANDLE WINAPI OpenProcess(DWORD a, BOOL i, DWORD id) { if (id == GetCurrentProcessId()) return GetCurrentProcess(); if (!id || !osu_vivo(id)) FAIL(ERROR_INVALID_PARAMETER, 0); Obj *o = onew(O_PROC); o->id = id; return hnew(o); }
 DWORD WINAPI GetProcessId(HANDLE h) { if (h == GetCurrentProcess()) return GetCurrentProcessId(); Obj *o = hget(h, O_PROC); return o ? o->id : 0; }
 void WINAPI GetStartupInfoW(LPSTARTUPINFOW s) { memset(s, 0, sizeof *s); s->cb = sizeof *s; s->lpDesktop = L"Winsta0\\Default"; s->lpTitle = L""; s->wShowWindow = SW_SHOWNORMAL; s->hStdInput = std_[0]; s->hStdOutput = std_[1]; s->hStdError = std_[2]; }
 void WINAPI GetStartupInfoA(LPSTARTUPINFOA s) { GetStartupInfoW((LPSTARTUPINFOW)s); s->lpDesktop = "Winsta0\\Default"; s->lpTitle = ""; }

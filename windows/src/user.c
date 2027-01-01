@@ -12,7 +12,7 @@ static Wnd **wt; static Lock gl; static int wnext = 16; static Queue *qs[64]; st
 // programma Windows (riga di comando, FindWindow) si riconosce, e i messaggi gli arrivano attraverso fuori_manda().
 u32 osu_hb(void) { static u32 b; if (!b) b = (u32)(sys3(S_GETPID, 0, 0, 0) % 0x3ffe + 2) << 16; return b; }
 #define DESK ((HWND)(uintptr_t)(osu_hb() | 0x10))
-static void fuori_apri(void);
+void fuori_apri(void);
 static const int GWL_ST = GWL_STYLE;
 
 // ================= collegamento col desktop =================
@@ -82,19 +82,32 @@ typedef struct { u32 op, uni; u64 h, m, w, l, piu; u32 len, pid; } Fuori;   // o
 static int fuori_e(HWND h) { u32 v = (u32)(uintptr_t)h; return (uintptr_t)h < 0x40000000 && v >> 16 >= 2 && (v & ~0xFFFFu) != osu_hb(); }
 static void fuori_nome(u32 base, u8 *a) { memset(a, 0, 110); a[0] = 1; char *o = (char *)a + 2; const char *x = "/tmp/.osu-finestre-"; while (*x) *o++ = *x++; u32 n = base >> 16; char t[8]; int k = 0; do t[k++] = '0' + n % 10; while (n /= 10); while (k) *o++ = t[--k]; }
 static int tutto(int scrivi, int fd, void *b, u32 n) { u8 *p = b; while (n) { i64 r = sys3(scrivi ? S_WRITE : S_READ, fd, P(p), n); if (r == -4 || r == -11) continue; if (r <= 0) return 0; p += r; n -= (u32)r; } return 1; }
-static LRESULT fuori_manda(int op, HWND h, UINT m, WPARAM w, LPARAM l, int uni, int *ok) {
+static u64 fuori_manda64(int op, HWND h, UINT m, WPARAM w, LPARAM l, int uni, int *ok) {
     if (ok) *ok = 0; int fd = (int)sys3(41, 1, 1 | 02000000, 0); if (fd < 0) return 0; u8 a[110]; fuori_nome((u32)(uintptr_t)h & ~0xFFFFu, a);
     if (sys3(42, fd, P(a), 110) < 0) { sys3(S_CLOSE, fd, 0, 0); SetLastError(ERROR_INVALID_WINDOW_HANDLE); return 0; }
     Fuori f = { op, uni, (uintptr_t)h, m, w, (u64)l, 0, 0, (u32)sys3(S_GETPID, 0, 0, 0) }; const void *dati = 0;
     if (m == WM_COPYDATA && l) { COPYDATASTRUCT *c = (void *)l; f.piu = c->dwData; f.len = c->lpData ? c->cbData : 0; dati = c->lpData; }
     else if (m == WM_SETTEXT && l) { f.len = uni ? (wcslen((WCHAR *)l) + 1) * 2 : strlen((char *)l) + 1; dati = (void *)l; }
     u64 r[2] = { 0, 0 }; int fatto = tutto(1, fd, &f, sizeof f) && (!f.len || tutto(1, fd, (void *)dati, f.len)) && tutto(0, fd, r, sizeof r);
-    sys3(S_CLOSE, fd, 0, 0); if (!fatto || !r[1]) { SetLastError(ERROR_INVALID_WINDOW_HANDLE); return 0; } if (ok) *ok = 1; return (LRESULT)r[0];
+    sys3(S_CLOSE, fd, 0, 0); if (!fatto || !r[1]) { SetLastError(ERROR_INVALID_WINDOW_HANDLE); return 0; } if (ok) *ok = 1; return r[0];
+}
+static LRESULT fuori_manda(int op, HWND h, UINT m, WPARAM w, LPARAM l, int uni, int *ok) { return (LRESULT)fuori_manda64(op, h, m, w, l, uni, ok); }
+typedef struct { u64 size; u32 tipo, pid; i32 fd; u32 prot, id, flags, append, manual; WCHAR nome[64]; } Porta;
+int osu_esporta(HANDLE h, Porta *d); HANDLE osu_importa(const Porta *d);
+// Cessione di una maniglia: 4 = "ricostruisci da te questo oggetto", 5 = "descrivimi la tua maniglia h".
+int osu_fuori_porta(int op, u32 pid, HANDLE h, Porta *d, u64 *ris) {
+    int fd = (int)sys3(41, 1, 1 | 02000000, 0); if (fd < 0) return 0; u8 a[110]; fuori_nome((pid % 0x3ffe + 2) << 16, a);
+    if (sys3(42, fd, P(a), 110) < 0) { sys3(S_CLOSE, fd, 0, 0); return 0; }
+    Fuori f = { op, 0, (uintptr_t)h, 0, 0, 0, 0, op == 4 ? sizeof *d : 0, (u32)sys3(S_GETPID, 0, 0, 0) }; u64 r[2] = { 0, 0 };
+    int fatto = tutto(1, fd, &f, sizeof f) && (op != 4 || tutto(1, fd, d, sizeof *d)) && tutto(0, fd, r, sizeof r) && r[1] && (op != 5 || tutto(0, fd, d, sizeof *d));
+    sys3(S_CLOSE, fd, 0, 0); if (ris) *ris = r[0]; return fatto;
 }
 static LRESULT sendx(HWND h, UINT m, WPARAM a, LPARAM l, int uni, u32 ms, int *ok);
 static DWORD WINAPI fuori_uno(void *x) {
     int c = (int)(intptr_t)x; Fuori f; u8 *b = 0; u64 r[2] = { 0, 0 };
     if (tutto(0, c, &f, sizeof f) && f.len < (64u << 20) && (!f.len || ((b = xalloc(f.len + 2)) && tutto(0, c, b, f.len)))) {
+        if (f.op == 4) { if (f.len == sizeof(Porta)) { r[0] = (uintptr_t)osu_importa((Porta *)b); r[1] = r[0] != 0; } tutto(1, c, r, sizeof r); sys3(S_CLOSE, c, 0, 0); xfree(b); return 0; }
+        if (f.op == 5) { Porta d; r[1] = osu_esporta((HANDLE)(uintptr_t)f.h, &d); tutto(1, c, r, sizeof r); if (r[1]) tutto(1, c, &d, sizeof d); sys3(S_CLOSE, c, 0, 0); xfree(b); return 0; }
         HWND h = (HWND)(uintptr_t)f.h; Wnd *w = wget(h);
         if (w && f.op == 3) { r[0] = (u64)GetCurrentProcessId() << 32 | (w->q ? w->q->tid : 0); r[1] = 1; }
         else if (w) { LPARAM l = (LPARAM)f.l; COPYDATASTRUCT cd; if (f.m == WM_COPYDATA && f.l) { cd.dwData = (ULONG_PTR)f.piu; cd.cbData = f.len; cd.lpData = f.len ? b : 0; l = (LPARAM)&cd; } else if (f.m == WM_SETTEXT && f.l) { if (!b) l = 0; else { b[f.len] = b[f.len + 1] = 0; l = (LPARAM)b; } }
@@ -106,7 +119,8 @@ static DWORD WINAPI fuori_servo(void *x) {
     int s = (int)(intptr_t)x; for (;;) { i64 c = sys3(43, s, 0, 0); if (c == -4 || c == -11) continue; if (c < 0) { Sleep(200); continue; } DWORD id; HANDLE t = CreateThread(0, 0x20000, fuori_uno, (void *)(intptr_t)c, 0, &id); if (t) CloseHandle(t); else sys3(S_CLOSE, (int)c, 0, 0); }
     return 0;
 }
-static void fuori_apri(void) {
+void fuori_apri(void) {
+    static LONG gia; if (InterlockedExchange(&gia, 1)) return;
     int s = (int)sys3(41, 1, 1 | 02000000, 0); if (s < 0) return; u8 a[110]; fuori_nome(osu_hb(), a); sys3(S_UNLINK, P(a + 2), 0, 0);
     if (sys3(49, s, P(a), 110) < 0 || sys3(50, s, 16, 0) < 0) { sys3(S_CLOSE, s, 0, 0); return; } DWORD id; HANDLE t = CreateThread(0, 0x20000, fuori_servo, (void *)(intptr_t)s, 0, &id); if (t) CloseHandle(t);
 }
@@ -286,7 +300,7 @@ HWND WINAPI SetParent(HWND h, HWND p) { Wnd *w = wg(h), *n = p ? wg(p) : &g_desk
 HWND WINAPI GetWindow(HWND h, UINT c) { Wnd *w = wg(h), *k = 0; if (!w) return 0; switch (c) { case GW_CHILD: k = w->kid; break; case GW_HWNDNEXT: k = w->next; break; case GW_HWNDFIRST: k = w->par ? w->par->kid : 0; break; case GW_HWNDLAST: for (k = w->par ? w->par->kid : 0; k && k->next; k = k->next); break; case GW_HWNDPREV: for (k = w->par ? w->par->kid : 0; k && k->next != w; k = k->next); break; case GW_OWNER: k = w->own; break; case GW_ENABLEDPOPUP: for (k = g_desk.kid; k; k = k->next) if (k->own == w && k->st & WS_VISIBLE && !(k->st & WS_DISABLED)) break; if (!k) k = w; break; } return k ? k->h : 0; } HWND WINAPI GetTopWindow(HWND h) { Wnd *w = h ? wg(h) : &g_desk; return w && w->kid ? w->kid->h : 0; } HWND WINAPI GetLastActivePopup(HWND h) { Wnd *w = wg(h); return w && wget(w->lastact) ? w->lastact : h; } BOOL WINAPI AnyPopup(void) { return FALSE; }
 static int enumk(Wnd *w, WNDENUMPROC p, LPARAM l, int deep) { int n = 0, c = 64; HWND *a = xmalloc(c * sizeof *a); for (Wnd *k = w->kid; k; k = k->next) { if (n == c) a = xrealloc(a, (c *= 2) * sizeof *a); a[n++] = k->h; } int ok = 1; for (int i = 0; i < n && ok; i++) if (wget(a[i])) { ok = p(a[i], l); if (ok && deep && wget(a[i])) ok = enumk(wget(a[i]), p, l, 1); } xfree(a); return ok; } BOOL WINAPI EnumWindows(WNDENUMPROC p, LPARAM l) { gui_open(); return enumk(&g_desk, p, l, 0); } BOOL WINAPI EnumChildWindows(HWND h, WNDENUMPROC p, LPARAM l) { Wnd *w = h ? wg(h) : &g_desk; return w ? enumk(w, p, l, w != &g_desk) : FALSE; } BOOL WINAPI EnumThreadWindows(DWORD t, WNDENUMPROC p, LPARAM l) { HWND a[256]; int n = 0; for (Wnd *k = g_desk.kid; k && n < 256; k = k->next) if (k->q->tid == t) a[n++] = k->h; for (int i = 0; i < n; i++) if (wget(a[i]) && !p(a[i], l)) return FALSE; return TRUE; } BOOL WINAPI EnumDesktopWindows(HDESK d, WNDENUMPROC p, LPARAM l) { return EnumWindows(p, l); }
 HWND WINAPI FindWindowExW(HWND p, HWND a, LPCWSTR c, LPCWSTR n) { gui_open(); Wnd *w = p && p != HWND_MESSAGE ? wg(p) : &g_desk; if (!w) return 0; Wnd *k = a ? wget(a) : 0; k = k ? k->next : w->kid; for (; k; k = k->next) if ((!c || (ISRES(c) ? k->c->atom == (ATOM)(ULONG_PTR)c : !_wcsicmp(k->c->name, c))) && (!n || !wcscmp(k->txt ? k->txt : L"", n))) return k->h; return 0; } HWND WINAPI FindWindowW(LPCWSTR c, LPCWSTR n) { return FindWindowExW(0, 0, c, n); } HWND WINAPI FindWindowExA(HWND p, HWND a, LPCSTR c, LPCSTR n) { WCHAR *cw = A2Wr(c), *nw = A2Wr(n); HWND r = FindWindowExW(p, a, cw, nw); FREEr(cw); FREEr(nw); return r; } HWND WINAPI FindWindowA(LPCSTR c, LPCSTR n) { return FindWindowExA(0, 0, c, n); }
-DWORD WINAPI GetWindowThreadProcessId(HWND h, LPDWORD p) { Wnd *w = wg(h); if (!w && fuori_e(h)) { int ok; LRESULT r = fuori_manda(3, h, 0, 0, 0, 1, &ok); if (!ok) return 0; if (p) *p = (DWORD)(r >> 32 ? r >> 32 : r); return (DWORD)r; } if (!w) return 0; if (p) *p = GetCurrentProcessId(); return w->q ? w->q->tid : 0; } BOOL WINAPI AttachThreadInput(DWORD a, DWORD b, BOOL c) { return TRUE; }
+DWORD WINAPI GetWindowThreadProcessId(HWND h, LPDWORD p) { Wnd *w = wg(h); if (!w && fuori_e(h)) { int ok; u64 r = fuori_manda64(3, h, 0, 0, 0, 1, &ok); if (!ok) return 0; if (p) *p = (DWORD)(r >> 32); return (DWORD)r; } if (!w) return 0; if (p) *p = GetCurrentProcessId(); return w->q ? w->q->tid : 0; } BOOL WINAPI AttachThreadInput(DWORD a, DWORD b, BOOL c) { return TRUE; }
 static Prop *pfind(Wnd *w, LPCWSTR n) { for (Prop *p = w->props; p; p = p->next) if (ISRES(n) ? p->a == (ATOM)(ULONG_PTR)n : p->n && !_wcsicmp(p->n, n)) return p; return 0; } HANDLE WINAPI GetPropW(HWND h, LPCWSTR n) { Wnd *w = wg(h); Prop *p = w ? pfind(w, n) : 0; return p ? p->v : 0; } BOOL WINAPI SetPropW(HWND h, LPCWSTR n, HANDLE v) { Wnd *w = wg(h); if (!w) return FALSE; Prop *p = pfind(w, n); if (!p) { p = xalloc(sizeof *p); if (ISRES(n)) p->a = (ATOM)(ULONG_PTR)n; else p->n = wdup(n); p->next = w->props; w->props = p; } p->v = v; return TRUE; } HANDLE WINAPI RemovePropW(HWND h, LPCWSTR n) { Wnd *w = wg(h); if (!w) return 0; Prop *q = pfind(w, n); if (!q) return 0; for (Prop **p = &w->props; *p; p = &(*p)->next) if (*p == q) { *p = q->next; break; } HANDLE v = q->v; xfree(q->n); xfree(q); return v; } HANDLE WINAPI GetPropA(HWND h, LPCSTR n) { WCHAR *w = A2Wr(n); HANDLE r = GetPropW(h, w); FREEr(w); return r; } BOOL WINAPI SetPropA(HWND h, LPCSTR n, HANDLE v) { WCHAR *w = A2Wr(n); BOOL r = SetPropW(h, w, v); FREEr(w); return r; } HANDLE WINAPI RemovePropA(HWND h, LPCSTR n) { WCHAR *w = A2Wr(n); HANDLE r = RemovePropW(h, w); FREEr(w); return r; } int WINAPI EnumPropsExW(HWND h, PROPENUMPROCEXW f, LPARAM l) { Wnd *w = wg(h); int r = -1; for (Prop *p = w ? w->props : 0, *n; p; p = n) { n = p->next; if (!(r = f(h, p->n ? p->n : MAKEINTRESOURCEW(p->a), p->v, l))) break; } return r; }
 static LONG_PTR gwl(HWND h, int i, int set, LONG_PTR v, int z, int uni) {
     Wnd *w = wg(h); if (!w) return 0; LONG_PTR o = 0; switch (i) { case GWLP_WNDPROC: o = (LONG_PTR)w->proc; if (set) { w->proc = (WNDPROC)v; w->uni = proc_uni(w->proc, uni); } return o; case GWLP_HINSTANCE: o = (LONG_PTR)w->inst; if (set) w->inst = (HINSTANCE)v; return o; case GWLP_ID: o = w->id; if (set) w->id = v; return o; case GWLP_USERDATA: o = w->ud; if (set) w->ud = v; return o; case GWLP_HWNDPARENT: if (!set) return (LONG_PTR)GetParent(h); if (w->st & WS_CHILD) return (LONG_PTR)SetParent(h, (HWND)v); o = w->own ? (LONG_PTR)w->own->h : 0; w->own = wget((HWND)v) ? wtop(wget((HWND)v)) : 0; return o;
