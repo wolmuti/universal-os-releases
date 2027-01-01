@@ -6599,3 +6599,37 @@ Check with the antivirus
 > Comprobar con el antivirus
 Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net.
 > Busca virus en los archivos cuando se lo pides: desde el Panel de control, en Protección, o con el botón derecho sobre un archivo. Descarga la lista de virus de database.clamav.net.
+Exactly eight characters are needed: unaccented letters, digits and signs.
+> Hacen falta exactamente ocho caracteres: letras sin acentos, cifras y signos.
+Remote desktop
+> Escritorio remoto
+Allow control from another computer
+> Permitir el control desde otro ordenador
+From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC).
+> Desde otro ordenador de tu red se puede ver y usar este escritorio con un programa VNC (por ejemplo TigerVNC o RealVNC).
+Address to type in the program
+> Dirección que escribir en el programa
+Change password…
+> Cambiar contraseña…
+Connected now: {} (for {} min).
+> Conectado ahora: {} (desde hace {} min).
+Nobody is connected now.
+> Ahora no hay nadie conectado.
+It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed.
+> Solo responde a los ordenadores de la red local o de la VPN, uno cada vez. Quien se conecta lo ve todo y puede hacer todo lo que haces tú. Esta conexión no está cifrada: fuera de casa úsala solo dentro de una VPN, y apágala cuando no haga falta.
+Remote desktop on.
+> Escritorio remoto encendido.
+Remote desktop off.
+> Escritorio remoto apagado.
+Remote desktop password
+> Contraseña del escritorio remoto
+Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected.
+> Exactamente ocho caracteres: letras sin acentos, cifras y signos. Quien está conectado ahora queda desconectado.
+Disconnected.
+> Desconectado.
+Remote desktop: wrong password from {}.
+> Escritorio remoto: contraseña incorrecta desde {}.
+Remote desktop: the computer {} now sees and uses this desktop.
+> Escritorio remoto: el ordenador {} ahora ve y usa este escritorio.
+Remote desktop: {} disconnected.
+> Escritorio remoto: {} se ha desconectado.

@@ -43,6 +43,7 @@ pub enum What {
     Limits(u32),
     VpnFile,
     WallPorts,
+    RemotePassword,
     /// Solo da leggere.
     Info,
 }
@@ -314,6 +315,12 @@ impl Gui {
                     crate::vpn::stop();
                     let c = crate::vpn::import(&String::from_utf8_lossy(&text))?;
                     self.panel_say(Ok(()), &tf!("File importato: server {}. Ora puoi accendere la VPN.", "File imported: server {}. You can now turn the VPN on.", c.host));
+                }
+                What::RemotePassword => {
+                    if crate::lontano::set_password(d.value(0)).is_err() {
+                        return Err(t("Servono esattamente otto caratteri: lettere senza accenti, cifre e segni.", "Exactly eight characters are needed: unaccented letters, digits and signs.").into());
+                    }
+                    self.panel_say(Ok(()), t("Password cambiata.", "Password changed."));
                 }
                 What::WallPorts => {
                     if let Err(e) = crate::muro::set_ports(d.value(0)) {

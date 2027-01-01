@@ -3529,6 +3529,11 @@ pub fn poll() {
         g.app_messages();
         g.window_messages();
         g.guard_questions();
+        for (x, y, b, wheel) in crate::lontano::pointer() {
+            // Da lontano: la posizione e' gia' quella dello schermo; l'ultimo messaggio lascia i pulsanti.
+            let at = (x != u32::MAX).then_some((x, y));
+            g.handle_mouse(mouse::Event { dx: 0, dy: 0, left: b & 1 != 0, middle: b & 2 != 0, right: b & 4 != 0, wheel, at });
+        }
         for p in crate::ospite::pointer() {
             let (left, middle, right) = p.buttons.map(|b| (b & 1 != 0, b & 4 != 0, b & 2 != 0)).unwrap_or(g.buttons);
             let (dx, dy) = p.step.unwrap_or_default();
@@ -3922,6 +3927,23 @@ fn change(f: impl FnOnce(&mut Gui)) {
         }
     });
     DIRTY.store(true, Ordering::Release);
+}
+
+/// Le misure della scrivania, per chi la guarda da lontano.
+pub fn remote_size() -> (usize, usize) {
+    // Mai in attesa: chi chiama puo' girare mentre la scrivania e' occupata; riprovera' al giro dopo.
+    without_interrupts(|| GUI.try_lock().and_then(|g| g.as_ref().map(|g| (g.back.w, g.back.h))).unwrap_or((0, 0)))
+}
+
+/// La scrivania cosi' com'e' disegnata adesso.
+pub fn remote_look(f: &mut dyn FnMut(&[u32], usize, usize)) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.try_lock() {
+            if let Some(g) = g.as_ref() {
+                f(&g.back.px, g.back.w, g.back.h);
+            }
+        }
+    })
 }
 
 pub fn active() -> bool {

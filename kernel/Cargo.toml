@@ -31,6 +31,7 @@ hmac = { version = "0.12", default-features = false }
 # WireGuard: scambio delle chiavi e impronte.
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 blake2 = { version = "0.10", default-features = false }
+des = { version = "0.8", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 ed25519-dalek = { version = "2", default-features = false }
 getrandom = { version = "0.2", features = ["custom"] }

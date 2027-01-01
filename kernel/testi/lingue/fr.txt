@@ -6599,3 +6599,37 @@ Check with the antivirus
 > Vérifier avec l'antivirus
 Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net.
 > Cherche les virus dans les fichiers quand vous le demandez : depuis le Panneau de configuration, sous Protection, ou par un clic droit sur un fichier. Télécharge la liste des virus depuis database.clamav.net.
+Exactly eight characters are needed: unaccented letters, digits and signs.
+> Il faut exactement huit caractères : lettres sans accent, chiffres et signes.
+Remote desktop
+> Bureau à distance
+Allow control from another computer
+> Autoriser le contrôle depuis un autre ordinateur
+From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC).
+> Depuis un autre ordinateur de votre réseau, ce bureau peut être vu et utilisé avec un programme VNC (par exemple TigerVNC ou RealVNC).
+Address to type in the program
+> Adresse à saisir dans le programme
+Change password…
+> Changer le mot de passe…
+Connected now: {} (for {} min).
+> Connecté en ce moment : {} (depuis {} min).
+Nobody is connected now.
+> Personne n'est connecté en ce moment.
+It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed.
+> Il ne répond qu'aux ordinateurs du réseau local ou du VPN, un à la fois. Celui qui se connecte voit tout et peut faire tout ce que vous faites. Cette connexion n'est pas chiffrée : hors de chez vous, utilisez-la seulement dans un VPN, et désactivez-la quand elle ne sert pas.
+Remote desktop on.
+> Bureau à distance activé.
+Remote desktop off.
+> Bureau à distance désactivé.
+Remote desktop password
+> Mot de passe du bureau à distance
+Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected.
+> Exactement huit caractères : lettres sans accent, chiffres et signes. Celui qui est connecté en ce moment est déconnecté.
+Disconnected.
+> Déconnecté.
+Remote desktop: wrong password from {}.
+> Bureau à distance : mot de passe incorrect depuis {}.
+Remote desktop: the computer {} now sees and uses this desktop.
+> Bureau à distance : l'ordinateur {} voit et utilise maintenant ce bureau.
+Remote desktop: {} disconnected.
+> Bureau à distance : {} s'est déconnecté.

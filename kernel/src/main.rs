@@ -30,6 +30,7 @@ mod portachiavi;
 mod genitori;
 mod vpn;
 mod muro;
+mod lontano;
 mod cavi;
 mod cavo;
 mod cerca;
@@ -331,6 +332,7 @@ extern "C" fn kmain() -> ! {
     utenti::load();
     genitori::load();
     muro::load();
+    lontano::load();
     condividi::load();
     let installed = vfs::with(|v| v.installed);
     boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD o dalla chiavetta (modalità prova)", "from the CD or USB stick (trial mode)")) });

@@ -19,6 +19,10 @@ pub enum Pa {
     ToggleAdmin(u32),
     /// Accende o spegne l'utente ospite.
     Guest,
+    /// Desktop remoto: acceso o spento, password, via chi e' collegato.
+    Remote,
+    RemotePassword,
+    RemoteDrop,
     Vpn(bool),
     VpnFile,
     VpnForget,
@@ -539,7 +543,7 @@ pub fn net_label() -> (String, bool) {
 
 fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
-    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth", t("VPN e firewall", "VPN and firewall")].iter().enumerate() {
+    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth", t("VPN e firewall", "VPN and firewall"), t("Desktop remoto", "Remote desktop")].iter().enumerate() {
         bx += button(c, hits, bx, y, name, Action::Panel(Pa::NetTab(i)), st.net_tab == i) + 8;
     }
     y += 44;
@@ -573,6 +577,7 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
             c.write(Font::Small, x, y + 8, gfx::fit(Font::Small, t("I driver Wi-Fi sono quelli originali di Linux: qui non sono ancora stati provati su schede vere.", "The Wi-Fi drivers are the original ones from Linux: they have not been tested here on real cards yet."), maxw).as_ref(), C_DIM());
         }
         3 => shelter(c, hits, x, y, maxw),
+        4 => faraway(c, hits, x, y, maxw),
         _ => {
             let r = &st.radio;
             y = heading(c, x, y, "Bluetooth");
@@ -617,6 +622,31 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let bw = button(c, hits, x, y, t("Indirizzo automatico", "Automatic address"), Action::Panel(Pa::AutoAddress), !fixed);
     button(c, hits, x + bw + 8, y, t("Indirizzo fisso…", "Fixed address…"), Action::Panel(Pa::Address), fixed);
     sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM());
+}
+
+/// Desktop remoto: la scrivania vista e usata da un altro computer.
+fn faraway(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    use crate::lontano;
+    let on = lontano::enabled();
+    y = option(c, hits, x, y, maxw, t("Consenti il controllo da un altro computer", "Allow control from another computer"), t("Da un altro computer della tua rete si vede e si usa questa scrivania con un programma VNC (per esempio TigerVNC o RealVNC).", "From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC)."), on, Pa::Remote);
+    if on {
+        let at = crate::net::with(|n| n.ip.map(|c| format!("{}", c.address()))).flatten().unwrap_or_else(|| String::from(t("nessuna rete", "no network")));
+        y = fact(c, x, y, maxw, t("Indirizzo da scrivere nel programma", "Address to type in the program"), &format!("{at}:{}", lontano::PORT));
+        y = fact(c, x, y, maxw, "Password", &lontano::password()) + 6;
+        let bw = button(c, hits, x, y, t("Cambia password…", "Change password…"), Action::Panel(Pa::RemotePassword), false);
+        match lontano::guest() {
+            Some((who, secs)) => {
+                button(c, hits, x + bw + 8, y, t("Scollega", "Disconnect"), Action::Panel(Pa::RemoteDrop), true);
+                y += 44;
+                y = sentence(c, hits, x, y, maxw, &[(&tf!("Collegato adesso: {} (da {} min).", "Connected now: {} (for {} min).", who, secs / 60), None)], C_WARN()) + 4;
+            }
+            None => {
+                y += 44;
+                y = sentence(c, hits, x, y, maxw, &[(t("Adesso non è collegato nessuno.", "Nobody is connected now."), None)], C_DIM()) + 4;
+            }
+        }
+    }
+    sentence(c, hits, x, y, maxw, &[(t("Risponde solo ai computer della rete locale o della VPN, uno alla volta. Chi si collega vede tutto e può fare tutto quello che fai tu. Questo collegamento non è cifrato: fuori casa usalo solo dentro una VPN, e spegnilo quando non serve.", "It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed."), None)], C_DIM());
 }
 
 /// VPN e firewall.
@@ -1130,6 +1160,20 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::Remote if admin => {
+                let on = !crate::lontano::enabled();
+                self.panel_say(crate::lontano::set_on(on), if on { t("Desktop remoto acceso.", "Remote desktop on.") } else { t("Desktop remoto spento.", "Remote desktop off.") });
+            }
+            Pa::RemotePassword if admin => {
+                let mut d = Dialog::new(What::RemotePassword, t("Password del desktop remoto", "Remote desktop password"), t("Esattamente otto caratteri: lettere senza accenti, cifre e segni. Chi è collegato adesso viene scollegato.", "Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected."));
+                d.field("Password", &crate::lontano::password(), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::RemoteDrop if admin => {
+                crate::lontano::drop_guest();
+                self.panel_say(Ok(()), t("Scollegato.", "Disconnected."));
+            }
             Pa::Vpn(on) if admin => {
                 self.panel.message = (t("Un momento…", "One moment…").into(), C_DIM());
                 crate::servizi::push(crate::servizi::Job::Vpn(on));
@@ -1177,7 +1221,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {

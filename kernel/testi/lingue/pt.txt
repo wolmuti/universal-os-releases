@@ -6599,3 +6599,37 @@ Check with the antivirus
 > Verificar com o antivírus
 Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net.
 > Procura vírus nos ficheiros quando pedir: no Painel de controlo, em Proteção, ou com o botão direito sobre um ficheiro. Descarrega a lista de vírus de database.clamav.net.
+Exactly eight characters are needed: unaccented letters, digits and signs.
+> São precisos exatamente oito caracteres: letras sem acentos, algarismos e sinais.
+Remote desktop
+> Ambiente de trabalho remoto
+Allow control from another computer
+> Permitir o controlo a partir de outro computador
+From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC).
+> A partir de outro computador da sua rede, este ambiente de trabalho pode ser visto e usado com um programa VNC (por exemplo TigerVNC ou RealVNC).
+Address to type in the program
+> Endereço a escrever no programa
+Change password…
+> Mudar a palavra-passe…
+Connected now: {} (for {} min).
+> Ligado agora: {} (há {} min).
+Nobody is connected now.
+> Ninguém está ligado agora.
+It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed.
+> Responde só aos computadores da rede local ou da VPN, um de cada vez. Quem se liga vê tudo e pode fazer tudo o que você faz. Esta ligação não é cifrada: fora de casa use-a só dentro de uma VPN, e desligue-a quando não for precisa.
+Remote desktop on.
+> Ambiente de trabalho remoto ligado.
+Remote desktop off.
+> Ambiente de trabalho remoto desligado.
+Remote desktop password
+> Palavra-passe do ambiente de trabalho remoto
+Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected.
+> Exatamente oito caracteres: letras sem acentos, algarismos e sinais. Quem está ligado agora é desligado.
+Disconnected.
+> Desligado.
+Remote desktop: wrong password from {}.
+> Ambiente de trabalho remoto: palavra-passe errada de {}.
+Remote desktop: the computer {} now sees and uses this desktop.
+> Ambiente de trabalho remoto: o computador {} agora vê e usa este ambiente de trabalho.
+Remote desktop: {} disconnected.
+> Ambiente de trabalho remoto: {} desligou-se.

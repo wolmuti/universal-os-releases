@@ -324,6 +324,7 @@ pub fn pulse() {
     crate::raid::tick();
     crate::smb::tick();
     crate::condividi::tick();
+    crate::lontano::tick();
     crate::ospite::tick();
     copy_tick();
     crate::zip::tick();
