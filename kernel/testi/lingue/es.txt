@@ -6871,3 +6871,5 @@ Not enough free memory for the more capable model: it needs 2.8 GB. Close some p
 > Memoria libre insuficiente para el modelo más capaz: necesita 2,8 GB. Cierra algunos programas, o vuelve al modelo pequeño.
 The more capable model can be downloaded only after installing the system on the disk.
 > El modelo más capaz solo se puede descargar después de instalar el sistema en el disco.
+The antivirus is installed: Control panel → Protection → “Check the documents”, or right-click a file in Files.
+> El antivirus está instalado: Panel de control → Protección → «Comprobar los documentos», o botón derecho sobre un archivo en Archivos.

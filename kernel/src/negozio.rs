@@ -400,6 +400,9 @@ fn run(op: &Op) -> Result<String, String> {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());
             }
             if !icon {
+                if id == "clamav" {
+                    return Ok(String::from(t("L'antivirus è installato: Pannello di controllo → Protezione → «Controlla i documenti», oppure tasto destro su un file in Esplora.", "The antivirus is installed: Control panel → Protection → “Check the documents”, or right-click a file in Files.")));
+                }
                 return Ok(tf!("{} è installato: si usa dal Terminale.", "{} is installed: use it from the Terminal.", name_of(id)));
             }
             Ok(tf!("{} è installato: lo trovi nel menu Orbita.", "{} is installed: find it in the Orbit menu.", name_of(id)))
