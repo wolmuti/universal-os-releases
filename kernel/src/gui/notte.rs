@@ -130,6 +130,9 @@ impl Gui {
             26 => self.show(Kind::Files),
             46 if self.session => self.lock(),
             31 => self.show(Kind::Panel),
+            // Maiusc+S: cattura di una zona. Alt+R: registra lo schermo.
+            39 if self.keys.held(50) || self.keys.held(62) => self.pick_start(),
+            27 if self.keys.held(64) => self.record_toggle(),
             // N: notifiche.
             57 => self.toggle_bell(),
             _ => return,

@@ -871,6 +871,9 @@ impl Gui {
             ]));
             l.push(item(Icon::Update, t("Aggiorna", "Refresh"), "F5", de(De::Refresh)));
             line(&mut l);
+            l.push(item(Icon::Camera, t("Cattura una zona dello schermo", "Capture an area of the screen"), "Win+Shift+S", Action::Pick));
+            l.push(item(Icon::Record, if crate::registra::on() { t("Ferma la registrazione dello schermo", "Stop the screen recording") } else { t("Registra lo schermo", "Record the screen") }, "Win+Alt+R", Action::Record));
+            line(&mut l);
             l.push(item(Icon::Terminal, t("Apri il Terminale qui", "Open Terminal here"), "", de(De::Terminal)));
             l.push(item(Icon::Palette, t("Cambia sfondo", "Change wallpaper"), "", Action::Open(Kind::Custom)));
             l.push(item(Icon::Gear, t("Impostazioni schermo", "Display settings"), "", de(De::Screen)));

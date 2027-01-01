@@ -25,6 +25,7 @@ mod assistente;
 mod resoconto;
 mod fotocamera;
 mod scanner;
+mod ripresa;
 mod scrivania;
 mod spazi;
 mod tasto;
@@ -224,6 +225,9 @@ enum Action {
     Assistant(assistente::As),
     Energy(energia::En),
     Notice(campana::Nt),
+    /// Cattura di una zona e registrazione dello schermo.
+    Pick,
+    Record,
     Cal(agenda::Ca),
     Note(blocco::No),
     SetWallpaper,
@@ -456,6 +460,10 @@ struct Jobs {
     report: bool,
     trial: bool,
     assistant: bool,
+    /// Cattura di una zona, fotogramma della registrazione, fine della registrazione.
+    area: Option<(i32, i32, i32, i32)>,
+    rec: bool,
+    rec_stop: bool,
     /// Prendere il modello di Wolmuti AI.
     fetch: bool,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
@@ -561,6 +569,10 @@ pub struct Gui {
     term_drag: bool,
     /// La scrivania che si vede (da 0).
     space: u8,
+    /// Si sta scegliendo una zona da catturare (con il punto di partenza, se si trascina gia').
+    pick: Option<Option<(i32, i32)>>,
+    /// Quando prendere il prossimo fotogramma della registrazione.
+    rec_next: u64,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -697,6 +709,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         keys: crate::keyboard::Raw::new(),
         win_alone: false,
         space: 0,
+        pick: None,
+        rec_next: 0,
         paste_at: 0,
         planet: 0,
         damage: None,
@@ -1773,6 +1787,13 @@ impl Gui {
         if self.login.is_some() {
             return false;
         }
+        // Esc annulla la scelta della zona.
+        if self.pick.is_some() && code == 9 {
+            if press {
+                self.pick_cancel();
+            }
+            return true;
+        }
         let alt = self.keys.held(64);
         // Alt+Tab: finestra successiva. Alt+F4: chiudi.
         // Ctrl+Maiusc+Esc e Ctrl+Alt+Canc: Gestione attivita'.
@@ -2238,6 +2259,8 @@ impl Gui {
             Action::Assistant(a) => self.assistant_act(a),
             Action::Energy(a) => self.energy_act(a),
             Action::Notice(a) => self.notice_act(a),
+            Action::Pick => self.pick_start(),
+            Action::Record => self.record_toggle(),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
@@ -2576,6 +2599,9 @@ impl Gui {
         let pressed = ev.left && !old.0;
         let released = !ev.left && old.0;
         let right = ev.right && !old.2;
+        if self.pick.is_some() {
+            return self.pick_mouse(pressed, released, right);
+        }
         if self.login.is_none() && self.menu.is_some() && !self.menu_mouse(pressed || right || ev.middle && !old.1) {
             return;
         }
@@ -3051,6 +3077,7 @@ impl Gui {
         if let Some(m) = &self.menu {
             m.draw(&mut self.back, &self.soft);
         }
+        self.pick_draw();
         if self.mouse_ok {
             let shape = self.cursor_shape();
             if self.cursor_img.0 != shape {
@@ -3400,6 +3427,7 @@ pub fn poll() {
         }
         g.planet_tick(now);
         g.clip_tick(now);
+        g.record_tick(now);
         if g.assistant.waiting() && now > g.assistant.seen + 90 {
             g.assistant.seen = now;
             g.stale(Kind::Assistant);
@@ -3584,6 +3612,32 @@ fn run_jobs() {
             message(&m);
             done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
         }
+    }
+    if let Some(r) = jobs.area {
+        let mut c = None;
+        done(&mut |g| c = Some(g.shot_area(r)));
+        if let Some(c) = c {
+            let m = match crate::schermata::save(&c) {
+                Ok(p) => tf!("Schermata salvata in Immagini: {}", "Screenshot saved in Pictures: {}", p.rsplit('/').next().unwrap_or("")),
+                Err(e) => tf!("Schermata non salvata: {}", "Screenshot not saved: {}", err(e)),
+            };
+            message(&m);
+            done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
+        }
+    }
+    let mut rec_stop = jobs.rec_stop;
+    if jobs.rec && !rec_stop && crate::registra::on() {
+        let mut px = Vec::new();
+        done(&mut |g| px = g.back.px.to_vec());
+        rec_stop = crate::registra::frame(&px, interrupts::uptime_ms());
+    }
+    if rec_stop {
+        let m = match crate::registra::stop() {
+            Ok(p) => tf!("Registrazione salvata in Immagini: {}", "Recording saved in Pictures: {}", p.rsplit('/').next().unwrap_or("")),
+            Err(e) => tf!("Registrazione non salvata: {}", "Recording not saved: {}", err(e)),
+        };
+        message(&m);
+        done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
     }
     if jobs.report {
         let mut r = crate::servizi::report();

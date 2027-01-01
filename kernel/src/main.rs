@@ -94,6 +94,7 @@ mod negozio;
 mod net;
 mod pci;
 mod raid;
+mod registra;
 mod random;
 mod http;
 mod html;

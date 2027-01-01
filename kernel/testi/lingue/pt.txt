@@ -6239,3 +6239,21 @@ Do not disturb: on
 > Não incomodar: ligado
 Do not disturb: off
 > Não incomodar: desligado
+Recording saved in Pictures: {}
+> Gravação guardada em Imagens: {}
+Recording not saved: {}
+> Gravação não guardada: {}
+Drag to choose the area to capture. Esc cancels.
+> Arraste para escolher a zona a capturar. Esc cancela.
+Screen recording started: Win+Alt+R stops it.
+> Gravação do ecrã iniciada: Win+Alt+R pára-a.
+There is not enough memory to record the screen.
+> Não há memória suficiente para gravar o ecrã.
+Capture an area of the screen
+> Capturar uma zona do ecrã
+Stop the screen recording
+> Parar a gravação do ecrã
+Record the screen
+> Gravar o ecrã
+Recording {}-{:02}-{:02} {:02}.{:02}.{:02}
+> Gravação {}-{:02}-{:02} {:02}.{:02}.{:02}
