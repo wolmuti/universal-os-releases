@@ -481,6 +481,7 @@ version = "1.5.0"
 dependencies = [
  "aes",
  "argon2",
+ "blake2",
  "cc",
  "chacha20poly1305",
  "ed25519-dalek",
@@ -502,6 +503,7 @@ dependencies = [
  "smoltcp",
  "spin",
  "webpki-roots",
+ "x25519-dalek",
  "x86_64",
  "zune-jpeg",
  "zune-png",

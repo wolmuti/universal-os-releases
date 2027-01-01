@@ -6517,3 +6517,77 @@ open with FrogFind
 > abrir com o FrogFind
 Back to the home page
 > Voltar à página inicial
+This is not a WireGuard file.
+> Isto não é um ficheiro WireGuard.
+File imported: server {}. You can now turn the VPN on.
+> Ficheiro importado: servidor {}. Já pode ligar a VPN.
+Ports saved.
+> Portas guardadas.
+VPN and firewall
+> VPN e firewall
+Connected to {}. Key renewed {} s ago.
+> Ligada a {}. Chave renovada há {} s.
+Connecting to {}…
+> A ligar a {}…
+Traffic in the tunnel
+> Tráfego no túnel
+{} received, {} sent
+> {} recebidos, {} enviados
+Turn the VPN off
+> Desligar a VPN
+While it is on, what goes to the Internet only travels through the tunnel: if the server does not answer, nothing gets out.
+> Enquanto estiver ligada, o que vai para a Internet passa só pelo túnel: se o servidor não responder, nada sai.
+Off. Server: {}, port {}.
+> Desligada. Servidor: {}, porta {}.
+Turn the VPN on
+> Ligar a VPN
+Change file…
+> Mudar de ficheiro…
+With a VPN the traffic to the Internet travels encrypted through a server you choose. You need the .conf file given by whoever runs the WireGuard server (a VPN service, the office, the home router).
+> Com uma VPN, o tráfego para a Internet passa cifrado por um servidor escolhido por si. É preciso o ficheiro .conf dado por quem gere o servidor WireGuard (um serviço de VPN, o escritório, o router de casa).
+Import the file…
+> Importar o ficheiro…
+Block incoming connections
+> Bloquear as ligações de entrada
+From outside only what the computer asked for gets in. Shared folders stay reachable.
+> De fora só entra o que o computador pediu. As pastas partilhadas continuam acessíveis.
+Open ports
+> Portas abertas
+Open ports…
+> Portas abertas…
+Attempts stopped
+> Tentativas travadas
+{}, {} s ago
+> {}, há {} s
+VPN file
+> Ficheiro da VPN
+Type where the WireGuard .conf file is, for example /dati/Scaricati/casa.conf. It holds a private key: after importing it you can delete it.
+> Escreva onde está o ficheiro .conf do WireGuard, por exemplo /dati/Scaricati/casa.conf. Contém uma chave privada: depois de o importar pode apagá-lo.
+Path of the file
+> Caminho do ficheiro
+VPN configuration removed.
+> Configuração da VPN removida.
+Firewall on.
+> Firewall ligada.
+Firewall off: every listening program can be reached from the network.
+> Firewall desligada: da rede chega-se a todos os programas à escuta.
+The numbers of the ports reachable from outside, separated by commas (for example 8080, 51413). Empty: none.
+> Os números das portas acessíveis de fora, separados por vírgulas (por exemplo 8080, 51413). Vazio: nenhuma.
+Ports
+> Portas
+VPN on: connecting to the server.
+> VPN ligada: a ligar ao servidor.
+VPN off.
+> VPN desligada.
+In the VPN file this is missing or wrong: {}
+> No ficheiro da VPN falta ou está errado: {}
+The VPN file has more than one server: I can use only one.
+> O ficheiro da VPN tem mais de um servidor: só posso usar um.
+The VPN server answered with a key that does not match.
+> O servidor da VPN respondeu com uma chave que não corresponde.
+The VPN server does not answer.
+> O servidor da VPN não responde.
+Import the VPN file first.
+> Importe primeiro o ficheiro da VPN.
+There is no network.
+> Não há rede.

@@ -19,6 +19,12 @@ pub enum Pa {
     ToggleAdmin(u32),
     /// Accende o spegne l'utente ospite.
     Guest,
+    Vpn(bool),
+    VpnFile,
+    VpnForget,
+    /// Firewall acceso o spento, e le porte aperte.
+    Wall,
+    WallPorts,
     /// Controllo dei genitori per questo utente.
     Limits(u32),
     Vault,
@@ -528,7 +534,7 @@ pub fn net_label() -> (String, bool) {
 
 fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
-    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth"].iter().enumerate() {
+    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth", t("VPN e firewall", "VPN and firewall")].iter().enumerate() {
         bx += button(c, hits, bx, y, name, Action::Panel(Pa::NetTab(i)), st.net_tab == i) + 8;
     }
     y += 44;
@@ -561,6 +567,7 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
             }
             c.write(Font::Small, x, y + 8, gfx::fit(Font::Small, t("I driver Wi-Fi sono quelli originali di Linux: qui non sono ancora stati provati su schede vere.", "The Wi-Fi drivers are the original ones from Linux: they have not been tested here on real cards yet."), maxw).as_ref(), C_DIM());
         }
+        3 => shelter(c, hits, x, y, maxw),
         _ => {
             let r = &st.radio;
             y = heading(c, x, y, "Bluetooth");
@@ -605,6 +612,56 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let bw = button(c, hits, x, y, t("Indirizzo automatico", "Automatic address"), Action::Panel(Pa::AutoAddress), !fixed);
     button(c, hits, x + bw + 8, y, t("Indirizzo fisso…", "Fixed address…"), Action::Panel(Pa::Address), fixed);
     sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM());
+}
+
+/// VPN e firewall.
+fn shelter(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    use crate::{muro, vpn};
+    y = heading(c, x, y, "VPN (WireGuard)");
+    match (vpn::status(), vpn::saved()) {
+        (Some(s), _) => {
+            let (state, col) = match s.agreed {
+                Some(ms) => (tf!("Collegata a {}. Chiave rinnovata {} s fa.", "Connected to {}. Key renewed {} s ago.", s.host, ms / 1000), C_OK()),
+                None if !s.error.is_empty() => (s.error.clone(), C_ERR()),
+                None => (tf!("Mi collego a {}…", "Connecting to {}…", s.host), C_WARN()),
+            };
+            y = sentence(c, hits, x, y, maxw, &[(&state, None)], col) + 4;
+            y = fact(c, x, y, maxw, t("Traffico nel tunnel", "Traffic in the tunnel"), &tf!("{} ricevuti, {} inviati", "{} received, {} sent", human(s.rx), human(s.tx))) + 8;
+            button(c, hits, x, y, t("Spegni la VPN", "Turn the VPN off"), Action::Panel(Pa::Vpn(false)), true);
+            y += 44;
+            y = sentence(c, hits, x, y, maxw, &[(t("Finché è accesa, quello che va verso Internet passa solo dal tunnel: se il server non risponde, non esce niente.", "While it is on, what goes to the Internet only travels through the tunnel: if the server does not answer, nothing gets out."), None)], C_DIM());
+        }
+        (None, Some(cfg)) => {
+            y = sentence(c, hits, x, y, maxw, &[(&tf!("Spenta. Server: {}, porta {}.", "Off. Server: {}, port {}.", cfg.host, cfg.port), None)], C_TEXT()) + 4;
+            let bw = button(c, hits, x, y, t("Accendi la VPN", "Turn the VPN on"), Action::Panel(Pa::Vpn(true)), true);
+            let bw2 = button(c, hits, x + bw + 8, y, t("Cambia file…", "Change file…"), Action::Panel(Pa::VpnFile), false);
+            button(c, hits, x + bw + bw2 + 16, y, t("Togli", "Remove"), Action::Panel(Pa::VpnForget), false);
+            y += 44;
+        }
+        (None, None) => {
+            y = sentence(c, hits, x, y, maxw, &[(t("Con una VPN il traffico verso Internet passa cifrato da un server scelto da te. Serve il file .conf che ti dà chi gestisce il server WireGuard (un servizio VPN, l'ufficio, il router di casa).", "With a VPN the traffic to the Internet travels encrypted through a server you choose. You need the .conf file given by whoever runs the WireGuard server (a VPN service, the office, the home router)."), None)], C_TEXT()) + 4;
+            button(c, hits, x, y, t("Importa il file…", "Import the file…"), Action::Panel(Pa::VpnFile), true);
+            y += 44;
+        }
+    }
+    y += 6;
+    y = heading(c, x, y, "Firewall");
+    y = option(c, hits, x, y, maxw, t("Blocca le connessioni in entrata", "Block incoming connections"), t("Dall'esterno entra solo ciò che il computer ha chiesto. Le cartelle condivise restano raggiungibili.", "From outside only what the computer asked for gets in. Shared folders stay reachable."), muro::on(), Pa::Wall);
+    let ports = muro::ports();
+    let list = if ports.is_empty() { String::from(t("nessuna", "none")) } else { ports.iter().map(|p| format!("{p}")).collect::<Vec<_>>().join(", ") };
+    y = fact(c, x, y, maxw, t("Porte aperte", "Open ports"), &list) + 6;
+    button(c, hits, x, y, t("Porte aperte…", "Open ports…"), Action::Panel(Pa::WallPorts), false);
+    y += 44;
+    y = fact(c, x, y, maxw, t("Tentativi fermati", "Attempts stopped"), &format!("{}", muro::blocked()));
+    for (from, kind, port, ago) in muro::last().into_iter().take(4) {
+        let what = match kind {
+            6 => format!("TCP {port}"),
+            17 => format!("UDP {port}"),
+            _ => String::from("ping"),
+        };
+        y = fact(c, x, y, maxw, &format!("{from}"), &tf!("{}, {} s fa", "{}, {} s ago", what, ago));
+    }
+    let _ = y;
 }
 
 /// Accessibilita': contrasto, ingrandimento, lente e uso dalla tastiera.
@@ -1068,6 +1125,31 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::Vpn(on) if admin => {
+                self.panel.message = (t("Un momento…", "One moment…").into(), C_DIM());
+                crate::servizi::push(crate::servizi::Job::Vpn(on));
+            }
+            Pa::VpnFile if admin => {
+                let mut d = Dialog::new(What::VpnFile, t("File della VPN", "VPN file"), t("Scrivi dove si trova il file .conf di WireGuard, per esempio /dati/Scaricati/casa.conf. Dentro c'è una chiave privata: dopo averlo importato puoi cancellarlo.", "Type where the WireGuard .conf file is, for example /dati/Scaricati/casa.conf. It holds a private key: after importing it you can delete it."));
+                d.field(t("Percorso del file", "Path of the file"), "/dati/Scaricati/", false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::VpnForget if admin => {
+                crate::vpn::forget();
+                crate::muro::set_vpn(false);
+                self.panel.message = (t("Configurazione della VPN tolta.", "VPN configuration removed.").into(), C_OK());
+            }
+            Pa::Wall if admin => {
+                let on = !crate::muro::on();
+                self.panel_say(crate::muro::set_on(on), if on { t("Firewall acceso.", "Firewall on.") } else { t("Firewall spento: dalla rete si può arrivare a tutti i programmi in ascolto.", "Firewall off: every listening program can be reached from the network.") });
+            }
+            Pa::WallPorts if admin => {
+                let mut d = Dialog::new(What::WallPorts, t("Porte aperte", "Open ports"), t("I numeri delle porte a cui si può arrivare da fuori, separati da virgole (per esempio 8080, 51413). Vuoto: nessuna.", "The numbers of the ports reachable from outside, separated by commas (for example 8080, 51413). Empty: none."));
+                d.field(t("Porte", "Ports"), &crate::muro::ports().iter().map(|p| format!("{p}")).collect::<Vec<_>>().join(", "), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
             Pa::Guest if admin => {
                 let on = !utenti::guest_on();
                 self.panel_say(utenti::set_guest(on), if on { t("Utente ospite creato: entra senza password e quando esce non resta niente di suo.", "Guest user created: signs in without a password and nothing is kept on sign out.") } else { t("Utente ospite tolto.", "Guest user removed.") });
@@ -1090,7 +1172,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {

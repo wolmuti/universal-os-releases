@@ -6517,3 +6517,77 @@ open with FrogFind
 > abrir con FrogFind
 Back to the home page
 > Volver a la página de inicio
+This is not a WireGuard file.
+> Esto no es un archivo de WireGuard.
+File imported: server {}. You can now turn the VPN on.
+> Archivo importado: servidor {}. Ya puedes encender la VPN.
+Ports saved.
+> Puertos guardados.
+VPN and firewall
+> VPN y cortafuegos
+Connected to {}. Key renewed {} s ago.
+> Conectada a {}. Clave renovada hace {} s.
+Connecting to {}…
+> Conectando a {}…
+Traffic in the tunnel
+> Tráfico en el túnel
+{} received, {} sent
+> {} recibidos, {} enviados
+Turn the VPN off
+> Apagar la VPN
+While it is on, what goes to the Internet only travels through the tunnel: if the server does not answer, nothing gets out.
+> Mientras está encendida, lo que va a Internet pasa solo por el túnel: si el servidor no responde, no sale nada.
+Off. Server: {}, port {}.
+> Apagada. Servidor: {}, puerto {}.
+Turn the VPN on
+> Encender la VPN
+Change file…
+> Cambiar archivo…
+With a VPN the traffic to the Internet travels encrypted through a server you choose. You need the .conf file given by whoever runs the WireGuard server (a VPN service, the office, the home router).
+> Con una VPN el tráfico hacia Internet pasa cifrado por un servidor que tú eliges. Hace falta el archivo .conf que te da quien gestiona el servidor WireGuard (un servicio VPN, la oficina, el router de casa).
+Import the file…
+> Importar el archivo…
+Block incoming connections
+> Bloquear las conexiones entrantes
+From outside only what the computer asked for gets in. Shared folders stay reachable.
+> Desde fuera solo entra lo que el ordenador ha pedido. Las carpetas compartidas siguen accesibles.
+Open ports
+> Puertos abiertos
+Open ports…
+> Puertos abiertos…
+Attempts stopped
+> Intentos detenidos
+{}, {} s ago
+> {}, hace {} s
+VPN file
+> Archivo de la VPN
+Type where the WireGuard .conf file is, for example /dati/Scaricati/casa.conf. It holds a private key: after importing it you can delete it.
+> Escribe dónde está el archivo .conf de WireGuard, por ejemplo /dati/Scaricati/casa.conf. Contiene una clave privada: después de importarlo puedes borrarlo.
+Path of the file
+> Ruta del archivo
+VPN configuration removed.
+> Configuración de la VPN eliminada.
+Firewall on.
+> Cortafuegos encendido.
+Firewall off: every listening program can be reached from the network.
+> Cortafuegos apagado: desde la red se llega a todos los programas que escuchan.
+The numbers of the ports reachable from outside, separated by commas (for example 8080, 51413). Empty: none.
+> Los números de los puertos accesibles desde fuera, separados por comas (por ejemplo 8080, 51413). Vacío: ninguno.
+Ports
+> Puertos
+VPN on: connecting to the server.
+> VPN encendida: conectando al servidor.
+VPN off.
+> VPN apagada.
+In the VPN file this is missing or wrong: {}
+> En el archivo de la VPN falta o está mal: {}
+The VPN file has more than one server: I can use only one.
+> El archivo de la VPN tiene más de un servidor: solo puedo usar uno.
+The VPN server answered with a key that does not match.
+> El servidor de la VPN respondió con una clave que no coincide.
+The VPN server does not answer.
+> El servidor de la VPN no responde.
+Import the VPN file first.
+> Importa primero el archivo de la VPN.
+There is no network.
+> No hay red.

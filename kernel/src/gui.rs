@@ -3556,6 +3556,7 @@ pub fn poll() {
             }
             g.keys_tick(now);
             if g.session {
+                crate::muro::wake();
                 match crate::genitori::tick() {
                     Some(0) => crate::servizi::push(crate::servizi::Job::TimeUp),
                     Some(m) => g.toast = (tf!("Fra {} min il tempo al computer finisce: salva il lavoro.", "Computer time ends in {} min: save your work.", m), now + 60_000),

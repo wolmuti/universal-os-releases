@@ -20,6 +20,8 @@ pub enum Job {
     Logout,
     /// Come Logout, per il controllo dei genitori.
     TimeUp,
+    /// Accende o spegne la VPN.
+    Vpn(bool),
     AddUser(String, String, bool),
     /// L'amministratore cambia la password: serve la sua, se ne ha una.
     Password(u32, String),
@@ -116,6 +118,21 @@ fn run(j: Job) {
     match j {
         Job::Login(id, password) => login(id, &password),
         Job::Logout => logout(),
+        Job::Vpn(on) => {
+            if on {
+                match crate::vpn::start() {
+                    Ok(()) => {
+                        crate::muro::set_vpn(true);
+                        done(Ok(t("VPN accesa: mi collego al server.", "VPN on: connecting to the server.").into()));
+                    }
+                    Err(e) => done(Err(e)),
+                }
+            } else {
+                crate::vpn::stop();
+                crate::muro::set_vpn(false);
+                done(Ok(t("VPN spenta.", "VPN off.").into()));
+            }
+        }
         Job::TimeUp => {
             logout();
             gui::login_note(t("Il tempo al computer è finito: i programmi sono stati chiusi.", "Computer time is over: the programs were closed.").into());

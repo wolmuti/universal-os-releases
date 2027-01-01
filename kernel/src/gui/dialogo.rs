@@ -41,6 +41,8 @@ pub enum What {
     VaultOff,
     /// Controllo dei genitori per questo utente.
     Limits(u32),
+    VpnFile,
+    WallPorts,
     /// Solo da leggere.
     Info,
 }
@@ -303,6 +305,21 @@ impl Gui {
                         return Err(err(e));
                     }
                     self.panel_say(r, t("Nome cambiato.", "Name changed."));
+                }
+                What::VpnFile => {
+                    let text = vfs::with(|v| v.read(d.value(0))).map_err(|e| err(e))?;
+                    if text.len() > 8192 {
+                        return Err(t("Questo non è un file di WireGuard.", "This is not a WireGuard file.").into());
+                    }
+                    crate::vpn::stop();
+                    let c = crate::vpn::import(&String::from_utf8_lossy(&text))?;
+                    self.panel_say(Ok(()), &tf!("File importato: server {}. Ora puoi accendere la VPN.", "File imported: server {}. You can now turn the VPN on.", c.host));
+                }
+                What::WallPorts => {
+                    if let Err(e) = crate::muro::set_ports(d.value(0)) {
+                        return Err(err(e));
+                    }
+                    self.panel_say(Ok(()), t("Porte salvate.", "Ports saved."));
                 }
                 What::Limits(id) => {
                     let net = !matches!(d.value(2).to_lowercase().as_str(), "no" | "n" | "non" | "não" | "nao" | "0");
