@@ -11,7 +11,7 @@ static LAST: AtomicU64 = AtomicU64::new(0);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
 pub fn tsc() -> u64 {
-    unsafe { core::arch::x86_64::_rdtsc() }
+    crate::arch::rdtsc()
 }
 
 /// Un contatore appena acceso vale solo se la misura e' credibile.
@@ -28,6 +28,7 @@ fn set_rate(ticks: u64, ns: u128) -> bool {
 }
 
 /// Misura la frequenza del TSC con il canale 2 del PIT (20 ms).
+#[cfg(target_arch = "x86_64")]
 fn with_pit() -> bool {
     let mut best = u64::MAX;
     for _ in 0..3 {
@@ -71,9 +72,22 @@ fn with_acpi() -> bool {
     false
 }
 
-/// La frequenza dichiarata: da Hyper-V, o dal processore.
+/// Su ARM64 il contatore dichiara da solo la sua frequenza.
+#[cfg(target_arch = "aarch64")]
 fn declared() -> bool {
-    let c = |l: u32| core::arch::x86_64::__cpuid(l);
+    let f: u64;
+    unsafe { core::arch::asm!("mrs {}, cntfrq_el0", out(reg) f, options(nomem, nostack, preserves_flags)) };
+    if f < 1_000_000 {
+        return false;
+    }
+    SCALE.store(((1_000_000_000u128 << 32) / f as u128) as u64, Ordering::Relaxed);
+    MEASURED.store(true, Ordering::Relaxed);
+    true
+}
+/// La frequenza dichiarata: da Hyper-V, o dal processore.
+#[cfg(target_arch = "x86_64")]
+fn declared() -> bool {
+    let c = |l: u32| crate::arch::cpuid(l);
     if c(1).ecx >> 31 != 0 && c(0x4000_0000).ebx == u32::from_le_bytes(*b"Micr") && c(0x4000_0003).eax & 1 << 11 != 0 {
         return set_rate(crate::gdt::rdmsr(0x4000_0022), 1_000_000_000);
     }
@@ -90,7 +104,10 @@ fn declared() -> bool {
 }
 
 pub fn init() {
+    #[cfg(target_arch = "x86_64")]
     let _ = with_pit();
+    #[cfg(target_arch = "aarch64")]
+    let _ = declared();
     BASE.store(tsc(), Ordering::Relaxed);
     let t = crate::rtc::now();
     EPOCH.store(unix(&t) * 1_000_000_000, Ordering::Relaxed);

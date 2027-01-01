@@ -17,10 +17,22 @@ use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
+#[cfg(target_arch = "x86_64")]
 use core::arch::naked_asm;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
+#[cfg(target_arch = "aarch64")]
+#[path = "arm/processo.rs"]
+mod arco;
+#[cfg(target_arch = "aarch64")]
+pub use arco::{Fpu, Regs, inherit, launch, reset_cpu_state, spawn};
+#[cfg(target_arch = "aarch64")]
+pub(crate) use arco::trap_rust;
+#[cfg(target_arch = "aarch64")]
+use arco::{arch_in, arch_out, setup_kthread, switch_stack};
+
 /// Registri salvati all'ingresso nel kernel, nell'ordine in cui stanno sullo stack.
+#[cfg(target_arch = "x86_64")]
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Regs {
@@ -31,6 +43,43 @@ pub struct Regs {
     /// Numero dell'interrupt e codice di errore (o rax originale per le syscall).
     pub vector: u64, pub orig: u64,
     pub rip: u64, pub cs: u64, pub rflags: u64, pub rsp: u64, pub ss: u64,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl Regs {
+    /// Registri di un programma che parte da `entry` con lo stack `sp`.
+    pub fn user(entry: u64, sp: u64, bits32: bool) -> Regs {
+        Regs { rip: entry, rsp: sp, cs: if bits32 { gdt::USER32_CS } else { gdt::USER_CS } as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
+    }
+    #[inline]
+    pub fn args(&self) -> [u64; 6] {
+        [self.rdi, self.rsi, self.rdx, self.r10, self.r8, self.r9]
+    }
+    #[inline]
+    pub fn ret(&self) -> u64 {
+        self.rax
+    }
+    #[inline]
+    pub fn set_ret(&mut self, v: u64) {
+        self.rax = v;
+    }
+    #[inline]
+    pub fn ip(&self) -> u64 {
+        self.rip
+    }
+    #[inline]
+    pub fn stack(&self) -> u64 {
+        self.rsp
+    }
+    #[inline]
+    pub fn set_stack(&mut self, v: u64) {
+        self.rsp = v;
+    }
+    /// Fa ripetere la chiamata di sistema interrotta.
+    pub fn restart(&mut self) {
+        self.rax = self.orig;
+        self.rip -= 2;
+    }
 }
 
 pub const V_SYSCALL: u64 = 0x100;
@@ -88,9 +137,11 @@ pub struct Thread {
 }
 
 /// Stato di x87/SSE/AVX, allineato a 64 byte.
+#[cfg(target_arch = "x86_64")]
 #[repr(C, align(64))]
 pub struct Fpu(pub [u8; 2752]);
 
+#[cfg(target_arch = "x86_64")]
 impl Fpu {
     fn fresh() -> Box<Fpu> {
         let mut f = Box::new(Fpu([0; 2752]));
@@ -382,6 +433,7 @@ pub fn prepare_idle(cpu: usize) {
     })
 }
 
+#[cfg(target_arch = "x86_64")]
 fn setup_kthread(t: &mut Thread, f: extern "C" fn() -> !) {
     // Lo stack iniziale imita quello lasciato da switch_stack.
     let top = paging::phys_to_virt(t.kstack) as u64 + KSTACK;
@@ -565,6 +617,25 @@ fn schedule() {
     }
 }
 
+/// Lo stato del processore che appartiene al programma (virgola mobile, registri del thread) esce dal core...
+#[cfg(target_arch = "x86_64")]
+fn arch_out(prev: &mut Thread) {
+    prev.fpu.save();
+    prev.fs_base = gdt::rdmsr(gdt::FS_BASE);
+    prev.gs_base = gdt::rdmsr(gdt::KERNEL_GS_BASE);
+    unsafe {
+        core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
+            out(reg) prev.sel[0], out(reg) prev.sel[1], out(reg) prev.sel[2], out(reg) prev.sel[3], options(nostack, preserves_flags));
+    }
+}
+/// ... e ci rientra.
+#[cfg(target_arch = "x86_64")]
+fn arch_in(next: &mut Thread) {
+    gdt::load_tls(&next.tls);
+    load_segments(next);
+    next.fpu.load();
+}
+
 fn switch(prev: &mut Thread, next: &mut Thread) {
     let c = this();
     let now = mono_ns();
@@ -575,13 +646,7 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
     }
     c.since.store(if next.slot != rest { now.max(1) } else { 0 }, Ordering::Relaxed);
     if prev.proc.is_some() && prev.state != State::Dead {
-        prev.fpu.save();
-        prev.fs_base = gdt::rdmsr(gdt::FS_BASE);
-        prev.gs_base = gdt::rdmsr(gdt::KERNEL_GS_BASE);
-        unsafe {
-            core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
-                out(reg) prev.sel[0], out(reg) prev.sel[1], out(reg) prev.sel[2], out(reg) prev.sel[3], options(nostack, preserves_flags));
-        }
+        arch_out(prev);
     }
     if next.proc.is_some() {
         STIRRED.store(now, Ordering::Relaxed);
@@ -609,15 +674,14 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
         }
     }
     if next.proc.is_some() {
-        gdt::load_tls(&next.tls);
-        load_segments(next);
-        next.fpu.load();
+        arch_in(next);
     }
     SWITCHES.fetch_add(1, Ordering::Relaxed);
     unsafe { switch_stack(&mut prev.krsp, next.krsp) };
     finish_switch();
 }
 
+#[cfg(target_arch = "x86_64")]
 fn load_segments(t: &Thread) {
     let gs = this().this;
     unsafe {
@@ -630,6 +694,7 @@ fn load_segments(t: &Thread) {
 }
 
 /// Ricarica i descrittori TLS del thread corrente dopo set_thread_area.
+#[cfg(target_arch = "x86_64")]
 pub fn reload_tls() {
     let t = current();
     gdt::load_tls(&t.tls);
@@ -650,6 +715,7 @@ fn finish_switch() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" fn switch_stack(save: *mut u64, to: u64) {
     naked_asm!(
         "push rbx", "push rbp", "push r12", "push r13", "push r14", "push r15",
@@ -658,22 +724,24 @@ unsafe extern "C" fn switch_stack(save: *mut u64, to: u64) {
     )
 }
 
-extern "C" fn after_switch() {
+pub(crate) extern "C" fn after_switch() {
     finish_switch();
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn kthread_start() {
     naked_asm!("call {f}", "pop rax", "add rsp, 8", "and rsp, -16", "call rax", "ud2", f = sym after_switch)
 }
 
 /// Primo ritorno in modalita' utente di un thread nuovo: sullo stack ci sono gia' i registri.
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn user_start() {
     naked_asm!("call {f}", "mov rdi, rsp", "call {x}", "jmp {r}", f = sym after_switch, x = sym user_exit, r = sym trap_return)
 }
 
-extern "C" fn user_exit(regs: &mut Regs) {
+pub(crate) extern "C" fn user_exit(regs: &mut Regs) {
     exit_to_user(regs);
 }
 
@@ -877,6 +945,7 @@ pub fn add_thread(p: &Arc<Process>, name: &[u8; 16]) -> Option<&'static mut Thre
 }
 
 /// Fissa i registri con cui il thread entrera' in modalita' utente e lo rende pronto.
+#[cfg(target_arch = "x86_64")]
 pub fn launch(t: &mut Thread, regs: &Regs) {
     let top = paging::phys_to_virt(t.kstack) as u64 + KSTACK;
     let r = (top - size_of::<Regs>() as u64) as *mut Regs;
@@ -894,6 +963,7 @@ pub fn launch(t: &mut Thread, regs: &Regs) {
 }
 
 /// I selettori ds, es, fs e gs del programma in corso.
+#[cfg(target_arch = "x86_64")]
 pub fn selectors() -> [u16; 4] {
     let mut s = [0u16; 4];
     unsafe {
@@ -904,6 +974,7 @@ pub fn selectors() -> [u16; 4] {
 }
 
 /// Il figlio eredita FPU e segmenti del thread corrente.
+#[cfg(target_arch = "x86_64")]
 pub fn inherit(t: &mut Thread) {
     let c = current();
     c.fpu.save();
@@ -915,6 +986,7 @@ pub fn inherit(t: &mut Thread) {
     t.sel = selectors();
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn reset_cpu_state() {
     let t = current();
     *t.fpu = *Fpu::fresh();
@@ -930,6 +1002,7 @@ pub fn reset_cpu_state() {
     load_segments(t);
 }
 /// Un programma a 32 bit parte con ds ed es validi.
+#[cfg(target_arch = "x86_64")]
 pub const SEL32: [u16; 4] = [gdt::USER_DS, gdt::USER_DS, 0, 0];
 
 /// Sostituisce lo spazio di indirizzamento del processo corrente (exec).
@@ -942,6 +1015,7 @@ pub fn switch_mm(new: MmRef) {
 }
 
 /// Avvia uno dei programmi nativi inclusi nel kernel (chiamate via int 0x80).
+#[cfg(target_arch = "x86_64")]
 pub fn spawn(name: &str, image: &[u8]) -> Result<u32, &'static str> {
     smp::with_bkl(|| {
         let mm = Mm::new().ok_or("memoria esaurita")?;
@@ -1270,6 +1344,7 @@ fn exit_to_user(regs: &mut Regs) {
     smp::unlock();
 }
 
+#[cfg(target_arch = "x86_64")]
 extern "C" fn trap_rust(regs: &mut Regs) {
     let user = regs.cs & 3 == 3;
     let v = regs.vector;
@@ -1427,6 +1502,7 @@ fn tick_current() {
     t.slice = t.slice.saturating_sub(1);
 }
 
+#[cfg(target_arch = "x86_64")]
 fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
     if crate::android::TRACE && proc().droid {
         crate::android::trace(regs.rip, regs.rsp, addr);
@@ -1449,6 +1525,7 @@ fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
 }
 
 /// Numeri delle chiamate di sistema native (programmi in user/).
+#[cfg(target_arch = "x86_64")]
 fn native_syscall(regs: &mut Regs) {
     let (a0, a1) = (regs.rdi, regs.rsi);
     regs.rax = match regs.rax {
@@ -1475,13 +1552,16 @@ fn native_syscall(regs: &mut Regs) {
     };
 }
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     static osu_iret: u8;
 }
 
+#[cfg(target_arch = "x86_64")]
 macro_rules! save { () => { "push rax\npush rbx\npush rcx\npush rdx\npush rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\npush r11\npush r12\npush r13\npush r14\npush r15" } }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 pub extern "C" fn trap_common() {
     naked_asm!(
         save!(),
@@ -1503,6 +1583,7 @@ pub extern "C" fn trap_common() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn trap_return() {
     naked_asm!(
         "test byte ptr [rsp + 18*8], 3",
@@ -1517,6 +1598,7 @@ extern "C" fn trap_return() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 pub extern "C" fn syscall_entry() {
     naked_asm!(
         "swapgs",

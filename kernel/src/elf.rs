@@ -1,5 +1,19 @@
 //! Caricatore ELF64 ed exec: prepara memoria, stack iniziale e interprete dinamico.
 
+/// I programmi che il processore esegue da solo: classe (1 = 32 bit, 2 = 64 bit) e tipo di macchina.
+#[cfg(target_arch = "x86_64")]
+macro_rules! NOSTRI {
+    () => {
+        (2, 0x3E) | (1, 3)
+    };
+}
+#[cfg(target_arch = "aarch64")]
+macro_rules! NOSTRI {
+    () => {
+        (2, 0xB7)
+    };
+}
+
 use crate::errno::*;
 use crate::fs::{self, Node};
 use crate::gdt;
@@ -43,7 +57,7 @@ struct Head {
 }
 
 fn parse(h: &[u8], ph: impl Fn(u64, usize) -> Result<Vec<u8>, i32>) -> Result<Head, i32> {
-    if h.len() < 64 || &h[..4] != b"\x7fELF" || !matches!((h[4], u16_at(h, 18)), (2, 0x3E) | (1, 3)) {
+    if h.len() < 64 || &h[..4] != b"\x7fELF" || !matches!((h[4], u16_at(h, 18)), NOSTRI!()) {
         return Err(ENOEXEC);
     }
     let ty = u16_at(h, 16);
@@ -309,6 +323,14 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     // Stack: cresce fino a 8 MiB.
     let top = if h.i386 { mm::STACK32 } else if bits32 { 0x7FFF_0000 } else { USER_TOP - (crate::random::u64() & 0xFFF) * 4096 };
     m.stack_top = top;
+    // Su ARM64 ogni programma ha li' il pezzetto di codice con cui si torna dai gestori dei segnali.
+    #[cfg(target_arch = "aarch64")]
+    {
+        m.insert(top, Vma { end: top + 4096, prot: PROT_READ | PROT_WRITE, shared: false, node: None, grows: false });
+        poke(m, top, &crate::signal::CODE)?;
+        m.protect(top, top + 4096, PROT_READ | PROT_EXEC);
+    }
+    #[cfg(target_arch = "x86_64")]
     if h.i386 {
         // Il pezzo di codice che i programmi a 32 bit usano per chiamare il sistema (AT_SYSINFO) e per
         // tornare dai gestori dei segnali.
@@ -347,7 +369,10 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
     strings.extend_from_slice(exe.as_bytes());
     strings.push(0);
     let plat_off = strings.len();
+    #[cfg(target_arch = "x86_64")]
     strings.extend_from_slice(if h.i386 { b"i686\0" } else { b"x86_64\0" });
+    #[cfg(target_arch = "aarch64")]
+    strings.extend_from_slice(b"aarch64\0");
     let rnd_off = strings.len();
     let mut rnd = [0u8; 16];
     crate::random::fill(&mut rnd);
@@ -356,12 +381,13 @@ pub fn load(cwd: &Arc<Node>, path: &str, node: Option<Arc<Node>>, mut argv: Vec<
         strings.push(0);
     }
     let sbase = put(&mut st, &strings);
-    let cpuid = core::arch::x86_64::__cpuid(1).edx as u64;
+    let cpuid = crate::arch::hwcap();
     let mut aux: Vec<(u64, u64)> = alloc::vec![
         (3, base + h.ph.iter().find(|p| p.ty == PT_LOAD && p.off <= h.phoff && h.phoff < p.off + p.filesz).map(|p| p.va + h.phoff - p.off).unwrap_or(h.phoff)),
         (4, if h.i386 { 32 } else { 56 }), (5, h.phnum), (6, 4096), (7, ibase), (8, 0), (9, base + h.entry),
         (11, uid as u64), (12, uid as u64), (13, uid as u64), (14, uid as u64), (16, cpuid), (17, 100), (23, 0),
         (15, sbase + plat_off as u64), (25, sbase + rnd_off as u64), (31, sbase + exe_off as u64),
+        #[cfg(target_arch = "x86_64")]
         (26, if gdt::FSGSBASE.load(Ordering::Relaxed) { 2 } else { 0 }),
         (51, 3632),
     ];
@@ -410,7 +436,7 @@ pub fn poke(m: &mut Mm, a: u64, d: &[u8]) -> Result<(), i32> {
 }
 
 pub fn user_regs(l: &Loaded) -> Regs {
-    Regs { rip: l.entry, rsp: l.sp, cs: if l.bits32 { gdt::USER32_CS } else { gdt::USER_CS } as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
+    Regs::user(l.entry, l.sp, l.bits32)
 }
 
 /// execve: sostituisce il programma del processo corrente.

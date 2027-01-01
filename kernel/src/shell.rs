@@ -858,6 +858,7 @@ fn ours(cmd: &str, info: &BootInfo) {
         }
         "spegni" | "shutdown" => shutdown(),
         "panico" => panic!("panico richiesto dall'utente (test del gestore errori)"),
+        #[cfg(target_arch = "x86_64")]
         "int3" => x86_64::instructions::interrupts::int3(),
         // I comandi Linux si scrivono come gli altri.
         // I programmi con finestre si aprono a parte: il Terminale resta libero.
@@ -1338,7 +1339,7 @@ fn memmap(info: &BootInfo) {
 }
 
 fn cpu() {
-    use core::arch::x86_64::__cpuid;
+    use crate::arch::cpuid as __cpuid;
     let v = __cpuid(0);
     let mut vendor = [0u8; 12];
     vendor[0..4].copy_from_slice(&v.ebx.to_le_bytes());

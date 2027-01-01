@@ -58,12 +58,12 @@ pub fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
 
 pub fn dispatch(regs: &mut Regs) {
     let nr = regs.orig;
-    let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
+    let a = regs.args();
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} {:x} {:x} {:x} {:x} {:x} {:x}", current().tid, nr, a[0], a[1], a[2], a[3], a[4], a[5]));
     }
     if let Some(r) = crate::seccomp::check(regs, 0xC000_003E) {
-        regs.rax = r;
+        regs.set_ret(r);
         return;
     }
     let r = match nr {
@@ -82,10 +82,10 @@ pub fn dispatch(regs: &mut Regs) {
         _ if unknown_flags(nr, &a) => Err(EINVAL),
         _ => call(nr, a),
     };
-    regs.rax = match r {
+    regs.set_ret(match r {
         Ok(v) => v,
         Err(e) => -(e as i64) as u64,
-    };
+    });
     crate::guardia::hold();
     if crate::android::TRACE && proc().droid {
         if let Err(e) = r {
@@ -99,11 +99,12 @@ pub fn dispatch(regs: &mut Regs) {
         }
     }
     if TRACE.load(Ordering::Relaxed) {
-        crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.rax));
+        crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.ret()));
     }
 }
 
 /// int 0x80 dai programmi a 64 bit: Wine lo usa solo per set_thread_area.
+#[cfg(target_arch = "x86_64")]
 pub fn int80(regs: &mut Regs) {
     if crate::compat::active() {
         return crate::compat::dispatch(regs);
@@ -121,6 +122,7 @@ pub fn int80(regs: &mut Regs) {
     };
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn set_thread_area(p: u64) -> R {
     let mut d: [u32; 4] = get(p)?;
     let t = current();
@@ -852,6 +854,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         149 | 150 | 151 | 152 | 325 => ok, // mlock: non c'e' swap
         157 => prctl(a),
         317 => crate::seccomp::seccomp(a[0], a[1], a[2]),
+        #[cfg(target_arch = "x86_64")]
         158 => {
             match a[0] {
                 0x1002 => {
@@ -903,6 +906,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             mm::copy_out(a[2], &v[..n])?;
             Ok(n as u64)
         }
+        #[cfg(target_arch = "x86_64")]
         205 => set_thread_area(a[0]),
         213 | 291 => {
             let fl = if nr == 291 { a[0] as u32 & O_CLOEXEC != 0 } else { false };
@@ -2825,10 +2829,10 @@ pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -
     let p = cur_proc().clone();
     let pp = p.p.g();
     let mut r = *regs;
-    r.rax = 0;
+    r.set_ret(0);
     r.vector = 0;
     if sp != 0 {
-        r.rsp = sp;
+        r.set_stack(sp);
     }
     let settle = |t: &mut process::Thread| {
         process::inherit(t);
@@ -2975,7 +2979,7 @@ pub fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
     })();
     match r {
         Ok(()) => {}
-        Err(e) => regs.rax = -(e as i64) as u64,
+        Err(e) => regs.set_ret(-(e as i64) as u64),
     }
 }
 

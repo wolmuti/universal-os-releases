@@ -551,7 +551,7 @@ pub fn create(u: &User) -> R<()> {
     crate::random::fill(&mut master);
     // Un po' di caso in piu' per i processori senza generatore: la password e il tempo che passa.
     for (i, c) in master.chunks_mut(32).enumerate() {
-        let tsc = unsafe { core::arch::x86_64::_rdtsc() };
+        let tsc = crate::arch::rdtsc();
         let h = Sha256::digest([password.as_bytes(), code.as_bytes(), &tsc.to_le_bytes(), &[i as u8]].concat());
         c.iter_mut().zip(h).for_each(|(a, b)| *a ^= b);
     }

@@ -9,6 +9,15 @@
 
 extern crate alloc;
 
+// Su ARM64 i nomi `x86_64::instructions::...` usati in tutto il nucleo portano a src/arm (vedi arm/mod.rs).
+#[cfg(target_arch = "aarch64")]
+extern crate self as x86_64;
+#[cfg(target_arch = "aarch64")]
+mod arm;
+#[cfg(target_arch = "aarch64")]
+pub use arm::instructions;
+mod arch;
+
 mod acpi;
 mod ahci;
 mod altri;
@@ -23,7 +32,16 @@ mod comandi;
 mod console;
 mod diagnosi;
 mod conta;
+#[cfg(target_arch = "x86_64")]
 mod compat;
+// Su ARM64 non ci sono programmi Intel a 32 bit.
+#[cfg(target_arch = "aarch64")]
+mod compat {
+    pub fn active() -> bool {
+        false
+    }
+    pub fn dispatch(_regs: &mut crate::process::Regs) {}
+}
 mod copia;
 mod errno;
 mod dente;
@@ -119,6 +137,11 @@ mod parole;
 mod tastiere;
 mod process;
 mod programs;
+#[cfg(target_arch = "x86_64")]
+mod gdt;
+// Su ARM64 i dati per core stanno in arm/cpu.rs, con gli stessi nomi.
+#[cfg(target_arch = "aarch64")]
+#[path = "arm/cpu.rs"]
 mod gdt;
 mod interrupts;
 mod memory;
@@ -139,7 +162,13 @@ use print::{set_color, status};
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
+#[cfg(target_arch = "x86_64")]
 static BASE_REVISION: BaseRevision = BaseRevision::with_revision(3);
+// Su ARM64 il caricatore accetta solo la revisione piu' recente.
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+#[cfg(target_arch = "aarch64")]
+static BASE_REVISION: BaseRevision = BaseRevision::with_revision(6);
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -201,6 +230,11 @@ static _END: RequestsEndMarker = RequestsEndMarker::new();
 
 #[unsafe(no_mangle)]
 extern "C" fn kmain() -> ! {
+    // Il caricatore ci lascia sullo stack "dei programmi": il nucleo lavora su quello suo, con lo stesso indirizzo.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!("mov {t}, sp", "msr spsel, #1", "mov sp, {t}", t = out(reg) _, options(nomem, preserves_flags));
+    }
     serial::SERIAL.lock().init();
     let _ = writeln!(serial::SERIAL.lock(), "\n[serial] Wolmuti OS: avvio del kernel");
 
@@ -402,9 +436,14 @@ pub fn reboot() -> ! {
         reset.write(2);
         reset.write(6);
         interrupts::pause_ms(50);
-        let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
-        x86_64::instructions::tables::lidt(&empty);
-        core::arch::asm!("int3");
+        #[cfg(target_arch = "x86_64")]
+        {
+            let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
+            x86_64::instructions::tables::lidt(&empty);
+            core::arch::asm!("int3");
+        }
+        #[cfg(target_arch = "aarch64")]
+        arm::psci::reset();
     }
     halt();
 }

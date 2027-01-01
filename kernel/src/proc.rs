@@ -610,7 +610,7 @@ pub fn peek(m: &mut crate::mm::Mm, a: u64, n: usize) -> Vec<u8> {
 
 /// (produttore, modello, famiglia, modello, revisione, caratteristiche)
 pub fn cpu() -> (String, String, u32, u32, u32, String) {
-    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    use crate::arch::{cpuid as __cpuid, cpuid_count as __cpuid_count};
     let r = __cpuid(0);
     let mut v = Vec::new();
     for x in [r.ebx, r.edx, r.ecx] {

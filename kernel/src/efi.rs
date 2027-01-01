@@ -47,6 +47,11 @@ pub fn init(table: u64, map: &[u8], size: usize) {
 struct Fx([u8; 512]);
 
 /// Esegue `f` con il firmware raggiungibile; riceve l'indirizzo della tabella dei servizi.
+#[cfg(target_arch = "aarch64")]
+fn with<T>(_f: impl FnOnce(u64) -> R<T>) -> R<T> {
+    Err("su ARM64 i servizi del firmware non si chiamano: l'avvio usa il percorso predefinito")
+}
+#[cfg(target_arch = "x86_64")]
 fn with<T>(f: impl FnOnce(u64) -> R<T>) -> R<T> {
     let g = FW.lock();
     let fw = g.as_ref().ok_or("il firmware non e' raggiungibile")?;

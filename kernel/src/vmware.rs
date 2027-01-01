@@ -22,7 +22,10 @@ pub fn absolute() -> bool {
 
 /// (eax, ebx, ecx, edx) dopo il comando. `si` e `di` servono solo ai canali.
 fn door(cmd: u32, arg: u32, dx: u32, si: u32, di: u32) -> [u32; 6] {
+    #[allow(unused_mut)]
     let (mut a, mut b, mut c, mut d, mut s, mut e) = (MAGIC as u64, arg as u64, cmd as u64, (dx | PORT) as u64, si as u64, di as u64);
+    // La porta di VMware esiste solo nei PC.
+    #[cfg(target_arch = "x86_64")]
     unsafe {
         core::arch::asm!("xchg {t}, rbx", "in eax, dx", "xchg {t}, rbx", t = inout(reg) b, inout("rax") a, inout("rcx") c, inout("rdx") d, inout("rsi") s, inout("rdi") e);
     }
@@ -31,11 +34,11 @@ fn door(cmd: u32, arg: u32, dx: u32, si: u32, di: u32) -> [u32; 6] {
 
 pub fn init() {
     // La porta esiste solo dentro una macchina virtuale.
-    let f = core::arch::x86_64::__cpuid(1);
+    let f = crate::arch::cpuid(1);
     if f.ecx & 1 << 31 == 0 || crate::vbox::present() {
         return;
     }
-    let r = core::arch::x86_64::__cpuid(0x4000_0000);
+    let r = crate::arch::cpuid(0x4000_0000);
     if r.ebx == u32::from_le_bytes(*b"Micr") {
         return;
     }

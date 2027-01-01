@@ -112,9 +112,9 @@ fn run(p: &[Op], data: &[u32; 16]) -> u32 {
 pub fn check(regs: &Regs, arch: u32) -> Option<u64> {
     let t = current();
     let mut f = t.seccomp.as_ref()?;
-    let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
+    let a = regs.args();
     let mut d = [0u32; 16];
-    (d[0], d[1], d[2], d[3]) = (regs.orig as u32, arch, regs.rip as u32, (regs.rip >> 32) as u32);
+    (d[0], d[1], d[2], d[3]) = (regs.orig as u32, arch, regs.ip() as u32, (regs.ip() >> 32) as u32);
     for (i, v) in a.iter().enumerate() {
         (d[4 + i * 2], d[5 + i * 2]) = (*v as u32, (*v >> 32) as u32);
     }
@@ -137,7 +137,7 @@ pub fn check(regs: &Regs, arch: u32) -> Option<u64> {
         TRACE => Some(-(ENOSYS as i64) as u64),
         TRAP => {
             let mut s = SigInfo::new(SIGSYS, 1);
-            (s.errno, s.addr, s.value) = (data as i32, regs.rip, regs.orig | (arch as u64) << 32);
+            (s.errno, s.addr, s.value) = (data as i32, regs.ip(), regs.orig | (arch as u64) << 32);
             signal::force(t, s, regs);
             // Il programma vede rax com'era prima della chiamata: di solito il risultato lo mette lui.
             Some(regs.orig)

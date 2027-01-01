@@ -275,8 +275,8 @@ pub fn dump(pid: u32) {
     let Some(p) = process::by_pid(pid) else { return };
     let Some(m) = p.p.g().mm.clone() else { return };
     for (n, s, r) in process::threads_of(&p) {
-        crate::serial_log(format_args!("[traccia] {pid} '{n}' {s:?} chiamata {} ({:#x}, {:#x}, {:#x})", r.orig as i64, r.rdi, r.rsi, r.rdx));
-        stack(&m, r.rip, r.rsp, 14);
+        crate::serial_log(format_args!("[traccia] {pid} '{n}' {s:?} chiamata {} ({:#x}, {:#x}, {:#x})", r.orig as i64, r.args()[0], r.args()[1], r.args()[2]));
+        stack(&m, r.ip(), r.stack(), 14);
     }
 }
 

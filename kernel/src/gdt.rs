@@ -153,7 +153,7 @@ pub static XCR0: AtomicU64 = AtomicU64::new(0);
 pub static FSGSBASE: AtomicBool = AtomicBool::new(false);
 
 fn cpu_features() {
-    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    use crate::arch::{cpuid as __cpuid, cpuid_count as __cpuid_count};
     let f1 = __cpuid(1);
     let f7 = if __cpuid(0).eax >= 7 { __cpuid_count(7, 0).ebx } else { 0 };
     unsafe {

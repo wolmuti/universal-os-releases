@@ -320,9 +320,15 @@ struct Ide {
 }
 
 /// Trasferisce parole da 16 bit con una sola istruzione (molto piu' veloce in macchina virtuale).
+#[cfg(target_arch = "aarch64")]
+fn insw(_p: u16, _b: &mut [u8]) {}
+#[cfg(target_arch = "aarch64")]
+fn outsw(_p: u16, _b: &[u8]) {}
+#[cfg(target_arch = "x86_64")]
 fn insw(p: u16, b: &mut [u8]) {
     unsafe { core::arch::asm!("rep insw", in("dx") p, inout("rdi") b.as_mut_ptr() => _, inout("rcx") b.len() / 2 => _, options(nostack, preserves_flags)) };
 }
+#[cfg(target_arch = "x86_64")]
 fn outsw(p: u16, b: &[u8]) {
     unsafe { core::arch::asm!("rep outsw", in("dx") p, inout("rsi") b.as_ptr() => _, inout("rcx") b.len() / 2 => _, options(nostack, preserves_flags)) };
 }

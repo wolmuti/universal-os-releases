@@ -6,8 +6,28 @@ use spin::Mutex;
 
 static RNG: Mutex<Option<ChaCha20Rng>> = Mutex::new(None);
 
+/// ARM64: l'istruzione RNDR, se il processore ce l'ha.
+#[cfg(target_arch = "aarch64")]
 fn rdrand() -> Option<u64> {
-    let c = core::arch::x86_64::__cpuid(1);
+    let f: u64;
+    unsafe { core::arch::asm!("mrs {}, id_aa64isar0_el1", out(reg) f, options(nomem, nostack, preserves_flags)) };
+    if f >> 60 == 0 {
+        return None;
+    }
+    for _ in 0..10 {
+        let (v, z): (u64, u64);
+        // RNDR = S3_3_C2_C4_0; Z a uno dice che il numero non e' arrivato.
+        unsafe { core::arch::asm!("mrs {v}, s3_3_c2_c4_0", "cset {z}, eq", v = out(reg) v, z = out(reg) z, options(nomem, nostack)) };
+        if z == 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+#[cfg(target_arch = "x86_64")]
+fn rdrand() -> Option<u64> {
+    let c = crate::arch::cpuid(1);
     if c.ecx & (1 << 30) == 0 {
         return None;
     }
@@ -23,7 +43,7 @@ fn rdrand() -> Option<u64> {
 }
 
 fn tsc() -> u64 {
-    unsafe { core::arch::x86_64::_rdtsc() }
+    crate::arch::rdtsc()
 }
 
 fn seed() -> [u8; 32] {

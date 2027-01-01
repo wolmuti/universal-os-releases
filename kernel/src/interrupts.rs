@@ -1,17 +1,23 @@
 //! IDT, PIC 8259, timer (PIT) e tastiera PS/2.
 
+#[cfg(target_arch = "x86_64")]
 use crate::gdt::KERNEL_CS;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+#[cfg(target_arch = "x86_64")]
 use pic8259::ChainedPics;
 use spin::Mutex;
+#[cfg(target_arch = "x86_64")]
 use x86_64::instructions::port::Port;
 
+#[cfg(target_arch = "x86_64")]
 pub const PIC1: u8 = 32;
+#[cfg(target_arch = "x86_64")]
 pub const PIC2: u8 = PIC1 + 8;
 pub const TIMER_HZ: u64 = 500;
 /// Quando non succede niente.
 pub const CALM_HZ: u64 = 100;
 
+#[cfg(target_arch = "x86_64")]
 pub static PICS: Mutex<ChainedPics> = Mutex::new(unsafe { ChainedPics::new(PIC1, PIC2) });
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
@@ -127,6 +133,7 @@ pub fn push_scancode(sc: u8) {
 
 // Un ingresso per ogni vettore: mette sullo stack codice di errore (0 se la CPU non lo
 // fornisce) e numero, poi va al codice comune. Ogni ingresso occupa 16 byte.
+#[cfg(target_arch = "x86_64")]
 core::arch::global_asm!(
     ".balign 16",
     "osu_stubs:",
@@ -143,14 +150,18 @@ core::arch::global_asm!(
     ".endr",
     common = sym crate::process::trap_common,
 );
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     static osu_stubs: u8;
 }
 
+#[cfg(target_arch = "x86_64")]
 #[repr(C, align(16))]
 struct Idt([[u64; 2]; 256]);
+#[cfg(target_arch = "x86_64")]
 static mut IDT: Idt = Idt([[0; 2]; 256]);
 
+#[cfg(target_arch = "x86_64")]
 fn build() {
     let base = &raw const osu_stubs as u64;
     for v in 0..256usize {
@@ -163,6 +174,7 @@ fn build() {
 }
 
 /// Carica la IDT su questo core.
+#[cfg(target_arch = "x86_64")]
 pub fn load() {
     #[repr(C, packed)]
     struct Ptr(u16, u64);
@@ -170,6 +182,7 @@ pub fn load() {
     unsafe { core::arch::asm!("lidt [{}]", in(reg) &p) };
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn init() {
     build();
     load();
@@ -189,14 +202,17 @@ pub fn init() {
 }
 
 /// Mentre si dorme bastano 18 battiti al secondo: fra uno e l'altro il processore si spegne quasi del tutto.
+#[cfg(target_arch = "x86_64")]
 pub fn slow(on: bool) {
     set_divisor(if on { 0 } else { (1_193_182 / TIMER_HZ) as u16 });
 }
+#[cfg(target_arch = "x86_64")]
 pub fn set_rate(hz: u64) {
     if !crate::smp::own() {
         set_divisor((1_193_182 / hz) as u16);
     }
 }
+#[cfg(target_arch = "x86_64")]
 fn set_divisor(divisor: u16) {
     x86_64::instructions::interrupts::without_interrupts(|| unsafe {
         Port::<u8>::new(0x43).write(0x34);
@@ -222,11 +238,13 @@ pub fn own_tick() {
     crate::time::check();
     crate::schede::tick();
     // Senza PIC nemmeno la tastiera avvisa: si guarda se ha qualcosa da dire.
+    #[cfg(target_arch = "x86_64")]
     read_ps2();
 }
 
 /// Tastiera e mouse PS/2 parlano dalla stessa porta: lo stato dice se c'e' un byte e di chi e'. Leggere senza
 /// guardarlo ripete l'ultimo tasto o scambia i byte dei due.
+#[cfg(target_arch = "x86_64")]
 fn read_ps2() {
     for _ in 0..8 {
         let st: u8 = unsafe { Port::new(0x64).read() };
@@ -244,6 +262,7 @@ fn read_ps2() {
 }
 
 /// Interrupt dei dispositivi (dal PIC). Chiamata con gli interrupt spenti.
+#[cfg(target_arch = "x86_64")]
 pub fn irq(v: u8) {
     match v - PIC1 {
         0 => {
@@ -259,4 +278,20 @@ pub fn irq(v: u8) {
 
 pub fn uptime_ms() -> u64 {
     crate::time::mono_ns() / 1_000_000
+}
+
+// ---------------- ARM64: il timer del processore, niente PIC ----------------
+
+#[cfg(target_arch = "aarch64")]
+pub fn init() {}
+#[cfg(target_arch = "aarch64")]
+pub fn load() {}
+/// A riposo il timer batte piu' piano.
+#[cfg(target_arch = "aarch64")]
+pub fn slow(on: bool) {
+    crate::arm::gic::rate(if on { 18 } else { TIMER_HZ });
+}
+#[cfg(target_arch = "aarch64")]
+pub fn set_rate(hz: u64) {
+    crate::arm::gic::rate(hz);
 }

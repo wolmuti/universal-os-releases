@@ -40,28 +40,22 @@ fn plain(s: &str) -> String {
 fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     languages(&dir);
-    println!("cargo:rustc-link-arg=-T{dir}/linker.ld");
+    let arm = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "aarch64";
+    println!("cargo:rustc-link-arg=-T{dir}/{}", if arm { "linker-arm64.ld" } else { "linker.ld" });
     println!("cargo:rerun-if-changed=linker.ld");
+    println!("cargo:rerun-if-changed=linker-arm64.ld");
     println!("cargo:rerun-if-changed=zstd");
-    cc::Build::new()
-        .file("zstd/osu_zstd.c")
-        .includes(["zstd/libc", "zstd", "zstd/common"])
-        .compiler("gcc")
-        .opt_level(2)
-        .pic(false)
-        .warnings(false)
-        .flags(["-fno-pic", "-fno-pie", "-ffreestanding", "-fno-stack-protector", "-mno-sse", "-mno-mmx", "-mno-red-zone", "-mcmodel=kernel", "-fcf-protection=none"])
-        .compile("osu_zstd");
-    // Le istruzioni AES lavorano nei registri SSE: solo questo file li usa.
+    let comune = ["-fno-pic", "-fno-pie", "-ffreestanding", "-fno-stack-protector"];
+    let intel = ["-mno-red-zone", "-mcmodel=kernel", "-fcf-protection=none"];
+    let mut z = cc::Build::new();
+    z.file("zstd/osu_zstd.c").includes(["zstd/libc", "zstd", "zstd/common"]).opt_level(2).pic(false).warnings(false).flags(comune);
+    if arm { z.compiler("aarch64-linux-gnu-gcc").flags(["-mgeneral-regs-only", "-mstrict-align"]); } else { z.compiler("gcc").flags(["-mno-sse", "-mno-mmx"]).flags(intel); }
+    z.compile("osu_zstd");
+    // Le istruzioni AES lavorano nei registri SSE: solo questo file li usa. Su ARM64 la cifratura dei dischi e' in Rust.
     println!("cargo:rerun-if-changed=xts");
-    cc::Build::new()
-        .file("xts/osu_xts.c")
-        .compiler("gcc")
-        .opt_level(3)
-        .pic(false)
-        .warnings(false)
-        .flags(["-fno-pic", "-fno-pie", "-ffreestanding", "-fno-stack-protector", "-maes", "-mno-avx", "-mno-red-zone", "-mcmodel=kernel", "-fcf-protection=none"])
-        .compile("osu_xts");
+    if !arm {
+        cc::Build::new().file("xts/osu_xts.c").compiler("gcc").opt_level(3).pic(false).warnings(false).flags(comune).flags(["-maes", "-mno-avx"]).flags(intel).compile("osu_xts");
+    }
     for p in ["ciao", "contatore", "calcolo", "intruso"] {
         println!("cargo:rerun-if-changed=../user/target/x86_64-unknown-none/release/{p}");
     }

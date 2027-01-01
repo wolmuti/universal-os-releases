@@ -31,10 +31,10 @@ pub fn init() {
 
 /// Il nome del programma di virtualizzazione, se ci siamo dentro.
 pub fn name() -> Option<&'static str> {
-    if core::arch::x86_64::__cpuid(1).ecx & 1 << 31 == 0 {
+    if crate::arch::cpuid(1).ecx & 1 << 31 == 0 {
         return crate::vbox::present().then_some("VirtualBox");
     }
-    let r = core::arch::x86_64::__cpuid(0x4000_0000);
+    let r = crate::arch::cpuid(0x4000_0000);
     let mut id = [0u8; 12];
     for (i, v) in [r.ebx, r.ecx, r.edx].into_iter().enumerate() {
         id[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());

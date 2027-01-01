@@ -220,9 +220,11 @@ pub fn cas(a: u64, old: u32, new: u32) -> Result<u32, i32> {
     if pte(m.pml4, a, false, true).map(|e| *e & crate::paging::W == 0).unwrap_or(true) && m.fault(a, true, false) != mm::Fault::Ok {
         return Err(EFAULT);
     }
-    let r: u32;
-    unsafe { core::arch::asm!("lock cmpxchg [{p}], {n:e}", p = in(reg) a, n = in(reg) new, inout("eax") old => r) };
-    Ok(r)
+    // La pagina e' presente e scrivibile, e il blocco del nucleo impedisce che cambi: l'operazione atomica del processore basta.
+    let p = unsafe { &*(a as *const core::sync::atomic::AtomicU32) };
+    Ok(match p.compare_exchange(old, new, core::sync::atomic::Ordering::SeqCst, core::sync::atomic::Ordering::SeqCst) {
+        Ok(v) | Err(v) => v,
+    })
 }
 
 /// Alla fine di un thread libera i mutex "robusti" che possedeva.

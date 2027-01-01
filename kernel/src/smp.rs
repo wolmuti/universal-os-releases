@@ -3,10 +3,17 @@
 //! I programmi girano in parallelo su tutti i core. Il codice del kernel che tocca le
 //! strutture condivise gira invece uno alla volta, protetto dal "blocco grande" (BKL).
 
-use crate::gdt::{self, MAX_CPUS, NCPU, cpu, rdmsr, this, wrmsr};
+use crate::gdt::{self, MAX_CPUS, NCPU, cpu, this};
+#[cfg(target_arch = "x86_64")]
+use crate::gdt::{rdmsr, wrmsr};
+#[cfg(target_arch = "aarch64")]
+pub use crate::arm::gic::{deep_idle, eoi, init_bsp, look_host, own, own_timer, start_aps};
+#[cfg(target_arch = "aarch64")]
+use crate::arm::gic::send_ipi;
 use crate::paging;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+#[cfg(target_arch = "x86_64")]
 use limine::mp::MpInfo;
 
 pub const V_RESCHED: u8 = 0xF0;
@@ -16,9 +23,12 @@ pub const V_HOST: u8 = 0xEE;
 pub const V_TIMER: u8 = 0xEF;
 pub const V_SPURIOUS: u8 = 0xFF;
 
+#[cfg(target_arch = "x86_64")]
 static LAPIC: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_arch = "x86_64")]
 static X2: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_arch = "x86_64")]
 fn lapic_w(reg: u32, v: u32) {
     if X2.load(Ordering::Relaxed) {
         wrmsr(0x800 + (reg >> 4), v as u64);
@@ -29,6 +39,7 @@ fn lapic_w(reg: u32, v: u32) {
         }
     }
 }
+#[cfg(target_arch = "x86_64")]
 fn lapic_r(reg: u32) -> u32 {
     if X2.load(Ordering::Relaxed) {
         rdmsr(0x800 + (reg >> 4)) as u32
@@ -37,10 +48,12 @@ fn lapic_r(reg: u32) -> u32 {
         if b == 0 { 0 } else { unsafe { core::ptr::read_volatile((b + reg as u64) as *const u32) } }
     }
 }
+#[cfg(target_arch = "x86_64")]
 pub fn eoi() {
     lapic_w(0xB0, 0);
 }
 
+#[cfg(target_arch = "x86_64")]
 fn lapic_init(bsp: bool) {
     let base = rdmsr(0x1B);
     if base & (1 << 10) != 0 {
@@ -58,11 +71,14 @@ fn lapic_init(bsp: bool) {
     lapic_w(0xF0, 0x100 | V_SPURIOUS as u32);
 }
 
+#[cfg(target_arch = "x86_64")]
 static OWN: AtomicBool = AtomicBool::new(false);
+#[cfg(target_arch = "x86_64")]
 pub fn own() -> bool {
     OWN.load(Ordering::Relaxed)
 }
 /// Il timer del primo core al posto del PIT, regolato sul contatore della CPU.
+#[cfg(target_arch = "x86_64")]
 pub fn own_timer() {
     OWN.store(true, Ordering::Relaxed);
     x86_64::instructions::interrupts::without_interrupts(|| {
@@ -80,6 +96,7 @@ pub fn own_timer() {
     });
 }
 
+#[cfg(target_arch = "x86_64")]
 fn send_ipi(target: usize, vector: u8) {
     let id = cpu(target).lapic_id;
     x86_64::instructions::interrupts::without_interrupts(|| {
@@ -114,8 +131,9 @@ pub fn kick_idle() {
 }
 
 /// Attesa nel sonno piu' profondo che il processore sa fare; con gli interrupt spenti, come `hlt`.
+#[cfg(target_arch = "x86_64")]
 pub fn deep_idle() {
-    use core::arch::x86_64::{__cpuid, __cpuid_count};
+    use crate::arch::{cpuid as __cpuid, cpuid_count as __cpuid_count};
     static LINE: AtomicU64 = AtomicU64::new(0);
     let c = __cpuid(1);
     // Il contatore del tempo deve continuare anche nel sonno profondo, e il timer deve stare fuori dal processore.
@@ -190,14 +208,15 @@ pub fn owned() -> bool {
 }
 
 /// Siamo in una macchina virtuale? Un core puo' essere fermato dall'host in qualunque momento.
-static VIRTUAL: AtomicBool = AtomicBool::new(false);
+pub(crate) static VIRTUAL: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 pub fn is_virtual() -> bool {
     VIRTUAL.load(Ordering::Relaxed)
 }
 /// Da chiamare con un core solo, prima di accendere gli altri.
+#[cfg(target_arch = "x86_64")]
 pub fn look_host() {
-    VIRTUAL.store(core::arch::x86_64::__cpuid(1).ecx >> 31 != 0, Ordering::Relaxed);
+    VIRTUAL.store(crate::arch::cpuid(1).ecx >> 31 != 0, Ordering::Relaxed);
 }
 
 /// Prende il blocco del kernel. Interrupt spenti. Su un computer vero a turno, in ordine di arrivo.
@@ -265,6 +284,7 @@ impl<T> Bkl<T> {
 
 // ---------------- avvio dei core ----------------
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" fn ap_entry(info: &MpInfo) -> ! {
     let id = info.extra_argument() as usize;
     paging::write_cr3(paging::kernel_pml4());
@@ -274,12 +294,14 @@ unsafe extern "C" fn ap_entry(info: &MpInfo) -> ! {
     crate::process::enter_idle(id)
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn init_bsp() {
     look_host();
     lapic_init(true);
 }
 
 /// Avvia gli altri core. Restituisce quanti ne sono attivi in tutto.
+#[cfg(target_arch = "x86_64")]
 pub fn start_aps(resp: &limine::request::MpRespData) -> usize {
     let bsp = resp.bsp_lapic_id;
     cpu(0).lapic_id = bsp;
