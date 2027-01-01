@@ -6719,3 +6719,25 @@ On the computer, to download
 > Sur l'ordinateur, à télécharger
 It works while the “Phone” window stays open on the computer.
 > Cela fonctionne tant que la fenêtre « Téléphone » reste ouverte sur l'ordinateur.
+From another computer
+> Depuis un autre ordinateur
+Bring the documents, photos, music and videos of the old computer here: plug in its disk (or a stick with its folders), or open its network folder in the file manager. Programs and settings are not carried over.
+> Apportez ici les documents, photos, musiques et vidéos de l'ancien ordinateur : branchez son disque (ou une clé avec ses dossiers), ou ouvrez son dossier réseau dans le gestionnaire de fichiers. Les programmes et les réglages ne sont pas repris.
+Bring the files from the old computer…
+> Apporter les fichiers de l'ancien ordinateur…
+I cannot find personal folders (Documents, Pictures, Music…) to bring. Plug in the old computer's disk, or open its network folder in the file manager and come back here. Without cables: open “Phone” and type its address in the old computer's browser.
+> Je ne trouve pas de dossiers personnels (Documents, Images, Musique…) à apporter. Branchez le disque de l'ancien ordinateur, ou ouvrez son dossier réseau dans le gestionnaire de fichiers et revenez ici. Sans câble : ouvrez « Téléphone » et saisissez son adresse dans le navigateur de l'ancien ordinateur.
+I found these folders. They are copied into this computer's folders; what is already here is not touched and nothing is deleted on the old disk.
+> J'ai trouvé ces dossiers. Ils sont copiés dans les dossiers de cet ordinateur ; ce qui s'y trouve déjà n'est pas touché et rien n'est supprimé sur l'ancien disque.
+Number to bring
+> Numéro à apporter
+Bring here
+> Apporter ici
+Type one of the numbers in the list.
+> Saisissez l'un des numéros de la liste.
+Copy started: it goes on by itself, you can keep working.
+> Copie lancée : elle continue toute seule, vous pouvez continuer à travailler.
+{} on {}
+> {} sur {}
+Bring the files from the old computer
+> Apporter les fichiers de l'ancien ordinateur

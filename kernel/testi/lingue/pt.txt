@@ -6719,3 +6719,25 @@ On the computer, to download
 > No computador, para descarregar
 It works while the “Phone” window stays open on the computer.
 > Funciona enquanto a janela «Telemóvel» estiver aberta no computador.
+From another computer
+> De outro computador
+Bring the documents, photos, music and videos of the old computer here: plug in its disk (or a stick with its folders), or open its network folder in the file manager. Programs and settings are not carried over.
+> Traga para aqui os documentos, fotografias, música e vídeos do computador antigo: ligue o disco dele (ou uma pen com as pastas dele), ou abra a pasta de rede dele no gestor de ficheiros. Os programas e as definições não são trazidos.
+Bring the files from the old computer…
+> Trazer os ficheiros do computador antigo…
+I cannot find personal folders (Documents, Pictures, Music…) to bring. Plug in the old computer's disk, or open its network folder in the file manager and come back here. Without cables: open “Phone” and type its address in the old computer's browser.
+> Não encontro pastas pessoais (Documentos, Imagens, Música…) para trazer. Ligue o disco do computador antigo, ou abra a pasta de rede dele no gestor de ficheiros e volte aqui. Sem cabos: abra «Telemóvel» e escreva o endereço no navegador do computador antigo.
+I found these folders. They are copied into this computer's folders; what is already here is not touched and nothing is deleted on the old disk.
+> Encontrei estas pastas. São copiadas para as pastas deste computador; o que já cá está não é tocado e nada é apagado no disco antigo.
+Number to bring
+> Número a trazer
+Bring here
+> Trazer para aqui
+Type one of the numbers in the list.
+> Escreva um dos números da lista.
+Copy started: it goes on by itself, you can keep working.
+> Cópia iniciada: continua sozinha, pode continuar a trabalhar.
+{} on {}
+> {} em {}
+Bring the files from the old computer
+> Trazer os ficheiros do computador antigo

@@ -44,6 +44,7 @@ pub enum What {
     VpnFile,
     /// Riporta il sistema come nuovo, dopo la parola di conferma.
     Fresh,
+    MoveIn,
     /// Scrive la chiavetta di installazione su questo disco.
     Stick(usize),
     WallPorts,
@@ -332,6 +333,16 @@ impl Gui {
                         return Err(t("Scrivi dove si trova il file .iso.", "Type where the .iso file is.").into());
                     }
                     self.disks_run(*id, crate::dischi::Op::Stick { source });
+                }
+                What::MoveIn => {
+                    let found = crate::trasloco::find(&self.files.cwd);
+                    let n = if found.len() > 1 { d.value(0).trim().parse::<usize>().unwrap_or(0) } else { 1 };
+                    let Some(s) = n.checked_sub(1).and_then(|n| found.get(n)) else {
+                        return Err(t("Scrivi uno dei numeri dell'elenco.", "Type one of the numbers in the list.").into());
+                    };
+                    crate::trasloco::start(s).map_err(|e| err(e))?;
+                    self.panel.message = (t("Copia cominciata: va avanti da sola, puoi continuare a lavorare.", "Copy started: it goes on by itself, you can keep working.").into(), C_OK());
+                    self.stale(Kind::Panel);
                 }
                 What::Fresh => {
                     if !d.value(0).trim().eq_ignore_ascii_case(t("NUOVO", "NEW")) {

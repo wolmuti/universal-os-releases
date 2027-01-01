@@ -21,6 +21,7 @@ pub enum Pa {
     Guest,
     /// Riporta il sistema come nuovo.
     Fresh,
+    MoveIn,
     /// Desktop remoto: acceso o spento, password, via chi e' collegato.
     Remote,
     RemotePassword,
@@ -921,6 +922,9 @@ fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i
     } else {
         let bw = button(c, hits, x, y, t("Fai la copia adesso", "Back up now"), Action::Panel(Pa::Backup), true);
         button(c, hits, x + bw + 8, y, t("Riprendi i file mancanti", "Restore missing files"), Action::Panel(Pa::Recover), false);
+        y = heading(c, x, y + 52, t("Da un altro computer", "From another computer"));
+        y = sentence(c, hits, x, y, maxw, &[(t("Porta qui documenti, foto, musica e video del vecchio computer: collega il suo disco (o una chiavetta con le sue cartelle), oppure apri in Esplora la sua cartella di rete. Programmi e impostazioni non si portano.", "Bring the documents, photos, music and videos of the old computer here: plug in its disk (or a stick with its folders), or open its network folder in the file manager. Programs and settings are not carried over."), None)], C_DIM());
+        button(c, hits, x, y, t("Porta i file dal vecchio computer…", "Bring the files from the old computer…"), Action::Panel(Pa::MoveIn), false);
     }
 }
 
@@ -1307,6 +1311,23 @@ impl Gui {
             Pa::Downloads => {
                 let c = crate::backup::config();
                 self.panel_say(crate::backup::set(crate::backup::Config { downloads: !c.downloads, ..c }), t("Salvato.", "Saved."));
+            }
+            Pa::MoveIn => {
+                let found = crate::trasloco::find(&self.files.cwd);
+                if found.is_empty() {
+                    self.panel.message = (t("Non trovo cartelle personali (Documenti, Immagini, Musica…) da portare. Collega il disco del vecchio computer, oppure apri la sua cartella di rete in Esplora e torna qui. Senza cavi: apri «Telefono» e scrivi il suo indirizzo nel browser del vecchio computer.", "I cannot find personal folders (Documents, Pictures, Music…) to bring. Plug in the old computer's disk, or open its network folder in the file manager and come back here. Without cables: open “Phone” and type its address in the old computer's browser.").into(), C_WARN());
+                } else {
+                    let mut text = String::from(t("Ho trovato queste cartelle. Vengono copiate nelle cartelle di questo computer; ciò che c'è già non viene toccato e sul vecchio disco non si cancella niente.", "I found these folders. They are copied into this computer's folders; what is already here is not touched and nothing is deleted on the old disk."));
+                    for (i, s) in found.iter().take(8).enumerate() {
+                        text.push_str(&format!("\n{}. {}: {}", i + 1, s.label, s.names.join(", ")));
+                    }
+                    let mut d = Dialog::new(What::MoveIn, t("Porta i file dal vecchio computer", "Bring the files from the old computer"), &text);
+                    if found.len() > 1 {
+                        d.field(t("Numero da portare", "Number to bring"), "1", false);
+                    }
+                    d.buttons = alloc::vec![t("Porta qui", "Bring here").into(), t("Annulla", "Cancel").into()];
+                    self.dialog_open(d);
+                }
             }
             Pa::Backup | Pa::Recover => {
                 let r = if matches!(a, Pa::Backup) { crate::backup::start() } else { crate::backup::restore() };

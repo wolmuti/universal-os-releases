@@ -32,6 +32,7 @@ mod vpn;
 mod muro;
 mod nuovo;
 mod telefono;
+mod trasloco;
 mod lontano;
 mod cavi;
 mod cavo;
