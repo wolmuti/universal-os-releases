@@ -285,7 +285,8 @@ impl Gui {
         let (label, ok) = pannello::net_label();
         // Il nome della rete serve solo quando qualcosa non va.
         let nw = if ok { 0 } else { text_width(&label) + 6 };
-        let net_x = bat_x - 14 - nw - 24;
+        let bell_x = bat_x - 14 - nw - 24;
+        let net_x = bell_x - 38;
         self.net_at = (net_x + 28, nw);
         let speed = ok && SETTINGS.lock().net_speed && w >= 1000;
         let x = net_x - 16 - if speed { 168 } else { 0 };
@@ -307,6 +308,8 @@ impl Gui {
             self.back.text(net_x + 28, ty, &label, ink);
         }
         self.draw_battery(bat_x, ty);
+        self.draw_bell(bell_x, iy);
+        self.notice_log();
         self.back.icon(Icon::Sound, sound_x, iy, C_TEXT());
         self.back.text(lang_x, ty, lang, C_TEXT());
         self.back.fill_alpha(sep_x, ISLE_Y + 8, 1, ISLE_H - 16, C_TEXT(), 50);

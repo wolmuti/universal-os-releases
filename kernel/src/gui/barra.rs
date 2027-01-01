@@ -41,7 +41,7 @@ fn voices(k: Kind) -> &'static [Voice] {
         Kind::Calendar | Kind::Panel => &[Go, Window, Help],
         Kind::Processes => &[View, Window, Help],
         Kind::Assistant | Kind::Devices => &[File, Window, Help],
-        Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Install => &[],
+        Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello | Kind::Install => &[],
         _ => &[Window, Help],
     }
 }

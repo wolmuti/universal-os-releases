@@ -23,6 +23,7 @@ mod ahci;
 mod altri;
 mod android;
 mod audio;
+mod avvisi;
 mod backup;
 mod cassaforte;
 mod cavi;

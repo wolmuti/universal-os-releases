@@ -693,6 +693,16 @@ pub enum Icon {
     Grid,
     Exit,
     Restart,
+    Bell,
+    Record,
+    Key,
+    Clock,
+    Mic,
+    Cloud,
+    Phone,
+    Smile,
+    Screen,
+    Eye,
 }
 
 #[optimize(speed)]

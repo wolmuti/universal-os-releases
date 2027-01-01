@@ -19,6 +19,7 @@ else
 fi
 $CC -O2 -s -o $R/usr/local/bin/ponte $QUI/ponte.c $L -lX11 -lXtst -lXdamage -lXfixes
 $CC -O2 -s -o $R/usr/local/bin/osu-apk $QUI/osu-apk.c
+$CC -O2 -s -o $R/usr/local/bin/osu-avvisi $QUI/osu-avvisi.c -ldl
 $CC -O2 -s -o $R/usr/local/bin/osu-differenze $QUI/osu-differenze.c
 python3 $O/tools/lingue.py c $O/tools/mac/lingue_c.h
 [ $ARCH != amd64 ] || gcc -O2 -s -o $R/usr/local/bin/osu-mac -rdynamic $O/tools/mac/{carica,sys,rete,attributi}.c -Wl,--no-as-needed -lgcc_s -lm

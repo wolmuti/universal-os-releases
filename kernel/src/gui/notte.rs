@@ -130,6 +130,8 @@ impl Gui {
             26 => self.show(Kind::Files),
             46 if self.session => self.lock(),
             31 => self.show(Kind::Panel),
+            // N: notifiche.
+            57 => self.toggle_bell(),
             _ => return,
         }
         self.sync_focus();

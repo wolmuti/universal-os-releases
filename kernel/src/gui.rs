@@ -8,6 +8,7 @@ mod barra;
 mod blocco;
 mod bluetooth;
 pub mod calcola;
+mod campana;
 mod dialogo;
 mod notte;
 mod negozio;
@@ -128,6 +129,8 @@ pub enum Kind {
     Assistant,
     /// Menu della batteria.
     Energy,
+    /// Il centro notifiche.
+    Notices,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -220,6 +223,7 @@ enum Action {
     Report(resoconto::Re),
     Assistant(assistente::As),
     Energy(energia::En),
+    Notice(campana::Nt),
     Cal(agenda::Ca),
     Note(blocco::No),
     SetWallpaper,
@@ -525,6 +529,9 @@ pub struct Gui {
     sound_at: i32,
     lang_at: i32,
     energy_at: i32,
+    /// La campanella del centro notifiche, e l'ultimo avviso gia' messo nell'elenco.
+    bell_at: i32,
+    toast_logged: String,
     /// Chiesto di dormire.
     nap: u8,
     /// Quanto e' scarica la batteria (0..3), e quando si spegne da soli.
@@ -605,7 +612,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         ch,
         xid: 0,
         flags: match kind {
-            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello => F_NOFRAME,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello => F_NOFRAME,
             Kind::Login => F_NOFRAME | F_FULL,
             _ => 0,
         },
@@ -641,6 +648,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Notes, side + 10, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
+        mk(Kind::Notices, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
@@ -713,6 +721,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         sound_at: i32::MIN / 2,
         lang_at: i32::MIN / 2,
         energy_at: i32::MIN / 2,
+        bell_at: i32::MIN / 2,
+        toast_logged: String::new(),
         nap: 0,
         low: (0, 0),
         clock_at: i32::MAX,
@@ -1266,7 +1276,7 @@ impl Gui {
                 if w.is_app() {
                     return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
                 }
-                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Login | Kind::Dialog)
+                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello | Kind::Login | Kind::Dialog)
             })
             .collect()
     }
@@ -1324,7 +1334,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
-            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy) || w.xid != 0 && (!w.frame() || !w.visible) {
+            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices) || w.xid != 0 && (!w.frame() || !w.visible) {
                 continue;
             }
             let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
@@ -1885,7 +1895,7 @@ impl Gui {
         self.order.sort_by_key(|&k| match w[k].kind {
             Kind::Login => 4,
             Kind::Dialog => 3,
-            Kind::Orbita | Kind::Net | Kind::Energy => 2,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices => 2,
             _ => (w[k].flags & F_OVERRIDE != 0) as u8,
         });
     }
@@ -2227,6 +2237,7 @@ impl Gui {
             Action::Report(a) => self.report_act(a),
             Action::Assistant(a) => self.assistant_act(a),
             Action::Energy(a) => self.energy_act(a),
+            Action::Notice(a) => self.notice_act(a),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
@@ -2656,6 +2667,9 @@ impl Gui {
         if pressed && over != Some(self.index_of(Kind::Energy)) && !self.on_energy() {
             self.close_energy();
         }
+        if pressed && over != Some(self.index_of(Kind::Notices)) && !self.on_bell() {
+            self.close_bell();
+        }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
                 self.dismiss();
@@ -2752,6 +2766,9 @@ impl Gui {
             }
             if self.on_energy() {
                 return self.toggle_energy();
+            }
+            if self.on_bell() {
+                return self.toggle_bell();
             }
             if self.my < TOPBAR && (self.sound_at..self.sound_at + 30).contains(&self.mx) {
                 self.panel_section(pannello::SOUND);
@@ -2894,6 +2911,7 @@ impl Gui {
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
+                Kind::Notices => campana::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Camera => fotocamera::draw(&mut self.windows[i].content, &mut hits, &self.camera),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Assistant => assistente::draw(&mut self.windows[i].content, &mut hits, &mut self.assistant),
@@ -2944,7 +2962,7 @@ impl Gui {
             }
         }
         let (cx, cy) = win.origin();
-        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello) {
+        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello) {
             back.shadow(x, y + 8, w, h, 28, if settings::light() { 70 } else { 130 });
             back.glass(soft, x - 1, y - 1, w + 2, h + 2, 22, C_PANEL(), vetro::veil(), vetro::edge());
             let keep = back.corners(x, y, w, h, 21, true);
@@ -3950,9 +3968,19 @@ pub fn take_shot() {
 
 /// Avviso temporaneo nella barra in alto.
 pub fn message(t: &str) {
+    message_from("", t)
+}
+
+/// Un avviso da un programma: compare in alto e resta nel centro notifiche.
+pub fn message_from(from: &str, t: &str) {
+    crate::avvisi::add(from, t);
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
-            g.toast = (String::from(t), interrupts::uptime_ms() + 7000);
+            // Con "Non disturbare" l'avviso non compare, ma nell'elenco resta.
+            g.toast_logged = String::from(t);
+            if !crate::avvisi::quiet() {
+                g.toast = (String::from(t), interrupts::uptime_ms() + 7000);
+            }
         }
     });
     DIRTY.store(true, Ordering::Release);

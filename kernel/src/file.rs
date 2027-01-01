@@ -377,7 +377,17 @@ impl File {
                         return Ok(n);
                     }
                     Kind::Dev(Dev::Avviso) => {
-                        crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
+                        {
+                            // Gli script del sistema parlano a nome del sistema; gli altri programmi col proprio nome.
+                            let name = crate::process::cur_proc().p.g().name.clone();
+                            let from = if name.starts_with("osu-") || matches!(name.as_str(), "sh" | "bash" | "dash" | "busybox") { "" } else { name.as_str() };
+                            let text = String::from_utf8_lossy(&mm::read_vec(a, n.min(500))?).into_owned();
+                            // Il servizio degli avvisi dei programmi Linux dice anche chi manda: \1 nome \1 testo.
+                            match text.strip_prefix('\u{1}').and_then(|r| r.split_once('\u{1}')) {
+                                Some((who, what)) => crate::gui::message_from(who.trim(), what.trim()),
+                                None => crate::gui::message_from(from, text.trim()),
+                            }
+                        }
                         return Ok(n);
                     }
                     Kind::Dev(Dev::Progresso) => {

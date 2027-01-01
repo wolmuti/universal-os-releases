@@ -6225,3 +6225,17 @@ On ARM64 only Linux programs can be installed for now.
 > En ARM64 por ahora solo se pueden instalar programas Linux.
 Desktop {} of {}
 > Escritorio {} de {}
+Notifications
+> Notificaciones
+No notifications
+> Sin notificaciones
+1 notification
+> 1 notificación
+{} notifications
+> {} notificaciones
+Notices from the system and from programs stay here.
+> Los avisos del sistema y de los programas se quedan aquí.
+Do not disturb: on
+> No molestar: activado
+Do not disturb: off
+> No molestar: desactivado
