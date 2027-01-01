@@ -47,6 +47,8 @@ pub struct Settings {
     pub volume: u32,
     /// Risoluzione chiesta all'avvio: posizione in RESOLUTIONS.
     pub resolution: usize,
+    /// Ingrandimento di tutto lo schermo: posizione in ZOOMS.
+    pub zoom: usize,
     /// Indirizzo di rete fisso "indirizzo/maschera gateway dns", vuoto per l'automatico.
     pub address: String,
     /// Programmi della raccolta tolti dal menu e programmi da aprire all'ingresso.
@@ -59,7 +61,7 @@ pub struct Settings {
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
         accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, night_mode: 0, warmth: 1, night: (20, 7), wine: true, daily: true, net_speed: true, light: 0, lid: true,
-        protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, address: String::new(),
+        protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, zoom: 0, address: String::new(),
         hidden: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
 }
@@ -67,6 +69,8 @@ pub static SETTINGS: Mutex<Settings> = Mutex::new(fresh(0));
 
 pub const CLOCK_SERVER: &str = "pool.ntp.org";
 /// La prima voce lascia scegliere al computer.
+/// Ingrandimenti, in quarti: 100, 125, 150 e 200%.
+pub const ZOOMS: [usize; 4] = [4, 5, 6, 8];
 pub const RESOLUTIONS: [&str; 7] = ["", "1024x768", "1280x720", "1280x800", "1366x768", "1600x900", "1920x1080"];
 
 /// Nome italiano, nome inglese, colore.
@@ -175,6 +179,7 @@ pub fn load() {
             "luce" => s.light = (n as u32).min(100),
             "coperchio" => s.lid = n == 1,
             "velocita" => s.net_speed = n == 1,
+            "ingrandimento" => s.zoom = n.min(ZOOMS.len() - 1),
             "difesa" => s.protect = n == 1,
             "firme" => s.warn = n == 1,
             "fuso" => s.zone = time::ZONES.iter().position(|z| z.0 == v.trim()).unwrap_or(0),
@@ -194,9 +199,9 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\n",
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\n",
         s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.night_mode, s.warmth, s.night.0, s.night.1, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
-        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|")
+        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom
     )
 }
 

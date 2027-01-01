@@ -367,8 +367,13 @@ impl Window {
 
 struct Fb {
     base: *mut u8,
+    /// Le misure con cui lavora il desktop; con l'ingrandimento sono piu' piccole di quelle vere.
     w: usize,
     h: usize,
+    /// Le misure vere dello schermo e l'ingrandimento in quarti (4 = 100%).
+    pw: usize,
+    ph: usize,
+    z: usize,
     pitch: usize,
     bpp: usize,
     shifts: (u8, u8, u8),
@@ -460,6 +465,8 @@ struct Jobs {
     report: bool,
     trial: bool,
     assistant: bool,
+    /// L'ingrandimento scelto non e' quello in uso.
+    rezoom: bool,
     /// Cattura di una zona, fotogramma della registrazione, fine della registrazione.
     area: Option<(i32, i32, i32, i32)>,
     rec: bool,
@@ -679,6 +686,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
             base: fb.address() as *mut u8,
             w,
             h,
+            pw: w,
+            ph: h,
+            z: 4,
             pitch: fb.pitch as usize,
             bpp: fb.bpp as usize / 8,
             shifts: (fb.red_mask_shift, fb.green_mask_shift, fb.blue_mask_shift),
@@ -3149,6 +3159,45 @@ impl Gui {
         // Di sera meno verde e molto meno blu.
         let (dg, db) = notte::scale(dim);
         let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0) && dim >= 256 && db >= 256;
+        if fb.z != 4 {
+            // Ingrandito: ogni punto vero prende il colore dai punti del desktop che copre, mescolati.
+            let z = fb.z;
+            // Un punto del desktop colora anche i punti veri appena prima.
+            let (px0, py0) = ((r.0 as usize).saturating_sub(1) * z / 4, (r.1 as usize).saturating_sub(1) * z / 4);
+            let (px1, py1) = (((r.2 as usize * z + 3) / 4 + 1).min(fb.pw), ((r.3 as usize * z + 3) / 4 + 1).min(fb.ph));
+            let mix = |a: u32, b: u32, k: u32| {
+                let rb = ((a & 0xFF00FF) * (256 - k) + (b & 0xFF00FF) * k) >> 8 & 0xFF00FF;
+                let g = ((a & 0xFF00) * (256 - k) + (b & 0xFF00) * k) >> 8 & 0xFF00;
+                rb | g
+            };
+            for py in py0..py1 {
+                let fy = py * 1024 / z;
+                let (sy, ky) = ((fy >> 8).min(fb.h - 1), if z == 8 { 0 } else { (fy & 255) as u32 });
+                let sy1 = (sy + 1).min(fb.h - 1);
+                let (top, bottom) = (&self.back.px[sy * fb.w..(sy + 1) * fb.w], &self.back.px[sy1 * fb.w..(sy1 + 1) * fb.w]);
+                unsafe {
+                    let row = fb.base.add(py * fb.pitch);
+                    for px in px0..px1 {
+                        let fx = px * 1024 / z;
+                        let (sx, kx) = ((fx >> 8).min(fb.w - 1), if z == 8 { 0 } else { (fx & 255) as u32 });
+                        let sx1 = (sx + 1).min(fb.w - 1);
+                        let p = mix(mix(top[sx], top[sx1], kx), mix(bottom[sx], bottom[sx1], kx), ky);
+                        let (r, g, b) = (((p >> 16) & 0xFF) * dim >> 8, ((p >> 8) & 0xFF) * dg >> 8, (p & 0xFF) * db >> 8);
+                        let v = (r << fb.shifts.0) | (g << fb.shifts.1) | (b << fb.shifts.2);
+                        let o = row.add(px * fb.bpp);
+                        if fb.bpp == 4 {
+                            (o as *mut u32).write_unaligned(v);
+                        } else {
+                            for k in 0..fb.bpp {
+                                o.add(k).write((v >> (8 * k)) as u8);
+                            }
+                        }
+                    }
+                }
+            }
+            crate::schermo::changed((px0 as i32, py0 as i32, px1 as i32, py1 as i32), fb.pw, fb.ph);
+            return;
+        }
         let (x0, x1) = (r.0 as usize, r.2 as usize);
         for y in r.1 as usize..r.3 as usize {
             let src = &self.back.px[y * fb.w + x0..y * fb.w + x1];
@@ -3412,6 +3461,9 @@ pub fn poll() {
             }
             crate::conta::tick(now);
             g.tasks_tick(now);
+            if zoom_for(g.fb.pw, g.fb.ph) != g.fb.z {
+                g.jobs.rezoom = true;
+            }
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Energy, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
@@ -3510,18 +3562,36 @@ pub fn poll() {
 }
 
 /// Cambia la dimensione dello schermo a desktop aperto, se la scheda video lo permette.
-pub fn resize(w: usize, h: usize) -> bool {
-    let (w, h) = crate::schermo::fit(w, h);
-    let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.w, g.fb.h)));
-    if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 16 {
+/// L'ingrandimento scelto, ridotto se lo schermo e' piccolo: al desktop servono almeno 800x600 punti.
+fn zoom_for(pw: usize, ph: usize) -> usize {
+    let mut i = SETTINGS.lock().zoom.min(settings::ZOOMS.len() - 1);
+    while i > 0 && (pw * 4 / settings::ZOOMS[i] < 800 || ph * 4 / settings::ZOOMS[i] < 600) {
+        i -= 1;
+    }
+    settings::ZOOMS[i]
+}
+
+/// `pw` e `ph` sono le misure vere dello schermo; il desktop lavora su quelle divise per l'ingrandimento.
+pub fn resize(pw: usize, ph: usize) -> bool {
+    let (pw, ph) = crate::schermo::fit(pw, ph);
+    let z = zoom_for(pw, ph);
+    let (w, h) = ((pw * 4 / z) & !1, ph * 4 / z);
+    let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.pw, g.fb.ph, g.fb.z)));
+    if now.is_none() || now == Some((pw, ph, z)) || crate::memory::heap_free() < w * h * 16 {
         return false;
     }
+    let same = now.map(|n| (n.0, n.1)) == Some((pw, ph));
     let (mut back, mut wall, mut soft) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE())), Some(Canvas::new(w, h, C_SIDE())));
     let ok = without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return false };
-        let Some(m) = crate::schermo::set(w, h) else { return false };
-        g.fb = Fb { base: m.base, w, h, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
+        // Se cambia solo l'ingrandimento la scheda video resta com'e'.
+        if same {
+            (g.fb.w, g.fb.h, g.fb.z) = (w, h, z);
+        } else {
+            let Some(m) = crate::schermo::set(pw, ph) else { return false };
+            g.fb = Fb { base: m.base, w, h, pw, ph, z, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
+        }
         g.back = back.take().unwrap();
         g.wallpaper = wall.take().unwrap();
         g.soft = soft.take().unwrap();
@@ -3573,6 +3643,11 @@ fn run_jobs() {
     }
     if let Some((w, h)) = jobs.resize {
         resize(w, h);
+    }
+    if jobs.rezoom {
+        let mut now = (0, 0);
+        done(&mut |g| now = (g.fb.pw, g.fb.ph));
+        resize(now.0, now.1);
     }
     if jobs.wallpaper {
         let c = wallpaper(w, h);

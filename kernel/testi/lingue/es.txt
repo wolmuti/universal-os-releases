@@ -6257,3 +6257,7 @@ Record the screen
 > Grabar la pantalla
 Recording {}-{:02}-{:02} {:02}.{:02}.{:02}
 > Grabación {}-{:02}-{:02} {:02}.{:02}.{:02}
+Scaling
+> Ampliación
+Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier.
+> Lo agranda todo: texto, ventanas y programas. Útil en pantallas con muchos píxeles. En una pantalla pequeña se detiene antes.

@@ -40,6 +40,7 @@ pub enum Pa {
     SyncNow,
     Volume(bool),
     Resolution(bool),
+    Zoom(bool),
     /// Copia di sicurezza: dove, ogni quanto, Scaricati, adesso, ripresa.
     Place(usize),
     Every(u32),
@@ -583,6 +584,11 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = heading(c, x, y, t("Risoluzione", "Resolution"));
     let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
+    y = heading(c, x, y + 6, t("Ingrandimento", "Scaling"));
+    // Il valore si legge prima: chi disegna chiede a sua volta le impostazioni.
+    let zoom = SETTINGS.lock().zoom.min(3);
+    y = stepper(c, hits, x, y, 170, ["100%", "125%", "150%", "200%"][zoom], Pa::Zoom(false), Pa::Zoom(true));
+    y = sentence(c, hits, x, y, maxw, &[(t("Ingrandisce tutto: scritte, finestre e programmi. Utile sugli schermi con molti punti. Se lo schermo è piccolo si ferma prima.", "Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier."), None)], C_DIM()) + 6;
     let installed = vfs::with(|v| v.installed);
     y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM()) + 10;
     y = heading(c, x, y, t("Luce notturna", "Night light"));
@@ -1223,6 +1229,15 @@ impl Gui {
                 };
                 crate::audio::VOLUME.store(v, Ordering::Relaxed);
                 self.save_settings();
+            }
+            Pa::Zoom(next) => {
+                {
+                    let mut s = SETTINGS.lock();
+                    let n = settings::ZOOMS.len();
+                    s.zoom = if next { (s.zoom + 1).min(n - 1) } else { s.zoom.saturating_sub(1) };
+                }
+                self.save_settings();
+                self.jobs.rezoom = true;
             }
             Pa::Resolution(next) => {
                 {

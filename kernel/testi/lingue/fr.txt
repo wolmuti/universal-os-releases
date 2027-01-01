@@ -6257,3 +6257,7 @@ Record the screen
 > Enregistrer l'écran
 Recording {}-{:02}-{:02} {:02}.{:02}.{:02}
 > Enregistrement {}-{:02}-{:02} {:02}.{:02}.{:02}
+Scaling
+> Agrandissement
+Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier.
+> Agrandit tout : textes, fenêtres et programmes. Utile sur les écrans à très haute définition. Sur un petit écran, il s'arrête plus tôt.
