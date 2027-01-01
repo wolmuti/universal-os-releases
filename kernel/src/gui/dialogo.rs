@@ -42,6 +42,8 @@ pub enum What {
     /// Controllo dei genitori per questo utente.
     Limits(u32),
     VpnFile,
+    /// Riporta il sistema come nuovo, dopo la parola di conferma.
+    Fresh,
     /// Scrive la chiavetta di installazione su questo disco.
     Stick(usize),
     WallPorts,
@@ -330,6 +332,13 @@ impl Gui {
                         return Err(t("Scrivi dove si trova il file .iso.", "Type where the .iso file is.").into());
                     }
                     self.disks_run(*id, crate::dischi::Op::Stick { source });
+                }
+                What::Fresh => {
+                    if !d.value(0).trim().eq_ignore_ascii_case(t("NUOVO", "NEW")) {
+                        return Err(t("Per confermare scrivi NUOVO.", "To confirm type NEW.").into());
+                    }
+                    crate::nuovo::ask().map_err(|e| err(e))?;
+                    self.power = 2;
                 }
                 What::WallPorts => {
                     if let Err(e) = crate::muro::set_ports(d.value(0)) {

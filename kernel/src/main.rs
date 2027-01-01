@@ -30,6 +30,7 @@ mod portachiavi;
 mod genitori;
 mod vpn;
 mod muro;
+mod nuovo;
 mod lontano;
 mod cavi;
 mod cavo;
@@ -327,6 +328,9 @@ extern "C" fn kmain() -> ! {
     }
     *install::UEFI.lock() = FIRMWARE.response().is_some_and(|r| r.firmware_type != firmware::FIRMWARE_TYPE_X86BIOS);
     for line in vfs::mount_all(slot.is_some()) {
+        status(true, format_args!("{}", line));
+    }
+    if let Some(line) = nuovo::at_boot() {
         status(true, format_args!("{}", line));
     }
     utenti::load();

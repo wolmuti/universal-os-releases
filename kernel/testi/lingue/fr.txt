@@ -6669,3 +6669,23 @@ Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
 > Bureau à distance : voyez et utilisez un autre ordinateur, même Windows (RDP) ou avec VNC.
 To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
 > Pour vous connecter vous-même à un autre ordinateur (Windows, Mac, Linux), installez Remmina depuis le Store.
+System reset as new: programs and settings removed, documents and users in place.
+> Système remis à neuf : programmes et réglages supprimés, documents et utilisateurs à leur place.
+System reset as new, but some files could not be removed.
+> Système remis à neuf, mais certains fichiers n'ont pas pu être supprimés.
+Reset the system as new
+> Remettre le système à neuf
+If the system no longer works well: it removes the installed programs and the settings, and leaves the users and everything in Data where they are. Programs can then be installed again from the Store.
+> Si le système ne fonctionne plus bien : supprime les programmes installés et les réglages, et laisse à leur place les utilisateurs et tout ce qui se trouve dans Données. Les programmes se réinstallent ensuite depuis le Store.
+Reset as new…
+> Remettre à neuf…
+These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW.
+> Seront supprimés : tous les programmes pris dans le Store ou installés à la main (Linux, Windows, Mac, Android) avec leurs données, les réglages, les réseaux Wi-Fi enregistrés, le VPN, les dossiers partagés et les imprimantes. Restent : les utilisateurs avec leurs mots de passe, les documents dans Données, le Trousseau, les notes et le calendrier. L'ordinateur redémarre tout de suite : enregistrez d'abord le travail ouvert. Pour confirmer, écrivez NEW.
+Confirm
+> Confirmer
+Reset as new and restart
+> Remettre à neuf et redémarrer
+NEW
+> NEW
+To confirm type NEW.
+> Pour confirmer, écrivez NEW.

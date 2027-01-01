@@ -19,6 +19,8 @@ pub enum Pa {
     ToggleAdmin(u32),
     /// Accende o spegne l'utente ospite.
     Guest,
+    /// Riporta il sistema come nuovo.
+    Fresh,
     /// Desktop remoto: acceso o spento, password, via chi e' collegato.
     Remote,
     RemotePassword,
@@ -854,6 +856,12 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         C_TEXT(),
     ) + 6;
     button(c, hits, x, y, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true);
+    if crate::nuovo::possible() {
+        y += 52;
+        y = heading(c, x, y, t("Riporta il sistema come nuovo", "Reset the system as new"));
+        y = sentence(c, hits, x, y, maxw, &[(t("Se il sistema non va più bene: toglie i programmi installati e le impostazioni, e lascia dove sono gli utenti e tutto quello che c'è in Dati. Poi i programmi si rimettono dallo Store.", "If the system no longer works well: it removes the installed programs and the settings, and leaves the users and everything in Data where they are. Programs can then be installed again from the Store."), None)], C_DIM()) + 6;
+        button(c, hits, x, y, t("Riporta come nuovo…", "Reset as new…"), Action::Panel(Pa::Fresh), false);
+    }
 }
 
 fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
@@ -1161,6 +1169,12 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::Fresh if admin => {
+                let mut d = Dialog::new(What::Fresh, t("Riporta il sistema come nuovo", "Reset the system as new"), t("Verranno tolti: tutti i programmi presi dallo Store o installati a mano (Linux, Windows, Mac, Android) con i loro dati, le impostazioni, le reti Wi-Fi salvate, la VPN, le cartelle condivise e le stampanti. Restano: gli utenti con le loro password, i documenti in Dati, il Portachiavi, le note e il calendario. Il computer si riavvia subito: salva prima il lavoro aperto. Per confermare scrivi NUOVO.", "These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW."));
+                d.field(t("Conferma", "Confirm"), "", false);
+                d.buttons = alloc::vec![t("Riporta come nuovo e riavvia", "Reset as new and restart").into(), t("Annulla", "Cancel").into()];
+                self.dialog_open(d);
+            }
             Pa::Remote if admin => {
                 let on = !crate::lontano::enabled();
                 self.panel_say(crate::lontano::set_on(on), if on { t("Desktop remoto acceso.", "Remote desktop on.") } else { t("Desktop remoto spento.", "Remote desktop off.") });
@@ -1222,7 +1236,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Fresh | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {

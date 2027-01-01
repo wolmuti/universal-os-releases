@@ -6669,3 +6669,23 @@ Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
 > Escritorio remoto: ve y usa otro ordenador, también Windows (RDP) o con VNC.
 To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
 > Para conectarte tú a otro ordenador (Windows, Mac, Linux), instala Remmina desde la Store.
+System reset as new: programs and settings removed, documents and users in place.
+> Sistema restablecido como nuevo: programas y ajustes eliminados, documentos y usuarios en su sitio.
+System reset as new, but some files could not be removed.
+> Sistema restablecido como nuevo, pero algunos archivos no se han podido eliminar.
+Reset the system as new
+> Restablecer el sistema como nuevo
+If the system no longer works well: it removes the installed programs and the settings, and leaves the users and everything in Data where they are. Programs can then be installed again from the Store.
+> Si el sistema ya no va bien: quita los programas instalados y los ajustes, y deja donde están los usuarios y todo lo que hay en Datos. Después los programas se vuelven a instalar desde la Store.
+Reset as new…
+> Restablecer como nuevo…
+These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW.
+> Se quitarán: todos los programas obtenidos de la Store o instalados a mano (Linux, Windows, Mac, Android) con sus datos, los ajustes, las redes Wi-Fi guardadas, la VPN, las carpetas compartidas y las impresoras. Se quedan: los usuarios con sus contraseñas, los documentos en Datos, el Llavero, las notas y el calendario. El ordenador se reinicia enseguida: guarda antes el trabajo abierto. Para confirmar escribe NEW.
+Confirm
+> Confirmar
+Reset as new and restart
+> Restablecer como nuevo y reiniciar
+NEW
+> NEW
+To confirm type NEW.
+> Para confirmar escribe NEW.
