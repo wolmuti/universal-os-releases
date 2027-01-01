@@ -231,3 +231,28 @@ void WINAPI RefreshImmersiveColorPolicyState(void) {} BOOL WINAPI GetIsImmersive
 BOOL WINAPI AllowDarkModeForWindow(HWND w, BOOL s) { return FALSE; } int WINAPI SetPreferredAppMode(int m) { return 0; } void WINAPI FlushMenuThemes(void) {} BOOL WINAPI IsDarkModeAllowedForWindow(HWND w) { return FALSE; }
 BOOL WINAPI SetWindowCompositionAttribute(HWND w, void *d) { return FALSE; }
 
+
+// Barra delle applicazioni di Windows 7 (ITaskbarList..4): l'oggetto esiste e accetta tutto; avanzamento,
+// pulsanti e icone sovrapposte per ora non si vedono nella barra di Wolmuti OS.
+static HRESULT WINAPI tb_qi(void *t, REFIID i, void **o) { if (i->Data1 == 0 || i->Data1 == 0x56FDF342 || i->Data1 == 0x602D4995 || i->Data1 == 0xEA1AFB91 || i->Data1 == 0xC43DC798) { *o = t; return S_OK; } *o = 0; return E_NOINTERFACE; }
+static ULONG WINAPI tb_r(void *t) { return 1; }
+static HRESULT WINAPI tb1(void *t) { return S_OK; }
+static HRESULT WINAPI tb2(void *t, void *a) { return S_OK; }
+static HRESULT WINAPI tb3(void *t, void *a, void *b) { return S_OK; }
+static HRESULT WINAPI tb4(void *t, void *a, void *b, void *c) { return S_OK; }
+static HRESULT WINAPI tbv(void *t, void *a, ULONGLONG f, ULONGLONG n) { return S_OK; }
+static void *const tb_v[] = { tb_qi, tb_r, tb_r, tb1, tb2, tb2, tb2, tb2, tb3, tbv, tb3, tb3, tb2, tb3, tb4, tb4, tb4, tb3, tb4, tb3, tb3, tb3 };
+HRESULT osu_barra(REFIID i, void **p) { static void *const o = (void *)tb_v; return tb_qi((void *)&o, i, p); }
+
+// Aiuto per il trascinamento (CLSID_DragDropHelper): disegna l'anteprima di cio' che si trascina. Qui l'oggetto
+// esiste e non disegna nulla: il trascinamento funziona lo stesso (Java lo crea per ogni finestra).
+static HRESULT WINAPI dh_qi(void *t, REFIID i, void **o);
+static HRESULT WINAPI dh5(void *t, void *a, void *b, void *c, DWORD e) { return S_OK; }   // DragEnter(hwnd, dati, punto, effetto)
+static HRESULT WINAPI dh3(void *t, void *a, DWORD e) { return S_OK; }                     // DragOver(punto, effetto)
+static HRESULT WINAPI dh4(void *t, void *a, void *b, DWORD e) { return S_OK; }            // Drop(dati, punto, effetto)
+static HRESULT WINAPI dhs(void *t, BOOL s) { return S_OK; }
+static void *const dht_v[] = { dh_qi, tb_r, tb_r, dh5, tb1, dh3, dh4, dhs };              // IDropTargetHelper
+static void *const dhs_v[] = { dh_qi, tb_r, tb_r, tb3, tb4, tb2, tb2 };                   // IDragSourceHelper(2)
+static void *const dh_t = (void *)dht_v, *const dh_s = (void *)dhs_v;
+static HRESULT WINAPI dh_qi(void *t, REFIID i, void **o) { if (i->Data1 == 0x4657278B) { *o = (void *)&dh_t; return S_OK; } if (i->Data1 == 0xDE5BF786 || i->Data1 == 0x83E07D0D) { *o = (void *)&dh_s; return S_OK; } if (i->Data1 == 0) { *o = t; return S_OK; } *o = 0; return E_NOINTERFACE; }
+HRESULT osu_trascina(REFIID i, void **p) { return dh_qi((void *)&dh_t, i, p); }

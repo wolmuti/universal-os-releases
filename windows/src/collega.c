@@ -120,7 +120,8 @@ HRESULT WINAPI CoGetClassObject(REFCLSID c, DWORD x, LPVOID s, REFIID i, LPVOID 
 HRESULT osu_crea(REFCLSID c, LPUNKNOWN est, DWORD x, REFIID i, void **p) {
     extern HRESULT osu_predefiniti(REFIID, void **); if (c->Data1 == 0x591209C7) return osu_predefiniti(i, p);
     if (uguali(c, 0x00021401)) return est ? CLASS_E_NOAGGREGATION : collegamento(i, p);
-    IClassFactory *f = 0; HRESULT r = CoGetClassObject(c, x, 0, &IID_fab, (void **)&f); if (r < 0) return r; if (!f) return REGDB_E_CLASSNOTREG; r = IClassFactory_CreateInstance(f, est, i, p); IClassFactory_Release(f); return r;
+    extern HRESULT osu_barra(REFIID, void **), osu_trascina(REFIID, void **); if (c->Data1 == 0x56FDF344) return osu_barra(i, p); if (c->Data1 == 0x4657278A) return osu_trascina(i, p);
+    IClassFactory *f = 0; HRESULT r = CoGetClassObject(c, x, 0, &IID_fab, (void **)&f); if ((r < 0 || !f) && uenv("OSU_ECC")) LOG("componente %08x-%04x-%04x non disponibile (interfaccia %08x)\n", (unsigned)c->Data1, c->Data2, c->Data3, (unsigned)i->Data1); if (r < 0) return r; if (!f) return REGDB_E_CLASSNOTREG; r = IClassFactory_CreateInstance(f, est, i, p); IClassFactory_Release(f); return r;
 }
 
 // ---------------- pacchetti .msi ----------------
