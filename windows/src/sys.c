@@ -521,6 +521,42 @@ static Lock wl;
 // Con lo stesso battito per tutti, i thread che aspettano "5 ms" si svegliano insieme e tre volte di meno.
 int g_per; u64 scatto(u64 f) { u64 b = g_per ? g_per * 1000000ull : 15625000; return f == ~0ull ? f : (f + b - 1) / b * b; }
 void gui_flush(void);
+// ---------------- chiamate accodate a un thread (APC) ----------------
+// Partono solo quando il thread aspetta in modo "avvisabile" (SleepEx, WaitFor...Ex, MsgWaitForMultipleObjectsEx con MWMO_ALERTABLE).
+// Le usano ReadFileEx e WriteFileEx per dire che un'operazione e' finita (Qt sui canali con nome).
+typedef struct Apc { struct Apc *next; u32 tid; int tipo; void *f; ULONG_PTR d; DWORD err, n; LPOVERLAPPED ov; } Apc;
+typedef struct Exo { struct Exo *next; LPOVERLAPPED ov; void *f; u32 tid; int avvio, fatto; DWORD err, n; } Exo;
+static Apc *g_apc; static Exo *g_exo; static Lock apl;
+static void apc_metti(u32 tid, int tipo, void *f, ULONG_PTR d, DWORD err, DWORD n, LPOVERLAPPED ov) {   // con apl preso
+    Apc *a = xalloc(sizeof *a); a->tid = tid; a->tipo = tipo; a->f = f; a->d = d; a->err = err; a->n = n; a->ov = ov; Apc **l = &g_apc; while (*l) l = &(*l)->next; *l = a;
+}
+int apc_esegui(void) {
+    if (!g_apc) return 0; u32 io = GetCurrentThreadId(); int k = 0;
+    for (;;) { Apc *a = 0; lock(&apl); for (Apc **l = &g_apc; *l; l = &(*l)->next) if ((*l)->tid == io) { a = *l; *l = a->next; break; } unlock(&apl); if (!a) break;
+        if (a->tipo) ((LPOVERLAPPED_COMPLETION_ROUTINE)a->f)(a->err, a->n, a->ov); else ((PAPCFUNC)a->f)(a->d); xfree(a); k++; }
+    return k;
+}
+DWORD WINAPI QueueUserAPC(PAPCFUNC f, HANDLE h, ULONG_PTR d) {
+    u32 tid = h == GetCurrentThread() ? GetCurrentThreadId() : GetThreadId(h); if (!tid || !f) FAIL(ERROR_INVALID_HANDLE, 0);
+    lock(&apl); apc_metti(tid, 0, f, d, 0, 0, 0); unlock(&apl); segnala(~0u); return 1;
+}
+// Un'operazione con funzione di fine: chi la completa (ov_fine) chiama ex_fine, che accoda la funzione al thread che l'ha chiesta.
+int ex_fine(LPOVERLAPPED ov, DWORD n, DWORD err) {
+    if (!g_exo) return 0; lock(&apl); for (Exo **l = &g_exo; *l; l = &(*l)->next) if ((*l)->ov == ov) { Exo *e = *l;
+        if (e->avvio) { e->fatto = 1; e->err = err; e->n = n; unlock(&apl); return 1; }
+        *l = e->next; apc_metti(e->tid, 1, e->f, 0, err, n, ov); xfree(e); unlock(&apl); segnala(~0u); return 1; }
+    unlock(&apl); return 0;
+}
+BOOL osu_ex(int scrivi, HANDLE h, void *b, DWORD n, LPOVERLAPPED ov, void *fine) {
+    if (!ov || !fine) FAIL(ERROR_INVALID_PARAMETER, FALSE); Exo *e = xalloc(sizeof *e); e->ov = ov; e->f = fine; e->tid = GetCurrentThreadId(); e->avvio = 1; HANDLE ev = ov->hEvent; ov->hEvent = 0;   // hEvent qui e' un dato del programma, non un evento
+    lock(&apl); e->next = g_exo; g_exo = e; unlock(&apl);
+    DWORD g = 0; BOOL r = scrivi ? WriteFile(h, b, n, &g, ov) : ReadFile(h, b, n, &g, ov); DWORD le = r ? 0 : GetLastError(); ov->hEvent = ev;
+    lock(&apl); int subito = e->fatto || r, in_corso = !r && le == ERROR_IO_PENDING && !e->fatto; DWORD err = e->fatto ? e->err : 0, fatti = e->fatto ? e->n : g;
+    if (in_corso) { e->avvio = 0; unlock(&apl); return TRUE; }
+    for (Exo **l = &g_exo; *l; l = &(*l)->next) if (*l == e) { *l = e->next; break; }
+    if (subito && (!err || err == ERROR_MORE_DATA)) { apc_metti(e->tid, 1, fine, 0, err, fatti, ov); unlock(&apl); xfree(e); segnala(~0u); return TRUE; }
+    unlock(&apl); xfree(e); SetLastError(err ? err : le); return FALSE;
+}
 DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD ms, BOOL al) {
     Obj *o[MAXIMUM_WAIT_OBJECTS]; int slow = 0; u32 chi = 0; u32 tid = GetCurrentThreadId();
     if (!n || n > MAXIMUM_WAIT_OBJECTS) FAIL(ERROR_INVALID_PARAMETER, WAIT_FAILED);
@@ -529,6 +565,7 @@ DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD 
     if (ms) gui_flush();
     for (;;) {
         LONG s = g_seq;
+        if (al && apc_esegui()) return WAIT_IO_COMPLETION;
         lock(&wl);
         if (all) {
             DWORD k = 0; for (; k < n && obj_ready(o[k], tid); k++);
@@ -537,7 +574,7 @@ DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD 
         unlock(&wl);
         u64 t = now_ns(); if (t >= end) return WAIT_TIMEOUT;
         u64 w = end == ~0ull ? ~0ull : end - t; if (slow) { u64 p = giri < 20 ? 5000000 : 16000000; giri++; if (w > p) w = p; } // chi aspetta a lungo guarda piu' di rado
-        fwait_chi(&g_seq, s, w, chi);
+        fwait_chi(&g_seq, s, w, al ? ~0u : chi);
     }
 }
 u32 segni(DWORD n, const HANDLE *h) { u32 c = 0; for (DWORD i = 0; i < n; i++) { Obj *o = hget(h[i], 0); if (o) c |= segno(o); } return c; }
@@ -545,7 +582,7 @@ DWORD WINAPI WaitForMultipleObjects(DWORD n, const HANDLE *h, BOOL all, DWORD ms
 DWORD WINAPI WaitForSingleObject(HANDLE h, DWORD ms) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, FALSE); }
 DWORD WINAPI WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, a); }
 DWORD WINAPI SignalObjectAndWait(HANDLE a, HANDLE b, DWORD ms, BOOL al) { Obj *o = hget(a, 0); if (!o) return WAIT_FAILED; if (o->type == O_EVENT) SetEvent(a); else if (o->type == O_MUTEX) ReleaseMutex(a); else ReleaseSemaphore(a, 1, 0); return WaitForSingleObject(b, ms); }
-DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } u64 q = now_ns(); q = scatto(q + ms * 1000000ull) - q; KTime t = { q / 1000000000, q % 1000000000 }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
+DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (a) { u64 fine = ms == INFINITE ? ~0ull : scatto(now_ns() + ms * 1000000ull); for (;;) { LONG s = g_seq; if (apc_esegui()) return WAIT_IO_COMPLETION; u64 t = now_ns(); if (t >= fine) return 0; fwait_chi(&g_seq, s, fine == ~0ull ? ~0ull : fine - t, ~0u); } } if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } u64 q = now_ns(); q = scatto(q + ms * 1000000ull) - q; KTime t = { q / 1000000000, q % 1000000000 }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
 void WINAPI Sleep(DWORD ms) { SleepEx(ms, FALSE); }
 BOOL WINAPI SwitchToThread(void) { sys0(S_YIELD); return TRUE; }
 
@@ -675,7 +712,7 @@ HRESULT WINAPI SetThreadDescription(HANDLE h, PCWSTR s) { return S_OK; }
 BOOL WINAPI SetThreadStackGuarantee(PULONG p) { *p = 0; return TRUE; }
 HANDLE WINAPI OpenThread(DWORD a, BOOL i, DWORD id) { lock(&hl); Obj *r = 0; for (int k = 1; k < ntab; k++) if (tab[k] && tab[k]->type == O_THREAD && tab[k]->id == id) r = tab[k]; unlock(&hl); return r ? hnew(r) : 0; }
 BOOL WINAPI GetThreadTimes(HANDLE h, LPFILETIME c, LPFILETIME e, LPFILETIME k, LPFILETIME u) { KTime t; sys2(S_CLOCK_GETTIME, 3, P(&t)); memset(c, 0, 8); memset(e, 0, 8); memset(k, 0, 8); *(u64 *)u = t.s * 10000000 + t.ns / 100; return TRUE; }
-DWORD WINAPI QueueUserAPC(PAPCFUNC f, HANDLE h, ULONG_PTR d) { return 0; }
+
 typedef struct { LPTHREAD_START_ROUTINE f; void *a; } Work;
 static DWORD WINAPI workf(void *p) { Work w = *(Work *)p; xfree(p); return w.f(w.a); }
 BOOL WINAPI QueueUserWorkItem(LPTHREAD_START_ROUTINE f, PVOID a, ULONG fl) { Work *w = xalloc(sizeof *w); w->f = f; w->a = a; HANDLE h = CreateThread(0, 0, workf, w, 0, 0); if (h) CloseHandle(h); return !!h; }

@@ -120,8 +120,9 @@ BOOL WINAPI WriteFile(HANDLE h, LPCVOID b, DWORD n, LPDWORD put, LPOVERLAPPED ov
     while (k < n) { i64 r = ov && off != ~0ull ? sys4(S_PWRITE, o->fd, P((u8 *)b + k), n - k, off + k) : sys3(S_WRITE, o->fd, P((u8 *)b + k), n - k); if (r == -4 || r == -11) continue; if (r <= 0) FAIL(kerr(r), FALSE); k += (DWORD)r; }
     if (ov) ov_fine(o, ov, k, 0); if (put) *put = k; return TRUE;
 }
-BOOL WINAPI ReadFileEx(HANDLE h, LPVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = ReadFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
-BOOL WINAPI WriteFileEx(HANDLE h, LPCVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = WriteFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
+BOOL osu_ex(int scrivi, HANDLE h, void *b, DWORD n, LPOVERLAPPED ov, void *fine);
+BOOL WINAPI ReadFileEx(HANDLE h, LPVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { return osu_ex(0, h, b, n, o, c); }
+BOOL WINAPI WriteFileEx(HANDLE h, LPCVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { return osu_ex(1, h, (void *)b, n, o, c); }
 BOOL WINAPI CancelSynchronousIo(HANDLE h) { return TRUE; }
 BOOL WINAPI FlushFileBuffers(HANDLE h) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; sys1(S_FSYNC, o->fd); return TRUE; }
 BOOL WINAPI SetFilePointerEx(HANDLE h, LARGE_INTEGER d, PLARGE_INTEGER n, DWORD m) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; i64 r = sys3(S_LSEEK, o->fd, d.QuadPart, m); if (r < 0) FAIL(r == -22 ? ERROR_NEGATIVE_SEEK : kerr(r), FALSE); if (n) n->QuadPart = r; return TRUE; }

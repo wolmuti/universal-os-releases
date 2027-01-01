@@ -20,8 +20,10 @@ static int indirizzo(u8 *a, const char *p) { memset(a, 0, 110); a[0] = 1; strcpy
 static i64 stato(DWORD e) { switch (e) { case 0: return 0; case ERROR_OPERATION_ABORTED: return (LONG)0xC0000120; case ERROR_BROKEN_PIPE: return (LONG)0xC000014B; case ERROR_MORE_DATA: return (LONG)0x80000005; case ERROR_HANDLE_EOF: return (LONG)0xC0000011; } return (LONG)(0xC0070000 | e); }
 static DWORD errore(ULONG_PTR s) { switch ((u32)s) { case 0: return 0; case 0x103: return ERROR_IO_INCOMPLETE; case 0xC0000120: return ERROR_OPERATION_ABORTED; case 0xC000014B: return ERROR_BROKEN_PIPE; case 0x80000005: return ERROR_MORE_DATA; case 0xC0000011: return ERROR_HANDLE_EOF; } return (u32)s >> 16 == 0xC007 ? (u32)s & 0xFFFF : (u32)s >> 30 == 3 ? ERROR_GEN_FAILURE : 0; }
 // Segna finita un'operazione: numeri, evento, porta di completamento, chi aspetta.
+int ex_fine(LPOVERLAPPED ov, DWORD n, DWORD err);
 void ov_fine(Obj *o, LPOVERLAPPED ov, DWORD n, DWORD err) {
     HANDLE ev = ov->hEvent; volatile LONG *w = (volatile LONG *)&ov->Internal; ov->InternalHigh = n; __sync_synchronize(); ov->Internal = (ULONG_PTR)stato(err); fwake(w, 0x7fffffff);
+    if (ex_fine(ov, n, err)) return;   // ReadFileEx/WriteFileEx: la fine arriva al thread come chiamata accodata
     if ((ULONG_PTR)ev & ~(ULONG_PTR)1) SetEvent((HANDLE)((ULONG_PTR)ev & ~(ULONG_PTR)1)); if (o && o->iocp && !((ULONG_PTR)ev & 1)) porta_manda(o->iocp, n, o->chiave, ov, err);
 }
 // Un tentativo che non aspetta mai (o che aspetta, se fl non ha DW): -1 = non ancora, altrimenti l'errore di Windows.
