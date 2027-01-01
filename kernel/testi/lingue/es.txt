@@ -6689,3 +6689,33 @@ NEW
 > NEW
 To confirm type NEW.
 > Para confirmar escribe NEW.
+Phone
+> Teléfono
+The computer is not connected to a network: connect Wi-Fi or the cable first, then reopen this window.
+> El ordenador no está conectado a una red: conecta primero el Wi-Fi o el cable y vuelve a abrir esta ventana.
+Point the phone camera at the code
+> Apunta la cámara del teléfono al código
+The phone must be on the same Wi-Fi network as the computer. A page opens: from there you send photos and documents to the computer and download what you put in the Telefono folder.
+> El teléfono debe estar en la misma red Wi-Fi que el ordenador. Se abre una página: desde ella envías fotos y documentos al ordenador y descargas lo que pongas en la carpeta Telefono.
+Or type this address in the phone's browser:
+> O escribe esta dirección en el navegador del teléfono:
+Open the Telefono folder
+> Abrir la carpeta Telefono
+Transferred so far
+> Transferidos hasta ahora
+Nothing yet.
+> Todavía nada.
+received
+> recibido
+downloaded by the phone
+> descargado por el teléfono
+It answers the local network only, and only while this window is open. The transfer is not encrypted: use it on your home network.
+> Solo responde a la red local y solo mientras esta ventana esté abierta. La transferencia no está cifrada: úsala en tu red de casa.
+There is nothing yet in the Telefono folder of the computer.
+> Todavía no hay nada en la carpeta Telefono del ordenador.
+Send files to the computer
+> Enviar archivos al ordenador
+On the computer, to download
+> En el ordenador, para descargar
+It works while the “Phone” window stays open on the computer.
+> Funciona mientras la ventana «Teléfono» siga abierta en el ordenador.

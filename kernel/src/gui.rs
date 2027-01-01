@@ -35,6 +35,7 @@ mod ripresa;
 mod scrivania;
 mod spazi;
 mod tasto;
+mod telefono;
 mod tendine;
 mod vetro;
 mod voce;
@@ -136,6 +137,7 @@ pub enum Kind {
     Voice,
     /// Portachiavi delle password.
     Keys,
+    Phone,
     /// Blocco note.
     Notes,
     /// Avanzamento delle installazioni.
@@ -260,6 +262,7 @@ enum Action {
     Memo(foglietti::Fo),
     Tape(voce::Vo),
     Keys(chiavi::Ky),
+    Phone(telefono::Te),
     Note(blocco::No),
     SetWallpaper,
     Private,
@@ -719,6 +722,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Memo, (wi - foglietti::SIZE.0) / 2 + 20, TOPBAR + 40, foglietti::SIZE.0, foglietti::SIZE.1, false),
         mk(Kind::Voice, (wi - voce::SIZE.0) / 2 - 50, TOPBAR + 44, voce::SIZE.0, voce::SIZE.1, false),
         mk(Kind::Keys, (wi - chiavi::SIZE.0) / 2, TOPBAR + 36, chiavi::SIZE.0, chiavi::SIZE.1, false),
+        mk(Kind::Phone, (wi - telefono::SIZE.0) / 2, TOPBAR + 44, telefono::SIZE.0, telefono::SIZE.1, false),
         mk(Kind::Notes, side + 10, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
@@ -1401,6 +1405,7 @@ impl Gui {
             Kind::Weather => self.weather_opened(),
             Kind::Voice => self.voice_opened(),
             Kind::Keys => self.keys_opened(),
+            Kind::Phone => self.phone_opened(),
             Kind::Trial => self.jobs.trial = true,
             Kind::Assistant => (self.jobs.assistant, self.jobs.scan) = (true, true),
             _ => {}
@@ -2357,6 +2362,7 @@ impl Gui {
             Action::Memo(a) => self.memo_act(a),
             Action::Tape(a) => self.voice_act(a),
             Action::Keys(a) => self.keys_act(a),
+            Action::Phone(a) => self.phone_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
             Action::Up if self.files.searched => {
@@ -3051,6 +3057,7 @@ impl Gui {
                 Kind::Memo => foglietti::draw(&mut self.windows[i].content, &mut hits, &self.memo),
                 Kind::Voice => voce::draw(&mut self.windows[i].content, &mut hits, &self.voice),
                 Kind::Keys => chiavi::draw(&mut self.windows[i].content, &mut hits, &self.vault),
+                Kind::Phone => telefono::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Notices => campana::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Emoji => faccine::draw(&mut self.windows[i].content, &mut hits, &self.emoji),
@@ -3568,6 +3575,7 @@ pub fn poll() {
                 }
             }
             g.keys_tick(now);
+            g.phone_tick();
             if g.session {
                 crate::muro::wake();
                 match crate::genitori::tick() {
@@ -4049,6 +4057,7 @@ pub fn window(name: &str) {
             "foglietti" => Kind::Memo,
             "registratore" => Kind::Voice,
             "portachiavi" => Kind::Keys,
+            "telefono" => Kind::Phone,
             "pannello" => Kind::Panel,
             _ => Kind::Files,
         }),
@@ -4226,6 +4235,16 @@ pub fn copy_changed(end: Option<Result<String, String>>) {
 }
 
 /// Un lavoro sui file va avanti: la riga in fondo a Esplora lo racconta.
+/// Un file e' passato dal telefono o verso il telefono.
+pub fn phone_changed() {
+    change(|g| {
+        g.stale(Kind::Phone);
+        if g.files.cwd == crate::telefono::FOLDER && !g.files.searched {
+            g.files_refresh();
+        }
+    });
+}
+
 pub fn files_changed() {
     change(|g| g.stale(Kind::Files));
 }

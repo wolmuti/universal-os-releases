@@ -36,12 +36,14 @@ struct State {
     sharing: bool,
     /// Il desktop remoto e' acceso: la sua porta resta aperta.
     remote: bool,
+    /// La finestra «Telefono» e' aperta.
+    phone: bool,
     vpn: bool,
 }
 
 static ON: AtomicBool = AtomicBool::new(true);
 static COUNT: AtomicU64 = AtomicU64::new(0);
-static STATE: Mutex<State> = Mutex::new(State { ports: Vec::new(), sent: Vec::new(), last: Vec::new(), sharing: false, remote: false, vpn: false });
+static STATE: Mutex<State> = Mutex::new(State { ports: Vec::new(), sent: Vec::new(), last: Vec::new(), sharing: false, remote: false, phone: false, vpn: false });
 
 fn st<T>(f: impl FnOnce(&mut State) -> T) -> T {
     without_interrupts(|| f(&mut STATE.lock()))
@@ -104,6 +106,10 @@ pub fn set_vpn(on: bool) {
     let _ = save();
 }
 
+pub fn set_phone(on: bool) {
+    st(|s| s.phone = on);
+}
+
 pub fn set_remote(on: bool) {
     st(|s| s.remote = on);
 }
@@ -156,7 +162,7 @@ pub fn inbound(f: &[u8]) -> bool {
     let (theirs, ours) = (u16::from_be_bytes([f[l4], f[l4 + 1]]), u16::from_be_bytes([f[l4 + 2], f[l4 + 3]]));
     let (ok, port) = match proto {
         // TCP: si ferma solo chi prova ad aprire una connessione verso di noi.
-        6 => (f.len() < l4 + 14 || f[l4 + 13] & 0x12 != 0x02 || st(|s| s.ports.contains(&ours) || (s.sharing && ours == 445) || (s.remote && ours == crate::lontano::PORT)), ours),
+        6 => (f.len() < l4 + 14 || f[l4 + 13] & 0x12 != 0x02 || st(|s| s.ports.contains(&ours) || (s.sharing && ours == 445) || (s.remote && ours == crate::lontano::PORT) || (s.phone && ours == crate::telefono::PORT)), ours),
         17 => {
             // L'indirizzo dalla rete (DHCP) e le risposte a cio' che abbiamo chiesto.
             let now = crate::interrupts::uptime_ms();

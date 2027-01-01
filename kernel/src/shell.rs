@@ -326,6 +326,7 @@ pub fn pulse() {
     crate::smb::tick();
     crate::condividi::tick();
     crate::lontano::tick();
+    crate::telefono::tick();
     crate::ospite::tick();
     copy_tick();
     crate::zip::tick();
