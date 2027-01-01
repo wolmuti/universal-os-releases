@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 const FLAG: &str = "/config/come-nuovo";
 /// Le scelte che tornano come il primo giorno (inizio del nome del file in /config).
-const GONE: [&str; 14] = ["impostazioni", "sveglie", "meteo", "permessi", "muro.txt", "lontano.txt", "vpn.conf", "condivisioni.txt", "stampanti.txt", "bluetooth.txt", "feedback.txt", "backup", "copia-computer.txt", "indirizzo-aggiornamenti.txt"];
+const GONE: [&str; 16] = ["impostazioni", "sveglie", "meteo", "permessi", "muro.txt", "lontano.txt", "vpn.conf", "condivisioni.txt", "stampanti.txt", "bluetooth.txt", "feedback.txt", "backup", "copia-computer.txt", "indirizzo-aggiornamenti.txt", "negozio-auto.txt", "ia.txt"];
 /// Del file delle impostazioni restano solo queste righe: lingua, tastiera e fuso servono per capirsi.
 const KEPT: [&str; 3] = ["lingua=", "tastiera=", "fuso="];
 
@@ -30,6 +30,11 @@ pub fn ask() -> Result<(), &'static str> {
     vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(FLAG, ROOT_CRED, b"1\n"))
 }
 
+/// C'e' una pulizia da fare a questo avvio?
+pub fn pending() -> bool {
+    vfs::with(|v| v.system.as_mut().is_some_and(|fs| fs.read(FLAG, ROOT_CRED).is_ok()))
+}
+
 /// All'avvio, subito dopo aver montato i dischi. Restituisce la riga da mostrare, se ha fatto qualcosa.
 pub fn at_boot() -> Option<String> {
     vfs::with(|v| {
@@ -46,12 +51,15 @@ pub fn at_boot() -> Option<String> {
         }
         let names: Vec<String> = fs.list("/config", ROOT_CRED).unwrap_or_default().into_iter().map(|e| e.0.name).collect();
         for n in names.iter().filter(|n| GONE.iter().any(|g| n.starts_with(g))) {
-            errors += fs.remove(&format!("/config/{n}"), ROOT_CRED).is_err() as u32;
-        }
-        if let Ok(old) = fs.read("/config/sistema.txt", ROOT_CRED) {
-            let text = String::from_utf8_lossy(&old);
-            let kept: String = text.lines().filter(|l| KEPT.iter().any(|k| l.starts_with(k))).map(|l| format!("{l}\n")).collect();
-            errors += fs.write("/config/sistema.txt", ROOT_CRED, kept.as_bytes()).is_err() as u32;
+            let path = format!("/config/{n}");
+            // Dei file delle impostazioni (uno per utente) restano lingua, tastiera e fuso.
+            let kept: String = if n.starts_with("impostazioni") {
+                let old = fs.read(&path, ROOT_CRED).unwrap_or_default();
+                String::from_utf8_lossy(&old).lines().filter(|l| KEPT.iter().any(|k| l.starts_with(k))).map(|l| format!("{l}\n")).collect()
+            } else {
+                String::new()
+            };
+            errors += if kept.is_empty() { fs.remove(&path, ROOT_CRED).is_err() } else { fs.write(&path, ROOT_CRED, kept.as_bytes()).is_err() } as u32;
         }
         let _ = fs.remove(FLAG, ROOT_CRED);
         crate::serial_log(format_args!("[nuovo] sistema riportato come nuovo, errori: {errors}"));

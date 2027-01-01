@@ -333,8 +333,12 @@ extern "C" fn kmain() -> ! {
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
+    if nuovo::pending() {
+        status(true, format_args!("{}", lingua::t("Riporto il sistema come nuovo: può durare qualche minuto, non spegnere il computer.", "Resetting the system as new: it can take a few minutes, do not switch the computer off.")));
+    }
     if let Some(line) = nuovo::at_boot() {
         status(true, format_args!("{}", line));
+        avvisi::add("Wolmuti OS", &line);
     }
     utenti::load();
     genitori::load();

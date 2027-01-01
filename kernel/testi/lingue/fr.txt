@@ -6873,3 +6873,5 @@ The more capable model can be downloaded only after installing the system on the
 > Le modèle plus capable ne peut être téléchargé qu'après avoir installé le système sur le disque.
 The antivirus is installed: Control panel → Protection → “Check the documents”, or right-click a file in Files.
 > L'antivirus est installé : Panneau de configuration → Protection → « Vérifier les documents », ou clic droit sur un fichier dans Fichiers.
+Resetting the system as new: it can take a few minutes, do not switch the computer off.
+> Remise du système à neuf : cela peut durer quelques minutes, n'éteignez pas l'ordinateur.
