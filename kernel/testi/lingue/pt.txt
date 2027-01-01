@@ -6223,3 +6223,5 @@ not available on ARM64
 > não disponível em ARM64
 On ARM64 only Linux programs can be installed for now.
 > Em ARM64, por agora só é possível instalar programas Linux.
+Desktop {} of {}
+> Ambiente de trabalho {} de {}

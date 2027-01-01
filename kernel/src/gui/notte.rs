@@ -107,6 +107,23 @@ impl Gui {
         if self.login.is_some() || self.dialog.is_some() {
             return;
         }
+        // Frecce: con Ctrl cambiano scrivania (con Maiusc la finestra davanti viene dietro), da sole affiancano.
+        if let 111 | 113 | 114 | 116 = code {
+            if self.keys.held(37) || self.keys.held(105) {
+                match code {
+                    113 | 114 => self.step_space(if code == 113 { -1 } else { 1 }, self.keys.held(50) || self.keys.held(62)),
+                    _ => {}
+                }
+            } else {
+                self.tile(match code {
+                    113 => 0,
+                    114 => 1,
+                    111 => 2,
+                    _ => 3,
+                });
+            }
+            return;
+        }
         match code {
             // V: appunti. E: Esplora. L: blocca. I: pannello.
             55 => self.clip_menu(),

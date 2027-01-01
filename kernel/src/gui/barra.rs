@@ -305,7 +305,7 @@ impl Gui {
         }
     }
 
-    fn own_size(&mut self, i: usize, (x, y, cw, ch): (i32, i32, i32, i32)) -> bool {
+    pub(super) fn own_size(&mut self, i: usize, (x, y, cw, ch): (i32, i32, i32, i32)) -> bool {
         if cw < 200 || ch < 120 || crate::memory::heap_free() < (cw * ch * 12) as usize {
             return false;
         }

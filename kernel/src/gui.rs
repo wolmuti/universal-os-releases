@@ -25,6 +25,7 @@ mod resoconto;
 mod fotocamera;
 mod scanner;
 mod scrivania;
+mod spazi;
 mod tasto;
 mod tendine;
 mod vetro;
@@ -309,6 +310,9 @@ struct Window {
     old: Option<(i32, i32, i32, i32)>,
     /// Ridotta nella barra: non si vede, ma e' ancora aperta.
     low: bool,
+    /// Messa da parte perche' sta su un'altra scrivania, e quale.
+    away: bool,
+    desk: u8,
 }
 
 /// Opzioni oltre a quelle del ponte.
@@ -548,6 +552,8 @@ pub struct Gui {
     stops: Vec<(String, u32)>,
     /// Si sta selezionando nel Terminale.
     term_drag: bool,
+    /// La scrivania che si vede (da 0).
+    space: u8,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -614,6 +620,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor: 0,
         old: None,
         low: false,
+        away: false,
+        desk: 0,
     };
     let windows = alloc::vec![
         mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
@@ -680,6 +688,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         title_click: (usize::MAX, 0),
         keys: crate::keyboard::Raw::new(),
         win_alone: false,
+        space: 0,
         paste_at: 0,
         planet: 0,
         damage: None,
@@ -1264,6 +1273,7 @@ impl Gui {
 
     /// Riporta davanti una finestra aperta, anche se ridotta.
     fn bring(&mut self, i: usize) {
+        self.space_of(i);
         if finestre::mine(self.windows[i].xid) && !self.windows[i].visible {
             finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
         }
@@ -1299,6 +1309,7 @@ impl Gui {
         if k == Kind::Update && !self.windows[i].visible {
             crate::aggiorna::ask(crate::aggiorna::Ask::Search);
         }
+        self.windows[i].away = false;
         self.windows[i].visible = true;
         self.windows[i].low = false;
         self.windows[i].stale = true;
@@ -1434,7 +1445,7 @@ impl Gui {
                 }
                 Msg::Activate(id) => {
                     if let Some(i) = self.app(id) {
-                        self.windows[i].visible = true;
+                        (self.windows[i].visible, self.windows[i].away) = (true, false);
                         self.raise(i);
                     }
                 }
@@ -1455,7 +1466,7 @@ impl Gui {
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
             kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0,
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
