@@ -697,6 +697,10 @@ fn write_config(fat: &crate::fat::Fat, s: &Slots) -> Result<(), &'static str> {
     // I messaggi di avvio arrivano prima delle impostazioni.
     let lang = format!(" lingua={}", crate::lingua::short());
     let res = match crate::settings::RESOLUTIONS[crate::settings::SETTINGS.lock().resolution] {
+        // Su ARM64 lo schermo predefinito di alcune macchine virtuali (800x600) viene rifiutato dal caricatore.
+        #[cfg(target_arch = "aarch64")]
+        "" => String::from("    resolution: 1024x768\n"),
+        #[cfg(target_arch = "x86_64")]
         "" => String::new(),
         r => format!("    resolution: {r}\n"),
     };

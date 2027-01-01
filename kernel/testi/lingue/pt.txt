@@ -6219,3 +6219,5 @@ Android components
 
 Full Android
 > Android completo
+not available on ARM64
+> não disponível em ARM64
