@@ -193,3 +193,8 @@ ULONG WINAPI TraceEvent(u64 h, void *e) { return 0; }
 u64 WINAPI GetTraceLoggerHandle(void *b) { SetLastError(ERROR_INVALID_PARAMETER); return (u64)-1; }
 UCHAR WINAPI GetTraceEnableLevel(u64 h) { return 0; }
 ULONG WINAPI GetTraceEnableFlags(u64 h) { return 0; }
+
+// GLU: senza OpenGL vero basta dire gli errori a parole (Avidemux lo nomina fra le importazioni).
+const u8 *WINAPI gluErrorString(UINT e) { return (const u8 *)(e ? "OpenGL not available" : "no error"); }
+const WCHAR *WINAPI gluErrorUnicodeStringEXT(UINT e) { return e ? L"OpenGL not available" : L"no error"; }
+const u8 *WINAPI gluGetString(UINT n) { return (const u8 *)(n == 100800 ? "1.3" : ""); }
