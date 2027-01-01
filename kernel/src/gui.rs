@@ -3307,6 +3307,7 @@ pub fn poll() {
     without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
+        progresso::told_queue(g);
         g.app_messages();
         g.window_messages();
         g.guard_questions();
@@ -3591,9 +3592,29 @@ fn run_jobs() {
 }
 
 /// Cambia il desktop dall'esterno e lo ridisegna.
+///
+/// Chi chiama da una chiamata di sistema possiede il blocco del kernel. Se il desktop e' occupato e a
+/// sua volta aspetta quel blocco, i due non si muoverebbero piu': dopo un'attesa lunga lo si cede un
+/// momento, quanto basta perche' il desktop finisca.
 fn change(f: impl FnOnce(&mut Gui)) {
     without_interrupts(|| {
-        if let Some(g) = GUI.lock().as_mut() {
+        let mut spins = 0u32;
+        let mut guard = loop {
+            if let Some(g) = GUI.try_lock() {
+                break g;
+            }
+            spins += 1;
+            if spins > 2_000_000 && crate::smp::owned() {
+                crate::smp::unlock();
+                for _ in 0..2000 {
+                    core::hint::spin_loop();
+                }
+                crate::smp::lock();
+                spins = 0;
+            }
+            core::hint::spin_loop();
+        };
+        if let Some(g) = guard.as_mut() {
             f(g);
         }
     });

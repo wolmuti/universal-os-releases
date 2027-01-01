@@ -53,9 +53,27 @@ impl Inst {
 }
 
 /// Una riga scritta in /dev/progresso dal processo `group` dell'utente `uid`.
+///
+/// Chi scrive possiede il blocco del kernel, e il desktop mentre lavora puo' volerlo: se qui si
+/// aspettasse il desktop i due si fermerebbero a vicenda (visto il 1/1/2027: computer bloccato durante
+/// un'installazione). Percio' la riga si mette in coda e la legge il desktop al prossimo giro.
 pub fn told(s: &str, group: u32, uid: u32) {
-    let v: Vec<&str> = s.trim_end_matches('\n').split('\t').collect();
-    change(|g| g.told(&v, group, uid));
+    let mut q = TOLD.lock();
+    if q.len() < 4096 {
+        q.push((String::from(s.trim_end_matches('\n')), group, uid));
+    }
+    drop(q);
+    super::DIRTY.store(true, core::sync::atomic::Ordering::Release);
+    crate::process::input_event();
+}
+static TOLD: spin::Mutex<Vec<(String, u32, u32)>> = spin::Mutex::new(Vec::new());
+/// Le righe arrivate dall'ultimo giro. Interrupt spenti, desktop gia' preso.
+pub(super) fn told_queue(g: &mut Gui) {
+    let l = core::mem::take(&mut *TOLD.lock());
+    for (s, group, uid) in l {
+        let v: Vec<&str> = s.split('\t').collect();
+        g.told(&v, group, uid);
+    }
 }
 
 /// Barra: con la percentuale si riempie, senza scorre un pezzo avanti e indietro.
