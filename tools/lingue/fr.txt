@@ -864,3 +864,6 @@ DEL
 
 PAUSE
 > PAUSE
+
+$(basename "$f") is a .NET program: to open it install (or update) the Linux components from the Store, then try again.
+> $(basename "$f") est un programme .NET : pour l'ouvrir, installe (ou mets à jour) les composants Linux depuis le Store, puis réessaie.

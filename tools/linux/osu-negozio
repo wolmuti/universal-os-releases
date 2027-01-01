@@ -223,7 +223,7 @@ S
     printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-exclude=/usr/share/locale/*\npath-include=/usr/share/locale/it/*\npath-include=/usr/share/locale/fr/*\npath-include=/usr/share/locale/pt/*\npath-include=/usr/share/locale/pt_PT/*\npath-include=/usr/share/locale/es/*\npath-include=/usr/share/locale/locale.alias\npath-include=/usr/share/doc/*/copyright\n' > /etc/dpkg/dpkg.cfg.d/snello
     printf 'Acquire::Languages "none";\nAPT::Keep-Downloaded-Packages "false";\nDir::Cache::pkgcache "";\nDir::Cache::srcpkgcache "";\n' > /etc/apt/apt.conf.d/90snello
     elenchi forza 22 || fallito "$rete"
-    metti 28 95 xvfb x11-xkb-utils xterm fontconfig fonts-dejavu-core dbus dbus-x11 pulseaudio libxtst6 libxdamage1 libxfixes3 locales ca-certificates 7zip osslsigncode msitools file less xz-utils curl gpgv zstd || fallito "$(causa)"
+    metti 28 95 xvfb x11-xkb-utils xterm fontconfig fonts-dejavu-core dbus dbus-x11 pulseaudio libxtst6 libxdamage1 libxfixes3 locales ca-certificates 7zip osslsigncode msitools file less xz-utils curl gpgv zstd mono-runtime libmono-system-windows-forms4.0-cil libmono-system-runtime-serialization4.0-cil libmono-system-security4.0-cil libmono-i18n4.0-all libgdiplus ca-certificates-mono || fallito "$(causa)"
     passo 96 "$(t "Preparo le lingue" "Preparing languages")..."
     for l in it_IT en_US fr_FR pt_PT es_ES; do [ -d /usr/lib/locale/$l.utf8 ] || localedef -i $l -f UTF-8 --no-archive $l.UTF-8; done
     fc-cache >/dev/null 2>&1
