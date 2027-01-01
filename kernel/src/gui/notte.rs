@@ -133,6 +133,9 @@ impl Gui {
             // Maiusc+S: cattura di una zona. Alt+R: registra lo schermo.
             39 if self.keys.held(50) || self.keys.held(62) => self.pick_start(),
             27 if self.keys.held(64) => self.record_toggle(),
+            // + e -: la lente.
+            21 | 86 => self.lens_step(1),
+            20 | 82 => self.lens_step(-1),
             // N: notifiche.
             57 => self.toggle_bell(),
             _ => return,

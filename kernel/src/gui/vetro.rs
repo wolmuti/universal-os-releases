@@ -29,15 +29,21 @@ pub enum Dk {
 
 /// Velature del vetro e filo di luce.
 pub fn veil() -> u32 {
+    if settings::contrast() {
+        return 255;
+    }
     if settings::light() { 190 } else { 168 }
 }
 pub fn edge() -> u32 {
+    if settings::contrast() {
+        return 255;
+    }
     if settings::light() { 200 } else { 62 }
 }
 
 /// I colori di fondo delle finestre che diventano vetro.
 pub fn keys() -> [(u32, u32); 3] {
-    let k = if settings::light() { 215 } else { 205 };
+    let k = if settings::contrast() { 255 } else if settings::light() { 215 } else { 205 };
     [(C_PANEL(), k), (C_SIDE(), k), (0x10141C, 228)]
 }
 

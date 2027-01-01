@@ -21,6 +21,8 @@ pub enum Pa {
     RemoveUser(u32),
     Lock,
     NetSpeed,
+    Contrast,
+    Lens,
     Logout,
     Run(usize),
     Uninstall(usize),
@@ -71,7 +73,7 @@ pub enum Pa {
 }
 
 // lingue
-pub(super) const SECTIONS: [((&str, &str), Icon); 15] = [
+pub(super) const SECTIONS: [((&str, &str), Icon); 16] = [
     (("Generale", "General"), Icon::Gear),
     (("Utenti", "Users"), Icon::Text),
     (("Programmi", "Programs"), Icon::Windows),
@@ -87,7 +89,9 @@ pub(super) const SECTIONS: [((&str, &str), Icon); 15] = [
     (("Stampanti", "Printers"), Icon::Printer),
     (("Condivisioni", "Sharing"), Icon::Share),
     (("Informazioni", "About"), Icon::Book),
+    (("Accessibilità", "Accessibility"), Icon::Eye),
 ];
+pub const ACCESS: usize = 15;
 pub const SCREEN: usize = 0;
 pub const USERS: usize = 1;
 pub const PROGRAMS: usize = 2;
@@ -161,7 +165,7 @@ fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
 
 pub fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
     c.round_rect(x, y, 40, 22, 11, if on { settings::fill() } else { C_EDGE() });
-    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else { C_TEXT() });
+    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else if settings::contrast() { 0 } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
 }
 
@@ -243,6 +247,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         BACKUP => backup(c, hits, st, x, y, maxw),
         PRINTERS => printers(c, hits, x, y, maxw),
         SHARES => shares(c, hits, st, x, y, maxw, bottom),
+        ACCESS => access(c, hits, x, y, maxw),
         _ => about(c, hits, x, y, maxw),
     }
     if !st.message.0.is_empty() {
@@ -575,6 +580,28 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let bw = button(c, hits, x, y, t("Indirizzo automatico", "Automatic address"), Action::Panel(Pa::AutoAddress), !fixed);
     button(c, hits, x + bw + 8, y, t("Indirizzo fisso…", "Fixed address…"), Action::Panel(Pa::Address), fixed);
     sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM());
+}
+
+/// Accessibilita': contrasto, ingrandimento, lente e uso dalla tastiera.
+fn access(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    y = option(c, hits, x, y, maxw, t("Alto contrasto", "High contrast"), t("Fondo nero, scritte bianche, evidenza gialla e niente trasparenze.", "Black background, white text, yellow highlights and no transparency."), settings::contrast(), Pa::Contrast);
+    y = option(c, hits, x, y, maxw, t("Lente", "Magnifier"), t("Ingrandisce la zona attorno al puntatore. Dalla tastiera: Win e + per accenderla o ingrandire di più, Win e - per ridurre e spegnere.", "Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off."), lens_on(), Pa::Lens);
+    y = heading(c, x, y, t("Testo e tutto il resto più grandi", "Bigger text and everything else"));
+    let zoom = SETTINGS.lock().zoom.min(3);
+    y = stepper(c, hits, x, y, 170, ["100%", "125%", "150%", "200%"][zoom], Pa::Zoom(false), Pa::Zoom(true)) + 6;
+    y = heading(c, x, y, t("Uso dalla tastiera", "Keyboard use"));
+    for s in [
+        t("Tab e Maiusc+Tab passano da un pulsante all'altro nelle finestre del sistema; Invio o Spazio lo premono, Esc toglie il riquadro.", "Tab and Shift+Tab move from one button to the next in system windows; Enter or Space presses it, Esc removes the frame."),
+        t("Win apre Orbita. Alt+Tab cambia finestra, Alt+F4 la chiude. Win con le frecce affianca, ingrandisce o riduce la finestra.", "Win opens Orbit. Alt+Tab switches window, Alt+F4 closes it. Win with the arrows tiles, maximizes or minimizes the window."),
+        t("Win+Ctrl con le frecce cambia scrivania. Win+N apre le notifiche, Win+I il Pannello di controllo, Win+E Esplora, Win+L blocca.", "Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the Control panel, Win+E Files, Win+L locks."),
+    ] {
+        y = sentence(c, hits, x, y, maxw, &[(s, None)], C_TEXT()) + 4;
+    }
+    let _ = y;
+}
+
+fn lens_on() -> bool {
+    super::accesso::LENS.load(Ordering::Relaxed)
 }
 
 fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
@@ -1230,6 +1257,13 @@ impl Gui {
                 crate::audio::VOLUME.store(v, Ordering::Relaxed);
                 self.save_settings();
             }
+            Pa::Contrast => {
+                settings::CONTRAST.store(!settings::contrast(), Ordering::Relaxed);
+                self.save_settings();
+                self.jobs.wallpaper = true;
+                self.windows.iter_mut().for_each(|w| w.stale = true);
+            }
+            Pa::Lens => self.lens_step(if self.lens == 0 { 1 } else { -9 }),
             Pa::Zoom(next) => {
                 {
                     let mut s = SETTINGS.lock();

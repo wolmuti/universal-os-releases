@@ -98,6 +98,11 @@ pub static LIGHT: AtomicBool = AtomicBool::new(false);
 pub fn light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
+/// Alto contrasto: fondo nero, scritte bianche, evidenza gialla, niente trasparenze.
+pub static CONTRAST: AtomicBool = AtomicBool::new(false);
+pub fn contrast() -> bool {
+    CONTRAST.load(Ordering::Relaxed)
+}
 
 /// Altezza della fascia in alto, con le isole, e di quella in basso, con la barra dei programmi.
 pub const TOPBAR: i32 = 46;
@@ -109,10 +114,16 @@ pub fn blue() -> bool {
 }
 /// Il fondo di pulsanti e interruttori accesi. Sul blu la scritta e' sempre bianca.
 pub fn fill() -> u32 {
+    if contrast() {
+        return 0xFFFF00;
+    }
     if blue() { 0x1C74BD } else { accent() }
 }
 /// Il colore di scritte e segni in evidenza: si legge sul fondo del tema.
 pub fn accent() -> u32 {
+    if contrast() {
+        return 0xFFFF00;
+    }
     if blue() {
         return if light() { 0x155C96 } else { 0x8CCBFF };
     }
@@ -146,6 +157,7 @@ pub fn load() {
     let mut s = SETTINGS.lock();
     *s = fresh(s.keyboard);
     LIGHT.store(false, Ordering::Relaxed);
+    CONTRAST.store(false, Ordering::Relaxed);
     s.clock_server = CLOCK_SERVER.to_string();
     let list = |v: &str| v.split('|').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect::<Vec<_>>();
     for line in text.lines() {
@@ -165,6 +177,7 @@ pub fn load() {
             },
             "scritta" => s.lettering = n % sfondi::TEXTS.len(),
             "chiaro" => LIGHT.store(n == 1, Ordering::Relaxed),
+            "contrasto" => CONTRAST.store(n == 1, Ordering::Relaxed),
             "immagine" => s.picture = v.trim().into(),
             "mouse" => s.mouse_speed = n % SPEEDS.len(),
             "tastiera" => s.keyboard = n % KEYBOARDS.len(),
@@ -199,9 +212,9 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\n",
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\ncontrasto={}\n",
         s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.night_mode, s.warmth, s.night.0, s.night.1, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
-        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom
+        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom, contrast() as u8
     )
 }
 

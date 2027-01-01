@@ -1,6 +1,7 @@
 //! Desktop di Wolmuti OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
 //! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
 
+mod accesso;
 mod agenda;
 mod attivita;
 mod aggiorna;
@@ -61,30 +62,33 @@ const ROW_H: i32 = 28;
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
 /// Scritte sopra il colore scelto dall'utente.
 fn ink() -> u32 {
+    if settings::contrast() {
+        return 0x000000;
+    }
     if settings::light() || settings::blue() { 0xFFFFFF } else { 0x0B1018 }
 }
 /// I colori del desktop, scuro e chiaro: quelli di tutti i programmi Wolmuti (policy 11).
 macro_rules! colours {
-    ($($n:ident $d:literal $l:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::light() { $l } else { $d } })* };
+    ($($n:ident $d:literal $l:literal $h:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::contrast() { $h } else if settings::light() { $l } else { $d } })* };
 }
 colours! {
-    C_TOP 0x081629 0xF3F5F8,
-    C_TEXT 0xF3F7FC 0x0B1F3A,
-    C_DIM 0xB4C6DE 0x4F5B70,
-    C_TITLE_ON 0x12305A 0xE6F2FC,
-    C_TITLE_OFF 0x0D213D 0xFFFFFF,
-    C_BORDER 0x23416B 0xDCE3EC,
-    C_EDGE 0x5B7BA6 0x8A94A6,
-    C_PANEL 0x081629 0xF3F5F8,
-    C_SIDE 0x0D213D 0xFFFFFF,
-    C_FIELD 0x0D213D 0xFFFFFF,
-    C_CHOSEN 0x12305A 0xE6F2FC,
-    C_CLOSE 0xA32A15 0xA32A15,
-    C_WARN 0xFFD08A 0x8A3A00,
-    C_ERR 0xFF9A85 0xA32A15,
-    C_OK 0x7BD6A3 0x1F7A4D,
-    C_LINK 0x8CCBFF 0x155C96,
-    C_PRE 0x7BD6A3 0x1F7A4D,
+    C_TOP 0x081629 0xF3F5F8 0x000000,
+    C_TEXT 0xF3F7FC 0x0B1F3A 0xFFFFFF,
+    C_DIM 0xB4C6DE 0x4F5B70 0xFFFFFF,
+    C_TITLE_ON 0x12305A 0xE6F2FC 0x0A3A8C,
+    C_TITLE_OFF 0x0D213D 0xFFFFFF 0x000000,
+    C_BORDER 0x23416B 0xDCE3EC 0xFFFFFF,
+    C_EDGE 0x5B7BA6 0x8A94A6 0xFFFFFF,
+    C_PANEL 0x081629 0xF3F5F8 0x000000,
+    C_SIDE 0x0D213D 0xFFFFFF 0x000000,
+    C_FIELD 0x0D213D 0xFFFFFF 0x000000,
+    C_CHOSEN 0x12305A 0xE6F2FC 0x0A3A8C,
+    C_CLOSE 0xA32A15 0xA32A15 0xC00000,
+    C_WARN 0xFFD08A 0x8A3A00 0xFFFF00,
+    C_ERR 0xFF9A85 0xA32A15 0xFF8080,
+    C_OK 0x7BD6A3 0x1F7A4D 0x00FF80,
+    C_LINK 0x8CCBFF 0x155C96 0xFFFF00,
+    C_PRE 0x7BD6A3 0x1F7A4D 0x00FF80,
 }
 
 
@@ -580,6 +584,10 @@ pub struct Gui {
     pick: Option<Option<(i32, i32)>>,
     /// Quando prendere il prossimo fotogramma della registrazione.
     rec_next: u64,
+    /// La lente: 0 spenta, altrimenti quante volte ingrandisce.
+    lens: u8,
+    /// Il pulsante scelto con Tab nella finestra davanti: (finestra, numero).
+    nav: Option<(usize, usize)>,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -721,6 +729,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         space: 0,
         pick: None,
         rec_next: 0,
+        lens: 0,
+        nav: None,
         paste_at: 0,
         planet: 0,
         damage: None,
@@ -2612,6 +2622,12 @@ impl Gui {
         if self.pick.is_some() {
             return self.pick_mouse(pressed, released, right);
         }
+        if self.lens != 0 {
+            DIRTY.store(true, Ordering::Release);
+        }
+        if pressed || right {
+            self.nav = None;
+        }
         if self.login.is_none() && self.menu.is_some() && !self.menu_mouse(pressed || right || ev.middle && !old.1) {
             return;
         }
@@ -3087,7 +3103,9 @@ impl Gui {
         if let Some(m) = &self.menu {
             m.draw(&mut self.back, &self.soft);
         }
+        self.nav_draw();
         self.pick_draw();
+        self.lens_draw();
         if self.mouse_ok {
             let shape = self.cursor_shape();
             if self.cursor_img.0 != shape {
@@ -3282,6 +3300,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 g.menu_key(key);
             } else if g.dialog.is_some() {
                 g.dialog_key(key);
+            } else if g.nav_key(key) {
             } else if g.desk.focus && !g.windows[g.index_of(Kind::Orbita)].visible {
                 // Senza finestre aperte quello che si scrive va nel Terminale, come sempre.
                 taken = g.desk_key(key) || g.top().is_some();

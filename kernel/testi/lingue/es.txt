@@ -6261,3 +6261,27 @@ Scaling
 > Ampliación
 Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier.
 > Lo agranda todo: texto, ventanas y programas. Útil en pantallas con muchos píxeles. En una pantalla pequeña se detiene antes.
+Magnifier off
+> Lupa apagada
+Magnifier: {} times
+> Lupa: {} veces
+High contrast
+> Alto contraste
+Black background, white text, yellow highlights and no transparency.
+> Fondo negro, texto blanco, resaltados amarillos y sin transparencias.
+Magnifier
+> Lupa
+Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off.
+> Amplía la zona alrededor del puntero. Desde el teclado: Win y + para encenderla o ampliar más, Win y - para reducir y apagar.
+Bigger text and everything else
+> Texto y todo lo demás más grandes
+Keyboard use
+> Uso desde el teclado
+Tab and Shift+Tab move from one button to the next in system windows; Enter or Space presses it, Esc removes the frame.
+> Tab y Mayús+Tab pasan de un botón al siguiente en las ventanas del sistema; Intro o Espacio lo pulsa, Esc quita el recuadro.
+Win opens Orbit. Alt+Tab switches window, Alt+F4 closes it. Win with the arrows tiles, maximizes or minimizes the window.
+> Win abre Órbita. Alt+Tab cambia de ventana, Alt+F4 la cierra. Win con las flechas coloca la ventana en un lado, la maximiza o la minimiza.
+Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the Control panel, Win+E Files, Win+L locks.
+> Win+Ctrl con las flechas cambia de escritorio. Win+N abre las notificaciones, Win+I el Panel de control, Win+E el Explorador, Win+L bloquea.
+Accessibility
+> Accesibilidad

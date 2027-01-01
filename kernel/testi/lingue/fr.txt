@@ -6261,3 +6261,27 @@ Scaling
 > Agrandissement
 Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier.
 > Agrandit tout : textes, fenêtres et programmes. Utile sur les écrans à très haute définition. Sur un petit écran, il s'arrête plus tôt.
+Magnifier off
+> Loupe désactivée
+Magnifier: {} times
+> Loupe : {} fois
+High contrast
+> Contraste élevé
+Black background, white text, yellow highlights and no transparency.
+> Fond noir, texte blanc, mises en évidence jaunes et aucune transparence.
+Magnifier
+> Loupe
+Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off.
+> Agrandit la zone autour du pointeur. Au clavier : Win et + pour l'activer ou agrandir davantage, Win et - pour réduire et désactiver.
+Bigger text and everything else
+> Texte et tout le reste plus grands
+Keyboard use
+> Utilisation au clavier
+Tab and Shift+Tab move from one button to the next in system windows; Enter or Space presses it, Esc removes the frame.
+> Tab et Maj+Tab passent d'un bouton à l'autre dans les fenêtres du système ; Entrée ou Espace l'actionne, Échap retire le cadre.
+Win opens Orbit. Alt+Tab switches window, Alt+F4 closes it. Win with the arrows tiles, maximizes or minimizes the window.
+> Win ouvre Orbite. Alt+Tab change de fenêtre, Alt+F4 la ferme. Win avec les flèches place la fenêtre côte à côte, l'agrandit ou la réduit.
+Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the Control panel, Win+E Files, Win+L locks.
+> Win+Ctrl avec les flèches change de bureau. Win+N ouvre les notifications, Win+I le Panneau de configuration, Win+E l'Explorateur, Win+L verrouille.
+Accessibility
+> Accessibilité
