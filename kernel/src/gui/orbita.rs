@@ -452,6 +452,30 @@ impl Gui {
         }
     }
 
+    /// Assegna (o toglie, con 0) la scorciatoia Ctrl+Alt+numero alla voce `n` di Orbita.
+    pub(super) fn shortcut_set(&mut self, n: usize, digit: u8) {
+        let Some(it) = self.orbita.shown.get(n).cloned() else { return };
+        let k = key(&it);
+        {
+            let mut s = SETTINGS.lock();
+            s.shortcuts.resize(9, String::new());
+            s.shortcuts.iter_mut().filter(|x| **x == k).for_each(|x| x.clear());
+            if digit > 0 {
+                s.shortcuts[digit as usize - 1] = k;
+            }
+        }
+        self.save_settings();
+        self.toast = (if digit > 0 { tf!("Ctrl+Alt+{} ora apre {}.", "Ctrl+Alt+{} now opens {}.", digit, it.name) } else { tf!("{} non ha più una scorciatoia.", "{} no longer has a shortcut.", it.name) }, interrupts::uptime_ms() + 4000);
+    }
+
+    /// Ctrl+Alt+numero: apre il programma scelto. Falso se il numero e' libero.
+    pub(super) fn shortcut_run(&mut self, d: usize) -> bool {
+        let Some(k) = SETTINGS.lock().shortcuts.get(d).filter(|k| !k.is_empty()).cloned() else { return false };
+        let Some(it) = self.orbita.all.iter().find(|i| key(i) == k).cloned() else { return false };
+        self.run_item(it.run, &it.name);
+        true
+    }
+
     pub(super) fn orbita_place(&mut self, i: usize) {
         self.run_item(Run::Path(PLACES[i].2.into(), true), "");
     }
@@ -548,7 +572,7 @@ pub fn title(k: Kind) -> String {
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),
         Kind::Install => t("Installazione", "Installation"),
-        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello => "",
+        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => "",
     };
     s.into()
 }

@@ -12,7 +12,7 @@ impl Gui {
         if w.is_app() {
             return w.xid != 0 && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
         }
-        !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello | Kind::Login | Kind::Dialog)
+        !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Login | Kind::Dialog)
     }
 
     /// Passa alla scrivania `n`: le finestre di questa si mettono da parte, tornano quelle dell'altra.

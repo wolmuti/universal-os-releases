@@ -185,7 +185,8 @@ impl Gui {
                 self.menu_close();
                 self.act(a);
             }
-            return true;
+            // Un clic dentro il menu non deve arrivare a quello che c'e' sotto.
+            return !press;
         }
         if m.main.inside(x, y) {
             let hot = m.main.at(y);
@@ -193,7 +194,7 @@ impl Gui {
                 m.main.hot = hot;
                 DIRTY.store(true, Ordering::Release);
             }
-            let Some(n) = hot else { return true };
+            let Some(n) = hot else { return !press };
             self.menu_side(n);
             let open = self.menu.as_ref().is_some_and(|m| m.side.is_some());
             if press && !open {
@@ -201,7 +202,7 @@ impl Gui {
                 self.menu_close();
                 self.act(a);
             }
-            return true;
+            return !press;
         }
         if press {
             self.menu_close();
@@ -313,6 +314,14 @@ impl Gui {
                 if let Some(Action::OrbItem(n)) = hit {
                     l.push(item(Icon::Play, t("Apri", "Open"), "", Action::OrbItem(n)));
                     l.push(item(Icon::Share, t("Metti sulla scrivania", "Add to desktop"), "", Action::OrbLink(n)));
+                    // Una scorciatoia a scelta: Ctrl+Alt e un numero.
+                    if let Some(k) = self.orbita.shown.get(n).map(orbita::key).filter(|k| !k.is_empty()) {
+                        let now = SETTINGS.lock().shortcuts.clone();
+                        const KEYS: [&str; 9] = ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4", "Ctrl+Alt+5", "Ctrl+Alt+6", "Ctrl+Alt+7", "Ctrl+Alt+8", "Ctrl+Alt+9"];
+                        let mut sub: Vec<Item> = (0..9).map(|d| choice(KEYS[d], now.get(d) == Some(&k), Action::Shortcut(n, d as u8 + 1))).collect();
+                        sub.push(choice(t("Nessuna", "None"), !now.contains(&k), Action::Shortcut(n, 0)));
+                        l.push(group(Icon::Key, t("Scorciatoia da tastiera", "Keyboard shortcut"), sub));
+                    }
                 }
             }
             // Dove si scrive in una casella: indirizzi, ricerche, domande.

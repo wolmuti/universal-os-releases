@@ -53,6 +53,8 @@ pub struct Settings {
     pub address: String,
     /// Programmi della raccolta tolti dal menu e programmi da aprire all'ingresso.
     pub hidden: Vec<String>,
+    /// Scorciatoie scelte dall'utente: il programma (chiave di Orbita) che Ctrl+Alt+1..9 apre, vuoto se libera.
+    pub shortcuts: Vec<String>,
     pub autostart: Vec<String>,
     /// Reti Wi-Fi a cui collegarsi da soli: nome in esadecimale ':' chiave gia' calcolata.
     pub networks: Vec<String>,
@@ -62,7 +64,7 @@ const fn fresh(keyboard: usize) -> Settings {
     Settings {
         accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, night_mode: 0, warmth: 1, night: (20, 7), wine: true, daily: true, net_speed: true, light: 0, lid: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, zoom: 0, address: String::new(),
-        hidden: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
+        hidden: Vec::new(), shortcuts: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
 }
 pub static SETTINGS: Mutex<Settings> = Mutex::new(fresh(0));
@@ -201,6 +203,7 @@ pub fn load() {
             "schermo" => s.resolution = RESOLUTIONS.iter().position(|r| *r == v.trim()).unwrap_or(0),
             "rete" => s.address = v.trim().into(),
             "nascosti" => s.hidden = list(v.trim()),
+            "scorciatoie" => s.shortcuts = v.trim().split('|').map(|x| x.to_string()).collect(),
             "avvio" => s.autostart = list(v.trim()),
             "wifi" => s.networks = list(v.trim()),
             _ => {}
@@ -212,9 +215,9 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\ncontrasto={}\n",
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\ncontrasto={}\nscorciatoie={}\n",
         s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.night_mode, s.warmth, s.night.0, s.night.1, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
-        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom, contrast() as u8
+        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom, contrast() as u8, s.shortcuts.join("|")
     )
 }
 

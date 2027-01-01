@@ -6285,3 +6285,15 @@ Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the C
 > Win+Ctrl com as setas muda de ambiente de trabalho. Win+N abre as notificações, Win+I o Painel de controlo, Win+E o Explorador, Win+L bloqueia.
 Accessibility
 > Acessibilidade
+A click writes it in the program in front.
+> Um clique escreve-o no programa da frente.
+{} copied: Ctrl+V pastes it again.
+> {} copiado: Ctrl+V cola-o de novo.
+Emoji
+> Emojis
+Keyboard shortcut
+> Atalho de teclado
+Ctrl+Alt+{} now opens {}.
+> Ctrl+Alt+{} abre agora {}.
+{} no longer has a shortcut.
+> {} já não tem atalho.

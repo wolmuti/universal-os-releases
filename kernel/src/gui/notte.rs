@@ -136,6 +136,8 @@ impl Gui {
             // + e -: la lente.
             21 | 86 => self.lens_step(1),
             20 | 82 => self.lens_step(-1),
+            // Punto: le emoji.
+            60 => self.toggle_emoji(),
             // N: notifiche.
             57 => self.toggle_bell(),
             _ => return,

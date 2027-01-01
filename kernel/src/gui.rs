@@ -22,6 +22,7 @@ mod periferiche;
 mod personalizza;
 mod progresso;
 mod energia;
+mod faccine;
 mod assistente;
 mod resoconto;
 mod fotocamera;
@@ -136,6 +137,8 @@ pub enum Kind {
     Energy,
     /// Il centro notifiche.
     Notices,
+    /// Il pannello delle emoji.
+    Emoji,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -232,6 +235,9 @@ enum Action {
     /// Cattura di una zona e registrazione dello schermo.
     Pick,
     Record,
+    Emoji(usize),
+    /// Scorciatoia a scelta: voce di Orbita e numero (0 la toglie).
+    Shortcut(usize, u8),
     Cal(agenda::Ca),
     Note(blocco::No),
     SetWallpaper,
@@ -588,6 +594,9 @@ pub struct Gui {
     lens: u8,
     /// Il pulsante scelto con Tab nella finestra davanti: (finestra, numero).
     nav: Option<(usize, usize)>,
+    /// Le emoji, preparate alla prima apertura, e la finestra in cui scriverle.
+    emoji: Option<faccine::Set>,
+    emoji_for: Option<usize>,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -639,7 +648,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         ch,
         xid: 0,
         flags: match kind {
-            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello => F_NOFRAME,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => F_NOFRAME,
             Kind::Login => F_NOFRAME | F_FULL,
             _ => 0,
         },
@@ -676,6 +685,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
         mk(Kind::Notices, 0, 0, 1, 1, false),
+        mk(Kind::Emoji, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
@@ -731,6 +741,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         rec_next: 0,
         lens: 0,
         nav: None,
+        emoji: None,
+        emoji_for: None,
         paste_at: 0,
         planet: 0,
         damage: None,
@@ -1310,7 +1322,7 @@ impl Gui {
                 if w.is_app() {
                     return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
                 }
-                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello | Kind::Login | Kind::Dialog)
+                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Login | Kind::Dialog)
             })
             .collect()
     }
@@ -1368,7 +1380,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
-            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices) || w.xid != 0 && (!w.frame() || !w.visible) {
+            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji) || w.xid != 0 && (!w.frame() || !w.visible) {
                 continue;
             }
             let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
@@ -1824,6 +1836,10 @@ impl Gui {
             DIRTY.store(true, Ordering::Release);
             return true;
         }
+        // Ctrl+Alt e un numero: la scorciatoia scelta dall'utente in Orbita.
+        if press && !repeat && ctrl && alt && (10..=18).contains(&code) && self.shortcut_run(code as usize - 10) {
+            return true;
+        }
         // Stamp: cattura lo schermo; con Alt solo la finestra davanti.
         if code == 107 || code == 92 {
             if press && !repeat {
@@ -1936,7 +1952,7 @@ impl Gui {
         self.order.sort_by_key(|&k| match w[k].kind {
             Kind::Login => 4,
             Kind::Dialog => 3,
-            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices => 2,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji => 2,
             _ => (w[k].flags & F_OVERRIDE != 0) as u8,
         });
     }
@@ -2281,6 +2297,8 @@ impl Gui {
             Action::Notice(a) => self.notice_act(a),
             Action::Pick => self.pick_start(),
             Action::Record => self.record_toggle(),
+            Action::Emoji(n) => self.emoji_use(n),
+            Action::Shortcut(n, d) => self.shortcut_set(n, d),
             Action::Cal(a) => self.cal_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
@@ -2722,6 +2740,9 @@ impl Gui {
         if pressed && over != Some(self.index_of(Kind::Notices)) && !self.on_bell() {
             self.close_bell();
         }
+        if pressed && over != Some(self.index_of(Kind::Emoji)) {
+            self.close_emoji();
+        }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
                 self.dismiss();
@@ -2964,6 +2985,7 @@ impl Gui {
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Notices => campana::draw(&mut self.windows[i].content, &mut hits),
+                Kind::Emoji => faccine::draw(&mut self.windows[i].content, &mut hits, &self.emoji),
                 Kind::Camera => fotocamera::draw(&mut self.windows[i].content, &mut hits, &self.camera),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Assistant => assistente::draw(&mut self.windows[i].content, &mut hits, &mut self.assistant),
@@ -3014,7 +3036,7 @@ impl Gui {
             }
         }
         let (cx, cy) = win.origin();
-        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Hello) {
+        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello) {
             back.shadow(x, y + 8, w, h, 28, if settings::light() { 70 } else { 130 });
             back.glass(soft, x - 1, y - 1, w + 2, h + 2, 22, C_PANEL(), vetro::veil(), vetro::edge());
             let keep = back.corners(x, y, w, h, 21, true);
