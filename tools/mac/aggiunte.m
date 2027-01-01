@@ -558,7 +558,7 @@ static NSString *percorso_strumento(NSTask *t, SEL s) {
 static id (*docc_vero)(id, SEL);
 static id docc_init(id o, SEL s) { static int fatto; o = docc_vero(o, s); if (o && !fatto) { fatto = 1; [o retain]; } return o; }
 void cocoa_salva(void) {
-    docc_vero = (void *)class_replaceMethod([NSDocumentController class], @selector(init), (IMP)docc_init, "@16@0:8");
+    docc_vero = (void *)class_replaceMethod(objc_getClass("NSDocumentController"), @selector(init), (IMP)docc_init, "@16@0:8");
     percorso_vero = (void *)class_replaceMethod([NSTask class], @selector(validatedLaunchPath), (IMP)percorso_strumento, "@16@0:8");
     descrive_vero = (void *)class_replaceMethod([NSError class], @selector(localizedDescription), (IMP)descrive, "@16@0:8");
     salva_vera = (void *)class_replaceMethod([NSDocument class], @selector(saveDocumentWithDelegate:didSaveSelector:contextInfo:), (IMP)salva, "v@:@:^v"); }

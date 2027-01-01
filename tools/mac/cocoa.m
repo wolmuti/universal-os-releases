@@ -731,6 +731,20 @@ static void albero(NSView *v, int d) {
 }
 @interface OSUCoda : NSObject @end
 @implementation OSUCoda
+// Su macOS un programma senza finestre mostra comunque il suo menu in cima allo schermo. Qui il menu sta dentro
+// le finestre: se dopo l'avvio non ce n'e' nessuna, ne apriamo una piccola che lo porta (e chiude il programma).
++ (void)nessuna {
+    extern const char *dice(const char *, const char *);
+    for (NSWindow *w in [NSApp windows]) if ([w isVisible] && ![w isKindOfClass:NSClassFromString(@"NSIconWindow")] && [w frame].size.width > 80) return;
+    if ([NSApp modalWindow]) return;
+    NSString *nome = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleName"]; if (!nome) nome = [[NSProcessInfo processInfo] processName];
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 110) styleMask:NSTitledWindowMask | NSClosableWindowMask | NSMiniaturizableWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [w setTitle:nome]; [w setReleasedWhenClosed:NO];
+    NSTextField *t = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 640, 60)];
+    [t setBezeled:NO]; [t setDrawsBackground:NO]; [t setEditable:NO]; [t setSelectable:NO];
+    [t setStringValue:[NSString stringWithFormat:[NSString stringWithUTF8String:dice("%@ è aperto. Usa il menu qui sopra, per esempio File, per aprire o creare un documento.", "%@ is open. Use the menu above, for example File, to open or create a document.")], nome]];
+    [[w contentView] addSubview:t]; [w center]; [w makeKeyAndOrderFront:nil];
+}
 + (void)elenca {   // diagnosi: le finestre esistenti dopo l'avvio
     for (id w in [NSApp windows]) fprintf(stderr, "osu-mac: finestra %s \"%s\" %s visibile=%d\n", class_getName([w class]), [[w title] UTF8String], [NSStringFromRect([w frame]) UTF8String], [w isVisible]);
     if (getenv("OSU_MAC_ALBERO")) for (NSWindow *w in [NSApp windows]) if ([w isVisible]) { albero([[w contentView] superview], 1); NSToolbar *t = [w toolbar]; if (t) fprintf(stderr, "osu-mac: barra %s visibile=%d comandi=%s\n", [[t identifier] UTF8String], [t isVisible], [[[t items] description] UTF8String]); }
@@ -867,13 +881,52 @@ static id cf_arr_new(void *a, const id *v, long n, void *cb) { return [[NSArray 
 static id cf_arr_mut(void *a, long n, void *cb) { return [NSMutableArray new]; }
 static id cf_arr_mutc(void *a, long n, NSArray *o) { return [o mutableCopy]; }
 static void cf_arr_app(NSMutableArray *a, id o) { if (o) [a addObject:o]; }
-static id cf_dict_get(NSDictionary *d, id k) { return [d objectForKey:k]; }
-static BOOL cf_dict_getif(NSDictionary *d, id k, id *v) { id o = [d objectForKey:k]; if (o && v) *v = o; return o != nil; }
+// Un CFDictionary con chiavi o valori che non sono oggetti (numeri, puntatori: senza le funzioni di CFType):
+// non puo' essere un NSDictionary. Chiavi confrontate per valore, oppure con isEqual: se sono oggetti.
+@interface OSUGrezzo : NSObject { @public void **k, **v; long n, posti; BOOL oggetti_k, oggetti_v; } @end
+@implementation OSUGrezzo
+- (void)dealloc { if (oggetti_k) for (long i = 0; i < n; i++) [(id)k[i] release]; if (oggetti_v) for (long i = 0; i < n; i++) [(id)v[i] release]; free(k); free(v); [super dealloc]; }
+- (NSUInteger)count { return n; }
+- (id)objectForKey:(id)c { for (long i = 0; i < n; i++) if (k[i] == c || (oggetti_k && c && [(id)k[i] isEqual:c])) return v[i]; return nil; }
+- (NSArray *)allKeys { return oggetti_k ? [NSArray arrayWithObjects:(id *)k count:n] : [NSArray array]; }
+- (NSArray *)allValues { return oggetti_v ? [NSArray arrayWithObjects:(id *)v count:n] : [NSArray array]; }
+@end
+static char cf_cb_chiavi[48], cf_cb_valori[40], cf_cb_copia[48];
+static Class grezzo;
+static int e_grezzo(id d) { if (!grezzo) grezzo = [OSUGrezzo class]; return d && object_getClass(d) == grezzo; }
+static long gr_dove(OSUGrezzo *g, void *c) { for (long i = 0; i < g->n; i++) if (g->k[i] == c || (g->oggetti_k && c && [(id)g->k[i] isEqual:(id)c])) return i; return -1; }
+static void gr_metti(OSUGrezzo *g, void *c, void *val) {
+    long i = gr_dove(g, c);
+    if (i >= 0) { if (g->oggetti_v) { [(id)val retain]; [(id)g->v[i] release]; } g->v[i] = val; return; }
+    if (g->n == g->posti) { g->posti = g->posti ? g->posti * 2 : 16; g->k = realloc(g->k, g->posti * sizeof(void *)); g->v = realloc(g->v, g->posti * sizeof(void *)); }
+    g->k[g->n] = g->oggetti_k ? [(id)c retain] : c; g->v[g->n] = g->oggetti_v ? [(id)val retain] : val; g->n++;
+}
+static id gr_nuovo(void *kc, void *vc) { OSUGrezzo *g = [OSUGrezzo new]; g->oggetti_k = kc == cf_cb_chiavi || kc == cf_cb_copia; g->oggetti_v = vc == cf_cb_valori; return g; }
+static int cb_normali(void *kc, void *vc) { return (kc == cf_cb_chiavi || kc == cf_cb_copia) && vc == cf_cb_valori; }
+static id cf_dict_get(NSDictionary *d, id k) { if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); return i < 0 ? nil : g->v[i]; } return [d objectForKey:k]; }
+static BOOL cf_dict_getif(NSDictionary *d, id k, id *v) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); if (i >= 0 && v) *v = g->v[i]; return i >= 0; }
+    id o = [d objectForKey:k]; if (o && v) *v = o; return o != nil; }
+static BOOL cf_dict_ha(NSDictionary *d, id k) { if (e_grezzo(d)) return gr_dove((id)d, k) >= 0; return [d objectForKey:k] != nil; }
 static long cf_dict_n(NSDictionary *d) { return [d count]; }
-static id cf_dict_mut(void *a, long n, void *k, void *v) { return [NSMutableDictionary new]; }
-static id cf_dict_new(void *a, const id *k, const id *v, long n, void *kc, void *vc) { return [[NSDictionary alloc] initWithObjects:v forKeys:k count:n]; }
-static void cf_dict_set(NSMutableDictionary *d, id k, id v) { if (k && v) [d setObject:v forKey:k]; }
-static void cf_dict_rem(NSMutableDictionary *d, id k) { [d removeObjectForKey:k]; }
+static id cf_dict_mut(void *a, long n, void *k, void *v) { return cb_normali(k, v) ? [NSMutableDictionary new] : gr_nuovo(k, v); }
+static id cf_dict_new(void *a, const id *k, const id *v, long n, void *kc, void *vc) {
+    if (cb_normali(kc, vc)) return [[NSDictionary alloc] initWithObjects:v forKeys:k count:n];
+    id g = gr_nuovo(kc, vc); for (long i = 0; i < n; i++) gr_metti(g, k[i], v[i]); return g;
+}
+static void cf_dict_set(NSMutableDictionary *d, id k, id v) { if (e_grezzo(d)) { gr_metti((id)d, k, v); return; } if (k && v) [d setObject:v forKey:k]; }
+static void cf_dict_rem(NSMutableDictionary *d, id k) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); if (i < 0) return; if (g->oggetti_k) [(id)g->k[i] release]; if (g->oggetti_v) [(id)g->v[i] release];
+        g->n--; g->k[i] = g->k[g->n]; g->v[i] = g->v[g->n]; return; }
+    [d removeObjectForKey:k]; }
+static void cf_dict_tutti(NSDictionary *d, void **k, void **v) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; for (long i = 0; i < g->n; i++) { if (k) k[i] = g->k[i]; if (v) v[i] = g->v[i]; } return; }
+    long i = 0; for (id c in d) { if (k) k[i] = c; if (v) v[i] = [d objectForKey:c]; i++; }
+}
+static void cf_dict_ogni(NSDictionary *d, void (*f)(const void *, const void *, void *), void *ctx) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; for (long i = 0; i < g->n; i++) f(g->k[i], g->v[i], ctx); return; }
+    for (id c in [d allKeys]) f(c, [d objectForKey:c], ctx);
+}
 static long cf_data_n(NSData *d) { return [d length]; }
 static const void *cf_data_p(NSData *d) { return [d bytes]; }
 static id cf_data_new(void *a, const void *p, long n) { return [[NSData alloc] initWithBytes:p length:n]; }
@@ -1038,6 +1091,7 @@ static int m_NSApplicationMain(int argc, const char **argv) {
     NSString *nib = [info objectForKey:@"NSMainNibFile"];
     if (parla) fprintf(stderr, "osu-mac: %s, finestra principale %s\n", [[[NSBundle mainBundle] bundlePath] UTF8String], [nib UTF8String]);
     if (nib && ![NSBundle loadNibNamed:nib owner:NSApp]) fprintf(stderr, "osu-mac: la finestra principale (%s) non si carica\n", [nib UTF8String]);
+    [OSUCoda performSelector:@selector(nessuna) withObject:nil afterDelay:6];
     if (parla) [OSUCoda performSelector:@selector(elenca) withObject:nil afterDelay:getenv("OSU_MAC_ALBERO") ? MAX(3, atoi(getenv("OSU_MAC_ALBERO"))) : 3];
     [NSApp run];
     [pool release];
@@ -1134,7 +1188,7 @@ static const struct { const char *n; void *p; } nomi[] = {
     F("CFRetain", cf_retain), F("CFRelease", cf_release), F("CFAutorelease", cf_autorelease), F("CFBridgingRelease", cf_autorelease), F("CFBridgingRetain", cf_retain), F("CFMakeCollectable", m_identico), F("CFEqual", cf_equal), F("CFHash", cf_hash), F("CFGetTypeID", cf_tipo_di), F("CFCopyDescription", cf_str_copy),
     F("CFStringCreateWithCString", cf_str_c), F("CFStringCreateWithBytes", cf_str_bytes), F("CFStringCreateWithCharacters", cf_str_chars), F("CFStringGetLength", cf_str_len), F("CFStringGetCStringPtr", cf_str_cptr), F("CFStringGetCString", cf_str_getc), F("CFStringGetCharacters", cf_str_getchars), F("CFStringGetCharacterAtIndex", cf_str_at), F("CFStringGetMaximumSizeForEncoding", cf_str_max), F("CFStringCompare", cf_str_cmp), F("CFStringCreateCopy", cf_str_copy), F("CFStringCreateMutableCopy", cf_str_mut), F("CFStringCreateMutable", cf_str_mut0), F("CFStringAppend", cf_str_app), F("CFStringCreateWithSubstring", cf_str_sub), F("CFStringCreateWithFormat", cf_str_fmt),
     F("CFArrayGetCount", cf_arr_n), F("CFArrayGetValueAtIndex", cf_arr_at), F("CFArrayCreate", cf_arr_new), F("CFArrayCreateMutable", cf_arr_mut), F("CFArrayCreateMutableCopy", cf_arr_mutc), F("CFArrayCreateCopy", cf_str_copy), F("CFArrayAppendValue", cf_arr_app),
-    F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
+    F("kCFTypeDictionaryKeyCallBacks", cf_cb_chiavi), F("kCFTypeDictionaryValueCallBacks", cf_cb_valori), F("kCFCopyStringDictionaryKeyCallBacks", cf_cb_copia), F("CFDictionaryContainsKey", cf_dict_ha), F("CFDictionaryGetKeysAndValues", cf_dict_tutti), F("CFDictionaryApplyFunction", cf_dict_ogni), F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
     F("CFDataGetLength", cf_data_n), F("CFDataGetBytePtr", cf_data_p), F("CFDataCreate", cf_data_new), F("CFNumberGetValue", cf_num_get), F("CFNumberCreate", cf_num_new), F("CFBooleanGetValue", cf_bool),
     F("CFStringGetTypeID", cf_t_str), F("CFArrayGetTypeID", cf_t_arr), F("CFDictionaryGetTypeID", cf_t_dict), F("CFDataGetTypeID", cf_t_data), F("CFNumberGetTypeID", cf_t_num), F("CFURLGetTypeID", cf_t_url), F("CFDateGetTypeID", cf_t_date), F("CFBundleGetTypeID", cf_t_bundle), F("CFSetGetTypeID", cf_t_set),
     F("CFBundleGetMainBundle", cf_bundle_main), F("CFBundleGetIdentifier", cf_bundle_id), F("CFBundleGetValueForInfoDictionaryKey", cf_bundle_info), F("CFBundleCopyBundleURL", cf_bundle_url), F("CFBundleCopyResourceURL", cf_bundle_res), F("CFBundleCopyLocalizedString", cf_bundle_loc),

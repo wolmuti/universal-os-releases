@@ -867,3 +867,9 @@ PAUSE
 
 $(basename "$f") is a .NET program: to open it install (or update) the Linux components from the Store, then try again.
 > $(basename "$f") é um programa .NET: para o abrir, instala (ou atualiza) os componentes Linux a partir da Store e tenta de novo.
+
+$n is not a file that can be installed.
+> $n não é um ficheiro que se possa instalar.
+
+%@ is open. Use the menu above, for example File, to open or create a document.
+> %@ está aberto. Usa o menu acima, por exemplo Ficheiro, para abrir ou criar um documento.

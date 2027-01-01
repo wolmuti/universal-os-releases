@@ -704,6 +704,47 @@ extern void *__dso_handle;
 static void m_tlv_atexit(void (*f)(void *), void *o) { __cxa_thread_atexit_impl(f, o, &__dso_handle); }
 static int m_atexit(void (*f)(void)) { return atexit(f); }
 static int kfail(void) { return 5; }
+// Porte Mach quanto basta a un thread che aspetta di essere svegliato (mach_msg con una coda per porta).
+#define NPORTE 256
+static struct porta { int usata, n; unsigned char *msg[16]; unsigned lun[16]; } porte[NPORTE];
+static pthread_mutex_t porte_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t porte_c = PTHREAD_COND_INITIALIZER;
+static struct porta *porta_di(u32 nome) { return nome >= 0x2000 && nome < 0x2000 + NPORTE && porte[nome - 0x2000].usata ? &porte[nome - 0x2000] : 0; }
+static int m_port_allocate(u32 task, u32 diritto, u32 *nome) {
+    pthread_mutex_lock(&porte_mu);
+    for (int i = 0; i < NPORTE; i++) if (!porte[i].usata) { porte[i].usata = 1; porte[i].n = 0; *nome = 0x2000 + i; pthread_mutex_unlock(&porte_mu); return 0; }
+    pthread_mutex_unlock(&porte_mu); return 3;   // KERN_NO_SPACE
+}
+static int m_port_destroy(u32 task, u32 nome) {
+    pthread_mutex_lock(&porte_mu); struct porta *p = porta_di(nome);
+    if (p) { for (int i = 0; i < p->n; i++) free(p->msg[i]); p->usata = 0; p->n = 0; }
+    pthread_mutex_unlock(&porte_mu); return 0;
+}
+static int m_port_mod_refs(u32 task, u32 nome, u32 diritto, int delta) { return diritto == 1 && delta < 0 ? m_port_destroy(task, nome) : 0; }
+static int m_mach_msg(u32 *h, int opz, u32 manda, u32 ricevi, u32 da, u32 attesa_ms, u32 avviso) {
+    if (opz & 1) {   // MACH_SEND_MSG: h[2] e' la porta di arrivo
+        pthread_mutex_lock(&porte_mu); struct porta *p = porta_di(h[2]);
+        if (!p) { pthread_mutex_unlock(&porte_mu); return 0x10000003; }                      // MACH_SEND_INVALID_DEST
+        if (p->n == 16) { pthread_mutex_unlock(&porte_mu); return 0x10000004; }               // MACH_SEND_TIMED_OUT: coda piena
+        p->msg[p->n] = malloc(manda ? manda : 24); memcpy(p->msg[p->n], h, manda); p->lun[p->n++] = manda;
+        pthread_cond_broadcast(&porte_c); pthread_mutex_unlock(&porte_mu);
+    }
+    if (opz & 2) {   // MACH_RCV_MSG
+        struct timespec fino; clock_gettime(CLOCK_REALTIME, &fino);
+        fino.tv_sec += attesa_ms / 1000; fino.tv_nsec += (attesa_ms % 1000) * 1000000L; if (fino.tv_nsec >= 1000000000L) { fino.tv_sec++; fino.tv_nsec -= 1000000000L; }
+        pthread_mutex_lock(&porte_mu); struct porta *p;
+        for (;;) {
+            p = porta_di(da); if (!p) { pthread_mutex_unlock(&porte_mu); return 0x10004002; }  // MACH_RCV_INVALID_NAME
+            if (p->n) break;
+            if (opz & 0x100) { if (pthread_cond_timedwait(&porte_c, &porte_mu, &fino)) { pthread_mutex_unlock(&porte_mu); return 0x10004003; } }   // MACH_RCV_TIMED_OUT
+            else pthread_cond_wait(&porte_c, &porte_mu);
+        }
+        unsigned l = p->lun[0] < ricevi ? p->lun[0] : ricevi; memcpy(h, p->msg[0], l); free(p->msg[0]);
+        memmove(p->msg, p->msg + 1, sizeof p->msg - sizeof p->msg[0]); memmove(p->lun, p->lun + 1, sizeof p->lun - sizeof p->lun[0]); p->n--;
+        if (l >= 16) { u32 t = h[2]; h[2] = h[3]; h[3] = t; h[1] = l; }
+        pthread_mutex_unlock(&porte_mu);
+    }
+    return 0;
+}
 static u32 m_threadport(void) { return gettid(); }
 struct dd { double a, b; }; struct ff { float a, b; };
 static struct dd m_sincos(double x) { struct dd r; sincos(x, &r.a, &r.b); return r; }
@@ -775,7 +816,7 @@ const struct nome funzioni[] = {
     F("_NSGetEnviron", m_nsenviron), F("_NSGetArgc", m_nsargc), F("_NSGetArgv", m_nsargv), F("_NSGetProgname", m_nsprogname), F("getprogname", m_getprogname), F("setprogname", m_setprogname), F("_NSGetExecutablePath", m_exepath),
     F("dlopen", m_dlopen), F("dlsym", m_dlsym), F("dlclose", zero), F("dlerror", m_dlerror), F("dladdr", m_dladdr), F("_dyld_image_count", immagini), F("_dyld_get_image_name", immagine_nome), F("_dyld_get_image_header", immagine_testa), F("_dyld_get_image_vmaddr_slide", immagine_scarto), F("_dyld_register_func_for_add_image", zero), F("_dyld_register_func_for_remove_image", zero), F("dyld_stub_binder", m_kbind), F("_tlv_bootstrap", m_kbind), F("_tlv_atexit", m_tlv_atexit), F("atexit", m_atexit),
     F("__assert_rtn", m_assert), F("__stack_chk_fail", m_stackfail), F("__stack_chk_guard", &guardia), F("___chkstk_darwin", m_chkstk), F("__chkstk_darwin", m_chkstk), F("__stdinp", &f_in), F("__stdoutp", &f_out), F("__stderrp", &f_err), F("optreset", &optreset),
-    F("mach_task_self_", &task_self), F("vm_page_size", &pagina), F("vm_kernel_page_size", &pagina), F("mach_vm_region", kfail), F("mach_vm_region_recurse", kfail), F("task_info", kfail), F("thread_info", kfail), F("thread_policy_set", zero), F("host_statistics", kfail), F("host_statistics64", kfail), F("host_processor_info", kfail), F("mach_host_self", m_threadport), F("mach_thread_self", m_threadport), F("mach_port_deallocate", zero),
+    F("mach_task_self_", &task_self), F("vm_page_size", &pagina), F("vm_kernel_page_size", &pagina), F("mach_vm_region", kfail), F("mach_vm_region_recurse", kfail), F("task_info", kfail), F("thread_info", kfail), F("thread_policy_set", zero), F("host_statistics", kfail), F("host_statistics64", kfail), F("host_processor_info", kfail), F("mach_host_self", m_threadport), F("mach_thread_self", m_threadport), F("mach_port_deallocate", zero), F("mach_port_allocate", m_port_allocate), F("mach_port_insert_right", zero), F("mach_port_set_attributes", zero), F("mach_port_get_attributes", kfail), F("mach_port_destroy", m_port_destroy), F("mach_port_mod_refs", m_port_mod_refs), F("mach_msg", m_mach_msg),
     F("notify_is_valid_token", zero), F("notify_register_check", kfail), F("xpc_date_create_from_current", zero), F("_os_log_default", vuoto), F("os_log_create", zero), F("os_log_type_enabled", zero), F("_os_log_impl", zero), F("asl_log", zero), F("sandbox_init", zero),
     F("__sincos_stret", m_sincos), F("__sincosf_stret", m_sincosf), F("__sincospi_stret", 0), F("__exp10", exp10), F("__exp10f", exp10f), F("sranddev", zero), F("srandomdev", zero), F("sem_open", non_qui), F("sysctlnametomib", niente),
     { 0, 0 }
