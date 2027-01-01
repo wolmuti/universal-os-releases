@@ -90,8 +90,19 @@ void __attribute__((used)) osu_exc(Saved *s) {
     osu_dispatch(&r, &c);
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
+// Tabelle registrate mentre il programma gira (codice creato al volo: Java, .NET).
+typedef struct { RUNTIME_FUNCTION *f; u32 n; u64 base, fine; PGET_RUNTIME_FUNCTION_CALLBACK cb; void *x; u64 id; } TabDin;
+static TabDin g_td[64]; static volatile LONG g_tdl;
+static void td_entra(void) { while (InterlockedExchange(&g_tdl, 1)) Sleep(0); }
+static PRUNTIME_FUNCTION tab_din(u64 pc, PDWORD64 base) {
+    PRUNTIME_FUNCTION r = 0; PGET_RUNTIME_FUNCTION_CALLBACK cb = 0; void *x = 0; td_entra();
+    for (int i = 0; i < 64 && !r && !cb; i++) { TabDin *t = g_td + i; if (!t->base && !t->f && !t->cb) continue;
+        if (t->cb) { if (pc >= t->base && pc < t->fine) { cb = t->cb; x = t->x; *base = t->base; } continue; }
+        if (pc < t->base) continue; u64 rva = pc - t->base; for (u32 k = 0; k < t->n; k++) if (rva >= t->f[k].BeginAddress && rva < t->f[k].EndAddress) { r = t->f + k; *base = t->base; break; } }
+    g_tdl = 0; if (cb) r = cb(pc, x); return r;
+}
 PRUNTIME_FUNCTION WINAPI RtlLookupFunctionEntry(DWORD64 pc, PDWORD64 base, PUNWIND_HISTORY_TABLE h) {
-    Mod *m = mod_of((void *)pc); u8 *b = m ? m->base : pc >= P(g_self) && pc < P(g_self) + nth(g_self)->OptionalHeader.SizeOfImage ? g_self : 0; if (!b) return 0; *base = P(b);
+    Mod *m = mod_of((void *)pc); u8 *b = m ? m->base : pc >= P(g_self) && pc < P(g_self) + nth(g_self)->OptionalHeader.SizeOfImage ? g_self : 0; if (!b) return tab_din(pc, base); *base = P(b);
     IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[3]; RUNTIME_FUNCTION *f = (void *)(b + d.VirtualAddress); int lo = 0, hi = d.VirtualAddress ? (int)(d.Size / sizeof *f) - 1 : -1; u32 rva = (u32)(pc - P(b));
     while (lo <= hi) { int k = (lo + hi) / 2; if (rva < f[k].BeginAddress) hi = k - 1; else if (rva >= f[k].EndAddress) lo = k + 1; else { f += k; while (f->UnwindData & 1) f = (void *)(b + (f->UnwindData & ~1)); return f; } } return 0;
 }
@@ -170,9 +181,10 @@ EXCEPTION_DISPOSITION __C_specific_handler(PEXCEPTION_RECORD r, void *frame, PCO
         for (u32 i = d->ScopeIndex; i < t->Count; i++) if (pc >= t->ScopeRecord[i].BeginAddress && pc < t->ScopeRecord[i].EndAddress) { if (r->ExceptionFlags & 0x20 && tg >= t->ScopeRecord[i].BeginAddress && tg < t->ScopeRecord[i].EndAddress && !t->ScopeRecord[i].JumpTarget) break; if (t->ScopeRecord[i].JumpTarget) { if (r->ExceptionFlags & 0x20 && tg == t->ScopeRecord[i].JumpTarget) break; } else { d->ScopeIndex = i + 1; ((void (*)(int, void *))(d->ImageBase + t->ScopeRecord[i].HandlerAddress))(1, frame); } }
     } return ExceptionContinueSearch;
 }
-BOOLEAN WINAPI RtlAddFunctionTable(PRUNTIME_FUNCTION f, DWORD n, DWORD64 b) { return TRUE; }
-BOOLEAN WINAPI RtlDeleteFunctionTable(PRUNTIME_FUNCTION f) { return TRUE; }
-BOOLEAN WINAPI RtlInstallFunctionTableCallback(DWORD64 a, DWORD64 b, DWORD l, PGET_RUNTIME_FUNCTION_CALLBACK c, PVOID x, PCWSTR d) { return TRUE; }
+static BOOLEAN td_metti(TabDin v) { BOOLEAN ok = FALSE; td_entra(); for (int i = 0; i < 64; i++) if (!g_td[i].f && !g_td[i].cb) { g_td[i] = v; ok = TRUE; break; } g_tdl = 0; return ok; }
+BOOLEAN WINAPI RtlAddFunctionTable(PRUNTIME_FUNCTION f, DWORD n, DWORD64 b) { if (!f || !n) return FALSE; return td_metti((TabDin){ .f = f, .n = n, .base = b }); }
+BOOLEAN WINAPI RtlDeleteFunctionTable(PRUNTIME_FUNCTION f) { BOOLEAN ok = FALSE; td_entra(); for (int i = 0; i < 64; i++) if ((g_td[i].f && g_td[i].f == f) || (g_td[i].cb && g_td[i].id == (P(f) | 3))) { memset(g_td + i, 0, sizeof g_td[i]); ok = TRUE; } g_tdl = 0; return ok; }
+BOOLEAN WINAPI RtlInstallFunctionTableCallback(DWORD64 a, DWORD64 b, DWORD l, PGET_RUNTIME_FUNCTION_CALLBACK c, PVOID x, PCWSTR d) { if ((a & 3) != 3 || !c) return FALSE; return td_metti((TabDin){ .cb = c, .x = x, .base = b, .fine = b + l, .id = a }); }
 LONG run_guarded(LPTHREAD_START_ROUTINE f, void *arg) { return f(arg); }
 #else
 // Il salto lungo smonta prima i blocchi attraversati, come la libreria di Microsoft.

@@ -230,3 +230,4 @@ void *WINAPI OpenThemeData(HWND, LPCWSTR); void *WINAPI OpenNcThemeData(HWND w, 
 void WINAPI RefreshImmersiveColorPolicyState(void) {} BOOL WINAPI GetIsImmersiveColorUsingHighContrast(int m) { return FALSE; } BOOL WINAPI ShouldAppsUseDarkMode(void) { return FALSE; } BOOL WINAPI ShouldSystemUseDarkMode(void) { return FALSE; }
 BOOL WINAPI AllowDarkModeForWindow(HWND w, BOOL s) { return FALSE; } int WINAPI SetPreferredAppMode(int m) { return 0; } void WINAPI FlushMenuThemes(void) {} BOOL WINAPI IsDarkModeAllowedForWindow(HWND w) { return FALSE; }
 BOOL WINAPI SetWindowCompositionAttribute(HWND w, void *d) { return FALSE; }
+
