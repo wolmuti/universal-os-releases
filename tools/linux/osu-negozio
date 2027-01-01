@@ -210,6 +210,33 @@ segna() {   # <id> <pacchetti>: ricorda che cosa e' installato
 }
 dimentica() { touch $O/negozio.txt; sed -i "/^$1\t/d" $O/negozio.txt; rm -f $O/schede/"$1"-*.txt; }
 
+# I nomi con cui un programma tiene impostazioni e dati: l'id, i pacchetti, i suoi comandi e le sue voci di menu.
+nomi_di() {
+  local id=$1; shift
+  { echo "$id"; printf '%s\n' "$@"
+    [ $# = 0 ] || dpkg -L "$@" 2>/dev/null | sed -n 's|^/usr/bin/||p; s|^/usr/games/||p; s|^/usr/share/applications/\(.*\)\.desktop$|\1|p'
+    [ "$id" = firefox ] && echo mozilla
+  } | grep -E '^[A-Za-z0-9][A-Za-z0-9._+-]{2,}$' | grep -vixE 'bin|etc|lib|usr|var|tmp|share|local|config|cache|fonts|icons|themes|applications|autostart|dconf|gtk-[0-9.]+|pulse|systemd|menus|mime|trash|user-dirs\..*|wolmuti.*|osu.*|ssh|gnupg|gpg|git|pki|password-store|keyrings|nautilus|dbus.*' | sort -u
+}
+# Disinstallazione pulita: la memoria temporanea del programma se ne va sempre; impostazioni e dati solo con --tutto.
+# Si toccano solo cartelle con il nome esatto del programma, mai i documenti ne' le chiavi (ssh, gnupg, git).
+pulisci() {
+  local tutto=$1 casa n d; shift
+  for casa in /home/*; do
+    [ -d "$casa" ] || continue
+    for n in "$@"; do
+      for d in "$casa/.cache"; do trova_e_togli "$d" "$n"; done
+      [ "$tutto" = --tutto ] || continue
+      for d in "$casa/.config" "$casa/.local/share" "$casa/.local/state" "$casa/.var/app"; do trova_e_togli "$d" "$n"; done
+      trova_e_togli "$casa" ".$n"
+    done
+  done
+}
+trova_e_togli() {   # <cartella> <nome>: toglie la voce con quel nome, maiuscole a parte, solo a quel livello
+  [ -d "$1" ] || return 0
+  find "$1" -mindepth 1 -maxdepth 1 -iname "$2" ! -type l -exec rm -rf -- {} + 2>/dev/null
+}
+
 azione=$1; shift
 fare=$(t "Installo" "Installing"); [ "$azione" = togli ] && fare=$(t "Tolgo" "Removing")
 case $azione in
@@ -262,12 +289,15 @@ S
     esac ;;
   togli)
     id=$1; p=$(sed -n "s/^$id\t//p" $O/negozio.txt)
+    # Prima di togliere: i nomi con cui il programma tiene le sue cose nelle cartelle degli utenti.
+    nomi=$(nomi_di "$id" $p)
     [ "$id" = android ] && ls $D/app/*.apk >/dev/null 2>&1 && fallito "$(t "Togli prima le app Android." "Remove the Android apps first.")"
     if [ "$id" = android ] || [ -f "$D/app/android-$id.apk" ]; then dimentica "$id"; android_togli "$id"
     elif [ "$id" = android-completo ]; then pgrep -x osu-cornice >/dev/null && fallito "$(t "Chiudi prima la finestra di Android." "Close the Android window first.")"; rm -rf $AC
     elif [ "$id" = arm64 ]; then arm64_togli || fallito "$(causa)"
     elif [ "$id" = firefox ]; then rm -rf /opt/firefox /usr/local/bin/firefox; else con_barra 5 90 purge $p && con_barra 90 99 autoremove --purge || fallito "$(causa)"; fi
-    dimentica "$id" ;;
+    dimentica "$id"
+    pulisci "$2" $nomi ;;
   aggiorna)
     elenchi forza || fallito "$rete"
     con_barra 5 60 dist-upgrade || fallito "$(causa)"

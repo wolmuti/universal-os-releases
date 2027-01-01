@@ -21,6 +21,7 @@ pub enum Pa {
     Guest,
     /// Riporta il sistema come nuovo.
     Fresh,
+    ShopAuto,
     MoveIn,
     /// Desktop remoto: acceso o spento, password, via chi e' collegato.
     Remote,
@@ -857,6 +858,14 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         C_TEXT(),
     ) + 6;
     button(c, hits, x, y, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true);
+    y += 52;
+    y = heading(c, x, y, t("Programmi dello Store", "Store programs"));
+    let when = match crate::negozio::auto_age() {
+        None => String::from(t("Mai aggiornati finora.", "Never updated so far.")),
+        Some(0) => String::from(t("Ultimo aggiornamento: oggi.", "Last update: today.")),
+        Some(n) => tf!("Ultimo aggiornamento: {} giorni fa.", "Last update: {} days ago.", n),
+    };
+    y = option(c, hits, x, y, maxw, t("Aggiornali da soli, una volta alla settimana", "Update them automatically, once a week"), &format!("{} {}", t("Scarica le versioni nuove e le correzioni di sicurezza mentre lavori, dagli stessi archivi da cui sono arrivati. Quando vuoi puoi farlo a mano dallo Store.", "Downloads new versions and security fixes while you work, from the same archives they came from. You can do it by hand from the Store at any time."), when), crate::negozio::auto(), Pa::ShopAuto) - 40;
     if crate::nuovo::possible() {
         y += 52;
         y = heading(c, x, y, t("Riporta il sistema come nuovo", "Reset the system as new"));
@@ -1173,6 +1182,10 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::ShopAuto if admin => {
+                let on = !crate::negozio::auto();
+                self.panel_say(crate::negozio::set_auto(on), if on { t("I programmi dello Store si aggiornano da soli.", "Store programs update automatically.") } else { t("I programmi dello Store si aggiornano solo a mano.", "Store programs are updated only by hand.") });
+            }
             Pa::Fresh if admin => {
                 let mut d = Dialog::new(What::Fresh, t("Riporta il sistema come nuovo", "Reset the system as new"), t("Verranno tolti: tutti i programmi presi dallo Store o installati a mano (Linux, Windows, Mac, Android) con i loro dati, le impostazioni, le reti Wi-Fi salvate, la VPN, le cartelle condivise e le stampanti. Restano: gli utenti con le loro password, i documenti in Dati, il Portachiavi, le note e il calendario. Il computer si riavvia subito: salva prima il lavoro aperto. Per confermare scrivi NUOVO.", "These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW."));
                 d.field(t("Conferma", "Confirm"), "", false);
@@ -1240,7 +1253,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Fresh | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Fresh | Pa::ShopAuto | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {
@@ -1254,8 +1267,12 @@ impl Gui {
                     Remove::Hide => tf!("{} fa parte del sistema: sparisce dal menu ma non libera spazio, e si può rimettere quando vuoi.", "{} is part of the system: it leaves the menu but frees no space, and you can bring it back any time.", p.name),
                     _ => tf!("{} (programma {}) verrà cancellato da questo computer. I tuoi documenti non si toccano.", "{} ({} program) will be deleted from this computer. Your documents are not touched.", p.name, p.origin.name()),
                 };
+                let shop = matches!(p.remove, Remove::Shop(_));
                 let mut d = Dialog::new(What::Uninstall(p), t("Disinstalla", "Uninstall"), &text);
                 d.buttons = alloc::vec![String::from(t("Togli", "Remove")), cancel()];
+                if shop {
+                    d.buttons.insert(1, t("Togli anche le impostazioni", "Remove the settings too").into());
+                }
                 self.dialog_open(d);
             }
             Pa::Unhide(i) | Pa::Auto(i) => {

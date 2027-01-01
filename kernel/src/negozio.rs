@@ -128,7 +128,8 @@ pub const CARDS: &str = "/usr/share/osu/schede";
 pub enum Op {
     Base,
     Install(String),
-    Remove(String),
+    /// Con `true` se ne vanno anche le impostazioni e i dati del programma nelle cartelle degli utenti.
+    Remove(String, bool),
     Upgrade,
     Search(String),
 }
@@ -216,6 +217,80 @@ fn read(p: &str) -> Option<String> {
     })
 }
 
+// ---------------- aggiornamento automatico ----------------
+
+const AUTO: &str = "/config/negozio-auto.txt";
+/// Ogni quanti giorni.
+const EVERY: u64 = 7;
+/// (acceso, giorno dell'ultimo aggiornamento riuscito), letti una volta.
+static AUTO_NOW: Mutex<Option<(bool, u64)>> = Mutex::new(None);
+/// L'aggiornamento in corso e' partito da solo: se non riesce non si disturba nessuno.
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+fn today() -> u64 {
+    crate::time::unix(&crate::time::now_local()) / 86_400
+}
+
+fn auto_read() -> (bool, u64) {
+    if let Some(a) = *AUTO_NOW.lock() {
+        return a;
+    }
+    let raw = crate::vfs::with(|v| v.system.as_ref().and_then(|s| s.read(AUTO, crate::ufs::ROOT_CRED).ok())).unwrap_or_default();
+    let mut a = (true, 0);
+    for l in String::from_utf8_lossy(&raw).lines() {
+        match l.split_once('=') {
+            Some(("auto", v)) => a.0 = v != "0",
+            Some(("ultimo", v)) => a.1 = v.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    *AUTO_NOW.lock() = Some(a);
+    a
+}
+
+fn auto_write(a: (bool, u64)) -> Result<(), &'static str> {
+    *AUTO_NOW.lock() = Some(a);
+    crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(AUTO, crate::ufs::ROOT_CRED, format!("auto={}\nultimo={}\n", a.0 as u8, a.1).as_bytes()))
+}
+
+/// I programmi dello Store si aggiornano da soli?
+pub fn auto() -> bool {
+    auto_read().0
+}
+
+pub fn set_auto(on: bool) -> Result<(), &'static str> {
+    auto_write((on, auto_read().1))
+}
+
+/// Quando sono stati aggiornati l'ultima volta, in giorni da oggi.
+pub fn auto_age() -> Option<u64> {
+    let last = auto_read().1;
+    (last > 0).then(|| today().saturating_sub(last))
+}
+
+fn auto_done() {
+    let _ = auto_write((auto_read().0, today()));
+}
+
+/// Una volta alla settimana, a computer acceso da un po' e con la rete, mette in coda l'aggiornamento.
+fn auto_tick() {
+    static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(10 * 60_000);
+    let now = interrupts::uptime_ms();
+    if now < NEXT.load(Ordering::Relaxed) {
+        return;
+    }
+    // Si riprova fra un'ora, che sia andata o no.
+    NEXT.store(now + 3_600_000, Ordering::Relaxed);
+    let (on, last) = auto_read();
+    let day = today();
+    // Con l'orologio sbagliato (anni prima del 2024) non si decide niente.
+    if !on || day < 19_723 || day < last + EVERY || !crate::net::configured() || read(DONE).is_none() || !crate::vfs::with(|v| v.installed) {
+        return;
+    }
+    QUIET.store(true, Ordering::Relaxed);
+    push(Op::Upgrade);
+}
+
 // ---------------- lavoro ----------------
 
 /// Dal ciclo principale: un lavoro alla volta. Intanto il resto del sistema continua.
@@ -223,6 +298,7 @@ pub fn tick() {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
+    auto_tick();
     let op = without_interrupts(|| {
         let mut s = ST.lock();
         if s.queue.is_empty() { None } else { Some(s.queue.remove(0)) }
@@ -249,7 +325,12 @@ pub fn tick() {
         if let Err(e) = &r {
             crate::serial_log(format_args!("[store] {e}"));
         }
-        if !matches!(op, Op::Search(_)) {
+        // Un aggiornamento partito da solo e non riuscito (rete caduta) si riprova piu' tardi, in silenzio.
+        let quiet = matches!(op, Op::Upgrade) && QUIET.swap(false, Ordering::Relaxed) && r.is_err();
+        if quiet {
+            st(|s| (s.text, s.failed) = (String::new(), false));
+        }
+        if !matches!(op, Op::Search(_)) && !quiet {
             gui::programs_changed();
             gui::message(&match r {
                 Ok(m) => m,
@@ -263,11 +344,11 @@ pub fn tick() {
 fn run(op: &Op) -> Result<String, String> {
     // Appena acceso il computer l'indirizzo di rete può non essere ancora arrivato.
     let t0 = interrupts::uptime_ms();
-    while !crate::net::configured() && !matches!(op, Op::Remove(_)) && interrupts::uptime_ms() < t0 + 10_000 {
+    while !crate::net::configured() && !matches!(op, Op::Remove(..)) && interrupts::uptime_ms() < t0 + 10_000 {
         crate::net::poll();
         crate::shell::pulse();
     }
-    if !crate::net::configured() && !matches!(op, Op::Remove(_)) {
+    if !crate::net::configured() && !matches!(op, Op::Remove(..)) {
         return Err(t("Non c'è rete: controllala nel Pannello di controllo, alla voce Rete.", "There is no network: check it in the Control panel, under Network.").into());
     }
     // Su ARM64 per ora ci sono solo i programmi Linux: meglio dirlo subito che fallire a meta'.
@@ -323,12 +404,13 @@ fn run(op: &Op) -> Result<String, String> {
             }
             Ok(tf!("{} è installato: lo trovi nel menu Orbita.", "{} is installed: find it in the Orbit menu.", name_of(id)))
         }
-        Op::Remove(id) => {
-            script(&["togli", id])?;
-            Ok(tf!("{} è stato tolto.", "{} was removed.", name_of(id)))
+        Op::Remove(id, all) => {
+            if *all { script(&["togli", id, "--tutto"])? } else { script(&["togli", id])? }
+            Ok(if *all { tf!("{} è stato tolto, con le sue impostazioni.", "{} was removed, with its settings.", name_of(id)) } else { tf!("{} è stato tolto.", "{} was removed.", name_of(id)) })
         }
         Op::Upgrade => {
             script(&["aggiorna"])?;
+            auto_done();
             Ok(t("I programmi sono aggiornati.", "The programs are up to date.").into())
         }
         Op::Search(q) => {

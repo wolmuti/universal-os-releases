@@ -1,6 +1,6 @@
 //! La finestra dello Store: gruppi a sinistra, programmi a destra, avanzamento in basso.
 
-use super::dialogo::{textbox, type_in, wrap};
+use super::dialogo::{Dialog, What, textbox, type_in, wrap};
 use super::*;
 use crate::gfx::{Font, width};
 use crate::lingua::t;
@@ -177,7 +177,9 @@ impl Gui {
             Sh::Remove(i) => {
                 let id = CATALOG.get(i).map(|p| String::from(p.id)).or_else(|| negozio::state().found.get(i - CATALOG.len()).map(|f| f.0.clone()));
                 if let Some(id) = id {
-                    negozio::push(Op::Remove(id));
+                    let mut d = Dialog::new(What::ShopRemove(id.clone()), t("Disinstalla", "Uninstall"), &tf!("{} verrà tolto da questo computer. I tuoi documenti non si toccano. Puoi togliere anche le sue impostazioni e i dati che ha salvato per conto suo (per esempio preferiti, profili, partite): se pensi di rimetterlo, tienili.", "{} will be removed from this computer. Your documents are not touched. You can also remove its settings and the data it saved on its own (for example bookmarks, profiles, saved games): if you plan to install it again, keep them.", negozio::name_of(&id)));
+                    d.buttons = alloc::vec![t("Togli", "Remove").into(), t("Togli anche le impostazioni", "Remove the settings too").into(), t("Annulla", "Cancel").into()];
+                    self.dialog_open(d);
                 }
             }
             Sh::Found(i) => {

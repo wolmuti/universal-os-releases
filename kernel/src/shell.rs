@@ -1091,7 +1091,7 @@ fn store(arg: &str) {
         "aggiorna" => Op::Upgrade,
         "cerca" if !name.is_empty() => Op::Search(name),
         "installa" if !name.is_empty() => Op::Install(name),
-        "togli" if !name.is_empty() => Op::Remove(name),
+        "togli" if !name.is_empty() => Op::Remove(name, false),
         _ => return err(t("uso: store [cerca|installa|togli|aggiorna|componenti] <nome>", "usage: store [search|install|remove|update|components] <name>")),
     };
     let search = matches!(op, Op::Search(_));

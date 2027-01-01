@@ -6741,3 +6741,25 @@ Copy started: it goes on by itself, you can keep working.
 > {} em {}
 Bring the files from the old computer
 > Trazer os ficheiros do computador antigo
+{} was removed, with its settings.
+> {} foi removido, com as suas definições.
+{} will be removed from this computer. Your documents are not touched. You can also remove its settings and the data it saved on its own (for example bookmarks, profiles, saved games): if you plan to install it again, keep them.
+> {} será removido deste computador. Os seus documentos não são tocados. Pode remover também as definições e os dados que ele guardou por conta própria (por exemplo favoritos, perfis, jogos guardados): se pensa voltar a instalá-lo, mantenha-os.
+Remove the settings too
+> Remover também as definições
+Store programs
+> Programas da Store
+Never updated so far.
+> Nunca atualizados até agora.
+Last update: today.
+> Última atualização: hoje.
+Last update: {} days ago.
+> Última atualização: há {} dias.
+Update them automatically, once a week
+> Atualizá-los automaticamente, uma vez por semana
+Downloads new versions and security fixes while you work, from the same archives they came from. You can do it by hand from the Store at any time.
+> Descarrega as versões novas e as correções de segurança enquanto trabalha, dos mesmos repositórios de onde vieram. Pode fazê-lo à mão a partir da Store quando quiser.
+Store programs update automatically.
+> Os programas da Store atualizam-se automaticamente.
+Store programs are updated only by hand.
+> Os programas da Store só são atualizados à mão.

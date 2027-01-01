@@ -295,7 +295,7 @@ fn remove(p: &Program) -> Result<(), String> {
             SETTINGS.lock().hidden.push(p.id.clone());
             settings::save().map_err(|e| fail(e))?;
         }
-        Remove::Shop(id) => crate::negozio::push(crate::negozio::Op::Remove(id.clone())),
+        Remove::Shop(id) => crate::negozio::push(crate::negozio::Op::Remove(id.clone(), false)),
         Remove::Package(n) => crate::pkg::remove(n).map_err(|e| fail(&e))?,
         Remove::Delete(l) => {
             let mut v = alloc::vec!["/bin/rm", "-rf", "--"];

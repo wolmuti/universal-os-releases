@@ -3,7 +3,7 @@
 use super::*;
 use crate::gfx::{Font, width};
 use crate::guardia::{self, Ask as Guard};
-use crate::launch::Program;
+use crate::launch::{Program, Remove};
 use crate::lingua::t;
 use crate::servizi::{self, Feedback, Job};
 use crate::utenti;
@@ -44,6 +44,8 @@ pub enum What {
     VpnFile,
     /// Riporta il sistema come nuovo, dopo la parola di conferma.
     Fresh,
+    /// Togliere un programma dello Store: il secondo pulsante toglie anche le sue impostazioni.
+    ShopRemove(String),
     MoveIn,
     /// Scrive la chiavetta di installazione su questo disco.
     Stick(usize),
@@ -278,7 +280,8 @@ impl Gui {
             guardia::answer(id, i as u8);
             return self.dialog_close();
         }
-        if i > 0 {
+        let second = i == 1 && d.buttons.len() == 3 && matches!(d.what, What::ShopRemove(_) | What::Uninstall(_));
+        if i > 0 && !second {
             return self.dialog_close();
         }
         // Un errore lascia la finestra aperta con la spiegazione.
@@ -372,8 +375,12 @@ impl Gui {
                 What::Logout => servizi::push(Job::Logout),
                 What::Uninstall(p) => {
                     self.panel.message = (tf!("Tolgo {}…", "Removing {}…", p.name), C_DIM());
-                    servizi::push(Job::Remove(p.clone()));
+                    match &p.remove {
+                        Remove::Shop(id) if second => crate::negozio::push(crate::negozio::Op::Remove(id.clone(), true)),
+                        _ => servizi::push(Job::Remove(p.clone())),
+                    }
                 }
+                What::ShopRemove(id) => crate::negozio::push(crate::negozio::Op::Remove(id.clone(), second)),
                 What::Address => {
                     // La maschera si puo' scrivere anche come numero di bit.
                     let bits = d.value(1).parse::<core::net::Ipv4Addr>().ok().map(u32::from).filter(|m| m.leading_ones() + m.trailing_zeros() >= 32).map(|m| m.leading_ones());
