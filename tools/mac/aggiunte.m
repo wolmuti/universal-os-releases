@@ -212,7 +212,7 @@ PUB id CFURLCreateStringByReplacingPercentEscapes(void *a, NSString *s, NSString
 // ---------------- giri d'attesa, orologi, avvisi ----------------
 
 static NSString *modo(NSString *m) { return !m || [m isEqual:@"kCFRunLoopDefaultMode"] ? NSDefaultRunLoopMode : [m isEqual:@"kCFRunLoopCommonModes"] ? NSRunLoopCommonModes : m; }
-@interface OSUOrologio : NSObject { @public void (*f)(id, void *); void *info; double ogni, quando; NSTimer *t; NSRunLoop *giro; NSMutableArray *modi; BOOL finito; } @end
+@interface OSUOrologio : NSObject { @public void (*f)(id, void *); void *info; void (*lascia)(void *); double ogni, quando; NSTimer *t; NSRunLoop *giro; NSMutableArray *modi; BOOL finito; } @end
 @implementation OSUOrologio
 - (void)metti {
     [t invalidate]; [t release]; t = nil; if (finito || !giro) return;
@@ -226,11 +226,21 @@ static NSString *modo(NSString *m) { return !m || [m isEqual:@"kCFRunLoopDefault
     if (!finito && !t) { if (ogni > 0) { if (quando == prima) { double o = [NSDate timeIntervalSinceReferenceDate]; quando += ogni; if (quando < o) quando = o + ogni; } [self metti]; } else if (quando != prima) [self metti]; }
     [self release];
 }
-- (void)ferma { finito = YES; [t invalidate]; [t release]; t = nil; }
-- (void)dealloc { [t release]; [modi release]; [super dealloc]; }
+- (void)ferma { if (finito) return; finito = YES; [t invalidate]; [t release]; t = nil; if (lascia && info) { void (*l)(void *) = lascia; lascia = 0; l(info); } }
+// Sul Mac un CFRunLoopTimer e' anche un NSTimer: i programmi lo fermano con [timer invalidate] (FileView di BibDesk).
+- (void)invalidate { [self ferma]; }
+- (BOOL)isValid { return !finito; }
+- (void)fire { if (!finito && f) f(self, info); }
+- (NSDate *)fireDate { return [NSDate dateWithTimeIntervalSinceReferenceDate:quando < 6e10 ? quando : 6e10]; }
+- (void)setFireDate:(NSDate *)d { quando = [d timeIntervalSinceReferenceDate]; [self metti]; }
+- (NSTimeInterval)timeInterval { return ogni; }
+- (id)userInfo { return nil; }
+- (NSTimeInterval)tolerance { return 0; }
+- (void)setTolerance:(NSTimeInterval)x { }
+- (void)dealloc { [t release]; [modi release]; if (lascia && info) lascia(info); [super dealloc]; }
 @end
 struct contesto { long v; void *info, *ret, *rel, *desc; };
-PUB id CFRunLoopTimerCreate(void *a, double q, double ogni, unsigned long fl, long ord, void (*f)(id, void *), struct contesto *c) { OSUOrologio *o = [OSUOrologio new]; o->f = f; o->info = c ? c->info : 0; o->ogni = ogni; o->quando = q; o->modi = [NSMutableArray new]; return o; }
+PUB id CFRunLoopTimerCreate(void *a, double q, double ogni, unsigned long fl, long ord, void (*f)(id, void *), struct contesto *c) { OSUOrologio *o = [OSUOrologio new]; o->f = f; o->info = c ? c->info : 0; if (c && c->info && c->ret) o->info = ((void *(*)(void *))c->ret)(c->info); if (c) o->lascia = c->rel; o->ogni = ogni; o->quando = q; o->modi = [NSMutableArray new]; return o; }
 PUB void CFRunLoopAddTimer(NSRunLoop *l, OSUOrologio *o, NSString *m) { if ([(id)o isKindOfClass:[NSTimer class]]) { [l addTimer:(id)o forMode:modo(m)]; return; } [o retain]; o->giro = l; if (![o->modi containsObject:modo(m)]) [o->modi addObject:modo(m)]; [o metti]; }
 PUB void CFRunLoopRemoveTimer(NSRunLoop *l, OSUOrologio *o, NSString *m) { if ([(id)o isKindOfClass:[NSTimer class]]) { [(id)o invalidate]; return; } [o->modi removeObject:modo(m)]; if (![o->modi count] && o->giro) { [o->t invalidate]; [o->t release]; o->t = nil; o->giro = nil; [o autorelease]; } }
 PUB void CFRunLoopTimerInvalidate(OSUOrologio *o) { if ([(id)o isKindOfClass:[NSTimer class]]) [(id)o invalidate]; else [o ferma]; }
@@ -574,7 +584,12 @@ static id coll_crea(id v, SEL s, id nome, NSIndexPath *dove) {
 // seconda per girare le viste a una vista interna (SKGradientView di Skim) qui finiva per aggiungere la vista a se stessa.
 static void (*sopra_vero)(id, SEL, id, NSInteger, id);
 static void aggiungi_vista(NSView *v, SEL s, NSView *figlia) { sopra_vero(v, @selector(addSubview:positioned:relativeTo:), figlia, NSWindowAbove, nil); }
+// Tabelle "deboli" (NSHashTable, NSMapTable): qui un riferimento debole non si azzera quando l'oggetto muore
+// e resterebbe un puntatore a memoria liberata (KVOController in Paintbrush). Si tengono come forti.
+static IMP pf_init_v;
+static id pf_init(id o, SEL s, NSUInteger opz) { NSUInteger mem = opz & 0xff; if (mem == 1 || mem == 5) opz &= ~(NSUInteger)0xff; return ((id (*)(id, SEL, NSUInteger))pf_init_v)(o, s, opz); }
 void cocoa_salva(void) {
+    { Method m = class_getInstanceMethod(objc_getClass("NSConcretePointerFunctions"), @selector(initWithOptions:)); if (!m) m = class_getInstanceMethod(objc_getClass("NSPointerFunctions"), @selector(initWithOptions:)); if (m) { pf_init_v = method_getImplementation(m); method_setImplementation(m, (IMP)pf_init); } }
     { extern void cocoa_ctx_rep(void); cocoa_ctx_rep(); }
     sopra_vero = (void *)class_getMethodImplementation(objc_getClass("NSView"), @selector(addSubview:positioned:relativeTo:));
     class_replaceMethod(objc_getClass("NSView"), @selector(addSubview:), (IMP)aggiungi_vista, "v24@0:8@16");

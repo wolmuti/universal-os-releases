@@ -223,8 +223,10 @@ static IMP cerca_metodo(id o, Class c, SEL s) {
 extern IMP (*GSUnknownSelector)(id, SEL);   // aggiunta nostra a gnustep-base
 static IMP sconosciuto(id o, SEL s) { return manca_metodo(object_getClass(o), s); }
 static void non_riconosce(id o, SEL c, SEL s) { manca_metodo(object_getClass(o), s); }
+static __thread id ultimo_o; static __thread SEL ultimo_s;   // per il rapporto di una caduta (OSU_MAC_DIAGNOSI)
 __attribute__((visibility("default"), used)) IMP cocoa_cerca(id o, SEL s) {
     if (!o) return (IMP)nulla;
+    if (parla) { ultimo_o = o; ultimo_s = s; }
     Class c = object_getClass(o);
     struct voce *v = &memoria[((uintptr_t)c >> 4 ^ (uintptr_t)s >> 3) & 4095];
     // Si scrive prima il metodo, poi la chiave; chi legge ricontrolla la chiave.
@@ -884,27 +886,64 @@ static id cf_arr_mutc(void *a, long n, NSArray *o) { return [o mutableCopy]; }
 static void cf_arr_app(NSMutableArray *a, id o) { if (o) [a addObject:o]; }
 // Un CFDictionary con chiavi o valori che non sono oggetti (numeri, puntatori: senza le funzioni di CFType):
 // non puo' essere un NSDictionary. Chiavi confrontate per valore, oppure con isEqual: se sono oggetti.
-@interface OSUGrezzo : NSObject { @public void **k, **v; long n, posti; BOOL oggetti_k, oggetti_v; } @end
+// Le funzioni del programma per tenere, lasciare e confrontare chiavi e valori (kr, kl, ke, vr, vl) si rispettano.
+typedef const void *(*cf_tieni)(void *, const void *); typedef void (*cf_lascia)(void *, const void *); typedef unsigned char (*cf_uguali)(const void *, const void *);
+@interface OSUGrezzo : NSObject { @public void **k, **v; long n, posti; BOOL oggetti_k, oggetti_v; cf_tieni kr, vr; cf_lascia kl, vl; cf_uguali ke; } @end
+static long gr_dove(OSUGrezzo *g, void *c); static void gr_metti(OSUGrezzo *g, void *c, void *val); static void gr_togli(OSUGrezzo *g, long i); static void gr_vuota(OSUGrezzo *g);
 @implementation OSUGrezzo
-- (void)dealloc { if (oggetti_k) for (long i = 0; i < n; i++) [(id)k[i] release]; if (oggetti_v) for (long i = 0; i < n; i++) [(id)v[i] release]; free(k); free(v); [super dealloc]; }
+- (void)dealloc { gr_vuota(self); free(k); free(v); [super dealloc]; }
 - (NSUInteger)count { return n; }
-- (id)objectForKey:(id)c { for (long i = 0; i < n; i++) if (k[i] == c || (oggetti_k && c && [(id)k[i] isEqual:c])) return v[i]; return nil; }
-- (NSArray *)allKeys { return oggetti_k ? [NSArray arrayWithObjects:(id *)k count:n] : [NSArray array]; }
-- (NSArray *)allValues { return oggetti_v ? [NSArray arrayWithObjects:(id *)v count:n] : [NSArray array]; }
+- (id)objectForKey:(id)c { long i = gr_dove(self, c); return i < 0 ? nil : v[i]; }
+- (id)valueForKey:(id)c { return [self objectForKey:c]; }
+- (id)objectForKeyedSubscript:(id)c { return [self objectForKey:c]; }
+- (void)setObject:(id)o forKey:(id)c { gr_metti(self, c, o); }
+- (void)setObject:(id)o forKeyedSubscript:(id)c { gr_metti(self, c, o); }
+- (void)removeObjectForKey:(id)c { long i = gr_dove(self, c); if (i >= 0) gr_togli(self, i); }
+- (void)removeAllObjects { gr_vuota(self); }
+- (NSArray *)allKeys { return [NSArray arrayWithObjects:(id *)k count:n]; }
+- (NSArray *)allValues { return [NSArray arrayWithObjects:(id *)v count:n]; }
+- (NSEnumerator *)keyEnumerator { return [[self allKeys] objectEnumerator]; }
+- (NSEnumerator *)objectEnumerator { return [[self allValues] objectEnumerator]; }
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)st objects:(id *)buf count:(NSUInteger)len {
+    if (st->state >= (unsigned long)n) return 0; st->itemsPtr = (id *)k + st->state; st->mutationsPtr = (unsigned long *)&posti; NSUInteger q = n - st->state; st->state = n; return q;
+}
 @end
 static char cf_cb_chiavi[48], cf_cb_valori[40], cf_cb_copia[48];
 static Class grezzo;
 static int e_grezzo(id d) { if (!grezzo) grezzo = [OSUGrezzo class]; return d && object_getClass(d) == grezzo; }
-static long gr_dove(OSUGrezzo *g, void *c) { for (long i = 0; i < g->n; i++) if (g->k[i] == c || (g->oggetti_k && c && [(id)g->k[i] isEqual:(id)c])) return i; return -1; }
+static long gr_dove(OSUGrezzo *g, void *c) {
+    for (long i = 0; i < g->n; i++) if (g->k[i] == c || (g->ke ? g->ke(g->k[i], c) : (g->oggetti_k && c && [(id)g->k[i] isEqual:(id)c]))) return i;
+    return -1;
+}
+static void *gr_kt(OSUGrezzo *g, void *c) { return g->oggetti_k ? [(id)c retain] : g->kr ? (void *)g->kr(0, c) : c; }
+static void *gr_vt(OSUGrezzo *g, void *c) { return g->oggetti_v ? [(id)c retain] : g->vr ? (void *)g->vr(0, c) : c; }
+static void gr_kl(OSUGrezzo *g, void *c) { if (g->oggetti_k) [(id)c release]; else if (g->kl) g->kl(0, c); }
+static void gr_vl(OSUGrezzo *g, void *c) { if (g->oggetti_v) [(id)c release]; else if (g->vl) g->vl(0, c); }
 static void gr_metti(OSUGrezzo *g, void *c, void *val) {
     long i = gr_dove(g, c);
-    if (i >= 0) { if (g->oggetti_v) { [(id)val retain]; [(id)g->v[i] release]; } g->v[i] = val; return; }
+    if (i >= 0) { void *nv = gr_vt(g, val), *vv = g->v[i]; g->v[i] = nv; gr_vl(g, vv); return; }
     if (g->n == g->posti) { g->posti = g->posti ? g->posti * 2 : 16; g->k = realloc(g->k, g->posti * sizeof(void *)); g->v = realloc(g->v, g->posti * sizeof(void *)); }
-    g->k[g->n] = g->oggetti_k ? [(id)c retain] : c; g->v[g->n] = g->oggetti_v ? [(id)val retain] : val; g->n++;
+    g->k[g->n] = gr_kt(g, c); g->v[g->n] = gr_vt(g, val); g->n++;
 }
-static id gr_nuovo(void *kc, void *vc) { OSUGrezzo *g = [OSUGrezzo new]; g->oggetti_k = kc == cf_cb_chiavi || kc == cf_cb_copia; g->oggetti_v = vc == cf_cb_valori; return g; }
+static void gr_togli(OSUGrezzo *g, long i) { void *c = g->k[i], *val = g->v[i]; g->n--; g->k[i] = g->k[g->n]; g->v[i] = g->v[g->n]; gr_kl(g, c); gr_vl(g, val); }
+static void gr_vuota(OSUGrezzo *g) { while (g->n > 0) gr_togli(g, g->n - 1); }
+static id gr_nuovo(void *kc, void *vc) {
+    OSUGrezzo *g = [OSUGrezzo new]; g->oggetti_k = kc == cf_cb_chiavi || kc == cf_cb_copia; g->oggetti_v = vc == cf_cb_valori;
+    // Strutture del Mac: { versione, tieni, lascia, descrizione, uguali, impronta } per le chiavi, senza impronta per i valori.
+    if (kc && !g->oggetti_k) { void **q = kc; g->kr = (cf_tieni)q[1]; g->kl = (cf_lascia)q[2]; g->ke = (cf_uguali)q[4]; }
+    if (vc && !g->oggetti_v) { void **q = vc; g->vr = (cf_tieni)q[1]; g->vl = (cf_lascia)q[2]; }
+    return g;
+}
 static int cb_normali(void *kc, void *vc) { return (kc == cf_cb_chiavi || kc == cf_cb_copia) && vc == cf_cb_valori; }
 static id cf_dict_get(NSDictionary *d, id k) { if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); return i < 0 ? nil : g->v[i]; } return [d objectForKey:k]; }
+static void cf_dict_vuota(NSMutableDictionary *d) { if (e_grezzo(d)) gr_vuota((id)d); else [d removeAllObjects]; }
+static void cf_dict_cambia(NSMutableDictionary *d, id k, id v) { if (e_grezzo(d)) { if (gr_dove((id)d, k) >= 0) gr_metti((id)d, k, v); } else if (k && v && [d objectForKey:k]) [d setObject:v forKey:k]; }
+static id cf_dict_copia(void *a, NSDictionary *d) {
+    if (!e_grezzo(d)) return [d mutableCopy];
+    OSUGrezzo *g = (id)d, *c = [OSUGrezzo new]; c->oggetti_k = g->oggetti_k; c->oggetti_v = g->oggetti_v; c->kr = g->kr; c->kl = g->kl; c->ke = g->ke; c->vr = g->vr; c->vl = g->vl;
+    for (long i = 0; i < g->n; i++) gr_metti(c, g->k[i], g->v[i]); return c;
+}
+static id cf_dict_copia_m(void *a, long cap, NSDictionary *d) { return cf_dict_copia(a, d); }
 static BOOL cf_dict_getif(NSDictionary *d, id k, id *v) {
     if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); if (i >= 0 && v) *v = g->v[i]; return i >= 0; }
     id o = [d objectForKey:k]; if (o && v) *v = o; return o != nil; }
@@ -917,8 +956,7 @@ static id cf_dict_new(void *a, const id *k, const id *v, long n, void *kc, void 
 }
 static void cf_dict_set(NSMutableDictionary *d, id k, id v) { if (e_grezzo(d)) { gr_metti((id)d, k, v); return; } if (k && v) [d setObject:v forKey:k]; }
 static void cf_dict_rem(NSMutableDictionary *d, id k) {
-    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); if (i < 0) return; if (g->oggetti_k) [(id)g->k[i] release]; if (g->oggetti_v) [(id)g->v[i] release];
-        g->n--; g->k[i] = g->k[g->n]; g->v[i] = g->v[g->n]; return; }
+    if (e_grezzo(d)) { long i = gr_dove((id)d, k); if (i >= 0) gr_togli((id)d, i); return; }
     [d removeObjectForKey:k]; }
 static void cf_dict_tutti(NSDictionary *d, void **k, void **v) {
     if (e_grezzo(d)) { OSUGrezzo *g = (id)d; for (long i = 0; i < g->n; i++) { if (k) k[i] = g->k[i]; if (v) v[i] = g->v[i]; } return; }
@@ -1189,7 +1227,7 @@ static const struct { const char *n; void *p; } nomi[] = {
     F("CFRetain", cf_retain), F("CFRelease", cf_release), F("CFAutorelease", cf_autorelease), F("CFBridgingRelease", cf_autorelease), F("CFBridgingRetain", cf_retain), F("CFMakeCollectable", m_identico), F("CFEqual", cf_equal), F("CFHash", cf_hash), F("CFGetTypeID", cf_tipo_di), F("CFCopyDescription", cf_str_copy),
     F("CFStringCreateWithCString", cf_str_c), F("CFStringCreateWithBytes", cf_str_bytes), F("CFStringCreateWithCharacters", cf_str_chars), F("CFStringGetLength", cf_str_len), F("CFStringGetCStringPtr", cf_str_cptr), F("CFStringGetCString", cf_str_getc), F("CFStringGetCharacters", cf_str_getchars), F("CFStringGetCharacterAtIndex", cf_str_at), F("CFStringGetMaximumSizeForEncoding", cf_str_max), F("CFStringCompare", cf_str_cmp), F("CFStringCreateCopy", cf_str_copy), F("CFStringCreateMutableCopy", cf_str_mut), F("CFStringCreateMutable", cf_str_mut0), F("CFStringAppend", cf_str_app), F("CFStringCreateWithSubstring", cf_str_sub), F("CFStringCreateWithFormat", cf_str_fmt),
     F("CFArrayGetCount", cf_arr_n), F("CFArrayGetValueAtIndex", cf_arr_at), F("CFArrayCreate", cf_arr_new), F("CFArrayCreateMutable", cf_arr_mut), F("CFArrayCreateMutableCopy", cf_arr_mutc), F("CFArrayCreateCopy", cf_str_copy), F("CFArrayAppendValue", cf_arr_app),
-    F("kCFTypeDictionaryKeyCallBacks", cf_cb_chiavi), F("kCFTypeDictionaryValueCallBacks", cf_cb_valori), F("kCFCopyStringDictionaryKeyCallBacks", cf_cb_copia), F("CFDictionaryContainsKey", cf_dict_ha), F("CFDictionaryGetKeysAndValues", cf_dict_tutti), F("CFDictionaryApplyFunction", cf_dict_ogni), F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
+    F("kCFTypeDictionaryKeyCallBacks", cf_cb_chiavi), F("kCFTypeDictionaryValueCallBacks", cf_cb_valori), F("kCFCopyStringDictionaryKeyCallBacks", cf_cb_copia), F("CFDictionaryContainsKey", cf_dict_ha), F("CFDictionaryRemoveAllValues", cf_dict_vuota), F("CFDictionaryReplaceValue", cf_dict_cambia), F("CFDictionaryCreateCopy", cf_dict_copia), F("CFDictionaryCreateMutableCopy", cf_dict_copia_m), F("CFDictionaryGetKeysAndValues", cf_dict_tutti), F("CFDictionaryApplyFunction", cf_dict_ogni), F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
     F("CFDataGetLength", cf_data_n), F("CFDataGetBytePtr", cf_data_p), F("CFDataCreate", cf_data_new), F("CFNumberGetValue", cf_num_get), F("CFNumberCreate", cf_num_new), F("CFBooleanGetValue", cf_bool),
     F("CFStringGetTypeID", cf_t_str), F("CFArrayGetTypeID", cf_t_arr), F("CFDictionaryGetTypeID", cf_t_dict), F("CFDataGetTypeID", cf_t_data), F("CFNumberGetTypeID", cf_t_num), F("CFURLGetTypeID", cf_t_url), F("CFDateGetTypeID", cf_t_date), F("CFBundleGetTypeID", cf_t_bundle), F("CFSetGetTypeID", cf_t_set),
     F("CFBundleGetMainBundle", cf_bundle_main), F("CFBundleGetIdentifier", cf_bundle_id), F("CFBundleGetValueForInfoDictionaryKey", cf_bundle_info), F("CFBundleCopyBundleURL", cf_bundle_url), F("CFBundleCopyResourceURL", cf_bundle_res), F("CFBundleCopyLocalizedString", cf_bundle_loc),
@@ -1255,10 +1293,30 @@ static void fuso(void) {
 #include <signal.h>
 static void dove(int s) { void *p[64]; int e = errno; backtrace_symbols_fd(p, backtrace(p, 64), 2); errno = e; }
 
+// Con OSU_MAC_DIAGNOSI, a una caduta scrive i registri e gli indirizzi di codice trovati sulla pila
+// (serve dove non c'e' un debugger, cioe' dentro Wolmuti OS).
+#include <ucontext.h>
+static void caduta(int s, siginfo_t *i, void *u) {
+    greg_t *g = ((ucontext_t *)u)->uc_mcontext.gregs; char b[256]; Dl_info d;
+    int n = snprintf(b, sizeof b, "osu-mac: caduta %d a %p, rip %p rdi %p rsi %p rdx %p\n", s, i->si_addr, (void *)g[REG_RIP], (void *)g[REG_RDI], (void *)g[REG_RSI], (void *)g[REG_RDX]); write(2, b, n);
+    uintptr_t *p = (uintptr_t *)g[REG_RSP];
+    n = snprintf(b, sizeof b, "  ultimo messaggio: %s a %p\n", ultimo_s ? sel_getName(ultimo_s) : "?", ultimo_o); write(2, b, n);
+    // Gli indirizzi dentro il programma Mac e le sue librerie trovati sulla pila: chi ha chiamato.
+    int (*quante)(void) = dlsym(RTLD_DEFAULT, "immagini"); void *(*testa)(unsigned) = dlsym(RTLD_DEFAULT, "immagine_testa"); const char *(*nome)(unsigned) = dlsym(RTLD_DEFAULT, "immagine_nome");
+    if (quante && testa && nome) for (int k = 0, t = 0; k < 1500 && t < 16; k++) {
+        uintptr_t v = p[k]; if (v < 0x10000) continue;
+        int meglio = -1; uintptr_t mb = 0; for (int q = quante() - 1; q >= 0; q--) { uintptr_t a = (uintptr_t)testa(q); if (v > a && a > mb) { mb = a; meglio = q; } }
+        if (meglio >= 0 && v - mb < 0x1000000) { const char *f = nome(meglio), *e = f ? strrchr(f, '/') : 0; n = snprintf(b, sizeof b, "  [%d] %s+0x%lx\n", k, e ? e + 1 : "?", (unsigned long)(v - mb)); write(2, b, n); t++; }
+    }
+    { void *q[48]; int m = backtrace(q, 48); for (int k = 0; k < m; k++) { if (dladdr(q[k], &d) && d.dli_fname) { const char *f = strrchr(d.dli_fname, '/'); n = snprintf(b, sizeof b, "  #%d %s+0x%lx %s\n", k, f ? f + 1 : d.dli_fname, (unsigned long)((uintptr_t)q[k] - (uintptr_t)d.dli_fbase), d.dli_sname ? d.dli_sname : ""); } else n = snprintf(b, sizeof b, "  #%d %p\n", k, q[k]); write(2, b, n); } }
+    signal(s, SIG_DFL); raise(s);
+}
+
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     extern char **environ; fuso();
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
     if (parla) signal(SIGUSR2, dove);
+    if (parla) { static char pila[65536]; stack_t ss = { pila, 0, sizeof pila }; sigaltstack(&ss, 0); struct sigaction sa = { 0 }; sa.sa_sigaction = caduta; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); }
     if (getenv("OSU_MAC_CENSO")) censo = calloc(65536, sizeof *censo);
     // "osu-mac Programma.app documento": GNUstep vuole sapere che e' un documento da aprire.
     char *av[argc + 2]; int ac = 0; for (int i = 0; i < argc; i++) { if (i == 1 && argv[1][0] != '-' && !access(argv[1], R_OK)) av[ac++] = "-GSFilePath"; av[ac++] = argv[i]; } av[ac] = 0;
@@ -1292,7 +1350,7 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [arg setObject:lingue forKey:@"NSLanguages"]; [arg setObject:lingue forKey:@"AppleLanguages"];
     [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
-    [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
+    [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"YES", @"moveToApplicationsFolderAlertSuppress", @"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", @"NO", @"SUEnableAutomaticChecks", @"YES", @"SUHasLaunchedBefore",   // Sparkle non puo' aggiornare niente qui
          @"YES", @"GSDisableSpellCheckerServer", // non c'e' un correttore: cercarlo ferma il programma fino a 30 secondi
          @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
