@@ -224,3 +224,9 @@ HRESULT WINAPI DirectInput8Create(HINSTANCE h, DWORD v, REFIID i, void **o, IUnk
 HRESULT WINAPI DirectInputCreateEx(HINSTANCE h, DWORD v, REFIID i, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
 HRESULT WINAPI DirectInputCreateA(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
 HRESULT WINAPI DirectInputCreateW(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+
+// Tema scuro di Windows 10 (funzioni senza nome di uxtheme, piu' una di user32): qui il tema dei programmi Windows e' chiaro.
+void *WINAPI OpenThemeData(HWND, LPCWSTR); void *WINAPI OpenNcThemeData(HWND w, LPCWSTR c) { return OpenThemeData(w, c); }
+void WINAPI RefreshImmersiveColorPolicyState(void) {} BOOL WINAPI GetIsImmersiveColorUsingHighContrast(int m) { return FALSE; } BOOL WINAPI ShouldAppsUseDarkMode(void) { return FALSE; } BOOL WINAPI ShouldSystemUseDarkMode(void) { return FALSE; }
+BOOL WINAPI AllowDarkModeForWindow(HWND w, BOOL s) { return FALSE; } int WINAPI SetPreferredAppMode(int m) { return 0; } void WINAPI FlushMenuThemes(void) {} BOOL WINAPI IsDarkModeAllowedForWindow(HWND w) { return FALSE; }
+BOOL WINAPI SetWindowCompositionAttribute(HWND w, void *d) { return FALSE; }
