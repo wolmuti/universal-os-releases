@@ -71,6 +71,7 @@ sub dove {
     my ($d, $giu) = @_; $giu //= 0;
     return $gia{$d} if exists $gia{$d};
     (my $s = $d) =~ s/\.[0-9A-Fa-f_]{36}$//; # i moduli aggiungono il loro codice
+    if (!exists $sis{$s} && $d =~ /^([A-Za-z0-9]+Folder)\./ && exists $sis{$1}) { $s = $1 } # ...o la loro versione (Visual C++ 2008: WindowsFolder.30729.6161.Microsoft_VC90_CRT_x86.QFE)
     my $r;
     if (exists $sis{$s}) { $r = $sis{$s} }
     else {

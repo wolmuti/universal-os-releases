@@ -266,3 +266,5 @@ typedef Fa64i32 Fad; typedef Fw64i32 Fwd; typedef Fa64 Fad6; typedef Fw64 Fwd6;
 typedef Fa32 Fad; typedef Fw32 Fwd; typedef Fa32i64 Fad6; typedef Fw32i64 Fwd6;
 #endif
 intptr_t _findfirst(const char *p, Fad *o) { return FD(_findfirst)(p, o); } int _findnext(intptr_t h, Fad *o) { return FD(_findnext)(h, o); } intptr_t _wfindfirst(const WCHAR *p, Fwd *o) { return FD(_wfindfirst)(p, o); } int _wfindnext(intptr_t h, Fwd *o) { return FD(_wfindnext)(h, o); } intptr_t _findfirsti64(const char *p, Fad6 *o) { return FD6(_findfirst)(p, o); } int _findnexti64(intptr_t h, Fad6 *o) { return FD6(_findnext)(h, o); } intptr_t _wfindfirsti64(const WCHAR *p, Fwd6 *o) { return FD6(_wfindfirst)(p, o); } int _wfindnexti64(intptr_t h, Fwd6 *o) { return FD6(_wfindnext)(h, o); } int _findclose(intptr_t h) { return FindClose((HANDLE)h) ? 0 : -1; }
+// Visual C++ 2008 (MSVCR90): "cifratura" dei puntatori, qui l'identita' (OpenOffice).
+void *__cdecl _encode_pointer(void *p) { return p; } void *__cdecl _decode_pointer(void *p) { return p; } void *__cdecl _encoded_null(void) { return 0; }

@@ -209,3 +209,7 @@ LONG WINAPI NtNotifyChangeMultipleKeys(HANDLE k, ULONG n, void *altre, HANDLE ev
 BOOL WINAPI EnumDisplaySettingsExW(LPCWSTR n, DWORD i, LPDEVMODEW m, DWORD f) { return EnumDisplaySettingsW(n, i, m); }
 // Elenco dei dispositivi per classe: nessuno. (Con la risposta di riserva 0 sembrava un elenco valido.)
 HANDLE WINAPI SetupDiGetClassDevsA(const GUID *g, LPCSTR e, HWND h, DWORD f) { SetLastError(ERROR_NO_MORE_ITEMS); return INVALID_HANDLE_VALUE; }
+// Versione di una libreria di sistema (msi, shell32, comctl32...): senza, l'installatore di OpenOffice legge numeri a caso e rifiuta.
+HRESULT WINAPI DllGetVersion(DWORD *v) { if (!v || v[0] < 20) return E_INVALIDARG; v[1] = 6; v[2] = 10; v[3] = 19041; v[4] = 2; return S_OK; }
+// ntdll: OpenOffice (uwinapi.dll) riconosce Windows NT dal fatto che ntdll esporta LdrUnloadDll, altrimenti si crede su Windows 98.
+LONG WINAPI LdrUnloadDll(HMODULE m) { return FreeLibrary(m) ? 0 : (LONG)0xC0000135; }

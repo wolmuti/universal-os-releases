@@ -247,6 +247,13 @@ typedef struct Cart { WCHAR *d; struct Cart *dopo; } Cart; static Cart *dll_altr
 static void prova(const WCHAR *dir, const WCHAR *leaf, WCHAR **found, char **u) { WCHAR *f = cat3(dir, L"\\", leaf); char *q = upath(f); if (q && exists(q)) { *found = fullpath(f); *u = q; } else xfree(q); xfree(f); }
 void *WINAPI AddDllDirectory(PCWSTR d) { if (!d) { SetLastError(ERROR_INVALID_PARAMETER); return 0; } Cart *c = xalloc(sizeof *c); c->d = wdup(d); c->dopo = dll_altre; return dll_altre = c; }
 BOOL WINAPI RemoveDllDirectory(void *v) { Cart *c = v; if (!c) return FALSE; c->d = 0; return TRUE; }
+// Le librerie "affiancate" di Windows: C:\Windows\WinSxS\<processore>_<nome>_..., si prende la cartella piu' recente che ha il file.
+static void sxs(const WCHAR *leaf, WCHAR **found, char **u) {
+    WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(RVA64 ? L"C:\\Windows\\WinSxS\\amd64_*" : L"C:\\Windows\\WinSxS\\x86_*", &d); if (h == INVALID_HANDLE_VALUE) return;
+    WCHAR meglio[260] = L"";
+    do { if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || wcslen(d.cFileName) > 200) continue; WCHAR *c = cat3(L"C:\\Windows\\WinSxS\\", d.cFileName, L""), *f = 0; char *q = 0; prova(c, leaf, &f, &q); xfree(c); if (f && _wcsicmp(d.cFileName, meglio) > 0) wcscpy(meglio, d.cFileName); xfree(f); xfree(q); } while (FindNextFileW(h, &d));
+    FindClose(h); if (meglio[0]) { WCHAR *c = cat3(L"C:\\Windows\\WinSxS\\", meglio, L""); prova(c, leaf, found, u); xfree(c); }
+}
 static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
     const WCHAR *base = nm; for (const WCHAR *p = nm; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
     WCHAR leaf[260]; int n = 0; while (base[n] && n < 250) { leaf[n] = base[n]; n++; } leaf[n] = 0;
@@ -256,11 +263,15 @@ static Mod *load(const WCHAR *nm, const WCHAR *dir, int must) {
     if (base != nm) { found = fullpath(nm); if (!wcschr(base, '.')) { WCHAR *t = cat3(found, L".dll", L""); xfree(found); found = t; } u = upath(found); if (!u || !exists(u)) { xfree(u); xfree(found); found = 0; u = 0; } }
     // Le librerie di sistema sono sempre le nostre; le altre si cercano accanto al programma.
     int bi = is_builtin(leaf);
+    // Visual C++ 2005 e 2008: se il pacchetto di Microsoft e' stato installato (Windows\WinSxS) si usa quello, che ha
+    // anche tutta la parte C++ (MSVCP90 la vuole dalla sua MSVCR90). Deve stare proprio li': altrove si rifiuta (R6034).
+    if (!found && bi && (!_wcsicmp(leaf, L"msvcr90.dll") || !_wcsicmp(leaf, L"msvcr80.dll"))) { sxs(leaf, &found, &u); if (found) bi = 0; }
     if (!found && !bi) {
         WCHAR *ed = exe_dir(); const WCHAR *ds[6] = { dir, ed, dll_dir, RVA64 ? L"C:\\Windows\\System32" : L"C:\\Windows\\SysWOW64", L"C:\\Windows\\System32", L"." };
         for (int i = 0; i < 6 && !found; i++) { if (!ds[i]) continue; WCHAR *f = cat3(ds[i], L"\\", leaf); u = upath(f); if (u && exists(u)) found = fullpath(f); else { xfree(u); u = 0; } xfree(f); }
         for (Cart *c = dll_altre; c && !found; c = c->dopo) if (c->d) prova(c->d, leaf, &found, &u);
         WCHAR *pt = xmalloc(65536); DWORD l = GetEnvironmentVariableW(L"PATH", pt, 32767); if (l && l < 32767) for (WCHAR *a = pt; a && !found;) { WCHAR *z = wcschr(a, ';'); if (z) *z++ = 0; if (*a) prova(a, leaf, &found, &u); a = z; } xfree(pt);
+        if (!found) sxs(leaf, &found, &u);
         xfree(ed);
     }
     if (!found && !bi && in_elenco(leaf, riserva_dll)) { char *a = W2A(leaf); bi = must || in_ritardo(a, 0); xfree(a); }

@@ -164,6 +164,13 @@ S
       va -1 "$(t "Aggiornamento dei file" "Updating the files")"
     fi
     if r=$(OSU_K=${OSU_K:-$K} OSU_FASE=$(t "Aggiornamento dei file" "Updating the files") osu-msi "$f" "$T/r" "$W" "${agg[@]}"); then
+      # Le librerie di Visual C++ che il programma porta con se' (cartella "redist" accanto al pacchetto: OpenOffice).
+      for v in "$(dirname "$f")"/redist/vcredist_x86.exe "$(dirname "$f")"/redist/vcredist_x64.exe; do
+        [ -f "$v" ] || continue; d=$(mktemp -d "$W/.vc.XXXX") || continue
+        7z x -y -bso0 -bse0 -bsp0 -o"$d" "$v" vc_red.msi vc_red.cab 2>/dev/null </dev/null
+        [ -f "$d/vc_red.msi" ] && osu-installa --zitto "$d/vc_red.msi" >/dev/null 2>&1
+        rm -rf "$d"
+      done
       pro fase $K 3; [ -n "${r#*$'\t'}" ] || fine "$(t "$nome è installato." "$nome is installed.")"   # solo librerie
       apre=(osu-windows "${r#*$'\t'}"); [ -z "$zitto" ] || printf '%s\n' "$r"
       fine "$(t "${r%%$'\t'*} è installato: lo trovi nel menu Orbita." "${r%%$'\t'*} is installed: find it in the Orbit menu.")"
