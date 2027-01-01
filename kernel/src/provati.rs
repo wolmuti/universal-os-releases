@@ -104,7 +104,7 @@ pub static TESTED: &[(&str, u8, u8, (&str, &str))] = &[
     ("Amaze File Manager", 3, 0, ("", "")),
     ("Material Files", 3, 0, ("", "")),
     ("DAVx5", 3, 0, ("", "")),
-    ("Wikipedia", 3, 2, ("Nella nostra prova non ha finito di installarsi.", "In our test it did not finish installing.")),
+    ("Wikipedia", 3, 0, ("", "")),
     ("Loop Habit Tracker", 3, 0, ("", "")),
     ("Fossify Calendar", 3, 0, ("", "")),
     ("Open Camera", 3, 0, ("", "")),

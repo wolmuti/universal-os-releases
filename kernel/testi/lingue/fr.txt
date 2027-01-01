@@ -6811,8 +6811,6 @@ The file list stays empty.
 > La liste des fichiers reste vide.
 It exists only for ARM processors: it does not install on an Intel or AMD PC.
 > Elle n'existe que pour les processeurs ARM : elle ne s'installe pas sur un PC Intel ou AMD.
-In our test it did not finish installing.
-> Dans notre essai, l'installation ne s'est pas terminée.
 Personalize → Wallpaper
 > Personnaliser → Fond d'écran
 Control panel → General → Language
