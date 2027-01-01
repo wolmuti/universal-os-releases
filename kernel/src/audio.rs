@@ -117,7 +117,13 @@ pub fn init() {
         match r {
             Some((card, name)) => {
                 crate::serial_log(format_args!("[suono] scheda {name}"));
-                *DEV.g() = Some(Dev { card, buf: phys_to_virt(buf), played: 0, written: 0, voices: [(0, 0); 16], pos: 0, running: false, name: String::from(name) });
+                let d = Dev { card, buf: phys_to_virt(buf), played: 0, written: 0, voices: [(0, 0); 16], pos: 0, running: false, name: String::from(name) };
+                // Casse o cuffie USB trovate prima della scheda: il suono resta a loro, la scheda aspetta.
+                if DEV.g().as_ref().is_some_and(|d| matches!(d.card, Card::Air)) {
+                    *SPARE.g() = Some(d);
+                } else {
+                    *DEV.g() = Some(d);
+                }
                 return;
             }
             None => memory::free_order(buf, 4),

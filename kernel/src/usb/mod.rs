@@ -8,6 +8,7 @@ pub mod hid;
 mod massa;
 pub mod occhio;
 pub mod radio;
+pub mod suono;
 mod ohci;
 mod rete;
 mod uhci;
@@ -111,6 +112,14 @@ trait Host: Send {
     }
     /// Consegna i pacchetti arrivati, in ordine; i buchi non si vedono.
     fn pour(&mut self, _pipe: usize, _sink: &mut dyn FnMut(&[u8])) {}
+    /// Apre un canale a tempo in partenza (suono): i pacchetti si danno con `feed`.
+    fn gush(&mut self, _dev: usize, _e: &Endpoint) -> Option<usize> {
+        None
+    }
+    /// Accoda un pacchetto (vuoto: niente); restituisce quanti aspettano ancora di partire.
+    fn feed(&mut self, _pipe: usize, _data: &[u8]) -> Option<usize> {
+        None
+    }
     /// Chiude un canale aperto con `flow`.
     fn shut(&mut self, _pipe: usize) {}
 }
@@ -197,6 +206,7 @@ enum Found {
     Net(Handle, rete::Spec),
     Paper(carta::Paper),
     Eye(occhio::Eye),
+    Sound(suono::Sound),
     Radio(radio::Radio),
     Gone(Handle),
 }
@@ -288,11 +298,13 @@ fn look() -> bool {
             },
             Found::Paper(p) => carta::add(p),
             Found::Eye(e) => occhio::add(e),
+            Found::Sound(s) => suono::add(s),
             Found::Radio(r) => radio::add(r),
             Found::Gone(h) => {
                 massa::gone(h);
                 carta::gone(h);
                 occhio::gone(h);
+                suono::gone(h);
                 radio::gone(h);
             }
         }
@@ -516,6 +528,7 @@ impl Bus {
         }
         found.extend(self.open_paper(id, me, &all, &dev));
         found.extend(occhio::know(me, &dev.name, &all).map(Found::Eye));
+        found.extend(suono::know(me, &dev.name, &all).map(Found::Sound));
         found.extend(radio::know(me, &d, conf[5], &all, place.speed).map(Found::Radio));
         Some(dev)
     }
@@ -661,7 +674,7 @@ fn faces(conf: &[u8]) -> Vec<Face> {
         match (e[1], out.last_mut()) {
             (4, _) if len >= 9 => out.push(Face { number: e[2], alt: e[3], class: e[5], sub: e[6], proto: e[7], report: 0, mac: 0, eps: Vec::new(), own: Vec::new() }),
             (0x21, Some(f)) if len >= 9 && f.class == 3 => f.report = u16::from_le_bytes([e[7], e[8]]),
-            (0x24, Some(f)) if f.class == 14 => f.own.extend_from_slice(e),
+            (0x24, Some(f)) if f.class == 14 || f.class == 1 => f.own.extend_from_slice(e),
             (0x24, Some(f)) if len >= 13 && e[2] == 0x0F => f.mac = e[3],
             (5, Some(f)) if len >= 7 => f.eps.push(Endpoint { addr: e[2], kind: e[3] & 3, size: u16::from_le_bytes([e[4], e[5]]) & 0x7FF, interval: e[6], burst: e[5] >> 3 & 3, mult: 0 }),
             (0x30, Some(f)) if len >= 6 => {
@@ -742,6 +755,12 @@ impl Handle {
     }
     pub fn pour(&self, pipe: usize, sink: &mut dyn FnMut(&[u8])) -> bool {
         self.with(|h, _| h.pour(pipe, sink)).is_some()
+    }
+    pub fn gush(&self, e: &Endpoint) -> Option<usize> {
+        self.with(|h, id| h.gush(id, e)).flatten()
+    }
+    pub fn feed(&self, pipe: usize, data: &[u8]) -> Option<usize> {
+        self.with(|h, _| h.feed(pipe, data)).flatten()
     }
     pub fn shut(&self, pipe: usize) {
         self.with(|h, _| h.shut(pipe));

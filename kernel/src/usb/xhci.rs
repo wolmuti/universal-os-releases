@@ -67,6 +67,8 @@ struct Flow {
     next: usize,
     word: u32,
     live: bool,
+    /// Verso il dispositivo (casse e cuffie): i posti si riempiono con `feed`.
+    out: bool,
 }
 
 impl Flow {
@@ -75,13 +77,16 @@ impl Flow {
         self.bufs[k >> 16] + (k & 0xFFFF) as u64
     }
     fn give(&mut self) {
+        self.give_len(self.ask);
+    }
+    fn give_len(&mut self, len: usize) {
         let (i, at) = (self.next % self.n, self.place(self.next));
         // Il segno cambia a ogni giro dell'anello.
         let cycle = (self.next / self.n) as u32 & 1 ^ 1;
         let w = |k: usize, v: u32| put(self.ring, i * 4 + k, v);
         w(0, at as u32);
         w(1, 0);
-        w(2, self.ask as u32);
+        w(2, len as u32);
         fence(Ordering::SeqCst);
         w(3, self.word | cycle);
         if i == self.n - 1 {
@@ -307,6 +312,73 @@ impl Xhci {
         put(self.table, d.slot as usize * 2, 0);
         [d.input, d.out, d.buf, d.ep0.mem].into_iter().for_each(|p| free_order(p, 0));
         self.devs[dev].live = false;
+    }
+}
+
+impl Xhci {
+    /// Apre un canale a tempo, in arrivo o in partenza.
+    fn stream(&mut self, dev: usize, e: &Endpoint) -> Option<usize> {
+        let out = e.addr & 0x80 == 0;
+        let d = &self.devs[dev];
+        let (slot, speed, top0) = (d.slot, d.speed, d.top);
+        let dci = (e.addr as u32 & 15) * 2 + !out as u32;
+        let ask = e.turn();
+        let step = ask.next_power_of_two().max(1024);
+        if ask == 0 || step > 65536 {
+            return None;
+        }
+        // Un decimo di secondo di riserva, senza passare i 4 MiB.
+        let slow = matches!(speed, Speed::Full | Speed::Low);
+        let n = if slow { 240 } else { SLOTS }.min((4 << 20) / step).max(64);
+        let ring = low(2)?;
+        unsafe { core::ptr::write_bytes(mem8(ring, 0), 0, 16384) };
+        let mut bufs = Vec::new();
+        for _ in 0..(n * step).div_ceil(65536) {
+            match low(4) {
+                Some(b) => bufs.push(b),
+                None => {
+                    bufs.into_iter().for_each(|b| free_order(b, 4));
+                    free_order(ring, 2);
+                    return None;
+                }
+            }
+        }
+        let c = self.ctx;
+        let top = top0.max(dci);
+        let every = if slow { e.interval.clamp(1, 8) as u32 + 2 } else { e.interval.clamp(1, 16) as u32 - 1 };
+        let d = &self.devs[dev];
+        put(d.input, 0, 0);
+        put(d.input, 1, 1 | 1 << dci);
+        put(d.input, c, top << 27 | d.head[0]);
+        put(d.input, c + 1, d.head[1]);
+        put(d.input, c + 2, d.head[2]);
+        put(d.input, c + 3, 0);
+        let i = c * (dci as usize + 1);
+        put(d.input, i, every << 16 | (e.mult as u32) << 8);
+        put(d.input, i + 1, (e.size as u32) << 16 | (e.burst as u32) << 8 | if out { 1 } else { 5 } << 3);
+        put(d.input, i + 2, ring as u32 | 1);
+        put(d.input, i + 3, 0);
+        put(d.input, i + 4, (ask as u32) << 16 | ask as u32);
+        let block = d.input as u32;
+        // Appena si puo', con l'esito di ogni posto; l'ultimo gruppo ha `burst`+1 pacchetti.
+        let word = 1 << 31 | 5 << 10 | 1 << 5 | if out { 0 } else { 1 << 2 | (e.mult as u32) << 7 | (e.burst as u32) << 16 };
+        let mut f = Flow { dev, slot, dci: dci as u8, ring, n, step, ask, bufs, got: alloc::vec![0; n], read: 0, seen: 0, next: 0, word, live: true, out };
+        if self.command([block, 0, 0, 12 << 10 | (slot as u32) << 24]).is_none() {
+            f.bufs.into_iter().for_each(|b| free_order(b, 4));
+            free_order(ring, 2);
+            return None;
+        }
+        self.devs[dev].top = top;
+        if !out {
+            for _ in 0..n - 8 {
+                f.give();
+            }
+        }
+        self.flows.push(f);
+        if !out {
+            self.bell(slot, dci as u8);
+        }
+        Some(self.flows.len() - 1)
     }
 }
 
@@ -571,71 +643,38 @@ impl Host for Xhci {
         }
     }
 
+    fn gush(&mut self, dev: usize, e: &Endpoint) -> Option<usize> {
+        if e.addr & 0x80 != 0 {
+            return None;
+        }
+        self.stream(dev, e)
+    }
+
+    fn feed(&mut self, pipe: usize, data: &[u8]) -> Option<usize> {
+        self.events();
+        let f = self.flows.get_mut(pipe).filter(|f| f.live && f.out)?;
+        f.read = f.seen;
+        if !data.is_empty() && data.len() <= f.ask && f.next - f.seen < f.n - 2 {
+            unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), mem8(f.place(f.next), 0), data.len()) };
+            f.give_len(data.len());
+            let (slot, dci) = (f.slot, f.dci);
+            let left = f.next - f.seen;
+            self.bell(slot, dci);
+            return Some(left);
+        }
+        Some(f.next - f.seen)
+    }
+
     fn flow(&mut self, dev: usize, e: &Endpoint) -> Option<usize> {
-        let d = &self.devs[dev];
-        let (slot, speed, top0) = (d.slot, d.speed, d.top);
         if e.addr & 0x80 == 0 {
             return None;
         }
-        let dci = (e.addr as u32 & 15) * 2 + 1;
-        let ask = e.turn();
-        let step = ask.next_power_of_two().max(1024);
-        if ask == 0 || step > 65536 {
-            return None;
-        }
-        // Un decimo di secondo di riserva, senza passare i 4 MiB.
-        let slow = matches!(speed, Speed::Full | Speed::Low);
-        let n = if slow { 240 } else { SLOTS }.min((4 << 20) / step).max(64);
-        let ring = low(2)?;
-        unsafe { core::ptr::write_bytes(mem8(ring, 0), 0, 16384) };
-        let mut bufs = Vec::new();
-        for _ in 0..(n * step).div_ceil(65536) {
-            match low(4) {
-                Some(b) => bufs.push(b),
-                None => {
-                    bufs.into_iter().for_each(|b| free_order(b, 4));
-                    free_order(ring, 2);
-                    return None;
-                }
-            }
-        }
-        let c = self.ctx;
-        let top = top0.max(dci);
-        let every = if slow { e.interval.clamp(1, 8) as u32 + 2 } else { e.interval.clamp(1, 16) as u32 - 1 };
-        let d = &self.devs[dev];
-        put(d.input, 0, 0);
-        put(d.input, 1, 1 | 1 << dci);
-        put(d.input, c, top << 27 | d.head[0]);
-        put(d.input, c + 1, d.head[1]);
-        put(d.input, c + 2, d.head[2]);
-        put(d.input, c + 3, 0);
-        let i = c * (dci as usize + 1);
-        put(d.input, i, every << 16 | (e.mult as u32) << 8);
-        put(d.input, i + 1, (e.size as u32) << 16 | (e.burst as u32) << 8 | 5 << 3);
-        put(d.input, i + 2, ring as u32 | 1);
-        put(d.input, i + 3, 0);
-        put(d.input, i + 4, (ask as u32) << 16 | ask as u32);
-        let block = d.input as u32;
-        // Appena si puo', con l'esito di ogni posto; l'ultimo gruppo ha `burst`+1 pacchetti.
-        let word = 1 << 31 | 5 << 10 | 1 << 5 | 1 << 2 | (e.mult as u32) << 7 | (e.burst as u32) << 16;
-        let mut f = Flow { dev, slot, dci: dci as u8, ring, n, step, ask, bufs, got: alloc::vec![0; n], read: 0, seen: 0, next: 0, word, live: true };
-        if self.command([block, 0, 0, 12 << 10 | (slot as u32) << 24]).is_none() {
-            f.bufs.into_iter().for_each(|b| free_order(b, 4));
-            free_order(ring, 2);
-            return None;
-        }
-        self.devs[dev].top = top;
-        for _ in 0..n - 8 {
-            f.give();
-        }
-        self.flows.push(f);
-        self.bell(slot, dci as u8);
-        Some(self.flows.len() - 1)
+        self.stream(dev, e)
     }
 
     fn pour(&mut self, pipe: usize, sink: &mut dyn FnMut(&[u8])) {
         self.events();
-        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live) else { return };
+        let Some(f) = self.flows.get_mut(pipe).filter(|f| f.live && !f.out) else { return };
         if f.read == f.seen {
             return;
         }

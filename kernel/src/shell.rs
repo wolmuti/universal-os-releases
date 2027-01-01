@@ -319,6 +319,7 @@ pub fn pulse() {
     pump_keys();
     crate::net::poll();
     crate::audio::tick();
+    crate::usb::suono::tick();
     crate::dente::legame::settle();
     crate::store::tick();
     crate::raid::tick();
