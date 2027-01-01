@@ -1,0 +1,58 @@
+#!/bin/bash
+# osu-antivirus [cartella o file]: controllo dei virus a richiesta, con ClamAV (si installa dallo Store).
+# Aggiorna l'elenco dei virus se ha piu' di un giorno, controlla, e alla fine dice che cosa ha trovato.
+# I file infetti si possono spostare in quarantena (~/.antivirus/quarantena, senza permessi).
+# Non e' una protezione continua: guarda solo quando glielo si chiede.
+. osu-lingua
+D=~/.antivirus; B=$D/firme; Q=$D/quarantena
+che=${1:-/dati}
+titolo=$(t "Antivirus" "Antivirus")
+if ! command -v clamscan >/dev/null; then
+  domanda "$titolo" "$(t "L'antivirus non è ancora installato. Apri lo Store, cerca «Antivirus ClamAV» e installalo, poi riprova." "The antivirus is not installed yet. Open the Store, look for “ClamAV Antivirus” and install it, then try again.")" "OK"
+  exit 1
+fi
+[ -e "$che" ] || exit 1
+exec 8>"/tmp/antivirus-$(id -u)"; flock -n 8 || { avviso "$(t "Antivirus: un controllo è già in corso." "Antivirus: a check is already running.")"; exit 1; }
+mkdir -p "$B" "$Q"; chmod 700 "$D"
+
+# L'elenco dei virus: lo distribuisce il progetto ClamAV (Cisco Talos), da database.clamav.net.
+if [ -z "$(find "$B" -name '*.c[lv]d' -mtime -1 2>/dev/null | head -1)" ]; then
+  avviso "$(t "Antivirus: aggiorno l'elenco dei virus. La prima volta sono circa 300 MB: può durare qualche minuto." "Antivirus: updating the virus list. The first time it is about 300 MB: it can take a few minutes.")"
+  printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\nDatabaseOwner %s\n' "$B" "$(id -un)" > "$D/freshclam.conf"
+  freshclam --config-file="$D/freshclam.conf" --quiet > "$D/aggiornamento.txt" 2>&1
+fi
+if [ -z "$(find "$B" -name '*.c[lv]d' -o -name '*.hdb' -o -name '*.ndb' 2>/dev/null | head -1)" ]; then
+  domanda "$titolo" "$(t "Non riesco a scaricare l'elenco dei virus: controlla il collegamento a Internet e riprova." "I cannot download the virus list: check the Internet connection and try again.")" "OK"
+  exit 1
+fi
+vecchio=
+[ -z "$(find "$B" -type f -mtime -7 2>/dev/null | head -1)" ] && vecchio=" $(t "Attenzione: l'elenco dei virus ha più di una settimana, perché l'aggiornamento non è riuscito." "Warning: the virus list is more than a week old, because the update failed.")"
+
+avviso "$(t "Antivirus: controllo $che. Con molti file può durare a lungo: ti avviso alla fine." "Antivirus: checking $che. With many files it can take long: I will tell you at the end.")"
+nice clamscan -d "$B" -r -i --max-filesize=200M --max-scansize=400M "$che" > "$D/ultimo.txt" 2> "$D/errori.txt"
+r=$?
+quanti=$(sed -n 's/^Scanned files: //p' "$D/ultimo.txt")
+mapfile -t trovati < <(sed -n 's/^\(.*\): \(.*\) FOUND$/\1\t\2/p' "$D/ultimo.txt")
+if [ $r = 0 ]; then
+  domanda "$titolo" "$(t "Nessun virus trovato in $che (${quanti:-0} file controllati).$vecchio" "No virus found in $che (${quanti:-0} files checked).$vecchio")" "OK"
+  exit 0
+elif [ $r != 1 ] || [ ${#trovati[@]} = 0 ]; then
+  domanda "$titolo" "$(t "Il controllo di $che non è riuscito: $(tail -1 "$D/errori.txt")" "The check of $che failed: $(tail -1 "$D/errori.txt")")" "OK"
+  exit 1
+fi
+elenco=; n=0
+for x in "${trovati[@]}"; do
+  n=$((n + 1)); [ $n -le 6 ] && elenco+="${x%%$'\t'*} (${x##*$'\t'}); "
+done
+[ $n -gt 6 ] && elenco+="$(t "e altri $((n - 6))." "and $((n - 6)) more.") "
+domanda "$titolo" "$(t "Trovati $n file sospetti su ${quanti:-0}: $elenco Un antivirus può sbagliare: se sei sicuro di un file, lascialo dov'è. In quarantena i file non si possono più aprire, ma non vengono cancellati.$vecchio" "Found $n suspicious files out of ${quanti:-0}: $elenco An antivirus can be wrong: if you are sure about a file, leave it where it is. In quarantine the files cannot be opened any more, but they are not deleted.$vecchio")" \
+  "$(t "Lascia dove sono|Sposta in quarantena" "Leave them there|Move to quarantine")"
+[ $? = 1 ] || exit 0
+fatti=0
+for x in "${trovati[@]}"; do
+  f=${x%%$'\t'*}; [ -f "$f" ] || continue
+  a="$Q/$(date +%Y%m%d-%H%M%S)-$fatti-$(basename "$f")"
+  mv -- "$f" "$a" 2>/dev/null || continue
+  chmod 000 "$a"; printf '%s\t%s\t%s\n' "$a" "$f" "${x##*$'\t'}" >> "$Q/elenco.txt"; fatti=$((fatti + 1))
+done
+avviso "$(t "Antivirus: $fatti file spostati in quarantena (cartella .antivirus/quarantena nella tua cartella personale)." "Antivirus: $fatti files moved to quarantine (folder .antivirus/quarantena in your home folder).")"

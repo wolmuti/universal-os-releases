@@ -43,6 +43,8 @@ pub enum Pa {
     Warn,
     Wine,
     RestoreWave,
+    /// Controlla i documenti con l'antivirus.
+    Virus,
     Protect,
     Restore(usize),
     Address,
@@ -465,6 +467,9 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     };
     y = option(c, hits, x, y, maxw, t("Avvisa sui programmi senza firma", "Warn about unsigned programs"), t("Prima di aprire un programma scaricato che non ha una firma valida, il sistema chiede conferma.", "Before opening a downloaded program without a valid signature, the system asks you to confirm."), warn, Pa::Warn);
     y = option(c, hits, x, y, maxw, t("Difesa dai ransomware", "Ransomware defence"), t("Un programma che cambia molti documenti in poco tempo viene fermato finché non decidi tu. Prima di ogni modifica o cancellazione si tiene una copia del documento per 30 giorni.", "A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days."), protect, Pa::Protect);
+    y = heading(c, x, y, "Antivirus");
+    let bw = button(c, hits, x, y + 2, t("Controlla i documenti", "Check the documents"), Action::Panel(Pa::Virus), false);
+    y = sentence(c, hits, x + bw + 14, y, maxw - bw - 14, &[(t("Cerca i virus in tutta la cartella Dati con ClamAV (si installa dallo Store). Un solo file: tasto destro in Esplora. Guarda solo quando lo chiedi.", "Looks for viruses in the whole Data folder with ClamAV (install it from the Store). A single file: right-click in Files. It only looks when you ask."), None)], C_DIM()).max(y + 40) + 6;
     let wave = guardia::last_wave(&st.copies).len();
     if wave > 2 {
         let label = tf!("Recupera gli ultimi {wave} insieme", "Restore the last {wave} together");
@@ -1228,6 +1233,7 @@ impl Gui {
                 self.save_settings();
             }
             Pa::RestoreWave => servizi::push(Job::RestoreWave),
+            Pa::Virus => self.open("Antivirus", alloc::vec![String::from("osu-antivirus"), String::from("/dati")]),
             Pa::Restore(i) => {
                 if let Some(f) = self.panel.copies.get(i) {
                     servizi::push(Job::Restore(f.file.clone()));

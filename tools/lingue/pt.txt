@@ -873,3 +873,29 @@ $n is not a file that can be installed.
 
 %@ is open. Use the menu above, for example File, to open or create a document.
 > %@ está aberto. Usa o menu acima, por exemplo Ficheiro, para abrir ou criar um documento.
+Antivirus
+> Antivírus
+The antivirus is not installed yet. Open the Store, look for “ClamAV Antivirus” and install it, then try again.
+> O antivírus ainda não está instalado. Abra a Store, procure «Antivirus ClamAV» e instale-o, depois tente de novo.
+Antivirus: a check is already running.
+> Antivírus: já está uma verificação em curso.
+Antivirus: updating the virus list. The first time it is about 300 MB: it can take a few minutes.
+> Antivírus: a atualizar a lista de vírus. Da primeira vez são cerca de 300 MB: pode demorar alguns minutos.
+I cannot download the virus list: check the Internet connection and try again.
+> Não consigo descarregar a lista de vírus: verifique a ligação à Internet e tente de novo.
+Warning: the virus list is more than a week old, because the update failed.
+> Atenção: a lista de vírus tem mais de uma semana, porque a atualização falhou.
+Antivirus: checking $che. With many files it can take long: I will tell you at the end.
+> Antivírus: a verificar $che. Com muitos ficheiros pode demorar: aviso no fim.
+No virus found in $che (${quanti:-0} files checked).$vecchio
+> Nenhum vírus encontrado em $che (${quanti:-0} ficheiros verificados).$vecchio
+The check of $che failed: $(tail -1 "$D/errori.txt")
+> A verificação de $che falhou: $(tail -1 "$D/errori.txt")
+and $((n - 6)) more.
+> e mais $((n - 6)).
+Found $n suspicious files out of ${quanti:-0}: $elenco An antivirus can be wrong: if you are sure about a file, leave it where it is. In quarantine the files cannot be opened any more, but they are not deleted.$vecchio
+> Encontrados $n ficheiros suspeitos em ${quanti:-0}: $elenco Um antivírus pode enganar-se: se tem a certeza de um ficheiro, deixe-o onde está. Em quarentena os ficheiros já não se podem abrir, mas não são apagados.$vecchio
+Leave them there|Move to quarantine
+> Deixar onde estão|Mover para quarentena
+Antivirus: $fatti files moved to quarantine (folder .antivirus/quarantena in your home folder).
+> Antivírus: $fatti ficheiros movidos para quarentena (pasta .antivirus/quarantena na sua pasta pessoal).

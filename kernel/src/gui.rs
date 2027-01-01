@@ -236,6 +236,8 @@ enum Action {
     FileFind,
     FilePrint,
     FileWith,
+    /// Controlla con l'antivirus cio' che e' selezionato in Esplora.
+    FileScan,
     FileShare,
     Calc(usize),
     /// Un tasto della Calcolatrice, dal menu.
@@ -2317,6 +2319,12 @@ impl Gui {
                     d.field(t("Nome della condivisione", "Share name"), &e.name, false);
                     d.buttons = alloc::vec![t("Condividi", "Share").into(), t("Annulla", "Cancel").into()];
                     self.dialog_open(d);
+                }
+            }
+            Action::FileScan => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)).cloned() {
+                    let p = vfs::join(&self.files.cwd, &e.name);
+                    self.open("Antivirus", alloc::vec![String::from("osu-antivirus"), p]);
                 }
             }
             Action::FileWith => {

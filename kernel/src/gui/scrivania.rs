@@ -503,6 +503,9 @@ impl Gui {
             if !e.is_dir && crate::launch::with(&e.name) {
                 l.push(item(Icon::Play, t("Apri con…", "Open with…"), "", Action::FileWith));
             }
+            if self.files.cwd.starts_with("/dati") {
+                l.push(item(Icon::Shield, t("Controlla con l'antivirus", "Check with the antivirus"), "", Action::FileScan));
+            }
             line(&mut l);
         }
         if !ro {

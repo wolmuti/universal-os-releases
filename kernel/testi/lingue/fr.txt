@@ -6591,3 +6591,11 @@ Import the VPN file first.
 > Importez d'abord le fichier du VPN.
 There is no network.
 > Il n'y a pas de réseau.
+Check the documents
+> Vérifier les documents
+Looks for viruses in the whole Data folder with ClamAV (install it from the Store). A single file: right-click in Files. It only looks when you ask.
+> Cherche les virus dans tout le dossier Données avec ClamAV (à installer depuis le Store). Un seul fichier : clic droit dans Fichiers. Il ne regarde que lorsque vous le demandez.
+Check with the antivirus
+> Vérifier avec l'antivirus
+Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net.
+> Cherche les virus dans les fichiers quand vous le demandez : depuis le Panneau de configuration, sous Protection, ou par un clic droit sur un fichier. Télécharge la liste des virus depuis database.clamav.net.
