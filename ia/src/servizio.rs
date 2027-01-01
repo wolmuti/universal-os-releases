@@ -58,7 +58,7 @@ fn presa() -> Result<String> {
     if !m.is_dir() || m.uid() != uid || m.mode() & 0o077 != 0 {
         return Err(rotto("cartella del servizio non sicura"));
     }
-    Ok(format!("{d}/presa"))
+    Ok(format!("{d}/presa{}", if crate::modello().contains("grande") { "-grande" } else { "" }))
 }
 
 /// Risposta: pezzi di testo che cominciano con un byte. 'p' = avanzamento, 't' = testo, 'e' = errore, 'f' = fine.
@@ -168,7 +168,7 @@ fn collega() -> Result<UnixStream> {
 }
 
 pub fn chiedi(tipo: &str, l: usize, testo: &str) -> Result<()> {
-    if crate::cerca(crate::MODELLO).is_none() {
+    if crate::cerca(crate::modello()).is_none() {
         return Err(rotto(["il modello non c'è", "the model is missing", "le modèle est absent", "falta o modelo", "falta el modelo"][l]));
     }
     let mut testo: String = testo.chars().filter(|c| *c != '\0').collect();

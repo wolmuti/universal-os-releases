@@ -1513,8 +1513,6 @@ I am sorry, I cannot solve it by myself. I can prepare a report for wolmuti with
 I can ask for it again. If that is not enough, turn the router off and on.
 > Puedo pedirla otra vez. Si no basta, apaga y enciende el router.
 
-I can be wrong: check names, dates and numbers.
-> Puedo equivocarme: comprueba nombres, fechas y números.
 
 I can look for it among those plugged into the computer and in the home network. Turn it on first.
 > Puedo buscarla entre las conectadas al ordenador y en la red de casa. Enciéndela antes.
@@ -6815,3 +6813,63 @@ It exists only for ARM processors: it does not install on an Intel or AMD PC.
 > Solo existe para procesadores ARM: no se instala en un PC Intel o AMD.
 In our test it did not finish installing.
 > En nuestra prueba no terminó de instalarse.
+Personalize → Wallpaper
+> Personalizar → Fondo
+Control panel → General → Language
+> Panel de control → General → Idioma
+Control panel → General → Keyboard
+> Panel de control → General → Teclado
+Control panel → Network and Wi-Fi → VPN and firewall
+> Panel de control → Red y Wi-Fi → VPN y cortafuegos
+Control panel → Network and Wi-Fi → Remote desktop
+> Panel de control → Red y Wi-Fi → Escritorio remoto
+Control panel → Users → Guest
+> Panel de control → Usuarios → Invitado
+Control panel → Users → Limits
+> Panel de control → Usuarios → Límites
+Control panel → Protection → Check the documents
+> Panel de control → Protección → Comprobar los documentos
+Control panel → Screen → Scaling
+> Panel de control → Pantalla → Ampliación
+Control panel → Accessibility
+> Panel de control → Accesibilidad
+More capable model…
+> Modelo más capaz…
+More capable model
+> Modelo más capaz
+From now on I use the more capable model. The first request in each language takes about a minute, then it is quick.
+> Desde ahora uso el modelo más capaz. La primera petición en cada idioma tarda cerca de un minuto, después va rápido.
+From now on I use the small model.
+> Desde ahora uso el modelo pequeño.
+I removed the more capable model from the disk. The small one stays.
+> He quitado del disco el modelo más capaz. El pequeño se queda.
+Searching for '{}'…
+> Buscando '{}'…
+I am searching for “{}” in the names and inside the text files of Data: the results appear in Files. I only look at plain text, not inside Office documents or PDFs.
+> Estoy buscando «{}» en los nombres y dentro de los archivos de texto de Datos: los resultados aparecen en Archivos. Solo miro texto simple, no dentro de documentos de Office ni de PDF.
+It is here: {}. I opened it.
+> Está aquí: {}. Lo he abierto.
+The more capable model understands requests better and also translates into Italian, French, Portuguese and Spanish. It takes 2 GB, uses 2.8 GB of memory while working (the computer needs at least 6 GB) and is slower. The small one always stays on the disk.
+> El modelo más capaz entiende mejor las peticiones y también traduce al italiano, francés, portugués y español. Ocupa 2 GB, usa 2,8 GB de memoria mientras trabaja (hace falta un ordenador con al menos 6 GB) y es más lento. El pequeño se queda siempre en el disco.
+Wolmuti AI with the small model is needed first.
+> Primero hace falta Wolmuti AI con el modelo pequeño.
+In use: the more capable model.
+> En uso: el modelo más capaz.
+In use: the small model.
+> En uso: el modelo pequeño.
+Use the small model
+> Usar el modelo pequeño
+Use the more capable model
+> Usar el modelo más capaz
+Remove it from the disk
+> Quitarlo del disco
+Download it ({} MB)
+> Descargarlo ({} MB)
+I translate into this language only with the more capable model: the small one makes too many mistakes. I can translate into English right now.
+> Solo traduzco a este idioma con el modelo más capaz: el pequeño se equivoca demasiado. Al inglés traduzco ya.
+I can be wrong, even about days, times and numbers: always reread before using it.
+> Puedo equivocarme, incluso en días, horas y números: relee siempre antes de usarlo.
+Not enough free memory for the more capable model: it needs 2.8 GB. Close some programs, or go back to the small model.
+> Memoria libre insuficiente para el modelo más capaz: necesita 2,8 GB. Cierra algunos programas, o vuelve al modelo pequeño.
+The more capable model can be downloaded only after installing the system on the disk.
+> El modelo más capaz solo se puede descargar después de instalar el sistema en el disco.

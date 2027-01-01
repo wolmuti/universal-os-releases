@@ -1513,8 +1513,6 @@ I am sorry, I cannot solve it by myself. I can prepare a report for wolmuti with
 I can ask for it again. If that is not enough, turn the router off and on.
 > Je peux la redemander. Si cela ne suffit pas, éteins puis rallume le routeur.
 
-I can be wrong: check names, dates and numbers.
-> Je peux me tromper : vérifie noms, dates et chiffres.
 
 I can look for it among those plugged into the computer and in the home network. Turn it on first.
 > Je peux la chercher parmi celles branchées à l'ordinateur et sur le réseau de la maison. Allume-la d'abord.
@@ -6815,3 +6813,63 @@ It exists only for ARM processors: it does not install on an Intel or AMD PC.
 > Elle n'existe que pour les processeurs ARM : elle ne s'installe pas sur un PC Intel ou AMD.
 In our test it did not finish installing.
 > Dans notre essai, l'installation ne s'est pas terminée.
+Personalize → Wallpaper
+> Personnaliser → Fond d'écran
+Control panel → General → Language
+> Panneau de configuration → Général → Langue
+Control panel → General → Keyboard
+> Panneau de configuration → Général → Clavier
+Control panel → Network and Wi-Fi → VPN and firewall
+> Panneau de configuration → Réseau et Wi-Fi → VPN et pare-feu
+Control panel → Network and Wi-Fi → Remote desktop
+> Panneau de configuration → Réseau et Wi-Fi → Bureau à distance
+Control panel → Users → Guest
+> Panneau de configuration → Utilisateurs → Invité
+Control panel → Users → Limits
+> Panneau de configuration → Utilisateurs → Limites
+Control panel → Protection → Check the documents
+> Panneau de configuration → Protection → Vérifier les documents
+Control panel → Screen → Scaling
+> Panneau de configuration → Écran → Agrandissement
+Control panel → Accessibility
+> Panneau de configuration → Accessibilité
+More capable model…
+> Modèle plus capable…
+More capable model
+> Modèle plus capable
+From now on I use the more capable model. The first request in each language takes about a minute, then it is quick.
+> À partir de maintenant j'utilise le modèle plus capable. La première demande dans chaque langue prend environ une minute, ensuite c'est rapide.
+From now on I use the small model.
+> À partir de maintenant j'utilise le petit modèle.
+I removed the more capable model from the disk. The small one stays.
+> J'ai supprimé du disque le modèle plus capable. Le petit reste.
+Searching for '{}'…
+> Recherche de '{}'…
+I am searching for “{}” in the names and inside the text files of Data: the results appear in Files. I only look at plain text, not inside Office documents or PDFs.
+> Je cherche « {} » dans les noms et à l'intérieur des fichiers texte de Données : les résultats apparaissent dans Fichiers. Je ne regarde que le texte simple, pas l'intérieur des documents Office ou des PDF.
+It is here: {}. I opened it.
+> C'est ici : {}. Je l'ai ouvert.
+The more capable model understands requests better and also translates into Italian, French, Portuguese and Spanish. It takes 2 GB, uses 2.8 GB of memory while working (the computer needs at least 6 GB) and is slower. The small one always stays on the disk.
+> Le modèle plus capable comprend mieux les demandes et traduit aussi en italien, français, portugais et espagnol. Il pèse 2 Go, utilise 2,8 Go de mémoire pendant qu'il travaille (il faut un ordinateur avec au moins 6 Go) et il est plus lent. Le petit reste toujours sur le disque.
+Wolmuti AI with the small model is needed first.
+> Il faut d'abord Wolmuti AI avec le petit modèle.
+In use: the more capable model.
+> Utilisé : le modèle plus capable.
+In use: the small model.
+> Utilisé : le petit modèle.
+Use the small model
+> Utiliser le petit modèle
+Use the more capable model
+> Utiliser le modèle plus capable
+Remove it from the disk
+> Le supprimer du disque
+Download it ({} MB)
+> Le télécharger ({} Mo)
+I translate into this language only with the more capable model: the small one makes too many mistakes. I can translate into English right now.
+> Je ne traduis dans cette langue qu'avec le modèle plus capable : le petit fait trop d'erreurs. Je peux traduire en anglais dès maintenant.
+I can be wrong, even about days, times and numbers: always reread before using it.
+> Je peux me tromper, même sur les jours, les heures et les nombres : relisez toujours avant de l'utiliser.
+Not enough free memory for the more capable model: it needs 2.8 GB. Close some programs, or go back to the small model.
+> Mémoire libre insuffisante pour le modèle plus capable : il lui faut 2,8 Go. Fermez quelques programmes, ou revenez au petit modèle.
+The more capable model can be downloaded only after installing the system on the disk.
+> Le modèle plus capable ne peut être téléchargé qu'après avoir installé le système sur le disque.

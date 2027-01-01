@@ -507,6 +507,8 @@ struct Jobs {
     rec_stop: bool,
     /// Prendere il modello di Wolmuti AI.
     fetch: bool,
+    /// Prendere il modello piu' capace.
+    fetch_big: bool,
     /// Meteo: citta' da cercare (se c'e') e posto attuale.
     weather: Option<(Option<String>, meteo::Place)>,
     /// Registratore: campioni da salvare, file da far sentire.
@@ -3863,6 +3865,12 @@ fn run_jobs() {
     }
     if jobs.fetch {
         if let Err(e) = crate::ia::fetch() {
+            let mut e = Some(Err(e));
+            done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
+        }
+    }
+    if jobs.fetch_big {
+        if let Err(e) = crate::ia::fetch_big() {
             let mut e = Some(Err(e));
             done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
         }

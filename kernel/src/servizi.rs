@@ -40,7 +40,7 @@ pub enum Job {
     /// Una richiesta scritta nella finestra Wolmuti AI.
     Ask(String),
     /// Un lavoro sul testo: nome e testo.
-    Write(&'static str, String),
+    Write(usize, String),
     /// Controlla un problema (indice in `diagnosi::NAMES`).
     Look(usize),
     /// Applica un rimedio confermato e controlla di nuovo.

@@ -23,8 +23,16 @@ static MEMORIA: riuso::Riuso = riuso::Riuso::nuovo();
 
 /// Posti in cui puo' stare il modello: sul disco dopo l'installazione, oppure sul CD.
 const CARTELLE: [&str; 3] = ["/sistema/ia", "/cd/ia", "/usr/share/osu/ia"];
-const MODELLO: &str = "modello.gguf";
-const STATO: &str = "modello.stato";
+/// Con WOLMUTI_IA_MODELLO=grande si usa il modello piu' capace, che si scarica a parte.
+fn grande() -> bool {
+    std::env::var("WOLMUTI_IA_MODELLO").is_ok_and(|m| m == "grande")
+}
+pub fn modello() -> &'static str {
+    if grande() { "modello-grande.gguf" } else { "modello.gguf" }
+}
+fn stato_pronto() -> &'static str {
+    if grande() { "modello-grande.stato" } else { "modello.stato" }
+}
 
 /// Le lingue, nell'ordine di kernel/src/lingua.rs.
 const LINGUE: [&str; 5] = ["it", "en", "fr", "pt", "es"];
@@ -42,13 +50,13 @@ pub struct Pronto {
 
 impl Pronto {
     fn carica(avanti: &mut dyn FnMut(usize)) -> Result<Pronto> {
-        let p = cerca(MODELLO).ok_or_else(|| gguf::rotto("manca il modello"))?;
+        let p = cerca(modello()).ok_or_else(|| gguf::rotto("manca il modello"))?;
         calcolo::scegli(std::env::var("WOLMUTI_IA_LENTO").is_ok());
         let core = std::env::var("WOLMUTI_IA_CORE").ok().and_then(|x| x.parse().ok());
         // Un core resta al desktop.
         let core = core.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1)).clamp(1, 8);
         let m = Modello::carica(&p, core, avanti)?;
-        let base = cerca(STATO).and_then(|s| Self::stato(&m, &s).ok()).unwrap_or([None, None]);
+        let base = cerca(stato_pronto()).and_then(|s| Self::stato(&m, &s).ok()).unwrap_or([None, None]);
         let [it, en] = base;
         Ok(Pronto { m, base: [it, en, None, None, None] })
     }
@@ -75,9 +83,13 @@ impl Pronto {
                         b
                     }
                 }
+            } else if let Some(b) = self.copia(l) {
+                b
             } else {
+                // Senza lo stato pubblicato (modello piu' capace) la prima volta si legge tutto e si tiene.
                 let mut b = self.m.vuota();
                 self.m.leggi(&mut b, &aiuto::inizio(&self.m, l)?);
+                let _ = tieni(l, &b);
                 b
             };
             self.base[l] = Some(b);
@@ -89,7 +101,7 @@ impl Pronto {
         let mut f = BufReader::with_capacity(1 << 20, std::fs::File::open(posto(l)?).ok()?);
         let mut h = [0; 8];
         f.read_exact(&mut h).ok()?;
-        (u64::from_le_bytes(h) == aiuto::impronta_seguito(l)).then(|| Memoria::riprendi(&self.m, &mut f).ok()).flatten()
+        (u64::from_le_bytes(h) == impronta_di(l)).then(|| Memoria::riprendi(&self.m, &mut f).ok()).flatten()
     }
     pub fn comando(&mut self, l: usize, r: &str) -> Result<Option<String>> {
         self.base(l)?;
@@ -103,7 +115,12 @@ impl Pronto {
 /// Dove l'utente tiene lo stato della sua lingua: la prima volta ci vogliono alcuni secondi, poi e' pronto.
 fn posto(l: usize) -> Option<String> {
     let h = std::env::var("HOME").ok().filter(|h| h.starts_with('/') && h.len() > 1)?;
-    Some(format!("{h}/.cache/wolmuti-ai/{}.stato", LINGUE[l]))
+    Some(format!("{h}/.cache/wolmuti-ai/{}{}.stato", LINGUE[l], if grande() { "-grande" } else { "" }))
+}
+
+/// L'impronta dei testi fissi letti per la lingua `l`.
+fn impronta_di(l: usize) -> u64 {
+    if l > 1 { aiuto::impronta_seguito(l) } else { aiuto::impronta() ^ (l as u64 + 1) }
 }
 
 /// Un file a meta' non deve restare: si scrive accanto e poi gli si da' il nome.
@@ -113,7 +130,7 @@ fn tieni(l: usize, b: &Memoria) -> Result<()> {
     let q = format!("{p}.nuovo");
     let scrivi = || -> Result<()> {
         let mut f = BufWriter::new(std::fs::File::create(&q)?);
-        f.write_all(&aiuto::impronta_seguito(l).to_le_bytes())?;
+        f.write_all(&impronta_di(l).to_le_bytes())?;
         b.salva(&mut f)?;
         f.flush()?;
         std::fs::rename(&q, &p)
@@ -159,7 +176,7 @@ fn main() {
     let v: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
     let l = |s: &str| LINGUE.iter().position(|l| *l == s).unwrap_or(1);
     let r = match v.as_slice() {
-        ["comando" | "spiega" | "riassumi" | "inglese", lingua, resto @ ..] if !resto.is_empty() => servizio::chiedi(v[0], l(lingua), &resto.join(" ")),
+        ["comando" | "spiega" | "riassumi" | "inglese" | "Italiano" | "Francese" | "Portoghese" | "Spagnolo", lingua, resto @ ..] if !resto.is_empty() => servizio::chiedi(v[0], l(lingua), &resto.join(" ")),
         ["servizio"] => servizio::servi(),
         ["prepara", f] => prepara(f),
         ["prova", lingua, f] => prova(l(lingua), f),
