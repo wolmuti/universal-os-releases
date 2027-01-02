@@ -153,6 +153,25 @@ impl Canvas {
         }
         v
     }
+    /// I punti di una zona, per rimetterli (in parte) con `blend_zone`.
+    #[optimize(speed)]
+    pub fn copy_zone(&self, z: (i32, i32, i32, i32)) -> Vec<u32> {
+        let mut v = Vec::new();
+        for y in z.1..z.3 {
+            v.extend_from_slice(&self.px[y as usize * self.w + z.0 as usize..y as usize * self.w + z.2.max(z.0) as usize]);
+        }
+        v
+    }
+    #[optimize(speed)]
+    pub fn blend_zone(&mut self, z: (i32, i32, i32, i32), old: &[u32], a: u32) {
+        let w = (z.2 - z.0).max(0) as usize;
+        for (k, y) in (z.1..z.3).enumerate() {
+            let row = &mut self.px[y as usize * self.w + z.0 as usize..y as usize * self.w + z.0 as usize + w];
+            for (p, o) in row.iter_mut().zip(&old[k * w..(k + 1) * w]) {
+                *p = blend(*p, *o, a);
+            }
+        }
+    }
     #[optimize(speed)]
     pub fn corners_back(&mut self, v: &[(i32, i32, u32, u32)]) {
         for &(x, y, c, k) in v {

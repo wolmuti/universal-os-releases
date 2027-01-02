@@ -353,7 +353,7 @@ impl Gui {
     /// Il riquadro da ridisegnare quando cambiano le misure.
     pub(super) fn card_zone(&self) -> Option<(i32, i32, i32, i32)> {
         let x = self.fb.w as i32 - 14 - CARD_W;
-        self.cards().then_some((x, TOPBAR + 8, x + CARD_W, TOPBAR + 8 + 400))
+        self.cards().then_some((x, TOPBAR + 8, x + CARD_W, TOPBAR + 8 + 660))
     }
 
     /// Quello che sta sullo sfondo, sotto le finestre.
@@ -391,14 +391,17 @@ impl Gui {
         }
         let (tx, tw) = (x + 18, CARD_W - 36);
         let light = settings::light();
+        let shown = SETTINGS.lock().shown;
+        let mut y = TOPBAR + 8;
+        let right = |c: &mut Canvas, y: i32, s: &str| c.write(Font::Small, tx + tw - width(Font::Small, s), y, s, C_DIM());
+        if shown & 1 != 0 {
         // Oggi.
         let l = self.agenda.today();
         let n = l.len().min(3) as i32;
-        let (y, ch) = (TOPBAR + 8, 52 + if n == 0 { 26 } else { n * 42 });
+        let ch = 52 + if n == 0 { 26 } else { n * 42 };
         self.back.shadow(x, y + 5, CARD_W, ch, 16, if light { 40 } else { 80 });
         self.back.glass(&self.soft, x, y, CARD_W, ch, 20, C_PANEL(), veil(), edge());
         self.back.write(Font::Bold, tx, y + 16, t("Oggi", "Today"), C_TEXT());
-        let right = |c: &mut Canvas, y: i32, s: &str| c.write(Font::Small, tx + tw - width(Font::Small, s), y, s, C_DIM());
         if n == 0 {
             self.back.text(tx, y + 44, t("Nessun impegno", "Nothing planned"), C_DIM());
         } else {
@@ -410,10 +413,13 @@ impl Gui {
             self.back.text(tx + 14, y, &gfx::fit(Font::Ui, what, tw - 14), C_TEXT());
             self.back.write(Font::Small, tx + 14, y + 17, if at.is_empty() { t("Tutto il giorno", "All day") } else { at.trim() }, C_DIM());
         }
+        y += ch + 14;
+        }
+        if shown & 2 != 0 {
         // Computer. In prova dalla ISO non c'e' un disco.
         let m = &self.meter;
         let live = m.disk.1 == 0;
-        let (y, ch) = (y + ch + 14, if live { 133 } else { 174 });
+        let ch = if live { 133 } else { 174 };
         self.back.shadow(x, y + 5, CARD_W, ch, 16, if light { 40 } else { 80 });
         self.back.glass(&self.soft, x, y, CARD_W, ch, 20, C_PANEL(), veil(), edge());
         self.back.write(Font::Bold, tx, y + 16, t("Computer", "Computer"), C_TEXT());
@@ -425,6 +431,32 @@ impl Gui {
             self.back.text(tx, y, name, C_TEXT());
             right(&mut self.back, y + 1, &v);
             rail(&mut self.back, tx, y + 22, tw, p, if light { blend(c, 0x0040A0, 60) } else { c });
+        }
+        y += ch + 14;
+        }
+        // Note veloci: i primi foglietti, se ce ne sono.
+        let notes = self.memo.first();
+        let ch = 52 + notes.len() as i32 * 26;
+        if shown & 4 != 0 && !notes.is_empty() && y + ch < h - 40 {
+            self.back.shadow(x, y + 5, CARD_W, ch, 16, if light { 40 } else { 80 });
+            self.back.glass(&self.soft, x, y, CARD_W, ch, 20, C_PANEL(), veil(), edge());
+            self.back.write(Font::Bold, tx, y + 16, t("Note", "Notes"), C_TEXT());
+            for (k, n) in notes.iter().enumerate() {
+                let yy = y + 46 + k as i32 * 26;
+                self.back.round_rect(tx, yy + 2, 4, 16, 2, [0xFFC857, 0x7CB8FF, 0x4CD18C][k % 3]);
+                self.back.text(tx + 14, yy, &gfx::fit(Font::Ui, n, tw - 14), C_TEXT());
+            }
+            y += ch + 14;
+        }
+        // Meteo: solo se in Meteo e' stata scelta una citta'.
+        if let Some((city, now, say, sun)) = self.weather.card().filter(|_| shown & 8 != 0 && y + 96 < h - 40) {
+            self.back.shadow(x, y + 5, CARD_W, 96, 16, if light { 40 } else { 80 });
+            self.back.glass(&self.soft, x, y, CARD_W, 96, 20, C_PANEL(), veil(), edge());
+            self.back.write(Font::Bold, tx, y + 16, &gfx::fit(Font::Bold, city, tw - 60), C_TEXT());
+            right(&mut self.back, y + 17, "Open-Meteo");
+            Self::mark_at(&mut self.back, tx, y + 48, 28, sun);
+            let nw = self.back.write(Font::Title, tx + 40, y + 48, &now, C_TEXT());
+            self.back.text(tx + 40 + nw + 12, y + 54, &gfx::fit(Font::Ui, say, tw - 52 - nw), C_DIM());
         }
     }
 

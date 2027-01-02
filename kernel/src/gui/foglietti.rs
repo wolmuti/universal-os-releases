@@ -37,6 +37,11 @@ impl State {
         State { notes: Vec::new(), text: String::new(), edit: None, message: (String::new(), C_DIM()), scroll: 0 }
     }
 
+    /// I primi foglietti, per il riquadro della scrivania.
+    pub(super) fn first(&self) -> &[String] {
+        &self.notes[..self.notes.len().min(3)]
+    }
+
     pub fn load() -> State {
         let raw = vfs::with(|v| v.system.as_ref().and_then(|fs| fs.read(&file(), crate::ufs::ROOT_CRED).ok())).unwrap_or_default();
         let notes = String::from_utf8_lossy(&raw).lines().map(|l| String::from(l.trim())).filter(|l| !l.is_empty()).take(200).collect();

@@ -31,6 +31,8 @@ pub struct State {
     busy: bool,
     /// Quando si sono presi i dati (ms dall'avvio).
     at: u64,
+    /// Ultimo tentativo fatto per il riquadro della scrivania.
+    tried: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -178,7 +180,21 @@ fn mark(c: &mut Canvas, x: i32, y: i32, s: i32, sun: bool) {
 
 impl State {
     pub fn new() -> State {
-        State { text: String::new(), place: Place::default(), sky: None, message: (String::new(), C_DIM()), busy: false, at: 0 }
+        State { text: String::new(), place: Place::default(), sky: None, message: (String::new(), C_DIM()), busy: false, at: 0, tried: 0 }
+    }
+
+    /// Per il riquadro della scrivania: citta', gradi, parole, sole. Niente se non c'e' una citta' scelta.
+    pub(super) fn card(&self) -> Option<(&str, String, &'static str, bool)> {
+        if self.place.lat.is_empty() {
+            return None;
+        }
+        Some(match &self.sky {
+            Some(s) => {
+                let (say, sun) = words(s.code);
+                (&self.place.name, degrees(s.now), say, sun)
+            }
+            None => (&self.place.name, String::from("--"), t("Apri Meteo per aggiornare", "Open Weather to update"), false),
+        })
     }
 
     pub fn load() -> State {
@@ -275,6 +291,23 @@ impl Gui {
             _ => {}
         }
         self.stale(Kind::Weather);
+    }
+
+    /// Il riquadro della scrivania tiene i dati freschi da solo: ogni mezz'ora, e dopo un errore non prima di dieci minuti.
+    pub(super) fn weather_card_tick(&mut self, now: u64) {
+        let st = &self.weather;
+        if st.busy || st.place.lat.is_empty() || now < st.tried + 10 * 60_000 && st.tried != 0 || st.sky.is_some() && now < st.at + 30 * 60_000 {
+            return;
+        }
+        if !self.session || SETTINGS.lock().shown & 8 == 0 || !SETTINGS.lock().cards || !pannello::net_label().1 {
+            return;
+        }
+        self.weather.tried = now.max(1);
+        self.weather_act(Me::Again);
+    }
+
+    pub(super) fn mark_at(c: &mut Canvas, x: i32, y: i32, s: i32, sun: bool) {
+        mark(c, x, y, s, sun);
     }
 
     /// Aperta la finestra: dati nuovi se quelli che ci sono hanno piu' di mezz'ora.

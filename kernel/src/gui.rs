@@ -170,6 +170,10 @@ enum Action {
     /// Una pagina inclusa nel sistema, nel Navigatore.
     Page(&'static str),
     Accent(usize),
+    /// Uno stile pronto (sfondo, colore e tema insieme), un riquadro della scrivania, le animazioni.
+    Look(usize),
+    Card(u8),
+    Motion,
     Wallpaper(usize),
     Lettering(usize),
     Theme(bool),
@@ -355,10 +359,15 @@ struct Window {
     /// Messa da parte perche' sta su un'altra scrivania, e quale.
     away: bool,
     desk: u8,
+    /// Quando e' comparsa (ms dall'avvio) e se si vedeva all'ultimo giro: per farla comparire sfumando.
+    born: u64,
+    was: bool,
 }
 
 /// Opzioni oltre a quelle del ponte.
 const F_NOMAX: u32 = 1 << 8;
+/// Quanto dura la comparsa di una finestra, in ms.
+const FADE: u64 = 140;
 const F_NOMIN: u32 = 1 << 9;
 
 impl Window {
@@ -703,6 +712,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         low: false,
         away: false,
         desk: 0,
+        born: 0,
+        was: visible,
     };
     let windows = alloc::vec![
         mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
@@ -742,6 +753,9 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         // Di lato, alta quanto lo schermo: si continua a vedere il programma che si sta usando.
         mk(Kind::Assistant, wi - assistente::SIZE.0.min(wi - 20) - 16, TOPBAR + 8, assistente::SIZE.0.min(wi - 20), hi - TOPBAR - TITLE - 24, false),
     ];
+    // Tutte le finestre stanno nell'ordine (dal fondo alla cima), tranne quella d'ingresso; le domande per ultime.
+    // L'elenco era scritto a mano e i programmi aggiunti dopo spostavano i numeri: la finestra di benvenuto non si vedeva piu'.
+    let order: Vec<usize> = [8, 7, 6, 5, 4, 0, 1, 2, 3, 9].into_iter().chain(12..windows.len()).chain([10]).collect();
     let wall = wallpaper(w, h);
     let mut g = Gui {
         fb: Fb {
@@ -764,7 +778,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         disks: Default::default(),
         devices: Default::default(),
         tasks: Default::default(),
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 10],
+        order,
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -1575,7 +1589,7 @@ impl Gui {
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
             kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0, born: 0, was: false,
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
@@ -1598,6 +1612,27 @@ impl Gui {
     }
 
     /// Da ridisegnare solo la finestra `k`, se si vede.
+    /// Le finestre appena comparse sfumano: finche' dura, la loro zona si ridisegna a ogni giro.
+    fn fade_tick(&mut self, now: u64) {
+        let motion = SETTINGS.lock().motion;
+        let mut zones = Vec::new();
+        for w in self.windows.iter_mut() {
+            if w.visible && !w.was && motion && w.flags & F_FULL == 0 && w.kind != Kind::Login {
+                w.born = now;
+            }
+            w.was = w.visible;
+            if w.visible && w.born != 0 {
+                zones.push((w.x - 30, w.y - 26, w.x + w.w() + 30, w.y + w.h() + 40));
+                if now >= w.born + FADE {
+                    w.born = 0;
+                }
+            }
+        }
+        for z in zones {
+            self.damage(z);
+        }
+    }
+
     fn damage_window(&mut self, k: Kind) {
         let w = &self.windows[self.index_of(k)];
         if w.visible {
@@ -2121,11 +2156,18 @@ impl Gui {
         let now = interrupts::uptime_ms();
         match a {
             Action::Nothing => {}
-            Action::Accent(_) | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Cards | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
+            Action::Accent(_) | Action::Look(_) | Action::Card(_) | Action::Motion | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Cards | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
                         Action::Accent(i) => s.accent = i,
+                        Action::Look(i) => {
+                            let l = settings::LOOKS[i % settings::LOOKS.len()];
+                            (s.wallpaper, s.accent, s.lettering) = (l.2, l.3, 0);
+                            settings::LIGHT.store(l.4, Ordering::Relaxed);
+                        }
+                        Action::Card(b) => s.shown ^= 1 << (b & 3),
+                        Action::Motion => s.motion = !s.motion,
                         Action::Wallpaper(i) => s.wallpaper = i,
                         Action::Lettering(i) => s.lettering = i,
                         Action::Cards => s.cards = !s.cards,
@@ -2156,7 +2198,7 @@ impl Gui {
                         self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN());
                         self.show(Kind::Files);
                     }
-                    Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) => self.jobs.wallpaper = true,
+                    Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Look(_) => self.jobs.wallpaper = true,
                     Action::Language(_) => {
                         crate::shell::GREET.store(true, Ordering::Release);
                         for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
@@ -3168,6 +3210,7 @@ impl Gui {
         }
         self.redraw_stale();
         self.back.clip = r;
+        let now = interrupts::uptime_ms();
         let top = self.top();
         let full = self.fullscreen();
         // Una finestra con la cornice non lascia vedere niente di cio' che ha sotto (il vetro viene dallo sfondo
@@ -3178,7 +3221,7 @@ impl Gui {
         } else {
             self.order.iter().rposition(|&i| {
                 let v = &self.windows[i];
-                v.visible && v.frame() && v.kind != Kind::Dialog && v.flags & F_OVERRIDE == 0 && r.0 >= v.x + 16 && r.1 >= v.y + 16 && r.2 <= v.x + v.w() - 16 && r.3 <= v.y + v.h() - 16
+                v.visible && v.born == 0 && v.frame() && v.kind != Kind::Dialog && v.flags & F_OVERRIDE == 0 && r.0 >= v.x + 16 && r.1 >= v.y + 16 && r.2 <= v.x + v.w() - 16 && r.3 <= v.y + v.h() - 16
             })
         };
         if !full && cover.is_none() {
@@ -3193,7 +3236,14 @@ impl Gui {
             let win = &self.windows[i];
             let hit = win.x - 28 < r.2 && win.y - 24 < r.3 && win.x + win.w() + 28 > r.0 && win.y + win.h() + 38 > r.1;
             if win.visible && hit && (full || win.kind != Kind::Dialog) && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
+                // Appena comparsa: si disegna e poi si rimette sopra, in parte, quello che c'era.
+                let age = if win.born == 0 { FADE } else { now.saturating_sub(win.born) };
+                let zone = (r.0.max(win.x - 30), r.1.max(win.y - 26), r.2.min(win.x + win.w() + 30), r.3.min(win.y + win.h() + 40));
+                let under = (age < FADE).then(|| self.back.copy_zone(zone));
                 Self::draw_window(&mut self.back, &self.soft, win, Some(i) == top && !self.desk.focus);
+                if let Some(u) = under {
+                    self.back.blend_zone(zone, &u, 255 - (age * 255 / FADE) as u32);
+                }
             }
         }
         if !full {
@@ -3611,6 +3661,7 @@ pub fn poll() {
             }
             g.keys_tick(now);
             g.phone_tick();
+            g.weather_card_tick(now);
             if g.session {
                 crate::muro::wake();
                 match crate::genitori::tick() {
@@ -3651,6 +3702,7 @@ pub fn poll() {
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
         }
+        g.fade_tick(now);
         g.planet_tick(now);
         g.clip_tick(now);
         g.record_tick(now);

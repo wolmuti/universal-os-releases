@@ -14,6 +14,10 @@ pub struct Settings {
     pub wallpaper: usize,
     /// Ora e riquadri sulla scrivania.
     pub cards: bool,
+    /// Quali riquadri: bit 0 Oggi, 1 Computer, 2 Note, 3 Meteo.
+    pub shown: u8,
+    /// Le finestre compaiono sfumando.
+    pub motion: bool,
     /// Scritta sullo sfondo: posizione in `sfondi::TEXTS`.
     pub lettering: usize,
     /// Immagine scelta dall'utente (sfondo `sfondi::OWN`).
@@ -62,7 +66,7 @@ pub struct Settings {
 
 const fn fresh(keyboard: usize) -> Settings {
     Settings {
-        accent: 0, wallpaper: 0, cards: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, night_mode: 0, warmth: 1, night: (20, 7), wine: true, daily: true, net_speed: true, light: 0, lid: true,
+        accent: 0, wallpaper: 0, cards: true, shown: 15, motion: true, lettering: 0, picture: String::new(), mouse_speed: 1, real_clock: true, keyboard, night_mode: 0, warmth: 1, night: (20, 7), wine: true, daily: true, net_speed: true, light: 0, lid: true,
         protect: true, warn: true, zone: 0, clock_server: String::new(), volume: 100, resolution: 0, zoom: 0, address: String::new(),
         hidden: Vec::new(), shortcuts: Vec::new(), autostart: Vec::new(), networks: Vec::new(),
     }
@@ -84,6 +88,9 @@ pub const ACCENTS: [(&str, &str, u32); 5] = [
     ("Arancio", "Orange", rgb(0xFF, 0xA9, 0x4D)),
     ("Rosa", "Pink", rgb(0xFF, 0x7A, 0xB6)),
 ];
+/// Stili pronti: nome, sfondo, colore, chiaro.
+// lingue
+pub const LOOKS: [(&str, &str, usize, usize, bool); 5] = [("Alba", "Dawn", 0, 0, false), ("Aurora", "Aurora", 3, 1, false), ("Tramonto", "Sunset", 5, 3, false), ("Laguna", "Lagoon", 8, 0, true), ("Neve", "Snow", 9, 2, true)];
 // lingue
 pub const KEYBOARDS: [(&str, &str); 5] = [("italiana", "Italian"), ("americana", "American"), ("francese", "French"), ("portoghese", "Portuguese"), ("spagnola", "Spanish")];
 /// Come le chiama X11.
@@ -169,6 +176,8 @@ pub fn load() {
             "colore" => s.accent = n % ACCENTS.len(),
             "quadro" => s.wallpaper = n % sfondi::NAMES.len(),
             "riquadri" => s.cards = n == 1,
+            "schede" => s.shown = n as u8 & 15,
+            "movimento" => s.motion = n == 1,
             // Fino alla 1.2 il primo sfondo era Wolmuti: chi non aveva scelto riceve quello nuovo.
             "fondo" => s.wallpaper = if n == 0 { 0 } else { (n + 1) % sfondi::NAMES.len() },
             // Fino alla 0.9 gli sfondi erano altri: chi non aveva scelto riceve quello nuovo.
@@ -215,9 +224,9 @@ pub fn load() {
 pub fn text() -> String {
     let s = SETTINGS.lock();
     format!(
-        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\ncontrasto={}\nscorciatoie={}\n",
+        "colore={}\nquadro={}\nriquadri={}\nscritta={}\nchiaro={}\nimmagine={}\nmouse={}\norologio={}\ntastiera={}\nnotte={}\ncalore={}\nnotte-dalle={}\nnotte-alle={}\nlingua={}\nwine={}\ncontrollo={}\nvelocita={}\nluce={}\ncoperchio={}\ndifesa={}\nfirme={}\nfuso={}\nora={}\nvolume={}\nschermo={}\nrete={}\nnascosti={}\navvio={}\nwifi={}\ningrandimento={}\ncontrasto={}\nscorciatoie={}\nschede={}\nmovimento={}\n",
         s.accent, s.wallpaper, s.cards as u8, s.lettering, light() as u8, s.picture, s.mouse_speed, s.real_clock as u8, s.keyboard, s.night_mode, s.warmth, s.night.0, s.night.1, lingua::code(), s.wine as u8, s.daily as u8, s.net_speed as u8, s.light, s.lid as u8, s.protect as u8, s.warn as u8,
-        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom, contrast() as u8, s.shortcuts.join("|")
+        time::ZONES[s.zone].0, s.clock_server, s.volume, RESOLUTIONS[s.resolution], s.address, s.hidden.join("|"), s.autostart.join("|"), s.networks.join("|"), s.zoom, contrast() as u8, s.shortcuts.join("|"), s.shown, s.motion as u8
     )
 }
 

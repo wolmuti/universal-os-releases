@@ -706,8 +706,6 @@ Click a name to change it: no access, reads, reads and writes.
 Click the coloured words to change them.
 > Haz clic en las palabras de color para cambiarlas.
 
-Clock and cards
-> Reloj y tarjetas
 
 Close
 > Cerrar
@@ -1486,8 +1484,6 @@ Help us improve
 Here is the start of the answer: the rest is in the Terminal.
 > Aquí está el principio de la respuesta: el resto está en el Terminal.
 
-Hidden
-> Ocultos
 
 Hide from menu
 > Quitar del menú
@@ -3203,8 +3199,6 @@ Show the networks
 Show the speed in the bar
 > Mostrar la velocidad en la barra
 
-Shown
-> Visibles
 
 Shut down
 > Apagar
@@ -6875,3 +6869,15 @@ The antivirus is installed: Control panel → Protection → “Check the docume
 > El antivirus está instalado: Panel de control → Protección → «Comprobar los documentos», o botón derecho sobre un archivo en Archivos.
 Resetting the system as new: it can take a few minutes, do not switch the computer off.
 > Dejando el sistema como nuevo: puede tardar unos minutos, no apagues el ordenador.
+Ready-made styles
+> Estilos listos
+Clock and cards: on
+> Reloj y tarjetas: sí
+Clock and cards: off
+> Reloj y tarjetas: no
+Notes
+> Notas
+Animations
+> Animaciones
+Open Weather to update
+> Abre El tiempo para actualizar
