@@ -2163,7 +2163,8 @@ impl Gui {
                         Action::Accent(i) => s.accent = i,
                         Action::Look(i) => {
                             let l = settings::LOOKS[i % settings::LOOKS.len()];
-                            (s.wallpaper, s.accent, s.lettering) = (l.2, l.3, 0);
+                            // Senza scritta: al centro resta il posto per l'ora e i riquadri non coprono niente.
+                            (s.wallpaper, s.accent, s.lettering) = (l.2, l.3, if l.2 == 0 { 0 } else { 2 });
                             settings::LIGHT.store(l.4, Ordering::Relaxed);
                         }
                         Action::Card(b) => s.shown ^= 1 << (b & 3),
