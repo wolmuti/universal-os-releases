@@ -352,6 +352,11 @@ pub fn tick() {
         return;
     }
     work();
+    // Ogni tanto si dice al firewall se c'e' qualcosa di condiviso: solo allora la porta resta aperta.
+    static TURN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+    if TURN.fetch_add(1, Ordering::Relaxed) % 256 == 0 {
+        crate::muro::set_sharing(!shares().is_empty());
+    }
     BUSY.store(false, Ordering::Release);
 }
 

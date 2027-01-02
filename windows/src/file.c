@@ -120,8 +120,9 @@ BOOL WINAPI WriteFile(HANDLE h, LPCVOID b, DWORD n, LPDWORD put, LPOVERLAPPED ov
     while (k < n) { i64 r = ov && off != ~0ull ? sys4(S_PWRITE, o->fd, P((u8 *)b + k), n - k, off + k) : sys3(S_WRITE, o->fd, P((u8 *)b + k), n - k); if (r == -4 || r == -11) continue; if (r <= 0) FAIL(kerr(r), FALSE); k += (DWORD)r; }
     if (ov) ov_fine(o, ov, k, 0); if (put) *put = k; return TRUE;
 }
-BOOL WINAPI ReadFileEx(HANDLE h, LPVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = ReadFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
-BOOL WINAPI WriteFileEx(HANDLE h, LPCVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { DWORD g; BOOL r = WriteFile(h, b, n, &g, o); if (r && c) c(0, g, o); return r; }
+BOOL osu_ex(int scrivi, HANDLE h, void *b, DWORD n, LPOVERLAPPED ov, void *fine);
+BOOL WINAPI ReadFileEx(HANDLE h, LPVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { return osu_ex(0, h, b, n, o, c); }
+BOOL WINAPI WriteFileEx(HANDLE h, LPCVOID b, DWORD n, LPOVERLAPPED o, LPOVERLAPPED_COMPLETION_ROUTINE c) { return osu_ex(1, h, (void *)b, n, o, c); }
 BOOL WINAPI CancelSynchronousIo(HANDLE h) { return TRUE; }
 BOOL WINAPI FlushFileBuffers(HANDLE h) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; sys1(S_FSYNC, o->fd); return TRUE; }
 BOOL WINAPI SetFilePointerEx(HANDLE h, LARGE_INTEGER d, PLARGE_INTEGER n, DWORD m) { Obj *o = hget(h, O_FILE); if (!o) return FALSE; i64 r = sys3(S_LSEEK, o->fd, d.QuadPart, m); if (r < 0) FAIL(r == -22 ? ERROR_NEGATIVE_SEEK : kerr(r), FALSE); if (n) n->QuadPart = r; return TRUE; }
@@ -373,8 +374,9 @@ int WINAPI GetNumberFormatW(LCID l, DWORD f, LPCWSTR v, const NUMBERFMTW *p, LPW
 // ---------------- processi ----------------
 extern char **uenvp(void);
 int is_console_exe(const char *u) { i64 fd = sys3(S_OPEN, P(u), 0x80000, 0); if (fd < 0) return -1; u8 b[1024]; i64 n = sys4(S_PREAD, fd, P(b), 1024, 0); sys1(S_CLOSE, fd); if (n < 256 || b[0] != 'M' || b[1] != 'Z') return -1; u32 o = *(u32 *)(b + 60); if (o > 900) return 0; return *(u16 *)(b + o + 24 + 68) == 3; }
+int g_eleva; // il prossimo programma avviato ha i permessi di amministratore (ShellExecute con "runas")
 i64 spawn(char **av, char **ev, int fds[3], const char *cd, int newcon) {
-    int p[2]; sys2(S_PIPE2, P(p), 0x80000); u64 a64[256], e64[512]; int n = 0; for (; av[n] && n < 255; n++) a64[n] = P(av[n]); a64[n] = 0; n = 0; for (; ev[n] && n < 511; n++) e64[n] = P(ev[n]); e64[n] = 0;
+    int p[2]; sys2(S_PIPE2, P(p), 0x80000); u64 a64[256], e64[512]; int n = 0; for (; av[n] && n < 255; n++) a64[n] = P(av[n]); a64[n] = 0; n = 0; for (; ev[n] && n < 510; n++) e64[n] = P(ev[n]); if (g_eleva) e64[n++] = P("OSU_AMMINISTRA=1"); e64[n] = 0;
     i64 pid = sys0(S_FORK);
     if (pid == 0) {
         for (int i = 0; i < 3; i++) if (fds && fds[i] >= 0) fds[i] = (int)sc(S_FCNTL, fds[i], 0, 20, 0, 0, 0);
@@ -384,7 +386,7 @@ i64 spawn(char **av, char **ev, int fds[3], const char *cd, int newcon) {
     sys1(S_CLOSE, p[1]); int e = 0; if (pid > 0 && sys3(S_READ, p[0], P(&e), 4) == 4) { int st; sys4(S_WAIT4, pid, P(&st), 0, 0); pid = e; } sys1(S_CLOSE, p[0]); return pid;
 }
 static char **child_env(const WCHAR *line, LPVOID env, DWORD fl) { // ambiente Windows -> variabili WIN_
-    char **o = xalloc(600 * sizeof *o); int n = 0; static const char *const keep[] = { "HOME", "DISPLAY", "XDG_RUNTIME_DIR", "USER", "LANG", "OSU_FINESTRA", "OSU_FONT", "OSU_FORZA", "TERM" }; char *p;
+    char **o = xalloc(600 * sizeof *o); int n = 0; static const char *const keep[] = { "HOME", "DISPLAY", "XDG_RUNTIME_DIR", "USER", "LANG", "OSU_FINESTRA", "OSU_FONT", "OSU_FORZA", "TERM", "OSU_AMMINISTRA", "TRACCIA", "OSU_ECC", "OSU_DEBUG" }; char *p;
     for (int i = 0; i < LEN(keep); i++) if ((p = uenv(keep[i]))) { char *t = xmalloc(strlen(p) + 32); strcpy(t, keep[i]); strcat(t, "="); strcat(t, p); o[n++] = t; } o[n++] = "PATH=/usr/local/bin:/usr/bin:/bin";
     WCHAR *w = env && fl & CREATE_UNICODE_ENVIRONMENT ? env : 0, *own = 0; if (!w && !env) own = w = GetEnvironmentStringsW(); if (!w) { char *a = env; int k = 0; while (a[k] || a[k + 1]) k++; own = w = xmalloc(k * 2 + 4); MultiByteToWideChar(0, 0, a, k + 2, w, k + 2); }
     for (; *w && n < 590; w += wcslen(w) + 1) { if (*w == '=') continue; char *a = W2U(w), *t = xmalloc(strlen(a) + 5); strcpy(t, "WIN_"); strcat(t, a); xfree(a); o[n++] = t; } xfree(own);
@@ -395,6 +397,8 @@ i64 osu_msiexec(const WCHAR *riga); int osu_burn_no(const char *u);
 BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi) {
     WCHAR f[1024], full[1024]; char *u = 0; gui_flush();
     { const WCHAR *l = cmd ? cmd : app, *q = app ? app : cmd; for (; *q; q++) if (!_wcsnicmp(q, L"msiexec", 7) && (q == (app ? app : cmd) || wcschr(L"\\/\" ", q[-1]))) { i64 pid = osu_msiexec(l); if (pid <= 0) FAIL(kerr(pid), FALSE); proc_info(pid, pi); return TRUE; } else if (!app && *q == ' ' && *cmd != '"') break; }
+    // regsvr32 registra una libreria nel sistema: qui non c'e' niente da registrare, e chi installa deve poter proseguire.
+    { const WCHAR *q = app ? app : cmd; for (; *q; q++) if (!_wcsnicmp(q, L"regsvr32", 8) && (q == (app ? app : cmd) || wcschr(L"\\/\" ", q[-1]))) { char *av[] = { "/bin/true", 0 }; int fd3[3] = { -1, -1, -1 }; i64 pid = spawn(av, uenvp(), fd3, 0, 0); if (pid <= 0) FAIL(kerr(pid), FALSE); proc_info(pid, pi); return TRUE; } else if (!app && *q == ' ' && *cmd != '"') break; }
     if (app) { wcsncpy(f, app, 1023); f[1023] = 0; if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES && !wcschr(f, '.')) wcscat(f, L".exe"); u = upath(f); }
     else { const WCHAR *p = cmd; while (*p == ' ') p++; int ok = 0;
         if (*p == '"') { const WCHAR *e = wcschr(p + 1, '"'); int n = e ? (int)(e - p - 1) : wcslen(p + 1); if (n > 1000) n = 1000; memcpy(f, p + 1, n * 2); f[n] = 0; ok = SearchPathW(0, f, L".exe", 1024, full, 0) || (wcschr(f, '\\') && GetFullPathNameW(f, 1024, full, 0)); }
@@ -413,7 +417,9 @@ BOOL WINAPI CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LP
 BOOL WINAPI CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inh, DWORD fl, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) { WCHAR *a = app ? A2W(app) : 0, *c = cmd ? A2W(cmd) : 0, *d = dir ? A2W(dir) : 0; STARTUPINFOW w; memcpy(&w, si, sizeof w); BOOL r = CreateProcessW(a, c, pa, ta, inh, fl, env, d, &w, pi); DWORD e = GetLastError(); xfree(a); xfree(c); xfree(d); SetLastError(e); return r; }
 UINT WINAPI WinExec(LPCSTR c, UINT s) { STARTUPINFOA si = { sizeof si }; PROCESS_INFORMATION pi; char *t = xmalloc(strlen(c) + 1); strcpy(t, c); BOOL r = CreateProcessA(0, t, 0, 0, 0, 0, 0, 0, &si, &pi); xfree(t); if (!r) return 2; CloseHandle(pi.hProcess); CloseHandle(pi.hThread); return 33; }
 BOOL WINAPI GetExitCodeProcess(HANDLE h, LPDWORD c) { if (h == GetCurrentProcess()) { *c = STILL_ACTIVE; return TRUE; } Obj *o = hget(h, O_PROC); if (!o) return FALSE; obj_ready(o, 0); *c = o->done ? o->code : STILL_ACTIVE; return TRUE; }
-HANDLE WINAPI OpenProcess(DWORD a, BOOL i, DWORD id) { if (id == GetCurrentProcessId()) return GetCurrentProcess(); FAIL(ERROR_ACCESS_DENIED, 0); }
+int osu_vivo(u32 p);
+// Un altro processo: la maniglia serve per aspettarne la fine, chiederne il codice d'uscita o chiuderlo.
+HANDLE WINAPI OpenProcess(DWORD a, BOOL i, DWORD id) { if (id == GetCurrentProcessId()) return GetCurrentProcess(); if (!id || !osu_vivo(id)) FAIL(ERROR_INVALID_PARAMETER, 0); Obj *o = onew(O_PROC); o->id = id; return hnew(o); }
 DWORD WINAPI GetProcessId(HANDLE h) { if (h == GetCurrentProcess()) return GetCurrentProcessId(); Obj *o = hget(h, O_PROC); return o ? o->id : 0; }
 void WINAPI GetStartupInfoW(LPSTARTUPINFOW s) { memset(s, 0, sizeof *s); s->cb = sizeof *s; s->lpDesktop = L"Winsta0\\Default"; s->lpTitle = L""; s->wShowWindow = SW_SHOWNORMAL; s->hStdInput = std_[0]; s->hStdOutput = std_[1]; s->hStdError = std_[2]; }
 void WINAPI GetStartupInfoA(LPSTARTUPINFOA s) { GetStartupInfoW((LPSTARTUPINFOW)s); s->lpDesktop = "Winsta0\\Default"; s->lpTitle = ""; }

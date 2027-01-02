@@ -1,6 +1,6 @@
 <html><head><title>Wolmuti OS manual</title></head><body>
 <h1>Wolmuti OS manual</h1>
-<p><b>Version {versione} beta, for study and testing only.</b> The system is free, is not sold and comes without warranty. It works on computers with a 64-bit Intel or AMD processor, not on those with an ARM processor. Use it on a virtual machine or a test computer, and keep a copy of what you need somewhere else. Do not use it for banking, work or important data.</p>
+<p><b>Version {versione} beta, for study and testing only.</b> The system is free, is not sold and comes without warranty. It works on computers with a 64-bit Intel or AMD processor, and, with a separate and still experimental file, on those with a 64-bit ARM processor (see chapter 16). Use it on a virtual machine or a test computer, and keep a copy of what you need somewhere else. Do not use it for banking, work or important data.</p>
 <p>This manual opens from the icon on the desktop, from Orbit and from the Terminal with <code>manual</code>. It works without Internet too.</p>
 <h2>Videos</h2>
 <p>Two videos, <b>Overview</b> and <b>Getting started</b>, are on the <a href="https://wolmuti.com/en/wolmuti-os-en/">Wolmuti OS page on wolmuti.com</a>, with subtitles in five languages. Watch them in the browser of another computer or in Firefox, from the Store. Here you find everything in writing: begin with the <a href="#avvio">first chapter</a>.</p>
@@ -21,7 +21,8 @@
 <li><a href="#feedback">13. Sending feedback</a></li>
 <li><a href="#problemi">14. If something goes wrong</a></li>
 <li><a href="#limiti">15. What is missing</a></li>
-<li><a href="#licenze">16. Licences and responsibility</a></li>
+<li><a href="#novita20">16. What is new in 2.0</a></li>
+<li><a href="#licenze">17. Licences and responsibility</a></li>
 </ul>
 
 <h2 id="avvio">1. First start and installation</h2>
@@ -361,7 +362,7 @@
 
 <h2 id="limiti">15. What is missing</h2>
 <ul>
-<li>USB audio and microphone, including that of Bluetooth headsets. The webcam only works in Camera: no video calls.</li>
+<li>USB microphones and those of Bluetooth headsets. USB speakers and headphones only work on USB 3 ports. The webcam only works in Camera: no video calls.</li>
 <li>Wi-Fi, Bluetooth, USB printers and scanners, webcam, battery and touchpad: the drivers are there, but we tested them only with simulated devices.</li>
 <li>The built-in keyboards of some recent laptops, and many other parts of real computers.</li>
 <li>3D graphics: the processor computes them, so 3D games and programs are slow or do not work.</li>
@@ -369,9 +370,73 @@
 <li>We tested printing from Windows programs with a simulated network printer and to PDF, never with a real printer. In a PDF saved from Acrobat, a darker box may appear behind a transparent picture.</li>
 <li>Secure Boot, and disks in the BIOS RAID, RST or VMD mode.</li>
 <li>The system was tested in VirtualBox 7.0 and QEMU. For VMware, Proxmox and Hyper-V the devices were tested in simulation, not in the real program. We have not tested it on real computers or Macs yet.</li>
+<li>A second screen, voice dictation and real suspend of the computer (there is only the system's own power saving): they were planned for 2.0 and were left out.</li>
 </ul>
 
-<h2 id="licenze">16. Licences and responsibility</h2>
+<h2 id="novita20">16. What is new in 2.0</h2>
+<p>Here is, in short, everything version 2.0 adds. Where a feature has a limit, it is written next to it.</p>
+<h3>Desktop and windows</h3>
+<ul>
+<li><b>Four desktops</b>: Windows key+Ctrl with the right or left arrow moves from one to the next; with Shift it takes the front window along.</li>
+<li><b>Side-by-side windows</b>: Windows key with the left or right arrow puts the window on half the screen, the up arrow maximizes it, the down arrow restores or minimizes it.</li>
+<li><b>Notifications</b>: the bell at the top right, or Windows key+N, shows the notices that arrived. <b>Do not disturb</b> collects them without showing them.</li>
+<li><b>Recording the screen</b>: Windows key+Alt+R starts and stops. The film, without sound and at most five minutes long, is a GIF file in Pictures. <b>Windows key+Shift+S</b> captures only the area you choose.</li>
+<li><b>Emoji</b>: Windows key and full stop opens the emoji panel. In the system's own texts some show as "?".</li>
+<li><b>Shortcuts of your choice</b>: right-click a program in Orbit, then <b>Keyboard shortcut</b>: you open it with Ctrl+Alt and a number from 1 to 9.</li>
+<li><b>Look</b>: windows fade in (turn it off with <b>Animations</b>), on the right of the desktop you can keep the Today, Computer, Notes and Weather cards, and <b>Personalize</b> has five <b>Ready-made styles</b> that change wallpaper, colour and theme together.</li>
+<li>The installed system starts faster and windows are drawn faster.</li>
+</ul>
+<h3>Accessibility</h3>
+<ul>
+<li>In the Control panel, under <b>Accessibility</b>: <b>High contrast</b>, <b>Magnifier</b> (also with Windows key and + or -) and everything bigger at 125, 150 or 200%.</li>
+<li>In system windows <b>Tab</b> and Shift+Tab move from one button to the next, Enter or Space presses it.</li>
+<li><b>Screen reader</b>: it speaks the window that opens, the button chosen with Tab, the line the pointer rests on and the notices. It needs the <b>eSpeak NG</b> voice from the Store. Windows key+Ctrl+Enter turns it on and off, Windows key+Ctrl+R reads the whole window. It is a first version: it reads the system's windows, while of programs it only says the title, and it does not read Terminal, Notepad and Browser.</li>
+</ul>
+<h3>New programs</h3>
+<ul>
+<li><b>Clock and alarms</b>: daily alarms, countdown and stopwatch.</li>
+<li><b>Quick notes</b>: small notes to keep at hand.</li>
+<li><b>Weather</b>: the weather of a city with Open-Meteo data. The name of the city is sent to that service.</li>
+<li><b>Voice recorder</b>: records from the computer's microphone, up to twenty minutes, and saves in Music. It does not use USB or Bluetooth microphones.</li>
+<li><b>Keyring</b>: keeps your passwords encrypted behind a main password of at least eight characters. If you forget it, it cannot be recovered.</li>
+<li><b>Phone</b>: exchanges files with your phone on the home network. You scan the QR code, a page opens in the phone's browser and the files arrive in the Telefono folder in Data. It only works while the window is open and the exchange is not encrypted: use it only on a network you trust.</li>
+</ul>
+<h3>Security and network</h3>
+<ul>
+<li><b>Encrypting the whole disk</b>: you choose it during installation, on the user page. At every start the computer asks for the disk password before anything else. At the end of the installation you get a <b>recovery code</b>: write it on paper, because it is shown only once. Without the password and without the code the data is lost for ever. You change the password from the Control panel, under <b>Protection</b>. The system and the documents are encrypted; the start-up files and the built-in programs, the same for everybody, are not. It cannot be used together with two paired disks.</li>
+<li><b>VPN and firewall</b>: in the Control panel, under Network and Wi-Fi. The VPN is of the WireGuard kind: type where the .conf file is that the VPN's manager gave you. One server only, IPv4 addresses only. The firewall is on from the start and stops connections coming from outside.</li>
+<li><b>Remote desktop</b>: under the same entry. From another computer on the home network you see and use this one with a VNC program and the eight-character password shown on the page. It is off from the start and is not encrypted: from outside home use it only inside the VPN. To connect to another computer yourself there is Remmina in the Store.</li>
+<li><b>Antivirus on request</b>: install ClamAV from the Store, then <b>Check the documents</b> in the Control panel, under Protection, or right-click a file in Files. It only checks when you ask.</li>
+<li><b>Guest</b>: in the Control panel, under Users, <b>+ Guest</b> creates a user without a password. When they sign out, everything they did is deleted.</li>
+<li><b>Limits for children</b>: next to a user who is not an administrator, <b>Limits</b> sets the hours, the minutes per day and whether they may use the Internet. It does not filter websites.</li>
+</ul>
+<h3>Disks, moving in and reset</h3>
+<ul>
+<li><b>Installation stick</b>: in Disk utility choose the USB stick, then <b>Installation stick…</b>. Everything on the stick is erased.</li>
+<li><b>Reset as new</b>: in the Control panel, under Updates. It removes the installed programs and the settings and leaves the users and everything in Data. The computer restarts at once.</li>
+<li><b>Bring the files from the old computer</b>: in the Control panel, under Backup. Connect the old computer's disk or open its network folder: documents, pictures, music and videos are copied to Data. It does not bring programs, mail or settings, and it does not read Mac disks.</li>
+<li><b>USB speakers and headphones</b>: plug them in and the sound goes there. Only on USB 3 ports.</li>
+</ul>
+<h3>Store</h3>
+<ul>
+<li>Programs taken from the Store <b>update by themselves</b> once a week. The switch is in the Control panel, under Updates.</li>
+<li>When you uninstall a program you choose whether to remove its settings too. Your documents always stay.</li>
+<li>The <b>Compatibility</b> page lists the programs we tried and how it went. In a virtual machine 29 Linux programs out of 29 opened, 22 Windows programs out of 26, 11 Mac programs out of 22 and 27 Android apps out of 30.</li>
+</ul>
+<h3>Wolmuti AI</h3>
+<ul>
+<li><b>More capable model</b>: at the bottom of the Wolmuti AI window. It is downloaded once (about 2 GB) and wants about 3 GB of free memory. The small one stays and you can go back to it.</li>
+<li>You can ask <i>find the documents that talk about…</i>: it searches inside the files in Data. Or <i>where do I change the wallpaper?</i>: it opens the right setting.</li>
+<li>With the more capable model it <b>translates</b> text into Italian, English, French, Portuguese and Spanish. It is a draft to reread: in Italian and Portuguese it makes more mistakes.</li>
+</ul>
+<h3>Computers with a 64-bit ARM processor</h3>
+<ul>
+<li>There is a separate installation file, <code>wolmuti-os-arm64.iso</code>. It is <b>experimental</b>: we tried it only on a simulated ARM computer, never on a real device.</li>
+<li>On ARM the Linux programs of the Store work. Windows, Mac and Android programs are not there.</li>
+<li>On Macs with an Apple processor it can only be tried inside a virtual machine. It does not work on the Raspberry Pi.</li>
+</ul>
+
+<h2 id="licenze">17. Licences and responsibility</h2>
 <p>Wolmuti OS is developed and distributed under the name wolmuti by Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italy, VAT no. IT04244390284, and is free, for study and testing only. Its code is open, under the GPL version 2 licence; other people's components stay under their own licences. You choose the programs you install, under your own responsibility, and they stay under their makers' licences. Wolmuti OS contains no Microsoft or Apple files.</p>
 <p>The names of other products are mentioned only to indicate compatibility and belong to their respective owners. Wolmuti is not connected with them or approved by them.</p>
 <p>To report a security problem write to support@wolmuti.com with the subject “Security”.</p>

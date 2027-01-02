@@ -396,7 +396,40 @@ BOOL WINAPI CloseHandle(HANDLE h) {
     if (!o) FAIL(ERROR_INVALID_HANDLE, FALSE);
     odrop(o); return TRUE;
 }
+// ---------------- maniglie da un programma Windows a un altro ----------------
+// Chi cede descrive l'oggetto (Porta), chi riceve lo ricostruisce: i file e la memoria condivisa si riaprono da /proc/<pid>/fd/<n>,
+// eventi, mutex e semafori diventano oggetti con stato condiviso (come quelli con nome), i processi viaggiano col loro numero.
+typedef struct { u64 size; u32 tipo, pid; i32 fd; u32 prot, id, flags, append, manual; WCHAR nome[64]; } Porta;
+int osu_fuori_porta(int op, u32 pid, HANDLE h, Porta *d, u64 *r);
+int osu_esporta(HANDLE h, Porta *d) {
+    static LONG conta; u32 me = (u32)sys0(S_GETPID); memset(d, 0, sizeof *d); d->pid = me; d->fd = -1;
+    if (h == GetCurrentProcess()) { d->tipo = O_PROC; d->id = me; return 1; }
+    Obj *o = hget(h, 0); if (!o) return 0; d->tipo = o->type; d->size = o->size; d->prot = o->prot; d->flags = o->flags; d->append = o->append; d->manual = o->manual; d->id = o->id;
+    switch (o->type) {
+    case O_FILE: case O_MAP: if (o->fd < 0) return 0; d->fd = o->fd; return 1;
+    case O_EVENT: case O_MUTEX: case O_SEM:
+        if (o->name && o->sh) { lstrcpynW(d->nome, o->name, 64); if (lstrlenW(o->name) < 64) return 1; }
+        if (!o->sh) { WCHAR n[64]; sfW(n, 64, L"osu-senza-nome-%u-%u", me, (u32)InterlockedIncrement(&conta)); u32 pr = o->owner; if (sh_apri(o, n, 1) <= 0) return 0; if (o->type == O_MUTEX && pr) { o->sh->owner = pr; o->sh->opid = me; } o->name = wdup(n); }
+        if (!o->name) return 0; lstrcpynW(d->nome, o->name, 64); return 1;
+    case O_PROC: case O_TOKEN: return 1;
+    default: return 0;
+    }
+}
+HANDLE osu_importa(const Porta *d) {
+    Obj *o = onew(d->tipo); o->size = d->size; o->prot = d->prot; o->append = d->append; o->manual = d->manual; o->id = d->id;
+    switch (d->tipo) {
+    case O_FILE: case O_MAP: { char p[48]; sfA(p, 48, "/proc/%u/fd/%d", d->pid, d->fd); i64 f = sys3(S_OPEN, P(p), 2 | 0x80000, 0); if (f < 0) f = sys3(S_OPEN, P(p), 0x80000, 0); if (f < 0) { xfree(o); return 0; } o->fd = (int)f; break; }
+    case O_EVENT: case O_MUTEX: case O_SEM: { WCHAR n[64]; memcpy(n, d->nome, sizeof n); n[63] = 0; if (sh_apri(o, n, 0) <= 0) { xfree(o); return 0; } o->name = wdup(n); break; }
+    case O_PROC: case O_TOKEN: break;
+    default: xfree(o); return 0;
+    }
+    return hnew(o);
+}
+static u32 proc_di(HANDLE p, u32 me) { if (p == GetCurrentProcess()) return me; Obj *o = hget(p, O_PROC); return o ? o->id : 0; }
 BOOL WINAPI DuplicateHandle(HANDLE sp, HANDLE s, HANDLE tp, LPHANDLE t, DWORD a, BOOL inh, DWORD op) {
+    { u32 me = (u32)sys0(S_GETPID), da = proc_di(sp, me), verso = proc_di(tp, me); Porta d; u64 r = 0;
+      if (da == me && verso && verso != me && osu_esporta(s, &d) && osu_fuori_porta(4, verso, 0, &d, &r)) { if (t) *t = (HANDLE)(uintptr_t)r; if (op & DUPLICATE_CLOSE_SOURCE && s != GetCurrentProcess()) CloseHandle(s); return TRUE; }
+      if (da && da != me && verso == me && osu_fuori_porta(5, da, s, &d, &r)) { HANDLE n = osu_importa(&d); if (!n) FAIL(ERROR_INVALID_HANDLE, FALSE); if (t) *t = n; return TRUE; } }
     if (s == GetCurrentProcess()) { *t = s; return TRUE; }
     Obj *o = hget(s, 0); if (!o) return FALSE;
     HANDLE n = hnew(o); if (t) *t = n; if (op & DUPLICATE_CLOSE_SOURCE) CloseHandle(s); return TRUE;
@@ -448,9 +481,11 @@ BOOL WINAPI SetWaitableTimer(HANDLE h, const LARGE_INTEGER *d, LONG per, PTIMERA
 }
 BOOL WINAPI CancelWaitableTimer(HANDLE h) { Obj *o = hget(h, O_TIMER); if (o) o->size = 0; return !!o; }
 
+int osu_vivo(u32 p) { return vivo(p); }
 static void proc_poll(Obj *o) {
     int st; if (o->done) return;
     i64 r = sys4(S_WAIT4, o->id, P(&st), 1, 0);
+    if (r == -10 && vivo(o->id)) return;   // non e' figlio nostro (aperto con OpenProcess): finche' vive non e' finito
     if (r == (i64)o->id || r == -10) { o->code = r > 0 ? (st & 0x7F ? 0xC0000005 : st >> 8 & 0xFF) : 0; o->done = 1; }
 }
 int obj_ready(Obj *o, u32 tid) {
@@ -486,6 +521,42 @@ static Lock wl;
 // Con lo stesso battito per tutti, i thread che aspettano "5 ms" si svegliano insieme e tre volte di meno.
 int g_per; u64 scatto(u64 f) { u64 b = g_per ? g_per * 1000000ull : 15625000; return f == ~0ull ? f : (f + b - 1) / b * b; }
 void gui_flush(void);
+// ---------------- chiamate accodate a un thread (APC) ----------------
+// Partono solo quando il thread aspetta in modo "avvisabile" (SleepEx, WaitFor...Ex, MsgWaitForMultipleObjectsEx con MWMO_ALERTABLE).
+// Le usano ReadFileEx e WriteFileEx per dire che un'operazione e' finita (Qt sui canali con nome).
+typedef struct Apc { struct Apc *next; u32 tid; int tipo; void *f; ULONG_PTR d; DWORD err, n; LPOVERLAPPED ov; } Apc;
+typedef struct Exo { struct Exo *next; LPOVERLAPPED ov; void *f; u32 tid; int avvio, fatto; DWORD err, n; } Exo;
+static Apc *g_apc; static Exo *g_exo; static Lock apl;
+static void apc_metti(u32 tid, int tipo, void *f, ULONG_PTR d, DWORD err, DWORD n, LPOVERLAPPED ov) {   // con apl preso
+    Apc *a = xalloc(sizeof *a); a->tid = tid; a->tipo = tipo; a->f = f; a->d = d; a->err = err; a->n = n; a->ov = ov; Apc **l = &g_apc; while (*l) l = &(*l)->next; *l = a;
+}
+int apc_esegui(void) {
+    if (!g_apc) return 0; u32 io = GetCurrentThreadId(); int k = 0;
+    for (;;) { Apc *a = 0; lock(&apl); for (Apc **l = &g_apc; *l; l = &(*l)->next) if ((*l)->tid == io) { a = *l; *l = a->next; break; } unlock(&apl); if (!a) break;
+        if (a->tipo) ((LPOVERLAPPED_COMPLETION_ROUTINE)a->f)(a->err, a->n, a->ov); else ((PAPCFUNC)a->f)(a->d); xfree(a); k++; }
+    return k;
+}
+DWORD WINAPI QueueUserAPC(PAPCFUNC f, HANDLE h, ULONG_PTR d) {
+    u32 tid = h == GetCurrentThread() ? GetCurrentThreadId() : GetThreadId(h); if (!tid || !f) FAIL(ERROR_INVALID_HANDLE, 0);
+    lock(&apl); apc_metti(tid, 0, f, d, 0, 0, 0); unlock(&apl); segnala(~0u); return 1;
+}
+// Un'operazione con funzione di fine: chi la completa (ov_fine) chiama ex_fine, che accoda la funzione al thread che l'ha chiesta.
+int ex_fine(LPOVERLAPPED ov, DWORD n, DWORD err) {
+    if (!g_exo) return 0; lock(&apl); for (Exo **l = &g_exo; *l; l = &(*l)->next) if ((*l)->ov == ov) { Exo *e = *l;
+        if (e->avvio) { e->fatto = 1; e->err = err; e->n = n; unlock(&apl); return 1; }
+        *l = e->next; apc_metti(e->tid, 1, e->f, 0, err, n, ov); xfree(e); unlock(&apl); segnala(~0u); return 1; }
+    unlock(&apl); return 0;
+}
+BOOL osu_ex(int scrivi, HANDLE h, void *b, DWORD n, LPOVERLAPPED ov, void *fine) {
+    if (!ov || !fine) FAIL(ERROR_INVALID_PARAMETER, FALSE); Exo *e = xalloc(sizeof *e); e->ov = ov; e->f = fine; e->tid = GetCurrentThreadId(); e->avvio = 1; HANDLE ev = ov->hEvent; ov->hEvent = 0;   // hEvent qui e' un dato del programma, non un evento
+    lock(&apl); e->next = g_exo; g_exo = e; unlock(&apl);
+    DWORD g = 0; BOOL r = scrivi ? WriteFile(h, b, n, &g, ov) : ReadFile(h, b, n, &g, ov); DWORD le = r ? 0 : GetLastError(); ov->hEvent = ev;
+    lock(&apl); int subito = e->fatto || r, in_corso = !r && le == ERROR_IO_PENDING && !e->fatto; DWORD err = e->fatto ? e->err : 0, fatti = e->fatto ? e->n : g;
+    if (in_corso) { e->avvio = 0; unlock(&apl); return TRUE; }
+    for (Exo **l = &g_exo; *l; l = &(*l)->next) if (*l == e) { *l = e->next; break; }
+    if (subito && (!err || err == ERROR_MORE_DATA)) { apc_metti(e->tid, 1, fine, 0, err, fatti, ov); unlock(&apl); xfree(e); segnala(~0u); return TRUE; }
+    unlock(&apl); xfree(e); SetLastError(err ? err : le); return FALSE;
+}
 DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD ms, BOOL al) {
     Obj *o[MAXIMUM_WAIT_OBJECTS]; int slow = 0; u32 chi = 0; u32 tid = GetCurrentThreadId();
     if (!n || n > MAXIMUM_WAIT_OBJECTS) FAIL(ERROR_INVALID_PARAMETER, WAIT_FAILED);
@@ -494,6 +565,7 @@ DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD 
     if (ms) gui_flush();
     for (;;) {
         LONG s = g_seq;
+        if (al && apc_esegui()) return WAIT_IO_COMPLETION;
         lock(&wl);
         if (all) {
             DWORD k = 0; for (; k < n && obj_ready(o[k], tid); k++);
@@ -502,7 +574,7 @@ DWORD WINAPI WaitForMultipleObjectsEx(DWORD n, const HANDLE *h, BOOL all, DWORD 
         unlock(&wl);
         u64 t = now_ns(); if (t >= end) return WAIT_TIMEOUT;
         u64 w = end == ~0ull ? ~0ull : end - t; if (slow) { u64 p = giri < 20 ? 5000000 : 16000000; giri++; if (w > p) w = p; } // chi aspetta a lungo guarda piu' di rado
-        fwait_chi(&g_seq, s, w, chi);
+        fwait_chi(&g_seq, s, w, al ? ~0u : chi);
     }
 }
 u32 segni(DWORD n, const HANDLE *h) { u32 c = 0; for (DWORD i = 0; i < n; i++) { Obj *o = hget(h[i], 0); if (o) c |= segno(o); } return c; }
@@ -510,7 +582,7 @@ DWORD WINAPI WaitForMultipleObjects(DWORD n, const HANDLE *h, BOOL all, DWORD ms
 DWORD WINAPI WaitForSingleObject(HANDLE h, DWORD ms) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, FALSE); }
 DWORD WINAPI WaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL a) { return WaitForMultipleObjectsEx(1, &h, FALSE, ms, a); }
 DWORD WINAPI SignalObjectAndWait(HANDLE a, HANDLE b, DWORD ms, BOOL al) { Obj *o = hget(a, 0); if (!o) return WAIT_FAILED; if (o->type == O_EVENT) SetEvent(a); else if (o->type == O_MUTEX) ReleaseMutex(a); else ReleaseSemaphore(a, 1, 0); return WaitForSingleObject(b, ms); }
-DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } u64 q = now_ns(); q = scatto(q + ms * 1000000ull) - q; KTime t = { q / 1000000000, q % 1000000000 }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
+DWORD WINAPI SleepEx(DWORD ms, BOOL a) { gui_flush(); if (a) { u64 fine = ms == INFINITE ? ~0ull : scatto(now_ns() + ms * 1000000ull); for (;;) { LONG s = g_seq; if (apc_esegui()) return WAIT_IO_COMPLETION; u64 t = now_ns(); if (t >= fine) return 0; fwait_chi(&g_seq, s, fine == ~0ull ? ~0ull : fine - t, ~0u); } } if (!ms) { sys0(S_YIELD); return 0; } if (ms == INFINITE) for (;;) { KTime t = { 1000, 0 }; sys2(S_NANOSLEEP, P(&t), 0); } u64 q = now_ns(); q = scatto(q + ms * 1000000ull) - q; KTime t = { q / 1000000000, q % 1000000000 }; sys2(S_NANOSLEEP, P(&t), 0); return 0; }
 void WINAPI Sleep(DWORD ms) { SleepEx(ms, FALSE); }
 BOOL WINAPI SwitchToThread(void) { sys0(S_YIELD); return TRUE; }
 
@@ -640,7 +712,7 @@ HRESULT WINAPI SetThreadDescription(HANDLE h, PCWSTR s) { return S_OK; }
 BOOL WINAPI SetThreadStackGuarantee(PULONG p) { *p = 0; return TRUE; }
 HANDLE WINAPI OpenThread(DWORD a, BOOL i, DWORD id) { lock(&hl); Obj *r = 0; for (int k = 1; k < ntab; k++) if (tab[k] && tab[k]->type == O_THREAD && tab[k]->id == id) r = tab[k]; unlock(&hl); return r ? hnew(r) : 0; }
 BOOL WINAPI GetThreadTimes(HANDLE h, LPFILETIME c, LPFILETIME e, LPFILETIME k, LPFILETIME u) { KTime t; sys2(S_CLOCK_GETTIME, 3, P(&t)); memset(c, 0, 8); memset(e, 0, 8); memset(k, 0, 8); *(u64 *)u = t.s * 10000000 + t.ns / 100; return TRUE; }
-DWORD WINAPI QueueUserAPC(PAPCFUNC f, HANDLE h, ULONG_PTR d) { return 0; }
+
 typedef struct { LPTHREAD_START_ROUTINE f; void *a; } Work;
 static DWORD WINAPI workf(void *p) { Work w = *(Work *)p; xfree(p); return w.f(w.a); }
 BOOL WINAPI QueueUserWorkItem(LPTHREAD_START_ROUTINE f, PVOID a, ULONG fl) { Work *w = xalloc(sizeof *w); w->f = f; w->a = a; HANDLE h = CreateThread(0, 0, workf, w, 0, 0); if (h) CloseHandle(h); return !!h; }
@@ -708,6 +780,7 @@ static void __attribute__((used)) osu_start(u64 *sp) {
     for (int i = 0; i < 2; i++) { u8 *u = pp + (RVA64 ? us[i].o64 : us[i].o32); int l = wcslen(us[i].s) * 2; *(u16 *)u = l; *(u16 *)(u + 2) = l + 2; *(void **)(u + (RVA64 ? 8 : 4)) = us[i].s; }
     int r = osu_load_exe(exe, !!uenv("OSU_PROVA"));
     if (r) sys1(S_EXIT_GROUP, r);
+    { extern void fuori_apri(void); fuori_apri(); }   // ascolta gli altri programmi Windows: messaggi alle finestre e maniglie cedute
     DWORD ep = nth(g_exe)->OptionalHeader.AddressOfEntryPoint;
     DWORD c = run_guarded((LPTHREAD_START_ROUTINE)(g_exe + ep), (void *)peb());
     thread_end(c);

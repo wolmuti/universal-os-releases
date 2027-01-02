@@ -503,6 +503,9 @@ impl Gui {
             if !e.is_dir && crate::launch::with(&e.name) {
                 l.push(item(Icon::Play, t("Apri con…", "Open with…"), "", Action::FileWith));
             }
+            if self.files.cwd.starts_with("/dati") {
+                l.push(item(Icon::Shield, t("Controlla con l'antivirus", "Check with the antivirus"), "", Action::FileScan));
+            }
             line(&mut l);
         }
         if !ro {
@@ -870,6 +873,9 @@ impl Gui {
                 choice(t("Per data", "By date"), auto && s == 2, de(De::Sort(2))),
             ]));
             l.push(item(Icon::Update, t("Aggiorna", "Refresh"), "F5", de(De::Refresh)));
+            line(&mut l);
+            l.push(item(Icon::Camera, t("Cattura una zona dello schermo", "Capture an area of the screen"), "Win+Shift+S", Action::Pick));
+            l.push(item(Icon::Record, if crate::registra::on() { t("Ferma la registrazione dello schermo", "Stop the screen recording") } else { t("Registra lo schermo", "Record the screen") }, "Win+Alt+R", Action::Record));
             line(&mut l);
             l.push(item(Icon::Terminal, t("Apri il Terminale qui", "Open Terminal here"), "", de(De::Terminal)));
             l.push(item(Icon::Palette, t("Cambia sfondo", "Change wallpaper"), "", Action::Open(Kind::Custom)));

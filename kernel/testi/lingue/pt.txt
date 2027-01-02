@@ -706,8 +706,6 @@ Click a name to change it: no access, reads, reads and writes.
 Click the coloured words to change them.
 > Clica nas palavras coloridas para as mudar.
 
-Clock and cards
-> Relógio e cartões
 
 Close
 > Fechar
@@ -1486,8 +1484,6 @@ Help us improve
 Here is the start of the answer: the rest is in the Terminal.
 > Aqui está o início da resposta: o resto está no Terminal.
 
-Hidden
-> Ocultos
 
 Hide from menu
 > Tirar do menu
@@ -1513,8 +1509,6 @@ I am sorry, I cannot solve it by myself. I can prepare a report for wolmuti with
 I can ask for it again. If that is not enough, turn the router off and on.
 > Posso pedi-lo de novo. Se não bastar, desliga e volta a ligar o router.
 
-I can be wrong: check names, dates and numbers.
-> Posso enganar-me: verifica nomes, datas e números.
 
 I can look for it among those plugged into the computer and in the home network. Turn it on first.
 > Posso procurá-la entre as ligadas ao computador e na rede de casa. Liga-a primeiro.
@@ -3205,8 +3199,6 @@ Show the networks
 Show the speed in the bar
 > Mostrar a velocidade na barra
 
-Shown
-> Visíveis
 
 Shut down
 > Desligar
@@ -6219,3 +6211,759 @@ Android components
 
 Full Android
 > Android completo
+not available on ARM64
+> não disponível em ARM64
+On ARM64 only Linux programs can be installed for now.
+> Em ARM64, por agora só é possível instalar programas Linux.
+Desktop {} of {}
+> Ambiente de trabalho {} de {}
+Notifications
+> Notificações
+No notifications
+> Sem notificações
+1 notification
+> 1 notificação
+{} notifications
+> {} notificações
+Notices from the system and from programs stay here.
+> Os avisos do sistema e dos programas ficam aqui.
+Do not disturb: on
+> Não incomodar: ligado
+Do not disturb: off
+> Não incomodar: desligado
+Recording saved in Pictures: {}
+> Gravação guardada em Imagens: {}
+Recording not saved: {}
+> Gravação não guardada: {}
+Drag to choose the area to capture. Esc cancels.
+> Arraste para escolher a zona a capturar. Esc cancela.
+Screen recording started: Win+Alt+R stops it.
+> Gravação do ecrã iniciada: Win+Alt+R pára-a.
+There is not enough memory to record the screen.
+> Não há memória suficiente para gravar o ecrã.
+Capture an area of the screen
+> Capturar uma zona do ecrã
+Stop the screen recording
+> Parar a gravação do ecrã
+Record the screen
+> Gravar o ecrã
+Recording {}-{:02}-{:02} {:02}.{:02}.{:02}
+> Gravação {}-{:02}-{:02} {:02}.{:02}.{:02}
+Scaling
+> Ampliação
+Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier.
+> Aumenta tudo: texto, janelas e programas. Útil em ecrãs com muitos píxeis. Num ecrã pequeno pára mais cedo.
+Magnifier off
+> Lupa desligada
+Magnifier: {} times
+> Lupa: {} vezes
+High contrast
+> Alto contraste
+Black background, white text, yellow highlights and no transparency.
+> Fundo preto, texto branco, destaques amarelos e sem transparências.
+Magnifier
+> Lupa
+Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off.
+> Amplia a zona à volta do ponteiro. No teclado: Win e + para a ligar ou ampliar mais, Win e - para reduzir e desligar.
+Bigger text and everything else
+> Texto e tudo o resto maiores
+Keyboard use
+> Utilização pelo teclado
+Tab and Shift+Tab move from one button to the next in system windows; Enter or Space presses it, Esc removes the frame.
+> Tab e Shift+Tab passam de um botão para o seguinte nas janelas do sistema; Enter ou Espaço prime-o, Esc retira a moldura.
+Win opens Orbit. Alt+Tab switches window, Alt+F4 closes it. Win with the arrows tiles, maximizes or minimizes the window.
+> Win abre a Órbita. Alt+Tab muda de janela, Alt+F4 fecha-a. Win com as setas coloca a janela lado a lado, maximiza-a ou minimiza-a.
+Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the Control panel, Win+E Files, Win+L locks.
+> Win+Ctrl com as setas muda de ambiente de trabalho. Win+N abre as notificações, Win+I o Painel de controlo, Win+E o Explorador, Win+L bloqueia.
+Accessibility
+> Acessibilidade
+A click writes it in the program in front.
+> Um clique escreve-o no programa da frente.
+{} copied: Ctrl+V pastes it again.
+> {} copiado: Ctrl+V cola-o de novo.
+Emoji
+> Emojis
+Keyboard shortcut
+> Atalho de teclado
+Ctrl+Alt+{} now opens {}.
+> Ctrl+Alt+{} abre agora {}.
+{} no longer has a shortcut.
+> {} já não tem atalho.
+Edit the note
+> Corrigir a nota
+New note
+> Nova nota
+No notes yet. Type something above and press Enter.
+> Ainda não há notas. Escreva algo acima e prima Enter.
+{} notes: turn the wheel to see them all
+> {} notas: rode a roda do rato para as ver todas
+Type the text first.
+> Escreva primeiro o texto.
+Copied.
+> Copiado.
+City not found.
+> Cidade não encontrada.
+Answer not understood.
+> Resposta não compreendida.
+Clear sky
+> Céu limpo
+Mainly clear
+> Quase limpo
+Partly cloudy
+> Pouco nublado
+Overcast
+> Encoberto
+Fog
+> Nevoeiro
+Drizzle
+> Chuvisco
+Rain
+> Chuva
+Snow
+> Neve
+Showers
+> Aguaceiros
+Snow showers
+> Aguaceiros de neve
+Thunderstorm
+> Trovoada
+Changeable
+> Variável
+Find the city
+> Procurar a cidade
+Data by Open-Meteo (open-meteo.com). The service receives the name of the city you search.
+> Dados da Open-Meteo (open-meteo.com). O serviço recebe o nome da cidade procurada.
+Type the name of a city and press Enter.
+> Escreva o nome de uma cidade e prima Enter.
+Wind {} km/h, humidity {}%
+> Vento {} km/h, humidade {}%
+Type the name of a city.
+> Escreva o nome de uma cidade.
+It did not work: {}
+> Não resultou: {}
+Clock and alarms
+> Relógio e alarmes
+Weather
+> Meteorologia
+Quick notes
+> Notas rápidas
+Type the time, for example: 7:30 Gym
+> Escreva a hora, por exemplo: 7:30 Ginásio
+Time is up ({}).
+> O tempo acabou ({}).
+Alarm for {:02}:{:02}.{}
+> Alarme das {:02}:{:02}.{}
+Alarms
+> Alarmes
+Timer
+> Temporizador
+Stopwatch
+> Cronómetro
+Stop the sound
+> Parar o som
+No alarms.
+> Nenhum alarme.
+New alarm: time and, if you like, a name
+> Novo alarme: a hora e, se quiser, um nome
+Pause
+> Pausa
+Start
+> Iniciar
+Resume
+> Retomar
+Reset
+> Repor a zero
+At the end it rings and a notice appears.
+> No fim toca e aparece um aviso.
+Lap
+> Volta
+Lap {}
+> Volta {}
+Voice recorder
+> Gravador de voz
+Stop and save
+> Parar e guardar
+Record
+> Gravar
+Latest recordings (Music folder)
+> Últimas gravações (pasta Música)
+None yet.
+> Ainda nenhuma.
+I cannot find a microphone I can use on this computer.
+> Não encontro um microfone que saiba usar neste computador.
+Recording from the microphone. Twenty minutes at most.
+> A gravar do microfone. Vinte minutos no máximo.
+Saved in Music: {}
+> Guardada em Música: {}
+I cannot play it: {}
+> Não consigo reproduzi-la: {}
+One moment: working on the password…
+> Um momento: a fazer as contas com a palavra-passe…
+Keyring
+> Porta-chaves
+Type the main password to open it.
+> Escreva a palavra-passe principal para o abrir.
+Keep the passwords of your sites and programs here, locked with one main password.
+> Guarde aqui as palavras-passe dos seus sites e programas, fechadas com uma única palavra-passe principal.
+Make it at least 8 characters long. If you forget it, the passwords cannot be recovered.
+> Escolha-a com pelo menos 8 caracteres. Se a esquecer, as palavras-passe não podem ser recuperadas.
+Main password
+> Palavra-passe principal
+Once more
+> Mais uma vez
+Create the keyring
+> Criar o porta-chaves
+Lock the keyring
+> Fechar o porta-chaves
+No passwords yet. Add the first one below.
+> Ainda não há palavras-passe. Adicione a primeira aqui em baixo.
+No entry with this name.
+> Nenhuma entrada com este nome.
+Really delete
+> Eliminar mesmo
+Hide
+> Ocultar
+Show
+> Mostrar
+Copy password
+> Copiar palavra-passe
+Copy user
+> Copiar utilizador
+{} entries: turn the wheel
+> {} entradas: rode a roda do rato
+Edit the entry
+> Editar a entrada
+New entry
+> Nova entrada
+Site or program
+> Site ou programa
+Make up a password
+> Inventar uma palavra-passe
+The main password needs at least 8 characters.
+> A palavra-passe principal precisa de pelo menos 8 caracteres.
+The two passwords are not the same.
+> As duas palavras-passe não são iguais.
+Keyring locked.
+> Porta-chaves fechado.
+At least the name and the password are needed.
+> São precisos pelo menos o nome e a palavra-passe.
+User name copied.
+> Nome de utilizador copiado.
+Password copied: I will clear it from the clipboard in 30 seconds.
+> Palavra-passe copiada: daqui a 30 segundos tiro-a da área de transferência.
+Wrong main password.
+> Palavra-passe principal errada.
+Type the hours like this: 8:00-20:30 (empty = always).
+> Escreva o horário assim: 8:00-20:30 (vazio = sempre).
+Limits only apply to users who are not administrators.
+> Os limites só valem para utilizadores que não são administradores.
+Minutes a day go from 5 to 1439 (empty = no limit).
+> Os minutos por dia vão de 5 a 1439 (vazio = sem limite).
+You cannot use the computer at this time. Allowed hours: {}.
+> A esta hora não pode usar o computador. Horário permitido: {}.
+Your computer time for today is over.
+> O seu tempo de computador por hoje acabou.
+Computer time ends in {} min: save your work.
+> O tempo de computador acaba daqui a {} min: guarde o trabalho.
+Internet is off
+> A Internet está desligada
+Internet is turned off for this user by parental controls. An administrator can turn it back on in the Control panel, under Users.
+> A Internet está desligada para este utilizador pelo controlo parental. Um administrador pode voltar a ligá-la no Painel de controlo, em Utilizadores.
+Limits saved.
+> Limites guardados.
+Internet is turned off by parental controls.
+> A Internet está desligada pelo controlo parental.
+nothing is kept on sign out
+> nada fica guardado ao sair
+no Internet
+> sem Internet
+Limits
+> Limites
+Remove the guest
+> Remover o convidado
++ Guest
+> + Convidado
+Guest user created: signs in without a password and nothing is kept on sign out.
+> Utilizador convidado criado: entra sem palavra-passe e nada fica guardado quando sai.
+Guest user removed.
+> Utilizador convidado removido.
+Limits for {}
+> Limites para {}
+Outside the hours or when time is up the user cannot sign in; five minutes before the end a notice appears, then the programs are closed. Leave empty for no limit.
+> Fora do horário ou com o tempo esgotado o utilizador não entra; cinco minutos antes do fim aparece um aviso, depois os programas são fechados. Deixe vazio para não pôr limites.
+Allowed hours (for example 8:00-20:30)
+> Horário permitido (por exemplo 8:00-20:30)
+Minutes a day
+> Minutos por dia
+Internet (yes or no)
+> Internet (sim ou não)
+Computer time is over: the programs were closed.
+> O tempo de computador acabou: os programas foram fechados.
+Guest
+> Convidado
+Address
+> Endereço
+If the site uses HTTPS, you can try the simplified version:
+> Se o site usa HTTPS, pode experimentar a versão simplificada:
+open with FrogFind
+> abrir com o FrogFind
+Back to the home page
+> Voltar à página inicial
+This is not a WireGuard file.
+> Isto não é um ficheiro WireGuard.
+File imported: server {}. You can now turn the VPN on.
+> Ficheiro importado: servidor {}. Já pode ligar a VPN.
+Ports saved.
+> Portas guardadas.
+VPN and firewall
+> VPN e firewall
+Connected to {}. Key renewed {} s ago.
+> Ligada a {}. Chave renovada há {} s.
+Connecting to {}…
+> A ligar a {}…
+Traffic in the tunnel
+> Tráfego no túnel
+{} received, {} sent
+> {} recebidos, {} enviados
+Turn the VPN off
+> Desligar a VPN
+While it is on, what goes to the Internet only travels through the tunnel: if the server does not answer, nothing gets out.
+> Enquanto estiver ligada, o que vai para a Internet passa só pelo túnel: se o servidor não responder, nada sai.
+Off. Server: {}, port {}.
+> Desligada. Servidor: {}, porta {}.
+Turn the VPN on
+> Ligar a VPN
+Change file…
+> Mudar de ficheiro…
+With a VPN the traffic to the Internet travels encrypted through a server you choose. You need the .conf file given by whoever runs the WireGuard server (a VPN service, the office, the home router).
+> Com uma VPN, o tráfego para a Internet passa cifrado por um servidor escolhido por si. É preciso o ficheiro .conf dado por quem gere o servidor WireGuard (um serviço de VPN, o escritório, o router de casa).
+Import the file…
+> Importar o ficheiro…
+Block incoming connections
+> Bloquear as ligações de entrada
+From outside only what the computer asked for gets in. Shared folders stay reachable.
+> De fora só entra o que o computador pediu. As pastas partilhadas continuam acessíveis.
+Open ports
+> Portas abertas
+Open ports…
+> Portas abertas…
+Attempts stopped
+> Tentativas travadas
+{}, {} s ago
+> {}, há {} s
+VPN file
+> Ficheiro da VPN
+Type where the WireGuard .conf file is, for example /dati/Scaricati/casa.conf. It holds a private key: after importing it you can delete it.
+> Escreva onde está o ficheiro .conf do WireGuard, por exemplo /dati/Scaricati/casa.conf. Contém uma chave privada: depois de o importar pode apagá-lo.
+Path of the file
+> Caminho do ficheiro
+VPN configuration removed.
+> Configuração da VPN removida.
+Firewall on.
+> Firewall ligada.
+Firewall off: every listening program can be reached from the network.
+> Firewall desligada: da rede chega-se a todos os programas à escuta.
+The numbers of the ports reachable from outside, separated by commas (for example 8080, 51413). Empty: none.
+> Os números das portas acessíveis de fora, separados por vírgulas (por exemplo 8080, 51413). Vazio: nenhuma.
+Ports
+> Portas
+VPN on: connecting to the server.
+> VPN ligada: a ligar ao servidor.
+VPN off.
+> VPN desligada.
+In the VPN file this is missing or wrong: {}
+> No ficheiro da VPN falta ou está errado: {}
+The VPN file has more than one server: I can use only one.
+> O ficheiro da VPN tem mais de um servidor: só posso usar um.
+The VPN server answered with a key that does not match.
+> O servidor da VPN respondeu com uma chave que não corresponde.
+The VPN server does not answer.
+> O servidor da VPN não responde.
+Import the VPN file first.
+> Importe primeiro o ficheiro da VPN.
+There is no network.
+> Não há rede.
+Check the documents
+> Verificar os documentos
+Looks for viruses in the whole Data folder with ClamAV (install it from the Store). A single file: right-click in Files. It only looks when you ask.
+> Procura vírus em toda a pasta Dados com o ClamAV (instala-se a partir da Store). Um só ficheiro: botão direito em Ficheiros. Só verifica quando pedir.
+Check with the antivirus
+> Verificar com o antivírus
+Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net.
+> Procura vírus nos ficheiros quando pedir: no Painel de controlo, em Proteção, ou com o botão direito sobre um ficheiro. Descarrega a lista de vírus de database.clamav.net.
+Exactly eight characters are needed: unaccented letters, digits and signs.
+> São precisos exatamente oito caracteres: letras sem acentos, algarismos e sinais.
+Remote desktop
+> Ambiente de trabalho remoto
+Allow control from another computer
+> Permitir o controlo a partir de outro computador
+From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC).
+> A partir de outro computador da sua rede, este ambiente de trabalho pode ser visto e usado com um programa VNC (por exemplo TigerVNC ou RealVNC).
+Address to type in the program
+> Endereço a escrever no programa
+Change password…
+> Mudar a palavra-passe…
+Connected now: {} (for {} min).
+> Ligado agora: {} (há {} min).
+Nobody is connected now.
+> Ninguém está ligado agora.
+It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed.
+> Responde só aos computadores da rede local ou da VPN, um de cada vez. Quem se liga vê tudo e pode fazer tudo o que você faz. Esta ligação não é cifrada: fora de casa use-a só dentro de uma VPN, e desligue-a quando não for precisa.
+Remote desktop on.
+> Ambiente de trabalho remoto ligado.
+Remote desktop off.
+> Ambiente de trabalho remoto desligado.
+Remote desktop password
+> Palavra-passe do ambiente de trabalho remoto
+Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected.
+> Exatamente oito caracteres: letras sem acentos, algarismos e sinais. Quem está ligado agora é desligado.
+Disconnected.
+> Desligado.
+Remote desktop: wrong password from {}.
+> Ambiente de trabalho remoto: palavra-passe errada de {}.
+Remote desktop: the computer {} now sees and uses this desktop.
+> Ambiente de trabalho remoto: o computador {} agora vê e usa este ambiente de trabalho.
+Remote desktop: {} disconnected.
+> Ambiente de trabalho remoto: {} desligou-se.
+This computer did not start from the installer: give an .iso file.
+> Este computador não arrancou a partir do instalador: indique um ficheiro .iso.
+An .iso file is needed.
+> É preciso um ficheiro .iso.
+This file is not a CD image.
+> Este ficheiro não é uma imagem de CD.
+The stick is too small: {} are needed.
+> A pen é demasiado pequena: são precisos {}.
+Reading the stick back the data does not match: it may be faulty. Try another one.
+> Ao reler a pen os dados não coincidem: pode estar avariada. Experimente outra.
+Stick ready: remove it safely, then start the other computer from it.
+> Pen pronta: remova-a em segurança e depois arranque o outro computador a partir dela.
+The installation stick can only be made on a USB disk.
+> A pen de instalação só se prepara num disco USB.
+Type where the .iso file is.
+> Escreva onde está o ficheiro .iso.
+Installation stick: {}%
+> Pen de instalação: {}%
+Installation stick…
+> Pen de instalação…
+Everything on {} ({}) will be erased and replaced by the Wolmuti OS installer, to install it on another computer. {}
+> Todo o conteúdo de {} ({}) será apagado e substituído pelo instalador do Wolmuti OS, para o instalar noutro computador. {}
+Leave the path empty to copy the installer this computer started from, or type where an .iso file is.
+> Deixe o caminho vazio para copiar o instalador a partir do qual este computador arrancou, ou escreva onde está um ficheiro .iso.
+Type where the .iso file downloaded from wolmuti.com is, for example /dati/Scaricati/wolmuti-os.iso.
+> Escreva onde está o ficheiro .iso descarregado de wolmuti.com, por exemplo /dati/Scaricati/wolmuti-os.iso.
+Installation stick
+> Pen de instalação
+.iso file
+> Ficheiro .iso
+Erase and write
+> Apagar e escrever
+Remote desktop: see and use another computer, Windows too (RDP) or with VNC.
+> Ambiente de trabalho remoto: veja e use outro computador, também Windows (RDP) ou com VNC.
+To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store.
+> Para se ligar a outro computador (Windows, Mac, Linux), instale o Remmina a partir da Store.
+System reset as new: programs and settings removed, documents and users in place.
+> Sistema reposto como novo: programas e definições removidos, documentos e utilizadores no lugar.
+System reset as new, but some files could not be removed.
+> Sistema reposto como novo, mas alguns ficheiros não puderam ser removidos.
+Reset the system as new
+> Repor o sistema como novo
+If the system no longer works well: it removes the installed programs and the settings, and leaves the users and everything in Data where they are. Programs can then be installed again from the Store.
+> Se o sistema já não funciona bem: remove os programas instalados e as definições, e deixa onde estão os utilizadores e tudo o que há em Dados. Depois os programas voltam a instalar-se a partir da Store.
+Reset as new…
+> Repor como novo…
+These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW.
+> Serão removidos: todos os programas obtidos na Store ou instalados à mão (Linux, Windows, Mac, Android) com os seus dados, as definições, as redes Wi-Fi guardadas, a VPN, as pastas partilhadas e as impressoras. Ficam: os utilizadores com as suas palavras-passe, os documentos em Dados, o Porta-chaves, as notas e o calendário. O computador reinicia de imediato: guarde primeiro o trabalho aberto. Para confirmar escreva NEW.
+Confirm
+> Confirmar
+Reset as new and restart
+> Repor como novo e reiniciar
+NEW
+> NEW
+To confirm type NEW.
+> Para confirmar escreva NEW.
+Phone
+> Telemóvel
+The computer is not connected to a network: connect Wi-Fi or the cable first, then reopen this window.
+> O computador não está ligado a uma rede: ligue primeiro o Wi-Fi ou o cabo e depois reabra esta janela.
+Point the phone camera at the code
+> Aponte a câmara do telemóvel para o código
+The phone must be on the same Wi-Fi network as the computer. A page opens: from there you send photos and documents to the computer and download what you put in the Telefono folder.
+> O telemóvel tem de estar na mesma rede Wi-Fi do computador. Abre-se uma página: a partir dela envia fotografias e documentos para o computador e descarrega o que puser na pasta Telefono.
+Or type this address in the phone's browser:
+> Ou escreva este endereço no navegador do telemóvel:
+Open the Telefono folder
+> Abrir a pasta Telefono
+Transferred so far
+> Transferidos até agora
+Nothing yet.
+> Ainda nada.
+received
+> recebido
+downloaded by the phone
+> descarregado pelo telemóvel
+It answers the local network only, and only while this window is open. The transfer is not encrypted: use it on your home network.
+> Só responde à rede local e apenas enquanto esta janela estiver aberta. A transferência não é cifrada: use-a na sua rede de casa.
+There is nothing yet in the Telefono folder of the computer.
+> Ainda não há nada na pasta Telefono do computador.
+Send files to the computer
+> Enviar ficheiros para o computador
+On the computer, to download
+> No computador, para descarregar
+It works while the “Phone” window stays open on the computer.
+> Funciona enquanto a janela «Telemóvel» estiver aberta no computador.
+From another computer
+> De outro computador
+Bring the documents, photos, music and videos of the old computer here: plug in its disk (or a stick with its folders), or open its network folder in the file manager. Programs and settings are not carried over.
+> Traga para aqui os documentos, fotografias, música e vídeos do computador antigo: ligue o disco dele (ou uma pen com as pastas dele), ou abra a pasta de rede dele no gestor de ficheiros. Os programas e as definições não são trazidos.
+Bring the files from the old computer…
+> Trazer os ficheiros do computador antigo…
+I cannot find personal folders (Documents, Pictures, Music…) to bring. Plug in the old computer's disk, or open its network folder in the file manager and come back here. Without cables: open “Phone” and type its address in the old computer's browser.
+> Não encontro pastas pessoais (Documentos, Imagens, Música…) para trazer. Ligue o disco do computador antigo, ou abra a pasta de rede dele no gestor de ficheiros e volte aqui. Sem cabos: abra «Telemóvel» e escreva o endereço no navegador do computador antigo.
+I found these folders. They are copied into this computer's folders; what is already here is not touched and nothing is deleted on the old disk.
+> Encontrei estas pastas. São copiadas para as pastas deste computador; o que já cá está não é tocado e nada é apagado no disco antigo.
+Number to bring
+> Número a trazer
+Bring here
+> Trazer para aqui
+Type one of the numbers in the list.
+> Escreva um dos números da lista.
+Copy started: it goes on by itself, you can keep working.
+> Cópia iniciada: continua sozinha, pode continuar a trabalhar.
+{} on {}
+> {} em {}
+Bring the files from the old computer
+> Trazer os ficheiros do computador antigo
+{} was removed, with its settings.
+> {} foi removido, com as suas definições.
+{} will be removed from this computer. Your documents are not touched. You can also remove its settings and the data it saved on its own (for example bookmarks, profiles, saved games): if you plan to install it again, keep them.
+> {} será removido deste computador. Os seus documentos não são tocados. Pode remover também as definições e os dados que ele guardou por conta própria (por exemplo favoritos, perfis, jogos guardados): se pensa voltar a instalá-lo, mantenha-os.
+Remove the settings too
+> Remover também as definições
+Store programs
+> Programas da Store
+Never updated so far.
+> Nunca atualizados até agora.
+Last update: today.
+> Última atualização: hoje.
+Last update: {} days ago.
+> Última atualização: há {} dias.
+Update them automatically, once a week
+> Atualizá-los automaticamente, uma vez por semana
+Downloads new versions and security fixes while you work, from the same archives they came from. You can do it by hand from the Store at any time.
+> Descarrega as versões novas e as correções de segurança enquanto trabalha, dos mesmos repositórios de onde vieram. Pode fazê-lo à mão a partir da Store quando quiser.
+Store programs update automatically.
+> Os programas da Store atualizam-se automaticamente.
+Store programs are updated only by hand.
+> Os programas da Store só são atualizados à mão.
+Compatibility
+> Compatibilidade
+Programs we installed and opened one by one with this version, in a virtual machine: it is not a promise for every computer, and “works” means that it installs and shows its window. Other programs have not been tested: many will work, some will not.
+> Programas que instalámos e abrimos um a um com esta versão, numa máquina virtual: não é uma promessa para todos os computadores, e «funciona» quer dizer que se instala e mostra a sua janela. Os outros programas não foram testados: muitos funcionarão, alguns não.
+{} of {} tested
+> {} de {} testados
+Works
+> Funciona
+With a defect
+> Com um defeito
+Does not work
+> Não funciona
+At start it says “already running”: close the notice and it goes on.
+> Ao arrancar diz «já em execução»: feche o aviso e continua.
+The labels of some buttons are not shown.
+> O texto de alguns botões não aparece.
+Black icons in the toolbar.
+> Ícones pretos na barra de ferramentas.
+No sound.
+> Sem som.
+It needs a Windows driver: not planned.
+> Precisa de um controlador do Windows: não previsto.
+It opens but lists no disks.
+> Abre mas não mostra discos.
+The installer stops with an error.
+> O instalador para com um erro.
+It opens, but without sound.
+> Abre, mas sem som.
+Double title bar.
+> Barra de título a dobrar.
+The installer does not start: use Chrome for Linux from the Store.
+> O instalador não arranca: use o Chrome para Linux da Store.
+The toolbar stays empty.
+> A barra de ferramentas fica vazia.
+32-bit only: it does not open.
+> Só de 32 bits: não abre.
+Only the first window was tested.
+> Só foi testada a primeira janela.
+Black bands in parts of the window.
+> Faixas pretas em partes da janela.
+It does not install: use Chrome for Linux from the Store.
+> Não se instala: use o Chrome para Linux da Store.
+It shows only an empty window.
+> Mostra apenas uma janela vazia.
+Mac build made with Qt, GTK, Java or SDL: it does not open. Use the Linux or Windows version.
+> Versão Mac feita com Qt, GTK, Java ou SDL: não abre. Use a versão Linux ou Windows.
+The file list stays empty.
+> A lista de ficheiros fica vazia.
+It exists only for ARM processors: it does not install on an Intel or AMD PC.
+> Só existe para processadores ARM: não se instala num PC Intel ou AMD.
+Personalize → Wallpaper
+> Personalizar → Fundo
+Control panel → General → Language
+> Painel de controlo → Geral → Língua
+Control panel → General → Keyboard
+> Painel de controlo → Geral → Teclado
+Control panel → Network and Wi-Fi → VPN and firewall
+> Painel de controlo → Rede e Wi-Fi → VPN e firewall
+Control panel → Network and Wi-Fi → Remote desktop
+> Painel de controlo → Rede e Wi-Fi → Ambiente de trabalho remoto
+Control panel → Users → Guest
+> Painel de controlo → Utilizadores → Convidado
+Control panel → Users → Limits
+> Painel de controlo → Utilizadores → Limites
+Control panel → Protection → Check the documents
+> Painel de controlo → Proteção → Verificar os documentos
+Control panel → Screen → Scaling
+> Painel de controlo → Ecrã → Ampliação
+Control panel → Accessibility
+> Painel de controlo → Acessibilidade
+More capable model…
+> Modelo mais capaz…
+More capable model
+> Modelo mais capaz
+From now on I use the more capable model. The first request in each language takes about a minute, then it is quick.
+> A partir de agora uso o modelo mais capaz. O primeiro pedido em cada língua demora cerca de um minuto, depois é rápido.
+From now on I use the small model.
+> A partir de agora uso o modelo pequeno.
+I removed the more capable model from the disk. The small one stays.
+> Removi do disco o modelo mais capaz. O pequeno fica.
+Searching for '{}'…
+> A procurar '{}'…
+I am searching for “{}” in the names and inside the text files of Data: the results appear in Files. I only look at plain text, not inside Office documents or PDFs.
+> Estou a procurar «{}» nos nomes e dentro dos ficheiros de texto de Dados: os resultados aparecem em Ficheiros. Só vejo texto simples, não dentro de documentos do Office nem de PDF.
+It is here: {}. I opened it.
+> Está aqui: {}. Abri-o.
+The more capable model understands requests better and also translates into Italian, French, Portuguese and Spanish. It takes 2 GB, uses 2.8 GB of memory while working (the computer needs at least 6 GB) and is slower. The small one always stays on the disk.
+> O modelo mais capaz percebe melhor os pedidos e também traduz para italiano, francês, português e espanhol. Ocupa 2 GB, usa 2,8 GB de memória enquanto trabalha (é preciso um computador com pelo menos 6 GB) e é mais lento. O pequeno fica sempre no disco.
+Wolmuti AI with the small model is needed first.
+> Primeiro é preciso o Wolmuti AI com o modelo pequeno.
+In use: the more capable model.
+> Em uso: o modelo mais capaz.
+In use: the small model.
+> Em uso: o modelo pequeno.
+Use the small model
+> Usar o modelo pequeno
+Use the more capable model
+> Usar o modelo mais capaz
+Remove it from the disk
+> Removê-lo do disco
+Download it ({} MB)
+> Descarregá-lo ({} MB)
+I translate into this language only with the more capable model: the small one makes too many mistakes. I can translate into English right now.
+> Só traduzo para esta língua com o modelo mais capaz: o pequeno erra demasiado. Para inglês traduzo já.
+I can be wrong, even about days, times and numbers: always reread before using it.
+> Posso errar, até nos dias, horas e números: releia sempre antes de usar.
+Not enough free memory for the more capable model: it needs 2.8 GB. Close some programs, or go back to the small model.
+> Memória livre insuficiente para o modelo mais capaz: precisa de 2,8 GB. Feche alguns programas, ou volte ao modelo pequeno.
+The more capable model can be downloaded only after installing the system on the disk.
+> O modelo mais capaz só pode ser descarregado depois de instalar o sistema no disco.
+The antivirus is installed: Control panel → Protection → “Check the documents”, or right-click a file in Files.
+> O antivírus está instalado: Painel de controlo → Proteção → «Verificar os documentos», ou botão direito sobre um ficheiro em Ficheiros.
+Resetting the system as new: it can take a few minutes, do not switch the computer off.
+> A repor o sistema como novo: pode demorar alguns minutos, não desligue o computador.
+Ready-made styles
+> Estilos prontos
+Clock and cards: on
+> Relógio e cartões: sim
+Clock and cards: off
+> Relógio e cartões: não
+Notes
+> Notas
+Animations
+> Animações
+Open Weather to update
+> Abra Meteorologia para atualizar
+Whole-disk encryption cannot be used together with RAID.
+> A cifragem de todo o disco não se usa juntamente com o RAID.
+The disk password needs at least 8 characters.
+> A palavra-passe do disco precisa de pelo menos 8 caracteres.
+The two disk passwords are different.
+> As duas palavras-passe do disco são diferentes.
+Encrypt the whole disk
+> Cifrar todo o disco
+For a laptop that may be lost or stolen: without the disk password nobody can read programs and documents. You type the password at every start.
+> Para um portátil que pode ser perdido ou roubado: sem a palavra-passe do disco ninguém lê os programas e os documentos. A palavra-passe escreve-se em cada arranque.
+Disk password (at least 8 characters)
+> Palavra-passe do disco (pelo menos 8 caracteres)
+Repeat the disk password
+> Repita a palavra-passe do disco
+At the end you get a recovery code to write down on paper: if you forget the password and lose the code, the data is lost for ever. A little slower on old computers.
+> No fim recebe um código de recuperação para escrever em papel: se esquecer a palavra-passe e perder o código, os dados ficam perdidos para sempre. Um pouco mais lento nos computadores antigos.
+Encryption
+> Cifragem
+whole disk, password at every start
+> todo o disco, palavra-passe em cada arranque
+Recovery code of the encrypted disk. Write it down on paper now and keep it away from the computer: it opens the disk if you forget the password, and it will not be shown again.
+> Código de recuperação do disco cifrado. Escreva-o em papel agora e guarde-o longe do computador: abre o disco se esquecer a palavra-passe, e não volta a ser mostrado.
+This disk is encrypted.
+> Este disco está cifrado.
+Disk password:
+> Palavra-passe do disco:
+Checking… (a few seconds)
+> A verificar… (alguns segundos)
+Disk unlocked.
+> Disco aberto.
+Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
+> Verifique o teclado e o Caps Lock. Em vez da palavra-passe pode escrever o código de recuperação recebido na instalação.
+Disk password changed. The recovery code stays the same.
+> Palavra-passe do disco alterada. O código de recuperação continua o mesmo.
+Encrypted disk
+> Disco cifrado
+Change the disk password…
+> Alterar a palavra-passe do disco…
+System and documents are encrypted: every start needs the disk password or the recovery code.
+> O sistema e os documentos estão cifrados: em cada arranque é preciso a palavra-passe do disco ou o código de recuperação.
+Disk password
+> Palavra-passe do disco
+It is the password asked at every start, before anything else. Instead of the current one you can type the recovery code. The check takes a few seconds.
+> É a palavra-passe pedida em cada arranque, antes de tudo o resto. Em vez da atual pode escrever o código de recuperação. A verificação demora alguns segundos.
+Current password
+> Palavra-passe atual
+New password (at least 8 characters)
+> Nova palavra-passe (pelo menos 8 caracteres)
+Repeat the new password
+> Repita a nova palavra-passe
+the disk password needs at least 8 characters
+> a palavra-passe do disco precisa de pelo menos 8 caracteres
+the disk is not encrypted
+> o disco não está cifrado
+the current password is not right
+> a palavra-passe atual não está certa
+the new password cannot be read back: nothing was changed
+> a nova palavra-passe não se consegue reler: nada foi alterado
+the encryption maths gives a wrong result on this computer
+> o cálculo da cifragem dá um resultado errado neste computador
+partition too small to be encrypted
+> partição demasiado pequena para ser cifrada
+the header of the encrypted disk does not read back the same
+> o cabeçalho do disco cifrado não se relê igual
+button
+> botão
+For the screen reader, first install eSpeak NG from the Store.
+> Para o leitor de ecrã, instale primeiro o eSpeak NG a partir da Store.
+Screen reader on. Win+Ctrl+Enter turns it off.
+> Leitor de ecrã ligado. Win+Ctrl+Enter desliga-o.
+Screen reader off.
+> Leitor de ecrã desligado.
+program
+> programa
+window
+> janela
+Screen reader
+> Leitor de ecrã
+Speaks the window that opens, the button chosen with Tab, the text the pointer rests on and the notices. Win+Ctrl+Enter turns it on and off, Win+Ctrl+R reads the whole window. It reads the system's windows; of programs it only says the title. It needs eSpeak NG from the Store.
+> Diz em voz alta a janela que se abre, o botão escolhido com Tab, o texto onde o ponteiro para e os avisos. Win+Ctrl+Enter liga-o e desliga-o, Win+Ctrl+R lê a janela inteira. Lê as janelas do sistema; dos programas diz apenas o título. Precisa do eSpeak NG da Store.
+The synthetic voice the screen reader speaks with, in Italian, English, French, Portuguese and Spanish. Turn the reader on from the Control panel, under Accessibility, or with Win+Ctrl+Enter.
+> A voz sintética com que o leitor de ecrã fala, em italiano, inglês, francês, português e espanhol. Ligue o leitor no Painel de controlo, em Acessibilidade, ou com Win+Ctrl+Enter.
+On ARM64 computers the model is not available yet: I understand only the most common requests.
+> Nos computadores ARM64 o modelo ainda não está disponível: só percebo os pedidos mais comuns.
+On ARM64 computers the model is not available yet: I understand only the most common requests, and not this one. Choose what is wrong.
+> Nos computadores ARM64 o modelo ainda não está disponível: só percebo os pedidos mais comuns, e este não. Escolhe o que não funciona.

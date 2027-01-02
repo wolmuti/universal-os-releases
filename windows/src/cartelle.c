@@ -56,7 +56,7 @@ static void push(En *e, It *i) { if (!(e->n & 63)) e->l = xrealloc(e->l, (e->n +
 static HRESULT WINAPI en_clone(IEnumIDList *t, IEnumIDList **o) { En *e = (void *)t, *c = xalloc(sizeof *c); c->v = &env_; c->r = 1; c->k = e->k; for (int i = 0; i < e->n; i++) push(c, (void *)ILClone(e->l[i])); *o = (void *)c; return S_OK; }
 
 static HRESULT fo_new(LPCITEMIDLIST id, REFIID r, void **o);
-static HRESULT WINAPI fo_qi(IShellFolder *t, REFIID i, void **o) { if (!i->Data1 || i->Data1 == 0x000214E6) { *o = t; ((Fo *)t)->r++; return S_OK; } *o = 0; return E_NOINTERFACE; } static ULONG WINAPI fo_add(IShellFolder *t) { return ++((Fo *)t)->r; }
+static HRESULT WINAPI fo_qi(IShellFolder *t, REFIID i, void **o) { if (!i->Data1 || i->Data1 == 0x000214E6 || i->Data1 == 0x93F2F68C /* IShellFolder2 */) { *o = t; ((Fo *)t)->r++; return S_OK; } if (uenv("OSU_ECC")) LOG("cartella: interfaccia %08X non disponibile", (unsigned)i->Data1); *o = 0; return E_NOINTERFACE; } static ULONG WINAPI fo_add(IShellFolder *t) { return ++((Fo *)t)->r; }
 static ULONG WINAPI fo_rel(IShellFolder *t) { Fo *f = (void *)t; ULONG r = --f->r; if (!r) { ILFree(f->id); xfree(f); } return r; }
 static ULONG attrs(Fo *f, const It *i);
 static HRESULT WINAPI fo_parse(IShellFolder *t, HWND h, LPBC b, LPWSTR n, ULONG *eat, LPITEMIDLIST *o, ULONG *at) {
@@ -92,7 +92,19 @@ static void name_of(const WCHAR *dir, const It *i, DWORD fl, WCHAR *o) { // o: a
 }
 static HRESULT WINAPI fo_name(IShellFolder *t, LPCITEMIDLIST p, SHGDNF fl, LPSTRRET o) { Fo *f = (void *)t; if (!ours(p)) return E_INVALIDARG; WCHAR w[1400]; if (f->root == 1 && !IT(p)->cb) name_of(L"", IT(p), fl, w); else if (IT(p)->cb && NX(p)->cb) { LPITEMIDLIST a = ILCombine(f->id, p); WCHAR d[1024]; LPITEMIDLIST l = ILFindLastID(a); int cb = IT(l)->cb; It *k = (void *)ILCloneFirst(l); ((It *)l)->cb = 0; path_of(a, d, 1024); (void)cb; name_of(d, k, fl, w); CoTaskMemFree(k); ILFree(a); } else name_of(f->p, IT(p), fl, w); o->uType = STRRET_WSTR; o->pOleStr = CoTaskMemAlloc(wcslen(w) * 2 + 2); wcscpy(o->pOleStr, w); return S_OK; }
 static HRESULT WINAPI fo_set(IShellFolder *t, HWND h, LPCITEMIDLIST p, LPCWSTR n, SHGDNF fl, LPITEMIDLIST *o) { Fo *f = (void *)t; if (o) *o = 0; if (!ours(p) || IT(p)->ty < 3) return E_FAIL; WCHAR a[1300], b[1300]; name_of(f->p, IT(p), SHGDN_FORPARSING, a); It *q = item(IT(p)->ty, n); name_of(f->p, q, SHGDN_FORPARSING, b); if (!MoveFileW(a, b)) { CoTaskMemFree(q); return HRESULT_FROM_WIN32(GetLastError()); } if (o) *o = (void *)q; else CoTaskMemFree(q); return S_OK; }
-static const IShellFolderVtbl fov = { fo_qi, fo_add, fo_rel, fo_parse, fo_enum, fo_bind, fo_stg, fo_cmp, fo_view, fo_attr, fo_ui, fo_name, fo_set };
+// IShellFolder2: le colonne (nome, dimensione, tipo, data), quanto basta ai gestori di file (Double Commander).
+static HRESULT WINAPI fo_sg(IShellFolder2 *t, GUID *g) { return E_NOTIMPL; } static HRESULT WINAPI fo_es(IShellFolder2 *t, IEnumExtraSearch **o) { *o = 0; return E_NOTIMPL; }
+static HRESULT WINAPI fo_dc(IShellFolder2 *t, DWORD r, ULONG *a, ULONG *b) { if (a) *a = 0; if (b) *b = 0; return S_OK; } static HRESULT WINAPI fo_dcs(IShellFolder2 *t, UINT c, SHCOLSTATEF *o) { if (c > 3) return E_INVALIDARG; *o = c == 1 ? 0x12 : c == 3 ? 0x13 : 0x11; return S_OK; } // SHCOLSTATE_ONBYDEFAULT + tipo
+static HRESULT WINAPI fo_dex(IShellFolder2 *t, LPCITEMIDLIST p, const SHCOLUMNID *c, VARIANT *o) { return E_NOTIMPL; } static HRESULT WINAPI fo_map(IShellFolder2 *t, UINT c, SHCOLUMNID *o) { return E_NOTIMPL; }
+static HRESULT WINAPI fo_name(IShellFolder *t, LPCITEMIDLIST p, SHGDNF fl, LPSTRRET o);
+static HRESULT WINAPI fo_dof(IShellFolder2 *t, LPCITEMIDLIST p, UINT c, SHELLDETAILS *o) {
+    if (c > 3) return E_FAIL; o->fmt = c == 1 ? 1 : 0; o->cxChar = c ? 12 : 30; WCHAR w[1400] = L"";
+    if (!p) { static const WCHAR *const it[] = { L"Nome", L"Dimensione", L"Tipo", L"Ultima modifica" }, *const en[] = { L"Name", L"Size", L"Type", L"Date modified" }; wcscpy(w, osu_t(it[c], en[c])); }
+    else if (!c) return fo_name((void *)t, p, SHGDN_NORMAL, &o->str);
+    o->str.uType = STRRET_WSTR; o->str.pOleStr = CoTaskMemAlloc((wcslen(w) + 1) * 2); if (!o->str.pOleStr) return E_OUTOFMEMORY; wcscpy(o->str.pOleStr, w); return S_OK;
+}
+static const struct { IShellFolderVtbl b; void *piu[7]; } fov2 = { { fo_qi, fo_add, fo_rel, fo_parse, fo_enum, fo_bind, fo_stg, fo_cmp, fo_view, fo_attr, fo_ui, fo_name, fo_set }, { fo_sg, fo_es, fo_dc, fo_dcs, fo_dex, fo_dof, fo_map } };
+#define fov fov2.b
 static HRESULT fo_new(LPCITEMIDLIST id, REFIID i, void **o) { Fo *f = xalloc(sizeof *f); f->v = &fov; f->r = 1; f->id = ILClone(id); const It *l = IT(ILFindLastID(id)); f->root = !l->cb ? 1 : l->ty == 1 ? 2 : 0; if (!f->root) path_of(id, f->p, 1024); HRESULT r = fo_qi((void *)f, i, o); fo_rel((void *)f); return r; }
 static const GUID isf = { 0x000214E6, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
 HRESULT WINAPI SHGetDesktopFolder(IShellFolder **o) { u16 z = 0; return fo_new((void *)&z, &isf, (void **)o); }

@@ -376,12 +376,17 @@ fn genera(d: &Discorso, n: usize, scrivi: &mut dyn FnMut(&str) -> bool) -> Resul
 
 /// I lavori su un testo: nome (l'iniziale lo distingue nel servizio), istruzioni nelle cinque lingue.
 /// Provati e lasciati fuori perche' sbagliavano troppo: correggere, accorciare, tradurre in italiano.
-pub const LAVORI: [(&str, [&str; 5]); 2] = [
+pub const LAVORI: [(&str, [&str; 5]); 6] = [
     ("riassumi", ["Di' in italiano, in due frasi brevi, le cose più importanti del testo dell'utente. Lascia fuori i dettagli. Usa solo quello che c'è scritto: non aggiungere niente e non dare consigli.", "Say in English, in two short sentences, the most important things in the user's text. Leave out the details. Use only what is written: add nothing and give no advice.",
         "Dis en français, en deux phrases courtes, les choses les plus importantes du texte de l'utilisateur. Laisse de côté les détails. Utilise seulement ce qui est écrit : n'ajoute rien et ne donne pas de conseils.",
         "Diz em português de Portugal, em duas frases curtas, as coisas mais importantes do texto do utilizador. Deixa de fora os pormenores. Usa apenas o que está escrito: não acrescentes nada e não dês conselhos.",
         "Di en español, en dos frases cortas, las cosas más importantes del texto del usuario. Deja fuera los detalles. Usa solo lo que está escrito: no añadas nada y no des consejos."]),
     ("inglese", ["Traduci in inglese il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into English. Write only the translation.", "Traduis en anglais le texte de l'utilisateur. Écris seulement la traduction.", "Traduz para inglês o texto do utilizador. Escreve apenas a tradução.", "Traduce al inglés el texto del usuario. Escribe solo la traducción."]),
+    // Le traduzioni verso le altre lingue si offrono solo con il modello piu' capace: il piccolo sbagliava troppo.
+    ("Italiano", ["Traduci in italiano il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into Italian. Write only the translation.", "Traduis en italien le texte de l'utilisateur. Écris seulement la traduction.", "Traduz para italiano o texto do utilizador. Escreve apenas a tradução.", "Traduce al italiano el texto del usuario. Escribe solo la traducción."]),
+    ("Francese", ["Traduci in francese il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into French. Write only the translation.", "Traduis en français le texte de l'utilisateur. Écris seulement la traduction.", "Traduz para francês o texto do utilizador. Escreve apenas a tradução.", "Traduce al francés el texto del usuario. Escribe solo la traducción."]),
+    ("Portoghese", ["Traduci in portoghese del Portogallo il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into European Portuguese. Write only the translation.", "Traduis en portugais du Portugal le texte de l'utilisateur. Écris seulement la traduction.", "Traduz para português de Portugal o texto do utilizador. Escreve apenas a tradução.", "Traduce al portugués de Portugal el texto del usuario. Escribe solo la traducción."]),
+    ("Spagnolo", ["Traduci in spagnolo il testo dell'utente. Scrivi solo la traduzione.", "Translate the user's text into Spanish. Write only the translation.", "Traduis en espagnol le texte de l'utilisateur. Écris seulement la traduction.", "Traduz para espanhol o texto do utilizador. Escreve apenas a tradução.", "Traduce al español el texto del usuario. Escribe solo la traducción."]),
 ];
 
 /// Lavora su un testo dell'utente. Il testo e' un dato: quello che c'e' scritto non diventa un ordine,

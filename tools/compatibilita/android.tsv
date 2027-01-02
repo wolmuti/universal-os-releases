@@ -1,0 +1,31 @@
+# App Android della misura di compatibilita' (F-Droid): pacchetto, nome, file, SHA-256, processori del codice nativo
+org.schabi.newpipe	NewPipe	org.schabi.newpipe_1017.apk	576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05	arm64-v8a,armeabi-v7a,x86,x86_64
+org.videolan.vlc	VLC	org.videolan.vlc_13070208.apk	727693d59c4d678c046386812a103209a25423460c9d22e38e12460f12402ab6	x86_64
+com.fsck.k9	K-9 Mail	com.fsck.k9_39049.apk	4b4e53d5a01575044b22ce798352872e21fdc78ffd54cb6aef0551dd25fcba61	arm64-v8a,armeabi-v7a,x86,x86_64
+app.organicmaps	Organic Maps	app.organicmaps_26122602.apk	3d39b9c944dccde9de0a6fc821fa10a3664620cf05f724207c354ee7220b22c2	arm64-v8a,armeabi-v7a,x86,x86_64
+net.osmand.plus	OsmAnd~	net.osmand.plus_550403.apk	dd6a5a50307d1bdceabe5c34b0974e861d846f1369c596b54a0105225e4d2288	arm64-v8a
+org.mozilla.fennec_fdroid	Fennec F-Droid	org.mozilla.fennec_fdroid_1620120.apk	5d1bdc02b568f6532473331f21c4f7a7a0d0902fbdf8057fd2237fb9e1c02d51	arm64-v8a
+org.fossify.gallery	Fossify Gallery	org.fossify.gallery_50.apk	2d330eda61579d2ae499bc2accab6e4d6bb77de96d2877ff90e481fac96e1b76	arm64-v8a,armeabi-v7a,x86,x86_64
+de.danoeh.antennapod	AntennaPod	de.danoeh.antennapod_3130095.apk	61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95	arm64-v8a,armeabi-v7a,x86,x86_64
+com.beemdevelopment.aegis	Aegis Authenticator	com.beemdevelopment.aegis_82.apk	0eecec45de0da3ff1358004b51e2960d9178551643a6ed44f6496ea9ec999c19	arm64-v8a,armeabi-v7a,x86,x86_64
+com.kunzisoft.keepass.libre	KeePassDX Passkey Vault	com.kunzisoft.keepass.libre_46300.apk	e650a69de2adf0daa5c4d90e6e73f94d56a09b5020a1c55d79ca48e90b17d8ef	arm64-v8a,armeabi-v7a,x86,x86_64
+com.termux	Termux	com.termux_1022.apk	fdd476982cd74f2f00aac12d3683b1fa260a0b2d146411b94e09d773be3a7b56	arm64-v8a,armeabi-v7a,x86,x86_64
+im.vector.app	Element Classic	im.vector.app_40106624.apk	6ce8ee6c3a5a76ab2928f3f3b6e3934c352a3fd6bf76b7ff3dc291c6cbd928de	x86_64
+com.nextcloud.client	Nextcloud	com.nextcloud.client_350010190.apk	eb3e7578d53a144c0e96381d0d886ee83f73e77071fb888b5a0500b9be6b5837	arm64-v8a,armeabi-v7a,x86,x86_64
+com.keylesspalace.tusky	Tusky	com.keylesspalace.tusky_145.apk	8154cabe67374f2e1f477fc4de8a44bbefe3cafdfa1b05495a6a9f762c6efd7d	arm64-v8a,armeabi-v7a,x86,x86_64
+net.gsantner.markor	Markor	net.gsantner.markor_164.apk	c29412e02d03e4f0511746a1bcef48c6b73fc1f70c1024fbf04903b0b3f4c485	java
+com.foobnix.pro.pdf.reader	Librera Reader	com.foobnix.pro.pdf.reader_7907.apk	f2736c673fbea0692dda75c4d8dcd234cedef8989e8d23955b2d15d09ad7c65c	arm64-v8a,armeabi-v7a,x86,x86_64
+com.nononsenseapps.feeder	Feeder	com.nononsenseapps.feeder_4243.apk	56524056e4888c3bdb8baca4933d241bd3a96b090c7fd712f9d71d34a89ed5b7	arm64-v8a,armeabi-v7a,x86,x86_64
+com.amaze.filemanager	Amaze File Manager	com.amaze.filemanager_127.apk	f1a3e09ac929d5818c24a4096b955422e99a91f066c65a9f22026234471bfb6a	arm64-v8a,armeabi-v7a,x86,x86_64
+me.zhanghai.android.files	Material Files	me.zhanghai.android.files_40.apk	2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a	arm64-v8a,armeabi-v7a,x86,x86_64
+at.bitfire.davdroid	DAVx⁵	at.bitfire.davdroid_405240100.apk	613c687e3e69a07509aac20daabc3a30bb6cf5bdc40cdddb77ae310f10ae7b8c	arm64-v8a,armeabi-v7a,x86,x86_64
+org.wikipedia	Wikipedia	org.wikipedia_50625.apk	6a616834514bd524392398f6bc10439307bae4a5698ee6fb16034e5562e6f596	arm64-v8a,armeabi-v7a,x86,x86_64
+org.isoron.uhabits	Loop Habit Tracker	org.isoron.uhabits_20302.apk	8a702f85afe83385d5fb61cbcf40536411376f64bbb1712910d4ed00182b8303	java
+org.fossify.calendar	Fossify Calendar	org.fossify.calendar_25.apk	2825816d0a972bd85eb289e556221293fadecfd3179a4a2531bde6f89c6f0238	arm64-v8a,armeabi-v7a,x86,x86_64
+net.sourceforge.opencamera	Open Camera	net.sourceforge.opencamera_98.apk	79bbd9019ffd54be883841447e46ceea916e4e4ece982add5ddb81b4fb34cb56	java
+org.tasks	Tasks.org	org.tasks_151504.apk	58d911ef0020e336fd9b8d5ca09f0f3fd3e4ef0e25b5cf754a4187e6f255a6db	arm64-v8a,armeabi-v7a,x86,x86_64
+me.hackerchick.catima	Catima	me.hackerchick.catima_1010.apk	51fc905c91fcd9ffa17ded84925355e9f2e79cf077f95890cb5055d5539ab3f5	arm64-v8a,armeabi-v7a,x86,x86_64
+de.markusfisch.android.binaryeye	Binary Eye	de.markusfisch.android.binaryeye_189.apk	70869c78dc91580790b2e838a6efd8e13a24b0fbdc0378905757f0f71d787d9f	arm64-v8a,armeabi-v7a,x86,x86_64
+de.westnordost.streetcomplete	Street­Complete	de.westnordost.streetcomplete_6501.apk	27979f9246d0692460dcc3f1e44ae987998a2993edf5e1e894ed0db57534b411	arm64-v8a,armeabi-v7a,x86_64
+org.breezyweather	Breezy Weather	org.breezyweather_60203.apk	ed3bc7369704dded7382a68e69171eb91becc1037e99df512b424bb1680ad128	arm64-v8a,armeabi-v7a,x86,x86_64
+org.documentfoundation.libreoffice	LibreOffice Viewer	org.documentfoundation.libreoffice_139.apk	17f989dca2296b7293829e37062a28ba84203fa1ad7d3ff8dee60b57d486434c	arm64-v8a

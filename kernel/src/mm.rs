@@ -226,6 +226,7 @@ impl Mm {
                     let new = if prot == 0 { keep } else { keep | flags_for(prot, *p & DEV != 0) };
                     if new != *p {
                         *p = new;
+                        paging::fix(p);
                         changed = true;
                     }
                 }
@@ -296,12 +297,14 @@ impl Mm {
             if *e & P == 0 {
                 // Era PROT_NONE: la pagina c'e' ancora.
                 *e = old | *e & (DEV | DIRTY) | flags_for(vma.prot, false);
+                paging::fix(e);
                 if !write {
                     return Fault::Ok;
                 }
             }
             if !write || *e & W != 0 {
                 *e = *e & !NX | flags_for(vma.prot, false) & NX;
+                paging::fix(e);
                 if paging::read_cr3() & ADDR == self.pml4 {
                     paging::invlpg(page);
                 }
@@ -309,6 +312,7 @@ impl Mm {
             }
             if vma.shared || *e & DEV != 0 {
                 *e |= W | DIRTY;
+                paging::fix(e);
                 if let Some((n, off)) = &vma.node {
                     n.mark_dirty((off + page - start) >> 12);
                 }
@@ -319,6 +323,7 @@ impl Mm {
             }
             if memory::refcount(old) == 1 {
                 *e |= W | DIRTY;
+                paging::fix(e);
                 if paging::read_cr3() & ADDR == self.pml4 {
                     paging::invlpg(page);
                 }
@@ -327,6 +332,7 @@ impl Mm {
             let Some(new) = alloc_user(false) else { return Fault::Oom };
             unsafe { core::ptr::copy_nonoverlapping(paging::phys_to_virt(old), paging::phys_to_virt(new), 4096) };
             *e = new | flags_for(vma.prot, true) | DIRTY;
+            paging::fix(e);
             self.flush_one(page);
             memory::decref(old);
             return Fault::Ok;
@@ -335,11 +341,13 @@ impl Mm {
             None => {
                 let Some(new) = alloc_user(true) else { return Fault::Oom };
                 *e = new | flags_for(vma.prot, true);
+                paging::fix(e);
                 self.rss += 1;
             }
             Some((node, off)) => {
                 if let Some(dev) = node.device_page(off + page - start) {
                     *e = dev | flags_for(vma.prot, true) | DEV;
+                    paging::fix(e);
                     return Fault::Ok;
                 }
                 let idx = (off + page - start) >> 12;
@@ -348,11 +356,13 @@ impl Mm {
                     let Some(new) = alloc_user(false) else { return Fault::Oom };
                     unsafe { core::ptr::copy_nonoverlapping(paging::phys_to_virt(f), paging::phys_to_virt(new), 4096) };
                     *e = new | flags_for(vma.prot, true) | DIRTY;
+                    paging::fix(e);
                     self.rss += 1;
                     return Fault::Ok;
                 }
                 memory::incref(f);
                 *e = f | flags_for(vma.prot, write && vma.shared);
+                paging::fix(e);
                 self.rss += 1;
                 if write {
                     node.mark_dirty(idx);
@@ -368,6 +378,7 @@ impl Mm {
                             if *q == 0 {
                                 memory::incref(f);
                                 *q = f | flags_for(vma.prot, false);
+                                paging::fix(q);
                                 self.rss += 1;
                             }
                         }
@@ -402,6 +413,7 @@ impl Mm {
                     }
                     if *p & DEV == 0 {
                         *p &= !W;
+                        paging::fix(p);
                         memory::incref(*p & ADDR);
                         n.rss += 1;
                     }
@@ -424,6 +436,7 @@ impl Mm {
                     if let Some(q) = pte(self.pml4, to + o, true, true) {
                         *p = 0;
                         *q = v;
+                        paging::fix(q);
                     }
                 }
             }
@@ -455,6 +468,16 @@ pub fn alloc_user(zero: bool) -> Option<u64> {
 
 // ---------------- accesso alla memoria utente ----------------
 
+#[cfg(target_arch = "aarch64")]
+core::arch::global_asm!(
+    ".global osu_copy", ".global osu_copy_end", ".global osu_copy_fix",
+    "osu_copy:",
+    "1:", "cmp x2, #8", "b.lo 3f", "ldr x3, [x1], #8", "str x3, [x0], #8", "sub x2, x2, #8", "b 1b",
+    "3:", "cbz x2, 2f", "ldrb w3, [x1], #1", "strb w3, [x0], #1", "sub x2, x2, #1", "b 3b",
+    "2:", "osu_copy_end:", "mov w0, #0", "ret",
+    "osu_copy_fix:", "mov w0, #1", "ret",
+);
+#[cfg(target_arch = "x86_64")]
 core::arch::global_asm!(
     ".global osu_copy", ".global osu_copy_end", ".global osu_copy_fix",
     "osu_copy:", "mov rcx, rdx", "rep movsb", "osu_copy_end:", "xor eax, eax", "ret",

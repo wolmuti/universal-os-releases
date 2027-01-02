@@ -212,7 +212,7 @@ PUB id CFURLCreateStringByReplacingPercentEscapes(void *a, NSString *s, NSString
 // ---------------- giri d'attesa, orologi, avvisi ----------------
 
 static NSString *modo(NSString *m) { return !m || [m isEqual:@"kCFRunLoopDefaultMode"] ? NSDefaultRunLoopMode : [m isEqual:@"kCFRunLoopCommonModes"] ? NSRunLoopCommonModes : m; }
-@interface OSUOrologio : NSObject { @public void (*f)(id, void *); void *info; double ogni, quando; NSTimer *t; NSRunLoop *giro; NSMutableArray *modi; BOOL finito; } @end
+@interface OSUOrologio : NSObject { @public void (*f)(id, void *); void *info; void (*lascia)(void *); double ogni, quando; NSTimer *t; NSRunLoop *giro; NSMutableArray *modi; BOOL finito; } @end
 @implementation OSUOrologio
 - (void)metti {
     [t invalidate]; [t release]; t = nil; if (finito || !giro) return;
@@ -226,11 +226,21 @@ static NSString *modo(NSString *m) { return !m || [m isEqual:@"kCFRunLoopDefault
     if (!finito && !t) { if (ogni > 0) { if (quando == prima) { double o = [NSDate timeIntervalSinceReferenceDate]; quando += ogni; if (quando < o) quando = o + ogni; } [self metti]; } else if (quando != prima) [self metti]; }
     [self release];
 }
-- (void)ferma { finito = YES; [t invalidate]; [t release]; t = nil; }
-- (void)dealloc { [t release]; [modi release]; [super dealloc]; }
+- (void)ferma { if (finito) return; finito = YES; [t invalidate]; [t release]; t = nil; if (lascia && info) { void (*l)(void *) = lascia; lascia = 0; l(info); } }
+// Sul Mac un CFRunLoopTimer e' anche un NSTimer: i programmi lo fermano con [timer invalidate] (FileView di BibDesk).
+- (void)invalidate { [self ferma]; }
+- (BOOL)isValid { return !finito; }
+- (void)fire { if (!finito && f) f(self, info); }
+- (NSDate *)fireDate { return [NSDate dateWithTimeIntervalSinceReferenceDate:quando < 6e10 ? quando : 6e10]; }
+- (void)setFireDate:(NSDate *)d { quando = [d timeIntervalSinceReferenceDate]; [self metti]; }
+- (NSTimeInterval)timeInterval { return ogni; }
+- (id)userInfo { return nil; }
+- (NSTimeInterval)tolerance { return 0; }
+- (void)setTolerance:(NSTimeInterval)x { }
+- (void)dealloc { [t release]; [modi release]; if (lascia && info) lascia(info); [super dealloc]; }
 @end
 struct contesto { long v; void *info, *ret, *rel, *desc; };
-PUB id CFRunLoopTimerCreate(void *a, double q, double ogni, unsigned long fl, long ord, void (*f)(id, void *), struct contesto *c) { OSUOrologio *o = [OSUOrologio new]; o->f = f; o->info = c ? c->info : 0; o->ogni = ogni; o->quando = q; o->modi = [NSMutableArray new]; return o; }
+PUB id CFRunLoopTimerCreate(void *a, double q, double ogni, unsigned long fl, long ord, void (*f)(id, void *), struct contesto *c) { OSUOrologio *o = [OSUOrologio new]; o->f = f; o->info = c ? c->info : 0; if (c && c->info && c->ret) o->info = ((void *(*)(void *))c->ret)(c->info); if (c) o->lascia = c->rel; o->ogni = ogni; o->quando = q; o->modi = [NSMutableArray new]; return o; }
 PUB void CFRunLoopAddTimer(NSRunLoop *l, OSUOrologio *o, NSString *m) { if ([(id)o isKindOfClass:[NSTimer class]]) { [l addTimer:(id)o forMode:modo(m)]; return; } [o retain]; o->giro = l; if (![o->modi containsObject:modo(m)]) [o->modi addObject:modo(m)]; [o metti]; }
 PUB void CFRunLoopRemoveTimer(NSRunLoop *l, OSUOrologio *o, NSString *m) { if ([(id)o isKindOfClass:[NSTimer class]]) { [(id)o invalidate]; return; } [o->modi removeObject:modo(m)]; if (![o->modi count] && o->giro) { [o->t invalidate]; [o->t release]; o->t = nil; o->giro = nil; [o autorelease]; } }
 PUB void CFRunLoopTimerInvalidate(OSUOrologio *o) { if ([(id)o isKindOfClass:[NSTimer class]]) [(id)o invalidate]; else [o ferma]; }
@@ -458,8 +468,8 @@ PIU(NSBundle)
 @end
 PIU(NSProcessInfo)
 - (void)disableAutomaticTermination:(id)r { } - (void)enableAutomaticTermination:(id)r { } - (void)disableSuddenTermination { } - (void)enableSuddenTermination { } - (void)setAutomaticTerminationSupportEnabled:(BOOL)b { }
-- (VersioneMac)operatingSystemVersion { VersioneMac v = { 10, 15, 7 }; return v; }
-- (BOOL)isOperatingSystemAtLeastVersion:(VersioneMac)v { return v.majorVersion < 10 || (v.majorVersion == 10 && v.minorVersion <= 15); }
+- (VersioneMac)operatingSystemVersion { VersioneMac v = { 13, 6, 0 }; return v; }   // come kern.osproductversion in sys.c e SystemVersion.plist
+- (BOOL)isOperatingSystemAtLeastVersion:(VersioneMac)v { return v.majorVersion < 13 || (v.majorVersion == 13 && v.minorVersion <= 6); }
 - (id)beginActivityWithOptions:(unsigned long long)o reason:(id)r { return [NSNumber numberWithInt:1]; } - (void)endActivity:(id)a { } - (long)thermalState { return 0; } - (BOOL)isLowPowerModeEnabled { return NO; } - (BOOL)isMacCatalystApp { return NO; }
 @end
 PIU(NSFont)
@@ -544,7 +554,49 @@ static NSString *descrive(NSError *e, SEL s) {
     if (t && [u objectForKey:NSFilePathErrorKey]) t = [NSString stringWithFormat:@"%@: %@", [[u objectForKey:NSFilePathErrorKey] lastPathComponent], t];
     return t ? t : descrive_vero(e, s);
 }
+// Gli strumenti di macOS che qui non ci sono (hdiutil, defaults, osascript...): su macOS esistono sempre,
+// quindi i programmi non si aspettano un'eccezione. Il comando parte e fallisce (codice 1).
+static NSString *(*percorso_vero)(id, SEL);
+static NSString *percorso_strumento(NSTask *t, SEL s) {
+    NSString *v = percorso_vero(t, s), *p;
+    if (v || !(p = [t launchPath])) return v;
+    static const char *const dove[] = { "/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/", "/usr/libexec/", "/System/", 0 };
+    for (int i = 0; dove[i]; i++) if ([p hasPrefix:[NSString stringWithUTF8String:dove[i]]]) return @"/bin/false";
+    return v;
+}
+// Il primo NSDocumentController creato (spesso dal file delle finestre) diventa quello comune e non va piu' liberato.
+static id (*docc_vero)(id, SEL);
+static id docc_init(id o, SEL s) { static int fatto; o = docc_vero(o, s); if (o && !fatto) { fatto = 1; [o retain]; } return o; }
+// NSCollectionView: in GNUstep makeItemWithIdentifier: richiama la sorgente dei dati, che a sua volta chiama
+// makeItem... (giro senza fine). Come su macOS: si crea un oggetto della classe registrata per quel nome.
+static NSMutableDictionary *coll_classi;   // "indirizzo della vista/nome" -> classe
+static NSString *coll_chiave(id v, id nome) { return [NSString stringWithFormat:@"%p/%@", v, nome]; }
+static void coll_registra(id v, SEL s, Class c, id nome) { if (!coll_classi) coll_classi = [NSMutableDictionary new]; if (c && nome) [coll_classi setObject:c forKey:coll_chiave(v, nome)]; }
+static id coll_crea(id v, SEL s, id nome, NSIndexPath *dove) {
+    Class c = [coll_classi objectForKey:coll_chiave(v, nome)]; if (!c) c = [NSCollectionViewItem class];
+    NSCollectionViewItem *e = [[[c alloc] initWithNibName:nil bundle:nil] autorelease];
+    @try { if (![e view]) [e setView:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]]; } @catch (id x) { [e setView:[[[NSView alloc] initWithFrame:NSZeroRect] autorelease]]; }
+    id a = nil, b = nil; object_getInstanceVariable(v, "_itemsToIndexPaths", (void **)&a); object_getInstanceVariable(v, "_indexPathsToItems", (void **)&b);
+    if (dove) { [a setObject:dove forKey:e]; [b setObject:e forKey:dove]; }
+    return e;
+}
+// Su macOS addSubview: non passa dalla addSubview:positioned:relativeTo: della sottoclasse. Chi ridefinisce la
+// seconda per girare le viste a una vista interna (SKGradientView di Skim) qui finiva per aggiungere la vista a se stessa.
+static void (*sopra_vero)(id, SEL, id, NSInteger, id);
+static void aggiungi_vista(NSView *v, SEL s, NSView *figlia) { sopra_vero(v, @selector(addSubview:positioned:relativeTo:), figlia, NSWindowAbove, nil); }
+// Tabelle "deboli" (NSHashTable, NSMapTable): qui un riferimento debole non si azzera quando l'oggetto muore
+// e resterebbe un puntatore a memoria liberata (KVOController in Paintbrush). Si tengono come forti.
+static IMP pf_init_v;
+static id pf_init(id o, SEL s, NSUInteger opz) { NSUInteger mem = opz & 0xff; if (mem == 1 || mem == 5) opz &= ~(NSUInteger)0xff; return ((id (*)(id, SEL, NSUInteger))pf_init_v)(o, s, opz); }
 void cocoa_salva(void) {
+    { Method m = class_getInstanceMethod(objc_getClass("NSConcretePointerFunctions"), @selector(initWithOptions:)); if (!m) m = class_getInstanceMethod(objc_getClass("NSPointerFunctions"), @selector(initWithOptions:)); if (m) { pf_init_v = method_getImplementation(m); method_setImplementation(m, (IMP)pf_init); } }
+    { extern void cocoa_ctx_rep(void); cocoa_ctx_rep(); }
+    sopra_vero = (void *)class_getMethodImplementation(objc_getClass("NSView"), @selector(addSubview:positioned:relativeTo:));
+    class_replaceMethod(objc_getClass("NSView"), @selector(addSubview:), (IMP)aggiungi_vista, "v24@0:8@16");
+    class_replaceMethod(objc_getClass("NSCollectionView"), @selector(registerClass:forItemWithIdentifier:), (IMP)coll_registra, "v32@0:8#16@24");
+    class_replaceMethod(objc_getClass("NSCollectionView"), @selector(makeItemWithIdentifier:forIndexPath:), (IMP)coll_crea, "@32@0:8@16@24");
+    docc_vero = (void *)class_replaceMethod(objc_getClass("NSDocumentController"), @selector(init), (IMP)docc_init, "@16@0:8");
+    percorso_vero = (void *)class_replaceMethod([NSTask class], @selector(validatedLaunchPath), (IMP)percorso_strumento, "@16@0:8");
     descrive_vero = (void *)class_replaceMethod([NSError class], @selector(localizedDescription), (IMP)descrive, "@16@0:8");
     salva_vera = (void *)class_replaceMethod([NSDocument class], @selector(saveDocumentWithDelegate:didSaveSelector:contextInfo:), (IMP)salva, "v@:@:^v"); }
 PIU(NSWindowController) MODIFICHE @end

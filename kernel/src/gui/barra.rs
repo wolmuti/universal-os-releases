@@ -39,9 +39,10 @@ fn voices(k: Kind) -> &'static [Voice] {
         Kind::Shop => &[File, Go, Window, Help],
         Kind::Calc => &[Edit, Window, Help],
         Kind::Calendar | Kind::Panel => &[Go, Window, Help],
+        Kind::Clock | Kind::Weather | Kind::Memo | Kind::Voice | Kind::Keys | Kind::Phone => &[Window, Help],
         Kind::Processes => &[View, Window, Help],
         Kind::Assistant | Kind::Devices => &[File, Window, Help],
-        Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Install => &[],
+        Kind::Dialog | Kind::Login | Kind::App | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Install => &[],
         _ => &[Window, Help],
     }
 }
@@ -305,7 +306,7 @@ impl Gui {
         }
     }
 
-    fn own_size(&mut self, i: usize, (x, y, cw, ch): (i32, i32, i32, i32)) -> bool {
+    pub(super) fn own_size(&mut self, i: usize, (x, y, cw, ch): (i32, i32, i32, i32)) -> bool {
         if cw < 200 || ch < 120 || crate::memory::heap_free() < (cw * ch * 12) as usize {
             return false;
         }

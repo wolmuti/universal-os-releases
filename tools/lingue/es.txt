@@ -864,3 +864,38 @@ DEL
 
 PAUSE
 > PAUSA
+
+$(basename "$f") is a .NET program: to open it install (or update) the Linux components from the Store, then try again.
+> $(basename "$f") es un programa .NET: para abrirlo, instala (o actualiza) los componentes Linux desde la Store y vuelve a intentarlo.
+
+$n is not a file that can be installed.
+> $n no es un archivo que se pueda instalar.
+
+%@ is open. Use the menu above, for example File, to open or create a document.
+> %@ está abierto. Usa el menú de arriba, por ejemplo Archivo, para abrir o crear un documento.
+Antivirus
+> Antivirus
+The antivirus is not installed yet. Open the Store, look for “ClamAV Antivirus” and install it, then try again.
+> El antivirus aún no está instalado. Abre la Store, busca «Antivirus ClamAV» e instálalo, luego vuelve a intentarlo.
+Antivirus: a check is already running.
+> Antivirus: ya hay una comprobación en curso.
+Antivirus: updating the virus list. The first time it is about 300 MB: it can take a few minutes.
+> Antivirus: actualizando la lista de virus. La primera vez son unos 300 MB: puede tardar unos minutos.
+I cannot download the virus list: check the Internet connection and try again.
+> No puedo descargar la lista de virus: comprueba la conexión a Internet y vuelve a intentarlo.
+Warning: the virus list is more than a week old, because the update failed.
+> Atención: la lista de virus tiene más de una semana, porque la actualización ha fallado.
+Antivirus: checking $che. With many files it can take long: I will tell you at the end.
+> Antivirus: comprobando $che. Con muchos archivos puede tardar: te aviso al final.
+No virus found in $che (${quanti:-0} files checked).$vecchio
+> No se ha encontrado ningún virus en $che (${quanti:-0} archivos comprobados).$vecchio
+The check of $che failed: $(tail -1 "$D/errori.txt")
+> La comprobación de $che ha fallado: $(tail -1 "$D/errori.txt")
+and $((n - 6)) more.
+> y $((n - 6)) más.
+Found $n suspicious files out of ${quanti:-0}: $elenco An antivirus can be wrong: if you are sure about a file, leave it where it is. In quarantine the files cannot be opened any more, but they are not deleted.$vecchio
+> Encontrados $n archivos sospechosos de ${quanti:-0}: $elenco Un antivirus puede equivocarse: si estás seguro de un archivo, déjalo donde está. En cuarentena los archivos ya no se pueden abrir, pero no se borran.$vecchio
+Leave them there|Move to quarantine
+> Dejarlos ahí|Mover a cuarentena
+Antivirus: $fatti files moved to quarantine (folder .antivirus/quarantena in your home folder).
+> Antivirus: $fatti archivos movidos a cuarentena (carpeta .antivirus/quarantena en tu carpeta personal).

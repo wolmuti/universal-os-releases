@@ -177,3 +177,82 @@ BOOL WINAPI WINNLSEnableIME(HWND h, BOOL e) { return FALSE; } BOOL WINAPI WINNLS
 #define TEMA(n, a) HRESULT WINAPI n a { return E_HANDLE; }
 TEMA(GetThemeBackgroundRegion, (HANDLE h, HDC d, int p, int s, void *r, void *g)) TEMA(HitTestThemeBackground, (HANDLE h, HDC d, int p, int s, DWORD o, void *r, void *g, POINT q, WORD *c)) TEMA(GetThemeTextMetrics, (HANDLE h, HDC d, int p, int s, void *t)) TEMA(DrawThemeIcon, (HANDLE h, HDC d, int p, int s, void *r, void *l, int i)) TEMA(GetThemeString, (HANDLE h, int p, int s, int q, WCHAR *b, int n)) TEMA(GetThemeBool, (HANDLE h, int p, int s, int q, BOOL *o)) TEMA(GetThemeEnumValue, (HANDLE h, int p, int s, int q, int *o)) TEMA(GetThemePosition, (HANDLE h, int p, int s, int q, void *o)) TEMA(GetThemeRect, (HANDLE h, int p, int s, int q, void *o)) TEMA(GetThemeIntList, (HANDLE h, int p, int s, int q, void *o)) TEMA(GetThemePropertyOrigin, (HANDLE h, int p, int s, int q, int *o)) TEMA(GetThemeFilename, (HANDLE h, int p, int s, int q, WCHAR *b, int n)) TEMA(GetThemeSysString, (HANDLE h, int i, WCHAR *b, int n)) TEMA(GetThemeSysInt, (HANDLE h, int i, int *o)) TEMA(GetThemeDocumentationProperty, (const WCHAR *n, const WCHAR *p, WCHAR *b, int k))
 BOOL WINAPI GetThemeSysBool(HANDLE h, int i) { return FALSE; } int WINAPI GetThemeSysSize(HANDLE h, int i) { return GetSystemMetrics(i); } HRESULT WINAPI EnableTheming(BOOL e) { return S_OK; } BOOL WINAPI IsThemeDialogTextureEnabled(HWND h) { return FALSE; }
+
+// Disposizione degli schermi (Qt 6): non la diamo, ma va detto chiaro, altrimenti chi chiama usa numeri a caso.
+LONG WINAPI GetDisplayConfigBufferSizes(UINT32 f, UINT32 *np, UINT32 *nm) { if (np) *np = 0; if (nm) *nm = 0; return ERROR_NOT_SUPPORTED; }
+LONG WINAPI QueryDisplayConfig(UINT32 f, UINT32 *np, DISPLAYCONFIG_PATH_INFO *p, UINT32 *nm, DISPLAYCONFIG_MODE_INFO *m, DISPLAYCONFIG_TOPOLOGY_ID *t) { if (np) *np = 0; if (nm) *nm = 0; return ERROR_NOT_SUPPORTED; }
+LONG WINAPI DisplayConfigGetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER *h) { return ERROR_NOT_SUPPORTED; }
+LONG WINAPI DisplayConfigSetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER *h) { return ERROR_NOT_SUPPORTED; }
+BOOL WINAPI IsValidDpiAwarenessContext(DPI_AWARENESS_CONTEXT c) { intptr_t v = (intptr_t)c; return v >= -5 && v <= -1; }
+
+// Tracciamento degli eventi (ETW) vecchia maniera: la libreria dei compiti paralleli di Visual C++ si registra all'avvio. Nessuno ascolta.
+ULONG WINAPI RegisterTraceGuidsW(void *richiamo, void *ctx, const GUID *g, ULONG n, void *t, LPCWSTR img, LPCWSTR ris, u64 *h) { if (h) *h = 0x7e57; return 0; }
+ULONG WINAPI RegisterTraceGuidsA(void *richiamo, void *ctx, const GUID *g, ULONG n, void *t, LPCSTR img, LPCSTR ris, u64 *h) { if (h) *h = 0x7e57; return 0; }
+ULONG WINAPI UnregisterTraceGuids(u64 h) { return 0; }
+ULONG WINAPI TraceEvent(u64 h, void *e) { return 0; }
+u64 WINAPI GetTraceLoggerHandle(void *b) { SetLastError(ERROR_INVALID_PARAMETER); return (u64)-1; }
+UCHAR WINAPI GetTraceEnableLevel(u64 h) { return 0; }
+ULONG WINAPI GetTraceEnableFlags(u64 h) { return 0; }
+
+// GLU: senza OpenGL vero basta dire gli errori a parole (Avidemux lo nomina fra le importazioni).
+const u8 *WINAPI gluErrorString(UINT e) { return (const u8 *)(e ? "OpenGL not available" : "no error"); }
+const WCHAR *WINAPI gluErrorUnicodeStringEXT(UINT e) { return e ? L"OpenGL not available" : L"no error"; }
+const u8 *WINAPI gluGetString(UINT n) { return (const u8 *)(n == 100800 ? "1.3" : ""); }
+
+// Guida HTML (file .chm): non c'e' un lettore, si risponde "niente finestra".
+HWND WINAPI HtmlHelpW(HWND h, LPCWSTR f, UINT c, DWORD_PTR d) { return 0; }
+HWND WINAPI HtmlHelpA(HWND h, LPCSTR f, UINT c, DWORD_PTR d) { return 0; }
+
+// Sorveglianza del registro (GLib la cerca all'avvio e non parte se la funzione non esiste): "in attesa", e non cambia mai niente.
+LONG WINAPI NtNotifyChangeMultipleKeys(HANDLE k, ULONG n, void *altre, HANDLE ev, void *apc, void *ctx, void *iosb, ULONG filtro, BOOLEAN albero, void *b, ULONG nb, BOOLEAN asinc) { return asinc ? 0x103 : 0xC0000002; }
+
+BOOL WINAPI EnumDisplaySettingsExW(LPCWSTR n, DWORD i, LPDEVMODEW m, DWORD f) { return EnumDisplaySettingsW(n, i, m); }
+// Elenco dei dispositivi per classe: nessuno. (Con la risposta di riserva 0 sembrava un elenco valido.)
+HANDLE WINAPI SetupDiGetClassDevsA(const GUID *g, LPCSTR e, HWND h, DWORD f) { SetLastError(ERROR_NO_MORE_ITEMS); return INVALID_HANDLE_VALUE; }
+// Versione di una libreria di sistema (msi, shell32, comctl32...): senza, l'installatore di OpenOffice legge numeri a caso e rifiuta.
+HRESULT WINAPI DllGetVersion(DWORD *v) { if (!v || v[0] < 20) return E_INVALIDARG; v[1] = 6; v[2] = 10; v[3] = 19041; v[4] = 2; return S_OK; }
+// ntdll: OpenOffice (uwinapi.dll) riconosce Windows NT dal fatto che ntdll esporta LdrUnloadDll, altrimenti si crede su Windows 98.
+LONG WINAPI LdrUnloadDll(HMODULE m) { return FreeLibrary(m) ? 0 : (LONG)0xC0000135; }
+// DirectInput vecchio (prima della versione 8): non c'e', e va detto con un errore e il puntatore a zero (un "riuscito" senza oggetto fa cadere chi lo usa).
+// DirectInput 8: l'oggetto c'e', ma senza nessun apparecchio (elenco vuoto): cosi' chi lo usa solo per le scorciatoie parte senza avvisi.
+static HRESULT WINAPI di_qi(void *t, REFIID i, void **o) { *o = t; return S_OK; } static ULONG WINAPI di_uno(void *t) { return 1; }
+static HRESULT WINAPI di_no2(void *t, void *a, void *b) { return (HRESULT)0x80040154; } static HRESULT WINAPI di_no3(void *t, void *a, void *b, void *c) { return (HRESULT)0x80040154; }
+static HRESULT WINAPI di_enum(void *t, DWORD k, void *cb, void *x, DWORD f) { return S_OK; } static HRESULT WINAPI di_stato(void *t, REFGUID g) { return (HRESULT)0x80040154; } static HRESULT WINAPI di_ok2(void *t, void *a, DWORD b) { return S_OK; }
+static HRESULT WINAPI di_sem(void *t, void *n, void *af, void *cb, void *x, DWORD f) { return S_OK; } static HRESULT WINAPI di_conf(void *t, void *cb, void *p, DWORD f, void *x) { return E_NOTIMPL; }
+static void *const di_v[] = { di_qi, di_uno, di_uno, di_no3 /* CreateDevice */, di_enum, di_stato, di_ok2 /* RunControlPanel */, di_ok2 /* Initialize */, di_no3 /* FindDevice */, di_sem, di_conf };
+HRESULT WINAPI DirectInput8Create(HINSTANCE h, DWORD v, REFIID i, void **o, IUnknown *u) { static void *const ogg = (void *)di_v; if (!o) return E_POINTER; *o = (void *)&ogg; (void)di_no2; return S_OK; }
+HRESULT WINAPI DirectInputCreateEx(HINSTANCE h, DWORD v, REFIID i, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+HRESULT WINAPI DirectInputCreateA(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+HRESULT WINAPI DirectInputCreateW(HINSTANCE h, DWORD v, void **o, IUnknown *u) { if (o) *o = 0; return (HRESULT)0x80040154; }
+
+// Tema scuro di Windows 10 (funzioni senza nome di uxtheme, piu' una di user32): qui il tema dei programmi Windows e' chiaro.
+void *WINAPI OpenThemeData(HWND, LPCWSTR); void *WINAPI OpenNcThemeData(HWND w, LPCWSTR c) { return OpenThemeData(w, c); }
+void WINAPI RefreshImmersiveColorPolicyState(void) {} BOOL WINAPI GetIsImmersiveColorUsingHighContrast(int m) { return FALSE; } BOOL WINAPI ShouldAppsUseDarkMode(void) { return FALSE; } BOOL WINAPI ShouldSystemUseDarkMode(void) { return FALSE; }
+BOOL WINAPI AllowDarkModeForWindow(HWND w, BOOL s) { return FALSE; } int WINAPI SetPreferredAppMode(int m) { return 0; } void WINAPI FlushMenuThemes(void) {} BOOL WINAPI IsDarkModeAllowedForWindow(HWND w) { return FALSE; }
+BOOL WINAPI SetWindowCompositionAttribute(HWND w, void *d) { return FALSE; }
+
+
+// Barra delle applicazioni di Windows 7 (ITaskbarList..4): l'oggetto esiste e accetta tutto; avanzamento,
+// pulsanti e icone sovrapposte per ora non si vedono nella barra di Wolmuti OS.
+static HRESULT WINAPI tb_qi(void *t, REFIID i, void **o) { if (i->Data1 == 0 || i->Data1 == 0x56FDF342 || i->Data1 == 0x602D4995 || i->Data1 == 0xEA1AFB91 || i->Data1 == 0xC43DC798) { *o = t; return S_OK; } *o = 0; return E_NOINTERFACE; }
+static ULONG WINAPI tb_r(void *t) { return 1; }
+static HRESULT WINAPI tb1(void *t) { return S_OK; }
+static HRESULT WINAPI tb2(void *t, void *a) { return S_OK; }
+static HRESULT WINAPI tb3(void *t, void *a, void *b) { return S_OK; }
+static HRESULT WINAPI tb4(void *t, void *a, void *b, void *c) { return S_OK; }
+static HRESULT WINAPI tbv(void *t, void *a, ULONGLONG f, ULONGLONG n) { return S_OK; }
+static void *const tb_v[] = { tb_qi, tb_r, tb_r, tb1, tb2, tb2, tb2, tb2, tb3, tbv, tb3, tb3, tb2, tb3, tb4, tb4, tb4, tb3, tb4, tb3, tb3, tb3 };
+HRESULT osu_barra(REFIID i, void **p) { static void *const o = (void *)tb_v; return tb_qi((void *)&o, i, p); }
+
+// Aiuto per il trascinamento (CLSID_DragDropHelper): disegna l'anteprima di cio' che si trascina. Qui l'oggetto
+// esiste e non disegna nulla: il trascinamento funziona lo stesso (Java lo crea per ogni finestra).
+static HRESULT WINAPI dh_qi(void *t, REFIID i, void **o);
+static HRESULT WINAPI dh5(void *t, void *a, void *b, void *c, DWORD e) { return S_OK; }   // DragEnter(hwnd, dati, punto, effetto)
+static HRESULT WINAPI dh3(void *t, void *a, DWORD e) { return S_OK; }                     // DragOver(punto, effetto)
+static HRESULT WINAPI dh4(void *t, void *a, void *b, DWORD e) { return S_OK; }            // Drop(dati, punto, effetto)
+static HRESULT WINAPI dhs(void *t, BOOL s) { return S_OK; }
+static void *const dht_v[] = { dh_qi, tb_r, tb_r, dh5, tb1, dh3, dh4, dhs };              // IDropTargetHelper
+static void *const dhs_v[] = { dh_qi, tb_r, tb_r, tb3, tb4, tb2, tb2 };                   // IDragSourceHelper(2)
+static void *const dh_t = (void *)dht_v, *const dh_s = (void *)dhs_v;
+static HRESULT WINAPI dh_qi(void *t, REFIID i, void **o) { if (i->Data1 == 0x4657278B) { *o = (void *)&dh_t; return S_OK; } if (i->Data1 == 0xDE5BF786 || i->Data1 == 0x83E07D0D) { *o = (void *)&dh_s; return S_OK; } if (i->Data1 == 0) { *o = t; return S_OK; } *o = 0; return E_NOINTERFACE; }
+HRESULT osu_trascina(REFIID i, void **p) { return dh_qi((void *)&dh_t, i, p); }

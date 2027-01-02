@@ -735,17 +735,19 @@ fn netlink_one(q: &Netlink, req: &[u8]) {
     let seq = &req[8..12];
     // Android configura la rete da se': gli si dice di si', la rete vera la gestisce il nucleo.
     let flags = u16::from_le_bytes([req[6], req[7]]);
-    if proc().droid && flags & 4 != 0 && (flags & 0x300 == 0 || q.route && ty & 3 != 2) {
+    // Lo stesso per chi sta in uno spazio di rete suo e accende l'interfaccia locale.
+    if (proc().droid || proc().sp.rete) && flags & 4 != 0 && (flags & 0x300 == 0 || q.route && ty & 3 != 2) {
         let mut o = Vec::from(36u32.to_le_bytes());
         o.extend_from_slice(&[2, 0, 0, 0]);
         o.extend_from_slice(seq);
-        o.extend_from_slice(&[0; 8]);
+        o.extend_from_slice(&(if proc().droid { 0 } else { crate::process::seen_pid(cur_proc().pid) }).to_le_bytes());
+        o.extend_from_slice(&[0; 4]);
         o.extend_from_slice(&req[..16]);
         q.push(0, o);
         announce(req);
         return;
     }
-    let pid = cur_proc().pid.to_le_bytes();
+    let pid = crate::process::seen_pid(cur_proc().pid).to_le_bytes();
     let mut out: Vec<u8> = Vec::new();
     let mut msg = |t: u16, body: &[u8]| {
         out.extend_from_slice(&(16 + body.len() as u32).to_le_bytes());

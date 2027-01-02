@@ -90,6 +90,24 @@ esac
 case ${f##*/} in Acrobat.exe|AcroRd32.exe) osu-acrobat ;; esac
 # Tipo di programma: 3 = da terminale.
 pe=$(od -An -tu4 -j60 -N4 "$f" 2>/dev/null); tipo=$(od -An -tu2 -j$((pe + 92)) -N2 "$f" 2>/dev/null)
+# Un programma .NET (ha la tabella del CLR, la numero 14): lo apre Mono, il motore .NET libero, che fa parte
+# dei componenti Linux. Le finestre le disegna lui, come per un programma Linux.
+magia=$(od -An -tu2 -j$((pe + 24)) -N2 "$f" 2>/dev/null); clr=0
+case ${magia// /} in 267) clr=$(od -An -tu4 -j$((pe + 24 + 96 + 112)) -N4 "$f" 2>/dev/null) ;; 523) clr=$(od -An -tu4 -j$((pe + 24 + 112 + 112)) -N4 "$f" 2>/dev/null) ;; esac
+if [ "${clr// /}" -gt 0 ] 2>/dev/null; then
+  if ! command -v mono >/dev/null; then
+    avviso "$(t "$(basename "$f") è un programma .NET: per aprirlo installa (o aggiorna) i componenti Linux dallo Store, poi riprova." "$(basename "$f") is a .NET program: to open it install (or update) the Linux components from the Store, then try again.")"
+    exit 126
+  fi
+  osu-sessione
+  export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus MONO_ENV_OPTIONS= MONO_MANAGED_WATCHER=disabled
+  if [ -n "$figlio" ] || [ "${tipo// /}" = 3 ]; then exec mono "$f" "$@"; fi
+  cd "$(dirname "$f")" 2>/dev/null
+  SECONDS=0
+  mono "$f" "$@" >$registro 2>&1 </dev/null; r=$?
+  chiuso
+  exit $r
+fi
 if [ -n "$figlio" ]; then
   "$f" "$@"; r=$?
 elif [ "${tipo// /}" = 3 ]; then

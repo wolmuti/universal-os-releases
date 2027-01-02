@@ -179,8 +179,26 @@ pub fn force(t: &mut Thread, si: SigInfo, regs: &Regs) {
         t.sigmask &= !bit;
         crate::serial_log(format_args!(
             "[errore] {} ({}): segnale {} a {:#x}, indirizzo {:#x}, trap {} err {:#x} rsp {:#x} {}",
-            p.p.g().name, p.pid, si.signo, regs.rip, si.addr, regs.vector, regs.orig, regs.rsp, where_is(regs.rip)
+            p.p.g().name, p.pid, si.signo, regs.ip(), si.addr, t.sig.trap.0, t.sig.trap.1, regs.stack(), where_is(regs.ip())
         ));
+        #[cfg(target_arch = "x86_64")]
+        if regs.vector == 14 {
+            if let Some(m) = proc().mm.clone() {
+                let m = m.g();
+                let prima = m.vmas.range(..=si.addr).next_back().map(|(s, v)| (*s, v.end, v.prot));
+                let dopo = m.vmas.range(si.addr..).next().map(|(s, v)| (*s, v.end, v.prot));
+                crate::serial_log(format_args!(
+                    "[errore] dato {}; brk {:#x}-{:#x}; prima {:x?}; dopo {:x?}",
+                    where_is(si.addr), m.brk_start, m.brk, prima, dopo
+                ));
+                drop(m);
+                let codice = crate::mm::read_vec(regs.rip.saturating_sub(48), 80).unwrap_or_default();
+                crate::serial_log(format_args!(
+                    "[errore] codice (da rip-48) {:02x?}; rax {:x} rbx {:x} rcx {:x} rdx {:x} rsi {:x} rdi {:x} rbp {:x} r8 {:x} r9 {:x} r10 {:x} r11 {:x} r12 {:x} r13 {:x} r14 {:x} r15 {:x}",
+                    codice, regs.rax, regs.rbx, regs.rcx, regs.rdx, regs.rsi, regs.rdi, regs.rbp, regs.r8, regs.r9, regs.r10, regs.r11, regs.r12, regs.r13, regs.r14, regs.r15
+                ));
+            }
+        }
     }
     t.sig.add(si);
 }
@@ -235,10 +253,14 @@ pub fn dequeue(set: u64) -> Option<SigInfo> {
     t.sig.take(set).or_else(|| proc().sig.take(set))
 }
 
+#[cfg(target_arch = "x86_64")]
 const UC_SIZE: usize = 304; // ucontext fino alla maschera compresa
+#[cfg(target_arch = "x86_64")]
 const FP_MAGIC1: u32 = 0x4650_5853;
+#[cfg(target_arch = "x86_64")]
 const FP_MAGIC2: u32 = 0x4650_5845;
 
+#[cfg(target_arch = "x86_64")]
 fn sigcontext(regs: &Regs, t: &Thread, fp: u64) -> [u64; 32] {
     let mut m = [0u64; 32];
     m[..18].copy_from_slice(&[
@@ -264,11 +286,10 @@ pub fn deliver(regs: &mut Regs) {
     let sig = si.signo;
     let act = proc().actions.g()[sig as usize];
     // Una chiamata di sistema interrotta: si ripete o restituisce EINTR.
-    let restart = matches!(regs.vector, process::V_SYSCALL | process::V_INT80) && regs.rax as i64 == -(ERESTART as i64);
+    let restart = matches!(regs.vector, process::V_SYSCALL | process::V_INT80) && regs.ret() as i64 == -(ERESTART as i64);
     if act.handler <= 1 {
         if restart {
-            regs.rax = regs.orig;
-            regs.rip -= 2;
+            regs.restart();
             regs.vector = 0;
         }
         if act.handler == 1 || matches!(sig, 17 | 18 | 23 | 28) {
@@ -281,15 +302,14 @@ pub fn deliver(regs: &mut Regs) {
     }
     if restart {
         if act.flags & SA_RESTART != 0 {
-            regs.rax = regs.orig;
-            regs.rip -= 2;
+            regs.restart();
         } else {
-            regs.rax = -(EINTR as i64) as u64;
+            regs.set_ret(-(EINTR as i64) as u64);
         }
     }
     regs.vector = 0;
     if setup_frame(regs, t, &si, &act).is_err() {
-        crate::serial_log(format_args!("[segnali] {}: stack non valido per il segnale {} (rsp {:#x})", proc().name, sig, regs.rsp));
+        crate::serial_log(format_args!("[segnali] {}: stack non valido per il segnale {} (rsp {:#x})", proc().name, sig, regs.stack()));
         process::exit_group(11);
     }
     t.saved_mask = None;
@@ -308,10 +328,12 @@ pub fn on_altstack(t: &Thread, sp: u64) -> bool {
 }
 
 /// Quanto occupa lo stato di FPU e registri vettoriali nella cornice.
+#[cfg(target_arch = "x86_64")]
 pub fn fpu_size() -> usize {
     crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed).max(512)
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn fpu_out(fp: u64, size: usize) -> Result<(), i32> {
     let f = process::fpu_sync_out();
     let mut sw = [0u8; 48];
@@ -331,6 +353,7 @@ pub fn fpu_out(fp: u64, size: usize) -> Result<(), i32> {
     Ok(())
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn fpu_in(fp: u64) -> Result<(), i32> {
     let xs = crate::gdt::XSAVE.load(core::sync::atomic::Ordering::Relaxed);
     let f = process::fpu_sync_out();
@@ -355,6 +378,7 @@ pub fn fpu_in(fp: u64) -> Result<(), i32> {
     Ok(())
 }
 
+#[cfg(target_arch = "x86_64")]
 fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) -> Result<(), i32> {
     if crate::compat::active() {
         return crate::compat::setup_frame(regs, t, si, act);
@@ -392,6 +416,7 @@ fn setup_frame(regs: &mut Regs, t: &mut Thread, si: &SigInfo, act: &Action) -> R
 }
 
 /// rt_sigreturn: ripristina tutto lo stato salvato da setup_frame.
+#[cfg(target_arch = "x86_64")]
 pub fn sigreturn(regs: &mut Regs) -> Result<(), i32> {
     let uc = regs.rsp; // l'indirizzo di ritorno e' gia' stato tolto
     let m: [u64; 32] = get(uc + 40)?;
@@ -419,3 +444,11 @@ pub fn sigreturn(regs: &mut Regs) -> Result<(), i32> {
     }
     Ok(())
 }
+
+#[cfg(target_arch = "aarch64")]
+#[path = "arm/segnali.rs"]
+mod arco;
+#[cfg(target_arch = "aarch64")]
+pub use arco::{CODE, sigreturn};
+#[cfg(target_arch = "aarch64")]
+use arco::setup_frame;

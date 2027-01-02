@@ -128,14 +128,14 @@ static const ID2D1SolidColorBrushVtbl pn_v = { VUOTI_ID2D1SolidColorBrush, BASE(
 static u32 com(FLOAT v) { return v <= 0 ? 0 : v >= 1 ? 255 : (u32)(v * 255 + .5f); }
 static u32 argb(ID2D1Brush *b) { Pn_ *p = (void *)b; if (!p || p->g.v != &pn_v) return 0xFF000000; return com(p->c.a * p->op) << 24 | com(p->c.r) << 16 | com(p->c.g) << 8 | com(p->c.b); }
 
-typedef struct { Og g; HDC dc; RECT r; D2D1_MATRIX_3X2_F m; FLOAT dpi; int aa, taa; IDWriteRenderingParams *rp; int nc; RECT cl[32]; u64 t1, t2; ID2D1Factory *fa; D2D1_PIXEL_FORMAT pf; void *gp; } Rt;
+typedef struct { Og g; HDC dc; RECT r; D2D1_MATRIX_3X2_F m; FLOAT dpi; int aa, taa; IDWriteRenderingParams *rp; int nc; RECT cl[32]; u64 t1, t2; ID2D1Factory *fa; D2D1_PIXEL_FORMAT pf; void *gp; u32 *wic; int ww, wh, solo; void *wb; } Rt;
 static const D2D1_MATRIX_3X2_F UNO = { 1, 0, 0, 1, 0, 0 };
 #define MM(t) ((const FLOAT *)&(t)->m)
 static int inf(FLOAT x) { int i = (int)x; return i > x ? i - 1 : i; } static int vic(FLOAT x) { return inf(x + .5f); }
 static RECT limite(Rt *t) { RECT r = t->r; if (t->nc && t->nc <= 32) isect(&r, &r, &t->cl[t->nc - 1]); return r; }
 static void punto(Rt *t, FLOAT x, FLOAT y, FLOAT *X, FLOAT *Y) { const FLOAT *m = MM(t), s = t->dpi / 96; *X = (x * m[0] + y * m[2] + m[4]) * s; *Y = (x * m[1] + y * m[3] + m[5]) * s; }
 static void ST rt_dgr(ID2D1RenderTarget *This, D2D1_POINT_2F p, const DWRITE_GLYPH_RUN *r, ID2D1Brush *b, DWRITE_MEASURING_MODE k) {
-    SELF(Rt); Fc *f = (void *)r->fontFace; if (!t->dc || !f || !r->glyphCount) return; const FLOAT *m = MM(t); FLOAT s = t->dpi / 96, x = p.x, y = p.y; Misure q; face_misure(f->f, &q); u32 c = argb(b); int n = r->glyphCount, libera = 0;
+    SELF(Rt); Fc *f = (void *)r->fontFace; if (!t->dc || !f || !r->glyphCount) return; const FLOAT *m = MM(t); FLOAT s = t->dpi / 96, x = p.x, y = p.y; Misure q; face_misure(f->f, &q); u32 c = argb(b); if (t->solo) c = 0xFF000000 | (c >> 24) * 0x010101; /* sull'immagine di sola trasparenza si disegna la copertura in grigio */ int n = r->glyphCount, libera = 0;
     int dritto = fabs(m[1]) < 1e-4 && fabs(m[2]) < 1e-4 && m[0] > 0 && fabs(m[0] - m[3]) < 1e-3 * m[0] && !r->isSideways && r->fontEmSize > 0; Glyph **g = xmalloc(n * sizeof *g); int *xy = xmalloc(n * 8); Real *re = dritto ? face_real(f->f, r->fontEmSize * m[0] * s, f->bold, f->ital) : 0;
     for (int i = 0; i < n; i++) {
         int a, bb[4]; face_segno(f->f, r->glyphIndices[i], &a, bb); FLOAT ad = r->glyphAdvances ? r->glyphAdvances[i] : a * r->fontEmSize / q.upm; if (r->bidiLevel & 1) x -= ad;
@@ -160,7 +160,9 @@ static HRESULT ST rt_scb(ID2D1RenderTarget *This, const D2D1_COLOR_F *c, const D
 static void ST rt_st(ID2D1RenderTarget *This, const D2D1_MATRIX_3X2_F *m) { ((Rt *)This)->m = *m; } static void ST rt_gt(ID2D1RenderTarget *This, D2D1_MATRIX_3X2_F *m) { *m = ((Rt *)This)->m; }
 static void ST rt_aa(ID2D1RenderTarget *This, D2D1_ANTIALIAS_MODE m) { ((Rt *)This)->aa = m; } static D2D1_ANTIALIAS_MODE ST rt_gaa(ID2D1RenderTarget *This) { return ((Rt *)This)->aa; } static void ST rt_taa(ID2D1RenderTarget *This, D2D1_TEXT_ANTIALIAS_MODE m) { ((Rt *)This)->taa = m; } static D2D1_TEXT_ANTIALIAS_MODE ST rt_gtaa(ID2D1RenderTarget *This) { return ((Rt *)This)->taa; }
 static void ST rt_srp(ID2D1RenderTarget *This, IDWriteRenderingParams *p) { SELF(Rt); if (p) og_add(p); if (t->rp) og_rel(t->rp); t->rp = p; } static void ST rt_grp(ID2D1RenderTarget *This, IDWriteRenderingParams **p) { SELF(Rt); if ((*p = t->rp)) og_add(t->rp); }
-static void ST rt_tags(ID2D1RenderTarget *This, D2D1_TAG a, D2D1_TAG b) { SELF(Rt); t->t1 = a; t->t2 = b; } static void ST rt_begin(ID2D1RenderTarget *This) {} static HRESULT ST rt_end(ID2D1RenderTarget *This, D2D1_TAG *a, D2D1_TAG *b) { if (a) *a = 0; if (b) *b = 0; return S_OK; }
+static void ST rt_tags(ID2D1RenderTarget *This, D2D1_TAG a, D2D1_TAG b) { SELF(Rt); t->t1 = a; t->t2 = b; } static void ST rt_begin(ID2D1RenderTarget *This) {}
+// Su un'immagine in memoria (WIC) il disegno GDI non scrive la trasparenza: la si ricava dal colore (formato premoltiplicato).
+static HRESULT ST rt_end(ID2D1RenderTarget *This, D2D1_TAG *a, D2D1_TAG *b) { SELF(Rt); if (a) *a = 0; if (b) *b = 0; if (t->wic) { GdiFlush(); u32 *p = t->wic; int solo = t->solo; /* immagine di sola trasparenza: vale la copertura disegnata */ for (int i = t->ww * t->wh; i--; p++) { u32 v = *p, m = v & 255, g = v >> 8 & 255, r = v >> 16 & 255; if (g > m) m = g; if (r > m) m = r; if (solo || m > v >> 24) *p = (v & 0xFFFFFF) | m << 24; } } return S_OK; }
 static void ST rt_pc(ID2D1RenderTarget *This, const D2D1_RECT_F *r, D2D1_ANTIALIAS_MODE a) { SELF(Rt); FLOAT x[4], y[4]; punto(t, r->left, r->top, x, y); punto(t, r->right, r->top, x + 1, y + 1); punto(t, r->left, r->bottom, x + 2, y + 2); punto(t, r->right, r->bottom, x + 3, y + 3); FLOAT l = x[0], q = x[0], u = y[0], v = y[0]; for (int i = 1; i < 4; i++) { l = MINI(l, x[i]); q = MAXI(q, x[i]); u = MINI(u, y[i]); v = MAXI(v, y[i]); } RECT c = { vic(l) + t->r.left, vic(u) + t->r.top, vic(q) + t->r.left, vic(v) + t->r.top }, p = limite(t); if (!isect(&c, &c, &p)) c = R_(0, 0, 0, 0); if (t->nc < 32) t->cl[t->nc] = c; t->nc++; }
 static void ST rt_ppc(ID2D1RenderTarget *This) { SELF(Rt); if (t->nc) t->nc--; } static void ST rt_dpi(ID2D1RenderTarget *This, FLOAT x, FLOAT y) { ((Rt *)This)->dpi = x > 0 ? x : 96; } static void ST rt_gdpi(ID2D1RenderTarget *This, FLOAT *x, FLOAT *y) { *x = *y = ((Rt *)This)->dpi; } static UINT32 ST rt_max(ID2D1RenderTarget *This) { return 16384; }
 static void ST rt_fac(ID2D1Resource *This, ID2D1Factory **o) { og_add(*o = ((Rt *)This)->fa); }
@@ -169,13 +171,40 @@ static void *ST rt_size(Rt *t, D2D1_SIZE_F *o) { o->width = (t->r.right - t->r.l
 #define RT_METODI(B) B.CreateSolidColorBrush = rt_scb, B.DrawGlyphRun = rt_dgr, B.FillRectangle = rt_fr, B.DrawRectangle = rt_dr, B.DrawLine = rt_dl, B.FillEllipse = rt_fe, B.DrawEllipse = rt_de, B.Clear = rt_clear, B.SetTransform = rt_st, B.GetTransform = rt_gt, B.SetAntialiasMode = rt_aa, B.GetAntialiasMode = rt_gaa, B.SetTextAntialiasMode = rt_taa, B.GetTextAntialiasMode = rt_gtaa, B.SetTextRenderingParams = rt_srp, B.GetTextRenderingParams = rt_grp, B.SetTags = rt_tags, B.BeginDraw = rt_begin, B.EndDraw = rt_end, B.Flush = rt_end, B.PushAxisAlignedClip = rt_pc, B.PopAxisAlignedClip = rt_ppc, B.SetDpi = rt_dpi, B.GetDpi = rt_gdpi, B.GetMaximumBitmapSize = rt_max, B.Base.GetFactory = rt_fac, B.GetSize = (void *)rt_size, B.GetPixelSize = (void *)rt_psize, B.GetPixelFormat = (void *)rt_pf
 static HRESULT ST rt_bind(ID2D1DCRenderTarget *This, const HDC h, const RECT *r) { SELF(Rt); if (!h || !r) return E_INVALIDARG; t->dc = h; t->r = *r; t->nc = 0; return S_OK; }
 static const ID2D1DCRenderTargetVtbl rtdc_v = { VUOTI_ID2D1DCRenderTarget, BASE(.Base.Base.Base), RT_METODI(.Base), .BindDC = rt_bind };
-static void rt_fine(void *x) { Rt *t = x; if (t->rp) og_rel(t->rp); }
+static void rt_fine(void *x) { Rt *t = x; if (t->rp) og_rel(t->rp); if (t->wb) og_rel(t->wb); }
 static void *rt_new(const void *v, u32 id, const D2D1_RENDER_TARGET_PROPERTIES *p, ID2D1Factory *f) { Rt *t = og(sizeof *t, v, id, IID_ID2D1RenderTarget.Data1, rt_fine); t->m = UNO; t->dpi = p && p->dpiX > 0 ? p->dpiX : 96; t->fa = f; t->pf = p ? p->pixelFormat : (D2D1_PIXEL_FORMAT) { 87, 1 }; return t; }
 static HRESULT ST df_dc(ID2D1Factory *This, const D2D1_RENDER_TARGET_PROPERTIES *p, ID2D1DCRenderTarget **o) { *o = rt_new(&rtdc_v, IID_ID2D1DCRenderTarget.Data1, p, This); return S_OK; }
+// ---------------- immagini in memoria (WIC), quanto basta a chi ci disegna sopra con Direct2D (cairo, cioe' GTK 3) ----------------
+#include <wincodec.h>
+typedef struct { Og g; HDC dc; HBITMAP bm, prima; u32 *bit; int w, h; GUID fmt; } Wb; typedef struct { Og g; Wb *b; RECT r; } Wl;
+static HRESULT ST wl_size(IWICBitmapLock *This, UINT *w, UINT *h) { SELF(Wl); *w = t->r.right - t->r.left; *h = t->r.bottom - t->r.top; return S_OK; } static HRESULT ST wl_stride(IWICBitmapLock *This, UINT *s) { *s = ((Wl *)This)->b->w * 4; return S_OK; }
+static HRESULT ST wl_dati(IWICBitmapLock *This, UINT *n, BYTE **p) { SELF(Wl); GdiFlush(); *p = (BYTE *)(t->b->bit + t->r.top * t->b->w + t->r.left); *n = (t->r.bottom - t->r.top) * t->b->w * 4 - t->r.left * 4; return S_OK; } static HRESULT ST wl_fmt(IWICBitmapLock *This, WICPixelFormatGUID *g) { *g = ((Wl *)This)->b->fmt; return S_OK; }
+static void wl_fine(void *x) { og_rel(((Wl *)x)->b); }
+static const IWICBitmapLockVtbl wl_v = { .QueryInterface = (void *)og_qi, .AddRef = (void *)og_add, .Release = (void *)og_rel, .GetSize = wl_size, .GetStride = wl_stride, .GetDataPointer = wl_dati, .GetPixelFormat = wl_fmt };
+static HRESULT ST wb_size(IWICBitmap *This, UINT *w, UINT *h) { SELF(Wb); *w = t->w; *h = t->h; return S_OK; } static HRESULT ST wb_fmt(IWICBitmap *This, WICPixelFormatGUID *g) { *g = ((Wb *)This)->fmt; return S_OK; } static HRESULT ST wb_ris(IWICBitmap *This, double *x, double *y) { *x = *y = 96; return S_OK; } static HRESULT ST wb_sris(IWICBitmap *This, double x, double y) { return S_OK; }
+static HRESULT ST wb_copia(IWICBitmap *This, const WICRect *r, UINT passo, UINT n, BYTE *o) { SELF(Wb); GdiFlush(); int x = r ? r->X : 0, y = r ? r->Y : 0, w = r ? r->Width : t->w, h = r ? r->Height : t->h, bp = t->fmt.Data1 == 0xE6CD0116 ? 1 : 4; // 8bppAlpha: un byte per punto
+    if (x < 0 || y < 0 || w < 0 || h < 0 || x + w > t->w || y + h > t->h || passo < (UINT)w * bp || (h && n < passo * (h - 1) + (UINT)w * bp)) return E_INVALIDARG;
+    for (int i = 0; i < h; i++) { const u32 *q = t->bit + (y + i) * t->w + x; if (bp == 4) memcpy(o + i * passo, q, w * 4); else for (int k = 0; k < w; k++) o[i * passo + k] = q[k] >> 24; } return S_OK; }
+static HRESULT ST wb_lock(IWICBitmap *This, const WICRect *r, DWORD f, IWICBitmapLock **o) { SELF(Wb); Wl *l = og(sizeof *l, &wl_v, IID_IWICBitmapLock.Data1, 0, wl_fine); l->b = t; og_add(t); l->r = r ? R_(r->X, r->Y, r->X + r->Width, r->Y + r->Height) : R_(0, 0, t->w, t->h); if (l->r.left < 0 || l->r.top < 0 || l->r.right > t->w || l->r.bottom > t->h) { og_rel(l); *o = 0; return E_INVALIDARG; } *o = (void *)l; return S_OK; }
+static void wb_fine(void *x) { Wb *t = x; if (t->dc) { SelectObject(t->dc, t->prima); DeleteDC(t->dc); } if (t->bm) DeleteObject(t->bm); }
+static const IWICBitmapVtbl wb_v = { .QueryInterface = (void *)og_qi, .AddRef = (void *)og_add, .Release = (void *)og_rel, .GetSize = wb_size, .GetPixelFormat = wb_fmt, .GetResolution = wb_ris, .CopyPixels = wb_copia, .Lock = wb_lock, .SetResolution = wb_sris };
+static HRESULT ST wf_bitmap(IWICImagingFactory *This, UINT w, UINT h, REFWICPixelFormatGUID f, WICBitmapCreateCacheOption c, IWICBitmap **o) {
+    *o = 0; if (!w || !h || w > 16384 || h > 16384) return E_INVALIDARG; Wb *t = og(sizeof *t, &wb_v, IID_IWICBitmap.Data1, IID_IWICBitmapSource.Data1, wb_fine); t->w = w; t->h = h; t->fmt = *f;
+    BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), (LONG)w, -(LONG)h, 1, 32, BI_RGB } }; void *bit = 0; t->bm = CreateDIBSection(0, &bi, DIB_RGB_COLORS, &bit, 0, 0); t->dc = CreateCompatibleDC(0); if (!t->bm || !t->dc || !bit) { og_rel(t); return E_OUTOFMEMORY; }
+    t->bit = bit; memset(bit, 0, (SIZE_T)w * h * 4); t->prima = SelectObject(t->dc, t->bm); *o = (void *)t; return S_OK;
+}
+static const IWICImagingFactoryVtbl wf_v = { .QueryInterface = (void *)og_qi, .AddRef = (void *)og_add, .Release = (void *)og_rel, .CreateBitmap = wf_bitmap };
+HRESULT osu_wic(REFIID i, void **o) { static Og f; if (!f.v) { f.id = IID_IWICImagingFactory.Data1; f.id2 = 0x7B816B45; /* IWICImagingFactory2 */ f.refs = 1; f.v = &wf_v; } return og_qi(&f, i, o); }
+static const ID2D1DCRenderTargetVtbl rtdc_v;
+static HRESULT ST df_wic(ID2D1Factory *This, IWICBitmap *b, const D2D1_RENDER_TARGET_PROPERTIES *p, ID2D1RenderTarget **o) {
+    Wb *w = (void *)b; *o = 0; if (!w || w->g.v != &wb_v) return E_INVALIDARG; Rt *t = og(sizeof *t, &rtdc_v, IID_ID2D1RenderTarget.Data1, 0, 0); extern void rt_fine_(void *); t->g.fine = rt_fine_;
+    t->m = UNO; t->dpi = p && p->dpiX > 0 ? p->dpiX : 96; t->fa = This; t->pf = p ? p->pixelFormat : (D2D1_PIXEL_FORMAT) { 87, 1 }; t->dc = w->dc; t->r = R_(0, 0, w->w, w->h); t->wic = w->bit; t->ww = w->w; t->wh = w->h; t->wb = w; t->solo = w->fmt.Data1 == 0xE6CD0116; og_add(w); *o = (void *)t; return S_OK;
+}
+void rt_fine_(void *x) { Rt *t = x; if (t->rp) og_rel(t->rp); if (t->wb) og_rel(t->wb); }
 static void ST df_dpi(ID2D1Factory *This, FLOAT *x, FLOAT *y) { *x = *y = 96; } static HRESULT ST df_rel(ID2D1Factory *This) { return S_OK; }
-static const ID2D1FactoryVtbl df_v = { VUOTI_ID2D1Factory, BASE(.Base), .CreateDCRenderTarget = df_dc, .GetDesktopDpi = df_dpi, .ReloadSystemMetrics = df_rel };
+static const ID2D1FactoryVtbl df_v = { VUOTI_ID2D1Factory, BASE(.Base), .CreateDCRenderTarget = df_dc, .CreateWicBitmapRenderTarget = df_wic, .GetDesktopDpi = df_dpi, .ReloadSystemMetrics = df_rel };
 // Sappiamo disegnare su un DC (LibreOffice), non ancora direttamente su una finestra: a chi vuole quello si dice di no
 // subito, cosi' torna al disegno normale invece di restare con la finestra vuota (Scintilla, quindi Notepad++).
 HRESULT WINAPI D2D1CreateFactory(D2D1_FACTORY_TYPE k, REFIID i, const D2D1_FACTORY_OPTIONS *p, void **o) { static Og f; Mod *m = mod_of(__builtin_return_address(0)); int n = m ? wcslen(m->name) : 0;
-    if (!uenv("OSU_D2D") && (n < 6 || _wcsicmp(m->name + n - 6, L"lo.dll"))) { *o = 0; return (HRESULT)0x887A0004; } // DXGI_ERROR_UNSUPPORTED
+    if (!uenv("OSU_D2D") && (n < 6 || _wcsicmp(m->name + n - 6, L"lo.dll")) && !(m && !_wcsnicmp(m->name, L"libcairo", 8))) {   /* cairo disegna i caratteri su un'immagine in memoria */ *o = 0; return (HRESULT)0x887A0004; } // DXGI_ERROR_UNSUPPORTED
     if (!f.v) { f.id = IID_ID2D1Factory.Data1; f.refs = 1; f.v = &df_v; } return og_qi(&f, i, o); }

@@ -17,10 +17,22 @@ use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
+#[cfg(target_arch = "x86_64")]
 use core::arch::naked_asm;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
+#[cfg(target_arch = "aarch64")]
+#[path = "arm/processo.rs"]
+mod arco;
+#[cfg(target_arch = "aarch64")]
+pub use arco::{Fpu, Regs, inherit, launch, reset_cpu_state, spawn};
+#[cfg(target_arch = "aarch64")]
+pub(crate) use arco::trap_rust;
+#[cfg(target_arch = "aarch64")]
+use arco::{arch_in, arch_out, setup_kthread, switch_stack};
+
 /// Registri salvati all'ingresso nel kernel, nell'ordine in cui stanno sullo stack.
+#[cfg(target_arch = "x86_64")]
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Regs {
@@ -31,6 +43,43 @@ pub struct Regs {
     /// Numero dell'interrupt e codice di errore (o rax originale per le syscall).
     pub vector: u64, pub orig: u64,
     pub rip: u64, pub cs: u64, pub rflags: u64, pub rsp: u64, pub ss: u64,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl Regs {
+    /// Registri di un programma che parte da `entry` con lo stack `sp`.
+    pub fn user(entry: u64, sp: u64, bits32: bool) -> Regs {
+        Regs { rip: entry, rsp: sp, cs: if bits32 { gdt::USER32_CS } else { gdt::USER_CS } as u64, ss: gdt::USER_DS as u64, rflags: 0x202, ..Default::default() }
+    }
+    #[inline]
+    pub fn args(&self) -> [u64; 6] {
+        [self.rdi, self.rsi, self.rdx, self.r10, self.r8, self.r9]
+    }
+    #[inline]
+    pub fn ret(&self) -> u64 {
+        self.rax
+    }
+    #[inline]
+    pub fn set_ret(&mut self, v: u64) {
+        self.rax = v;
+    }
+    #[inline]
+    pub fn ip(&self) -> u64 {
+        self.rip
+    }
+    #[inline]
+    pub fn stack(&self) -> u64 {
+        self.rsp
+    }
+    #[inline]
+    pub fn set_stack(&mut self, v: u64) {
+        self.rsp = v;
+    }
+    /// Fa ripetere la chiamata di sistema interrotta.
+    pub fn restart(&mut self) {
+        self.rax = self.orig;
+        self.rip -= 2;
+    }
 }
 
 pub const V_SYSCALL: u64 = 0x100;
@@ -88,9 +137,11 @@ pub struct Thread {
 }
 
 /// Stato di x87/SSE/AVX, allineato a 64 byte.
+#[cfg(target_arch = "x86_64")]
 #[repr(C, align(64))]
 pub struct Fpu(pub [u8; 2752]);
 
+#[cfg(target_arch = "x86_64")]
 impl Fpu {
     fn fresh() -> Box<Fpu> {
         let mut f = Box::new(Fpu([0; 2752]));
@@ -178,6 +229,7 @@ pub struct Proc {
     pub ruid: u32,
     pub groups: Vec<u32>,
     pub caps: Caps,
+    pub sp: Spazi,
 }
 
 /// Capacita' dei processi di Android: le leggono e le cambiano init e zygote.
@@ -196,12 +248,70 @@ impl Caps {
     pub const FULL: Caps = Caps { eff: ALL_CAPS, perm: ALL_CAPS, inh: 0, amb: 0, keep: false };
 }
 
+/// Spazi isolati di un processo (clone e unshare con CLONE_NEW...): li usano i programmi che chiudono
+/// in un recinto le loro parti esposte a Internet. Un processo isolato non guadagna mai nulla sul sistema:
+/// utente e capacita' qui dentro valgono solo come li vede lui.
+#[derive(Clone, Copy)]
+pub struct Spazi {
+    /// Il primo processo del suo spazio dei processi, che lui vede col numero 1; 0 se non e' isolato.
+    pub init: u32,
+    /// Ha chiesto uno spazio dei processi nuovo per i prossimi figli.
+    pub prossimo: bool,
+    /// Senza rete.
+    pub rete: bool,
+    /// Ha un suo spazio degli utenti: `uid`, `gid` e `caps` sono quelli che vede.
+    pub utente: bool,
+    pub uid: u32,
+    pub gid: u32,
+    pub caps: Caps,
+    /// Gruppo di processi che condividono cartella corrente e radice (CLONE_FS); 0 = nessuno.
+    pub fs: u32,
+    /// Utente e gruppo come li vede lo spazio di fuori: servono a leggere le tabelle uid_map e gid_map.
+    pub fuori: (u32, u32),
+    /// Tabelle gia' scritte: 1 utenti, 2 gruppi.
+    pub scritte: u8,
+    /// La radice scelta (chroot) e' stretta: non mostra nemmeno le cartelle in comune col sistema.
+    pub stretta: bool,
+    /// Ha un suo spazio dei montaggi.
+    pub monta: u32,
+    /// I montaggi in cui si trovano la sua radice e la sua cartella corrente (u32::MAX = non si sa).
+    pub radice_m: u32,
+    pub cwd_m: u32,
+}
+impl Proc {
+    /// Entra in uno spazio degli utenti nuovo: finche' non scrive le tabelle e' "nessuno".
+    pub fn new_user_space(&mut self) {
+        let s = &mut self.sp;
+        s.fuori = if s.utente { (s.uid, s.gid) } else { (self.uid, self.gid) };
+        (s.utente, s.uid, s.gid, s.caps, s.scritte) = (true, 65534, 65534, Caps::FULL, 0);
+    }
+}
+impl Spazi {
+    pub const NONE: Spazi = Spazi { init: 0, prossimo: false, rete: false, utente: false, uid: 0, gid: 0, caps: Caps::NONE, fs: 0, fuori: (0, 0), scritte: 0, stretta: false, monta: 0, radice_m: 0, cwd_m: 0 };
+}
+pub static FS_GROUP: AtomicU32 = AtomicU32::new(1);
+
+/// Il numero vero del processo che chi chiama vede come `pid`.
+pub fn real_pid(pid: u32) -> u32 {
+    if pid != 1 || this().current == 0 {
+        return pid;
+    }
+    match current().proc.as_ref() {
+        Some(p) => {
+            let p = p.p.g();
+            if p.sp.init != 0 { p.sp.init } else if p.droid { DROID.load(Ordering::Relaxed) } else { pid }
+        }
+        None => pid,
+    }
+}
+
 /// L'init di Android: per i processi della sua radice e' il numero 1.
 pub static DROID: AtomicU32 = AtomicU32::new(0);
 
 /// Il numero con cui un processo di Android vede `pid`.
 pub fn seen_pid(pid: u32) -> u32 {
-    if pid != 0 && pid == DROID.load(Ordering::Relaxed) && proc().droid { 1 } else { pid }
+    let p = proc();
+    if pid != 0 && (pid == p.sp.init || pid == DROID.load(Ordering::Relaxed) && p.droid) { 1 } else { pid }
 }
 
 #[derive(Clone, Copy)]
@@ -257,10 +367,10 @@ pub fn proc() -> &'static mut Proc {
     unsafe { &mut *(cur_proc().p.g() as *mut Proc) }
 }
 pub fn by_tid(tid: u32) -> Option<&'static mut Thread> {
-    TIDS.g().get(&tid).and_then(|s| thread(*s))
+    TIDS.g().get(&real_pid(tid)).and_then(|s| thread(*s))
 }
 pub fn by_pid(pid: u32) -> Option<Arc<Process>> {
-    let pid = if pid == 1 && this().current != 0 && current().proc.as_ref().is_some_and(|p| p.p.g().droid) { DROID.load(Ordering::Relaxed) } else { pid };
+    let pid = real_pid(pid);
     PROCS.g().get(&pid).cloned()
 }
 
@@ -323,6 +433,7 @@ pub fn prepare_idle(cpu: usize) {
     })
 }
 
+#[cfg(target_arch = "x86_64")]
 fn setup_kthread(t: &mut Thread, f: extern "C" fn() -> !) {
     // Lo stack iniziale imita quello lasciato da switch_stack.
     let top = paging::phys_to_virt(t.kstack) as u64 + KSTACK;
@@ -506,6 +617,25 @@ fn schedule() {
     }
 }
 
+/// Lo stato del processore che appartiene al programma (virgola mobile, registri del thread) esce dal core...
+#[cfg(target_arch = "x86_64")]
+fn arch_out(prev: &mut Thread) {
+    prev.fpu.save();
+    prev.fs_base = gdt::rdmsr(gdt::FS_BASE);
+    prev.gs_base = gdt::rdmsr(gdt::KERNEL_GS_BASE);
+    unsafe {
+        core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
+            out(reg) prev.sel[0], out(reg) prev.sel[1], out(reg) prev.sel[2], out(reg) prev.sel[3], options(nostack, preserves_flags));
+    }
+}
+/// ... e ci rientra.
+#[cfg(target_arch = "x86_64")]
+fn arch_in(next: &mut Thread) {
+    gdt::load_tls(&next.tls);
+    load_segments(next);
+    next.fpu.load();
+}
+
 fn switch(prev: &mut Thread, next: &mut Thread) {
     let c = this();
     let now = mono_ns();
@@ -516,13 +646,7 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
     }
     c.since.store(if next.slot != rest { now.max(1) } else { 0 }, Ordering::Relaxed);
     if prev.proc.is_some() && prev.state != State::Dead {
-        prev.fpu.save();
-        prev.fs_base = gdt::rdmsr(gdt::FS_BASE);
-        prev.gs_base = gdt::rdmsr(gdt::KERNEL_GS_BASE);
-        unsafe {
-            core::arch::asm!("mov {0:x}, ds", "mov {1:x}, es", "mov {2:x}, fs", "mov {3:x}, gs",
-                out(reg) prev.sel[0], out(reg) prev.sel[1], out(reg) prev.sel[2], out(reg) prev.sel[3], options(nostack, preserves_flags));
-        }
+        arch_out(prev);
     }
     if next.proc.is_some() {
         STIRRED.store(now, Ordering::Relaxed);
@@ -550,15 +674,14 @@ fn switch(prev: &mut Thread, next: &mut Thread) {
         }
     }
     if next.proc.is_some() {
-        gdt::load_tls(&next.tls);
-        load_segments(next);
-        next.fpu.load();
+        arch_in(next);
     }
     SWITCHES.fetch_add(1, Ordering::Relaxed);
     unsafe { switch_stack(&mut prev.krsp, next.krsp) };
     finish_switch();
 }
 
+#[cfg(target_arch = "x86_64")]
 fn load_segments(t: &Thread) {
     let gs = this().this;
     unsafe {
@@ -571,6 +694,7 @@ fn load_segments(t: &Thread) {
 }
 
 /// Ricarica i descrittori TLS del thread corrente dopo set_thread_area.
+#[cfg(target_arch = "x86_64")]
 pub fn reload_tls() {
     let t = current();
     gdt::load_tls(&t.tls);
@@ -591,6 +715,7 @@ fn finish_switch() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" fn switch_stack(save: *mut u64, to: u64) {
     naked_asm!(
         "push rbx", "push rbp", "push r12", "push r13", "push r14", "push r15",
@@ -599,22 +724,24 @@ unsafe extern "C" fn switch_stack(save: *mut u64, to: u64) {
     )
 }
 
-extern "C" fn after_switch() {
+pub(crate) extern "C" fn after_switch() {
     finish_switch();
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn kthread_start() {
     naked_asm!("call {f}", "pop rax", "add rsp, 8", "and rsp, -16", "call rax", "ud2", f = sym after_switch)
 }
 
 /// Primo ritorno in modalita' utente di un thread nuovo: sullo stack ci sono gia' i registri.
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn user_start() {
     naked_asm!("call {f}", "mov rdi, rsp", "call {x}", "jmp {r}", f = sym after_switch, x = sym user_exit, r = sym trap_return)
 }
 
-extern "C" fn user_exit(regs: &mut Regs) {
+pub(crate) extern "C" fn user_exit(regs: &mut Regs) {
     exit_to_user(regs);
 }
 
@@ -783,7 +910,7 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
             ppid, pgid: t.tid, sid: t.tid, name: name.to_string(), exe: String::new(), cmdline: Vec::new(), mm, files, cwd, root: None,
             umask: 0o022, uid: 1000, gid: 1000, actions: Arc::new(Bkl::new([signal::Action::default(); 65])), sig: SigState::new(),
             threads: alloc::vec![t.slot], exiting: false, zombie: false, code: 0, native: false, started: mono_ns(), dead_ns: 0, rlimit: rl,
-            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), net: 0, app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE,
+            itimer: (0, 0), alarm_seq: 0, exit_signal: 17, tty: None, timers: Vec::new(), dumpable: 1, subreaper: false, io: (0, 0), net: 0, app: None, no_new_privs: false, droid: false, ruid: 0, groups: Vec::new(), caps: Caps::NONE, sp: Spazi::NONE,
         }),
         child_wq: WaitQueue::new(),
         exit_wq: WaitQueue::new(),
@@ -791,6 +918,14 @@ pub fn new_process(ppid: u32, name: &str, mm: Option<MmRef>, files: Arc<Bkl<File
     t.proc = Some(p.clone());
     PROCS.g().insert(p.pid, p.clone());
     Some((p, t))
+}
+
+/// Lo spazio dei montaggi del processo in esecuzione; 0 = quello del sistema.
+pub fn mount_ns() -> u32 {
+    if !READY.load(Ordering::Acquire) {
+        return 0;
+    }
+    current().proc.as_ref().map(|p| p.p.g().sp.monta).unwrap_or(0)
 }
 
 /// La radice del processo in esecuzione, se ne ha una sua.
@@ -810,6 +945,7 @@ pub fn add_thread(p: &Arc<Process>, name: &[u8; 16]) -> Option<&'static mut Thre
 }
 
 /// Fissa i registri con cui il thread entrera' in modalita' utente e lo rende pronto.
+#[cfg(target_arch = "x86_64")]
 pub fn launch(t: &mut Thread, regs: &Regs) {
     let top = paging::phys_to_virt(t.kstack) as u64 + KSTACK;
     let r = (top - size_of::<Regs>() as u64) as *mut Regs;
@@ -827,6 +963,7 @@ pub fn launch(t: &mut Thread, regs: &Regs) {
 }
 
 /// I selettori ds, es, fs e gs del programma in corso.
+#[cfg(target_arch = "x86_64")]
 pub fn selectors() -> [u16; 4] {
     let mut s = [0u16; 4];
     unsafe {
@@ -837,6 +974,7 @@ pub fn selectors() -> [u16; 4] {
 }
 
 /// Il figlio eredita FPU e segmenti del thread corrente.
+#[cfg(target_arch = "x86_64")]
 pub fn inherit(t: &mut Thread) {
     let c = current();
     c.fpu.save();
@@ -848,6 +986,7 @@ pub fn inherit(t: &mut Thread) {
     t.sel = selectors();
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn reset_cpu_state() {
     let t = current();
     *t.fpu = *Fpu::fresh();
@@ -863,6 +1002,7 @@ pub fn reset_cpu_state() {
     load_segments(t);
 }
 /// Un programma a 32 bit parte con ds ed es validi.
+#[cfg(target_arch = "x86_64")]
 pub const SEL32: [u16; 4] = [gdt::USER_DS, gdt::USER_DS, 0, 0];
 
 /// Sostituisce lo spazio di indirizzamento del processo corrente (exec).
@@ -875,6 +1015,7 @@ pub fn switch_mm(new: MmRef) {
 }
 
 /// Avvia uno dei programmi nativi inclusi nel kernel (chiamate via int 0x80).
+#[cfg(target_arch = "x86_64")]
 pub fn spawn(name: &str, image: &[u8]) -> Result<u32, &'static str> {
     smp::with_bkl(|| {
         let mm = Mm::new().ok_or("memoria esaurita")?;
@@ -910,6 +1051,8 @@ pub fn exit_thread(code: i32) -> ! {
     }
     pp.threads.retain(|&s| s != t.slot);
     if pp.threads.is_empty() {
+        crate::sem::exit(p.pid);
+        crate::monta::lascia(pp.sp.monta, p.pid);
         if !pp.exiting {
             pp.code = (code & 0xFF) << 8;
         }
@@ -966,6 +1109,15 @@ fn end_process(p: &Arc<Process>) {
     let kids: Vec<Arc<Process>> = PROCS.g().values().filter(|c| c.p.g().ppid == p.pid).cloned().collect();
     let mut heir = 0;
     let mut a = pp.ppid;
+    // In uno spazio dei processi gli orfani vanno al suo primo processo; se e' lui a finire, finiscono tutti.
+    if pp.sp.init == p.pid {
+        let all: Vec<Arc<Process>> = PROCS.g().values().filter(|c| c.pid != p.pid && c.p.g().sp.init == p.pid).cloned().collect();
+        for c in all {
+            signal::send_process(&c, signal::SigInfo::new(9, 0x80));
+        }
+    } else if pp.sp.init != 0 && PROCS.g().get(&pp.sp.init).is_some_and(|i| !i.p.g().exiting) {
+        (heir, a) = (pp.sp.init, 0);
+    }
     while let Some(x) = by_pid(a) {
         if x.p.g().subreaper {
             heir = a;
@@ -1192,6 +1344,7 @@ fn exit_to_user(regs: &mut Regs) {
     smp::unlock();
 }
 
+#[cfg(target_arch = "x86_64")]
 extern "C" fn trap_rust(regs: &mut Regs) {
     let user = regs.cs & 3 == 3;
     let v = regs.vector;
@@ -1349,6 +1502,7 @@ fn tick_current() {
     t.slice = t.slice.saturating_sub(1);
 }
 
+#[cfg(target_arch = "x86_64")]
 fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
     if crate::android::TRACE && proc().droid {
         crate::android::trace(regs.rip, regs.rsp, addr);
@@ -1371,6 +1525,7 @@ fn fault_signal(regs: &mut Regs, sig: i32, code: i32, addr: u64) {
 }
 
 /// Numeri delle chiamate di sistema native (programmi in user/).
+#[cfg(target_arch = "x86_64")]
 fn native_syscall(regs: &mut Regs) {
     let (a0, a1) = (regs.rdi, regs.rsi);
     regs.rax = match regs.rax {
@@ -1397,13 +1552,16 @@ fn native_syscall(regs: &mut Regs) {
     };
 }
 
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     static osu_iret: u8;
 }
 
+#[cfg(target_arch = "x86_64")]
 macro_rules! save { () => { "push rax\npush rbx\npush rcx\npush rdx\npush rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\npush r11\npush r12\npush r13\npush r14\npush r15" } }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 pub extern "C" fn trap_common() {
     naked_asm!(
         save!(),
@@ -1425,6 +1583,7 @@ pub extern "C" fn trap_common() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 extern "C" fn trap_return() {
     naked_asm!(
         "test byte ptr [rsp + 18*8], 3",
@@ -1439,6 +1598,7 @@ extern "C" fn trap_return() {
 }
 
 #[unsafe(naked)]
+#[cfg(target_arch = "x86_64")]
 pub extern "C" fn syscall_entry() {
     naked_asm!(
         "swapgs",

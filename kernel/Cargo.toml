@@ -1,6 +1,6 @@
 [package]
 name = "kernel"
-version = "1.5.0"
+version = "2.0.0"
 edition = "2024"
 license-file = "../LICENZA.txt"
 publish = false
@@ -17,8 +17,6 @@ hvprova = []
 [dependencies]
 lingue = { path = "lingue" }
 limine = "0.6.5"
-x86_64 = "0.15"
-pic8259 = "0.11"
 pc-keyboard = "0.8"
 spin = "0.9"
 lz4_flex = { version = "0.11", default-features = false }
@@ -30,6 +28,11 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 md4 = { version = "0.10", default-features = false }
 md-5 = { version = "0.10", default-features = false }
 hmac = { version = "0.12", default-features = false }
+# WireGuard: scambio delle chiavi e impronte.
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+blake2 = { version = "0.10", default-features = false }
+des = { version = "0.8", default-features = false }
+qrcodegen-no-heap = "1.8"
 sha2 = { version = "0.10", default-features = false }
 ed25519-dalek = { version = "2", default-features = false }
 getrandom = { version = "0.2", features = ["custom"] }
@@ -41,6 +44,11 @@ argon2 = { version = "0.5", default-features = false, features = ["zeroize"] }
 rand_core = "0.6"
 rand_chacha = { version = "0.3", default-features = false }
 
+# Solo per i processori Intel e AMD: su ARM64 le stesse funzioni stanno in src/arm.
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+x86_64 = "0.15"
+pic8259 = "0.11"
+
 [build-dependencies]
 cc = "1"
 miniz_oxide = { version = "0.8", features = ["with-alloc"] }
@@ -50,7 +58,30 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
-opt-level = 2
-# Senza simboli: il kernel deve entrare negli 8 MB riservati sul disco.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# Senza simboli e ottimizzato per la dimensione: il kernel deve entrare negli 8 MB riservati sul disco.
+# Le parti che devono correre (grafica, immagini) chiedono la velocita con #[optimize(speed)].
 strip = "symbols"
 debug = false
+
+# Calcoli che devono correre: impronte, cifratura, compressione, immagini.
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.lz4_flex]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.zune-png]
+opt-level = 3
+[profile.release.package.zune-inflate]
+opt-level = 3

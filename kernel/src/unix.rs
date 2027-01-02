@@ -50,7 +50,8 @@ static ABSTRACT: Bkl<BTreeMap<Vec<u8>, Weak<Unix>>> = Bkl::new(BTreeMap::new());
 
 pub fn my_cred() -> (u32, u32, u32) {
     let p = proc();
-    (crate::process::seen_pid(cur_proc().pid), p.uid, p.gid)
+    // Chi sta in uno spazio dei processi si presenta col numero vero: e' quello che serve a chi lo ha creato.
+    (if p.droid { crate::process::seen_pid(cur_proc().pid) } else { cur_proc().pid }, p.uid, p.gid)
 }
 
 impl Drop for Unix {

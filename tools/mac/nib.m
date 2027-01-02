@@ -73,6 +73,54 @@ static id oggetto(Archivio *a, Oggetto *o) {
 
 static NSInteger per_uid(id a, id b, void *c) { return [[[(id)c objectForKey:a] objectForKey:@"CF$UID"] compare:[[(id)c objectForKey:b] objectForKey:@"CF$UID"]]; }
 
+// Scrittura dell'archivio in formato binario. Quella di GNUstep confronta ogni dizionario con tutti gli altri
+// per non ripeterli: con una finestra grande ci mette un minuto su un computer lento (Platypus). Qui ogni oggetto
+// si scrive una volta sola e soltanto le stringhe uguali si mettono in comune.
+typedef struct { NSMutableArray *pezzi; NSMutableDictionary *stringhe; } Scrivano;
+static void pl_num(NSMutableData *d, uint8_t tipo, unsigned long long n, int forza) {
+    int k = forza ? forza : n < 256 ? 1 : n < 65536 ? 2 : n < 4294967296ull ? 4 : 8, e = k == 1 ? 0 : k == 2 ? 1 : k == 4 ? 2 : 3; uint8_t b[9]; b[0] = tipo | e;
+    for (int i = 0; i < k; i++) b[1 + i] = n >> (8 * (k - 1 - i)); [d appendBytes:b length:1 + k];
+}
+static void pl_testa(NSMutableData *d, uint8_t tipo, unsigned long n) { if (n < 15) { uint8_t b = tipo | n; [d appendBytes:&b length:1]; } else { uint8_t b = tipo | 15; [d appendBytes:&b length:1]; pl_num(d, 0x10, n, 0); } }
+static void pl_rif(NSMutableData *d, unsigned i) { uint8_t b[4] = { i >> 24, i >> 16, i >> 8, i }; [d appendBytes:b length:4]; }
+static unsigned pl_metti(Scrivano *w, id o) {
+    BOOL str = [o isKindOfClass:[NSString class]];
+    if (str) { NSNumber *gia = [w->stringhe objectForKey:o]; if (gia) return [gia unsignedIntValue]; }
+    unsigned io = [w->pezzi count]; NSMutableData *d = [NSMutableData data]; [w->pezzi addObject:d];
+    if (str) {
+        [w->stringhe setObject:[NSNumber numberWithUnsignedInt:io] forKey:o];
+        NSData *a = [o dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:NO];
+        if (a) { pl_testa(d, 0x50, [a length]); [d appendData:a]; }
+        else { NSUInteger n = [o length]; unichar *u = malloc(n * 2 + 2); [o getCharacters:u range:NSMakeRange(0, n)]; pl_testa(d, 0x60, n); for (NSUInteger i = 0; i < n; i++) { uint8_t b[2] = { u[i] >> 8, u[i] }; [d appendBytes:b length:2]; } free(u); }
+    } else if ([o isKindOfClass:[NSNumber class]]) {
+        const char *t = [o objCType];
+        if (*t == 'f' || *t == 'd') { double x = [o doubleValue]; uint64_t q; memcpy(&q, &x, 8); pl_num(d, 0x20, q, 8); }
+        else if (o == (id)[NSNumber numberWithBool:YES] || o == (id)[NSNumber numberWithBool:NO]) { uint8_t b = [o boolValue] ? 9 : 8; [d appendBytes:&b length:1]; }
+        else { long long x = [o longLongValue]; pl_num(d, 0x10, (unsigned long long)x, x < 0 ? 8 : 0); }
+    } else if ([o isKindOfClass:[NSData class]]) { pl_testa(d, 0x40, [o length]); [d appendData:o]; }
+    else if ([o isKindOfClass:[NSArray class]]) {
+        NSUInteger n = [o count]; unsigned *r = malloc(n * sizeof *r + 1); for (NSUInteger i = 0; i < n; i++) r[i] = pl_metti(w, [o objectAtIndex:i]);
+        pl_testa(d, 0xA0, n); for (NSUInteger i = 0; i < n; i++) pl_rif(d, r[i]); free(r);
+    } else if ([o isKindOfClass:[NSDictionary class]]) {
+        id uid = [o count] == 1 ? [o objectForKey:@"CF$UID"] : nil;
+        if (uid) pl_num(d, 0x80, [uid unsignedLongLongValue], 0);
+        else {
+            NSArray *k = [o allKeys]; NSUInteger n = [k count]; unsigned *r = malloc(n * 2 * sizeof *r + 1);
+            for (NSUInteger i = 0; i < n; i++) { r[i] = pl_metti(w, [k objectAtIndex:i]); r[n + i] = pl_metti(w, [o objectForKey:[k objectAtIndex:i]]); }
+            pl_testa(d, 0xD0, n); for (NSUInteger i = 0; i < 2 * n; i++) pl_rif(d, r[i]); free(r);
+        }
+    } else { NSData *a = [[o description] dataUsingEncoding:NSASCIIStringEncoding allowLossyConversion:YES]; pl_testa(d, 0x50, [a length]); [d appendData:a]; }
+    return io;
+}
+static NSData *pl_binario(id radice) {
+    Scrivano w = { [NSMutableArray array], [NSMutableDictionary dictionary] }; pl_metti(&w, radice);
+    NSMutableData *f = [NSMutableData dataWithBytes:"bplist00" length:8]; NSUInteger n = [w.pezzi count]; uint32_t *dove = malloc(n * 4 + 4);
+    for (NSUInteger i = 0; i < n; i++) { dove[i] = [f length]; [f appendData:[w.pezzi objectAtIndex:i]]; }
+    unsigned long long tab = [f length]; for (NSUInteger i = 0; i < n; i++) pl_rif(f, dove[i]); free(dove);
+    uint8_t c[32] = { 0 }; c[6] = 4; c[7] = 4; for (int i = 0; i < 8; i++) { c[8 + i] = (unsigned long long)n >> (8 * (7 - i)); c[24 + i] = tab >> (8 * (7 - i)); }
+    [f appendBytes:c length:32]; return f;
+}
+
 // Restituisce l'archivio classico, o nil se il file e' rovinato.
 static NSData *converti(NSData *f) {
     Archivio a; memset(&a, 0, sizeof a); a.l.d = [f bytes]; a.l.n = [f length]; if (a.l.n < 50) return nil;
@@ -114,8 +162,7 @@ static NSData *converti(NSData *f) {
     for (unsigned i = 0; i < [nomi count]; i++) { NSString *n = [nomi objectAtIndex:i]; [a.oggetti addObject:[NSDictionary dictionaryWithObjectsAndKeys:n, @"$classname", [NSArray arrayWithObject:n], @"$classes", nil]]; }
     NSMutableDictionary *top = [NSMutableDictionary dictionary]; Oggetto *p = &a.o[0];   // il primo oggetto tiene le radici
     for (unsigned i = 0; i < p->n; i++) { Valore *v = &a.v[p->da + i]; [top setObject:valore(&a, v) forKey:[a.chiavi objectAtIndex:v->chiave]]; }
-    r = [NSPropertyListSerialization dataFromPropertyList:[NSDictionary dictionaryWithObjectsAndKeys:@"NSKeyedArchiver", @"$archiver", [NSNumber numberWithInt:100000], @"$version", a.oggetti, @"$objects", top, @"$top", nil]
-        format:NSPropertyListBinaryFormat_v1_0 errorDescription:NULL];
+    r = pl_binario([NSDictionary dictionaryWithObjectsAndKeys:@"NSKeyedArchiver", @"$archiver", [NSNumber numberWithInt:100000], @"$version", a.oggetti, @"$objects", top, @"$top", nil]);
 fine:
     free(a.v); free(a.o); return r;
 }

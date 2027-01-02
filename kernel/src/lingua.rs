@@ -139,6 +139,14 @@ pub fn err(e: &str) -> String {
 
 // lingue
 const ERRORS: &[(&str, &str)] = &[
+    ("la password del disco deve avere almeno 8 caratteri", "the disk password needs at least 8 characters"),
+    ("il disco non e' cifrato", "the disk is not encrypted"),
+    ("la password di adesso non e' giusta", "the current password is not right"),
+    ("la password nuova non si rilegge: non ho cambiato niente", "the new password cannot be read back: nothing was changed"),
+    ("cifratura non riuscita", "encryption failed"),
+    ("il calcolo della cifratura non da' il risultato giusto su questo computer", "the encryption maths gives a wrong result on this computer"),
+    ("partizione troppo piccola per essere cifrata", "partition too small to be encrypted"),
+    ("l'intestazione del disco cifrato non si rilegge uguale", "the header of the encrypted disk does not read back the same"),
     ("abbinamento rifiutato", "pairing refused"),
     ("abbinamento annullato", "pairing cancelled"),
     ("abbinamento non riuscito", "pairing failed"),

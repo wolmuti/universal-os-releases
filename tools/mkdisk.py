@@ -14,6 +14,10 @@ Uso: mkdisk.py <kernel> <versione> <cartella limine> <uscita>
 import os, subprocess, sys, tempfile
 
 kernel, version, limine, out = sys.argv[1:5]
+# ARCH=arm64: solo avvio UEFI con BOOTAA64.EFI. La risoluzione fissa serve alle macchine virtuali il cui schermo
+# predefinito (800x600) Limine rifiuta; dove non esiste, Limine sceglie da solo.
+ARM = os.environ.get("ARCH") == "arm64"
+RIS = "    resolution: 1024x768\n" if ARM else ""
 MIB = 1024 * 1024
 BOOT_SECTORS = 65536          # 32 MiB
 SLOT = 8 * MIB
@@ -25,8 +29,8 @@ def pad(text, size):
 
 conf = (
     "timeout: 3\ndefault_entry: 1\ninterface_branding: Wolmuti OS - beta, solo per studio e test / for study and testing only\n\n"
-    f"/Wolmuti OS {version} beta (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n\n"
-    f"/Wolmuti OS {version} beta (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n"
+    f"/Wolmuti OS {version} beta (slot A)\n    protocol: limine\n    path: boot():/kernel-a\n    cmdline: slot=a\n{RIS}\n"
+    f"/Wolmuti OS {version} beta (slot B, precedente)\n    protocol: limine\n    path: boot():/kernel-b\n    cmdline: slot=b\n{RIS}"
 )
 slots = f"attivo=a\na={version}\nb={version}\n"
 
@@ -47,9 +51,10 @@ with tempfile.TemporaryDirectory() as t:
     m = lambda *a: subprocess.check_call(list(a), env=env)
     for name in files:
         m("mcopy", "-i", boot, os.path.join(t, name), "::/" + name)
-    m("mcopy", "-i", boot, os.path.join(limine, "limine-bios.sys"), "::/limine-bios.sys")
+    if not ARM:
+        m("mcopy", "-i", boot, os.path.join(limine, "limine-bios.sys"), "::/limine-bios.sys")
     m("mmd", "-i", boot, "::/EFI", "::/EFI/BOOT")
-    for efi in ("BOOTX64.EFI", "BOOTIA32.EFI"):   # il secondo per i Mac e i tablet con firmware a 32 bit
+    for efi in ("BOOTAA64.EFI",) if ARM else ("BOOTX64.EFI", "BOOTIA32.EFI"):   # il secondo per i Mac e i tablet con firmware a 32 bit
         m("mcopy", "-i", boot, os.path.join(limine, efi), "::/EFI/BOOT/" + efi)
 
     b = open(boot, "rb").read(64)
@@ -66,5 +71,6 @@ with tempfile.TemporaryDirectory() as t:
     img[510:512] = b"\x55\xaa"
     open(out, "wb").write(img)
 
-subprocess.check_call([os.path.join(limine, "limine"), "bios-install", out], stdout=subprocess.DEVNULL)
+if not ARM:
+    subprocess.check_call([os.path.join(limine, "limine"), "bios-install", out], stdout=subprocess.DEVNULL)
 print(f"Creata {out} ({len(img) // MIB} MiB)")

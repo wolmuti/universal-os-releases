@@ -39,7 +39,7 @@ pub enum Ca {
 
 pub const SIZE: (i32, i32) = (740, 440);
 // lingue
-const WEEK: [(&str, &str); 7] = [("lun", "Mon"), ("mar", "Tue"), ("mer", "Wed"), ("gio", "Thu"), ("ven", "Fri"), ("sab", "Sat"), ("dom", "Sun")];
+pub(super) const WEEK: [(&str, &str); 7] = [("lun", "Mon"), ("mar", "Tue"), ("mer", "Wed"), ("gio", "Thu"), ("ven", "Fri"), ("sab", "Sat"), ("dom", "Sun")];
 // lingue
 const MONTHS: [(&str, &str); 12] = [
     ("gennaio", "January"), ("febbraio", "February"), ("marzo", "March"), ("aprile", "April"), ("maggio", "May"), ("giugno", "June"),
@@ -56,7 +56,7 @@ fn plus(d: Day, days: i64) -> Day {
 }
 
 /// 0 per il lunedi'.
-fn weekday(d: Day) -> i64 {
+pub(super) fn weekday(d: Day) -> i64 {
     // Il 1/1/1970 era giovedi'.
     ((seconds(d) / 86_400 + 3) % 7) as i64
 }

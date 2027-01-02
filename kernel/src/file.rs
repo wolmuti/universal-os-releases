@@ -21,6 +21,15 @@ pub const O_EXCL: u32 = 0o200;
 pub const O_TRUNC: u32 = 0o1000;
 pub const O_APPEND: u32 = 0o2000;
 pub const O_NONBLOCK: u32 = 0o4000;
+/// Una voce di epoll nella memoria del programma: nei PC e' compatta (12 byte), su ARM64 allineata (16).
+#[cfg(target_arch = "x86_64")]
+pub const EPOLL_VOCE: u64 = 12;
+#[cfg(target_arch = "x86_64")]
+pub const EPOLL_DATO: u64 = 4;
+#[cfg(target_arch = "aarch64")]
+pub const EPOLL_VOCE: u64 = 16;
+#[cfg(target_arch = "aarch64")]
+pub const EPOLL_DATO: u64 = 8;
 pub const O_DIRECTORY: u32 = 0o200000;
 pub const O_NOFOLLOW: u32 = 0o400000;
 pub const O_CLOEXEC: u32 = 0o2000000;
@@ -58,6 +67,8 @@ pub struct Epoll {
 }
 
 pub enum FileKind {
+    /// Una tabella degli utenti di uno spazio isolato (/proc/N/uid_map e simili), aperta per scriverla.
+    Mappa(String),
     Node(Arc<Node>),
     PipeR(Arc<Pipe>),
     PipeW(Arc<Pipe>),
@@ -366,7 +377,17 @@ impl File {
                         return Ok(n);
                     }
                     Kind::Dev(Dev::Avviso) => {
-                        crate::gui::message(String::from_utf8_lossy(&mm::read_vec(a, n.min(300))?).trim());
+                        {
+                            // Gli script del sistema parlano a nome del sistema; gli altri programmi col proprio nome.
+                            let name = crate::process::cur_proc().p.g().name.clone();
+                            let from = if name.starts_with("osu-") || matches!(name.as_str(), "sh" | "bash" | "dash" | "busybox") { "" } else { name.as_str() };
+                            let text = String::from_utf8_lossy(&mm::read_vec(a, n.min(500))?).into_owned();
+                            // Il servizio degli avvisi dei programmi Linux dice anche chi manda: \1 nome \1 testo.
+                            match text.strip_prefix('\u{1}').and_then(|r| r.split_once('\u{1}')) {
+                                Some((who, what)) => crate::gui::message_from(who.trim(), what.trim()),
+                                None => crate::gui::message_from(from, text.trim()),
+                            }
+                        }
                         return Ok(n);
                     }
                     Kind::Dev(Dev::Progresso) => {
@@ -399,6 +420,7 @@ impl File {
                 }
                 Ok(k)
             }
+            FileKind::Mappa(c) => crate::proc::write_map(c, &mm::read_vec(a, n.min(4000))?).map(|_| n),
             FileKind::Domanda(r) => {
                 *r.g() = Some(crate::guardia::free_question(&String::from_utf8_lossy(&mm::read_vec(a, n.min(4000))?))?);
                 Ok(n)
@@ -510,7 +532,7 @@ impl File {
             FileKind::Radio => crate::schede::usb_poll(w),
             FileKind::Energia => crate::energia::poll_file(w),
             FileKind::Inotify => 0,
-            FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) => OUT,
+            FileKind::Domanda(_) | FileKind::Console | FileKind::Bpf(_) | FileKind::Mappa(_) => OUT,
             FileKind::PidFd(p) => {
                 add(&p.exit_wq);
                 if p.p.g().zombie { IN } else { 0 }
@@ -634,8 +656,8 @@ impl Epoll {
                 if i.events & EPOLLONESHOT != 0 {
                     i.off = true;
                 }
-                mm::put(a + n as u64 * 12, r)?;
-                mm::put(a + n as u64 * 12 + 4, i.data)?;
+                mm::put(a + n as u64 * EPOLL_VOCE, r)?;
+                mm::put(a + n as u64 * EPOLL_VOCE + EPOLL_DATO, i.data)?;
                 n += 1;
             }
             if n > 0 || last_chance || deadline == 0 {

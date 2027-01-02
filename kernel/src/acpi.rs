@@ -17,7 +17,30 @@ fn bytes(phys: u64, n: usize) -> Option<&'static [u8]> {
     if phys == 0 {
         return None;
     }
+    // Su ARM64 le tabelle sono memoria normale: mappate come registri non si potrebbero leggere a cavallo delle parole.
+    #[cfg(target_arch = "aarch64")]
+    return Some(unsafe { core::slice::from_raw_parts(crate::paging::map_ram(phys, n as u64)? as *const u8, n) });
+    #[cfg(target_arch = "x86_64")]
     Some(unsafe { core::slice::from_raw_parts(map_mmio(phys, n as u64)? as *const u8, n) })
+}
+
+/// Una tabella ACPI qualsiasi, per nome (MADT = "APIC", "MCFG", "SPCR"...).
+pub fn tabella(nome: &[u8; 4]) -> Option<&'static [u8]> {
+    let r = bytes(RSDP.load(Ordering::Relaxed), 36)?;
+    if &r[..8] != b"RSD PTR " {
+        return None;
+    }
+    let xsdt = u64::from_le_bytes(r[24..32].try_into().unwrap());
+    let (t, w) = if r[15] >= 2 && xsdt != 0 { (table(xsdt)?, 8) } else { (table(u32a(r, 16) as u64)?, 4) };
+    for e in t[36..].chunks_exact(w) {
+        let p = if w == 8 { u64::from_le_bytes(e.try_into().unwrap()) } else { u32a(e, 0) as u64 };
+        if let Some(f) = table(p) {
+            if &f[..4] == nome {
+                return Some(f);
+            }
+        }
+    }
+    None
 }
 fn u32a(b: &[u8], o: usize) -> u32 {
     b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap())).unwrap_or(0)
@@ -90,11 +113,18 @@ fn find() -> Option<()> {
 
 /// Il contatore ACPI, se c'e': 3.579.545 tick al secondo, 24 bit.
 pub fn clock() -> Option<u32> {
+    #[cfg(target_arch = "aarch64")]
+    return None;
+    #[cfg(target_arch = "x86_64")]
+    {
     let p = CLOCK.load(Ordering::Relaxed);
     (p != 0 && p < 0x1_0000).then(|| unsafe { Port::<u32>::new(p as u16).read() } & 0xFF_FFFF)
+    }
 }
 
 pub fn reset() {
+    #[cfg(target_arch = "aarch64")]
+    crate::arm::psci::reset();
     match *RESET.lock() {
         Some((1, v, port)) if port < 0x1_0000 => unsafe { Port::<u8>::new(port as u16).write(v) },
         Some((0, v, at)) => {
@@ -107,6 +137,8 @@ pub fn reset() {
 }
 
 pub fn power_off() {
+    #[cfg(target_arch = "aarch64")]
+    crate::arm::psci::off();
     let (pm, ty, smi) = (PM1.load(Ordering::Relaxed), TYP.load(Ordering::Relaxed), SMI.load(Ordering::Relaxed));
     let (a, b) = (pm as u16, (pm >> 16) as u16);
     if a == 0 {

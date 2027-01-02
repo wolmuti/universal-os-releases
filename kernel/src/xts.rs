@@ -7,6 +7,12 @@ use aes::{Aes256, Block};
 use alloc::sync::Arc;
 use x86_64::instructions::interrupts::without_interrupts;
 
+/// Su ARM64 la strada veloce (istruzioni AES dei PC) non viene mai scelta.
+#[cfg(target_arch = "aarch64")]
+unsafe fn osu_aes_keys(_key: *const u8, _enc: *mut u8, _dec: *mut u8) {}
+#[cfg(target_arch = "aarch64")]
+unsafe fn osu_xts(_keys: *const u8, _tweak: *const u8, _lba: u64, _p: *mut u8, _n: u64, _dec: i32) {}
+#[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     fn osu_aes_keys(key: *const u8, enc: *mut u8, dec: *mut u8);
     fn osu_xts(keys: *const u8, tweak: *const u8, lba: u64, p: *mut u8, n: u64, dec: i32);
@@ -33,16 +39,19 @@ fn borrowed(f: impl FnOnce()) {
     without_interrupts(|| {
         let mut a = Area([0; 512]);
         unsafe {
+            #[cfg(target_arch = "x86_64")]
             core::arch::asm!("fxsave64 [{}]", in(reg) &mut a, options(nostack));
             f();
+            #[cfg(target_arch = "x86_64")]
             core::arch::asm!("fxrstor64 [{}]", in(reg) &a, options(nostack));
+            let _ = &mut a;
         }
     });
 }
 
 impl Xts {
     pub fn new(key: &[u8; 64]) -> Xts {
-        Self::with(key, core::arch::x86_64::__cpuid(1).ecx & 1 << 25 != 0)
+        Self::with(key, crate::arch::cpuid(1).ecx & 1 << 25 != 0)
     }
 
     fn with(key: &[u8; 64], fast: bool) -> Xts {
@@ -154,7 +163,7 @@ pub fn check() -> bool {
     let mut first = [0u8; 32];
     hex("1c3b3a102f770386e4836c99e370cf9bea00803f5e482357a4ae12d414a3e63b", &mut first);
     let plain: [u8; 512] = core::array::from_fn(|i| i as u8);
-    let hw = core::arch::x86_64::__cpuid(1).ecx & 1 << 25 != 0;
+    let hw = crate::arch::cpuid(1).ecx & 1 << 25 != 0;
     let (a, b) = (Xts::with(&key, hw), Xts::with(&key, false));
     [&a, &b].iter().all(|x| {
         let mut s = plain;

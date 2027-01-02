@@ -57,11 +57,12 @@ arm64_togli() {
 
 firefox() {
   local L T=/var/cache/firefox v b u; L=$(t it en-US fr pt-PT es-ES)
+  local so=linux64; [ "$(uname -m)" = aarch64 ] && so=linux64-aarch64
   mkdir -p $T; cd $T || return 1
   metti 2 30 libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libxt6t64 curl gpgv || return 1
   passo 32 "$(t "Cerco l'ultima versione" "Looking for the latest version")..."
   # L'ultima versione la dice solo il sito di Mozilla: altrove si rischia di prenderne una vecchia.
-  v=$(curl -sfIL --max-time 20 "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=$L" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/\([0-9.]*\)/.*|\1|p' | tail -1)
+  v=$(curl -sfIL --max-time 20 "https://download.mozilla.org/?product=firefox-latest-ssl&os=$so&lang=$L" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation:.*/releases/\([0-9.]*\)/.*|\1|p' | tail -1)
   [ -n "$v" ] || return 1
   [ "$(sed -n 's/^Version=//p' /opt/firefox/application.ini 2>/dev/null)" = "$v" ] && return 0
   for b in https://archive.mozilla.org/pub https://download-installer.cdn.mozilla.net/pub; do
@@ -71,7 +72,7 @@ firefox() {
   [ -n "$u" ] || return 1
   # La chiave di Mozilla e' inclusa nel sistema: senza la sua firma il pacchetto non si usa.
   gpgv --keyring /usr/share/osu/mozilla.gpg somme.asc somme >>$registro 2>&1 || fallito "$(t "La firma di Mozilla non è valida: non installo." "Mozilla's signature is not valid: not installing.")"
-  local f=linux-x86_64/$L/firefox-$v.tar.xz n
+  local f=linux-$(uname -m)/$L/firefox-$v.tar.xz n
   passo 35 "$(t "Scarico" "Downloading") Firefox $v..."
   curl -sfL -o ff.tar.xz "$u/$f" & local pid=$!
   while kill -0 $pid 2>/dev/null; do n=$(stat -c %s ff.tar.xz 2>/dev/null || echo 0); passo $((35 + n / 2500000)) "$(t "Scarico" "Downloading") Firefox $v..."; sleep 1; done
@@ -209,21 +210,50 @@ segna() {   # <id> <pacchetti>: ricorda che cosa e' installato
 }
 dimentica() { touch $O/negozio.txt; sed -i "/^$1\t/d" $O/negozio.txt; rm -f $O/schede/"$1"-*.txt; }
 
+# I nomi con cui un programma tiene impostazioni e dati: l'id, i pacchetti, i suoi comandi e le sue voci di menu.
+nomi_di() {
+  local id=$1; shift
+  { echo "$id"; printf '%s\n' "$@"
+    [ $# = 0 ] || dpkg -L "$@" 2>/dev/null | sed -n 's|^/usr/bin/||p; s|^/usr/games/||p; s|^/usr/share/applications/\(.*\)\.desktop$|\1|p'
+    [ "$id" = firefox ] && echo mozilla
+  } | grep -E '^[A-Za-z0-9][A-Za-z0-9._+-]{2,}$' | grep -vixE 'bin|etc|lib|usr|var|tmp|share|local|config|cache|fonts|icons|themes|applications|autostart|dconf|gtk-[0-9.]+|pulse|systemd|menus|mime|trash|user-dirs\..*|wolmuti.*|osu.*|ssh|gnupg|gpg|git|pki|password-store|keyrings|nautilus|dbus.*' | sort -u
+}
+# Disinstallazione pulita: la memoria temporanea del programma se ne va sempre; impostazioni e dati solo con --tutto.
+# Si toccano solo cartelle con il nome esatto del programma, mai i documenti ne' le chiavi (ssh, gnupg, git).
+pulisci() {
+  local tutto=$1 casa n d; shift
+  for casa in /home/*; do
+    [ -d "$casa" ] || continue
+    for n in "$@"; do
+      for d in "$casa/.cache"; do trova_e_togli "$d" "$n"; done
+      [ "$tutto" = --tutto ] || continue
+      for d in "$casa/.config" "$casa/.local/share" "$casa/.local/state" "$casa/.var/app"; do trova_e_togli "$d" "$n"; done
+      trova_e_togli "$casa" ".$n"
+    done
+  done
+}
+trova_e_togli() {   # <cartella> <nome>: toglie la voce con quel nome, maiuscole a parte, solo a quel livello
+  [ -d "$1" ] || return 0
+  find "$1" -mindepth 1 -maxdepth 1 -iname "$2" ! -type l -exec rm -rf -- {} + 2>/dev/null
+}
+
 azione=$1; shift
 fare=$(t "Installo" "Installing"); [ "$azione" = togli ] && fare=$(t "Tolgo" "Removing")
 case $azione in
   base)
+    # Per ARM64 Ubuntu tiene i pacchetti in un archivio a parte ("ports").
+    if [ "$(uname -m)" = aarch64 ]; then a=http://ports.ubuntu.com/ubuntu-ports; b=$a; else a=http://archive.ubuntu.com/ubuntu; b=http://security.ubuntu.com/ubuntu; fi
     cat > /etc/apt/sources.list <<S
-deb http://archive.ubuntu.com/ubuntu noble main universe
-deb http://archive.ubuntu.com/ubuntu noble-updates main universe
-deb http://security.ubuntu.com/ubuntu noble-security main universe
+deb $a noble main universe
+deb $a noble-updates main universe
+deb $b noble-security main universe
 S
     rm -f /etc/apt/sources.list.d/ubuntu.sources
     printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d
     printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-exclude=/usr/share/locale/*\npath-include=/usr/share/locale/it/*\npath-include=/usr/share/locale/fr/*\npath-include=/usr/share/locale/pt/*\npath-include=/usr/share/locale/pt_PT/*\npath-include=/usr/share/locale/es/*\npath-include=/usr/share/locale/locale.alias\npath-include=/usr/share/doc/*/copyright\n' > /etc/dpkg/dpkg.cfg.d/snello
     printf 'Acquire::Languages "none";\nAPT::Keep-Downloaded-Packages "false";\nDir::Cache::pkgcache "";\nDir::Cache::srcpkgcache "";\n' > /etc/apt/apt.conf.d/90snello
     elenchi forza 22 || fallito "$rete"
-    metti 28 95 xvfb x11-xkb-utils xterm fontconfig fonts-dejavu-core dbus dbus-x11 pulseaudio libxtst6 libxdamage1 libxfixes3 locales ca-certificates 7zip osslsigncode msitools file less xz-utils curl gpgv zstd || fallito "$(causa)"
+    metti 28 95 xvfb x11-xkb-utils xterm fontconfig fonts-dejavu-core fonts-noto-color-emoji dbus dbus-x11 pulseaudio libxtst6 libxdamage1 libxfixes3 locales ca-certificates 7zip osslsigncode msitools file less xz-utils curl gpgv zstd mono-runtime libmono-system-windows-forms4.0-cil libmono-system-runtime-serialization4.0-cil libmono-system-security4.0-cil libmono-i18n4.0-all libgdiplus ca-certificates-mono || fallito "$(causa)"
     passo 96 "$(t "Preparo le lingue" "Preparing languages")..."
     for l in it_IT en_US fr_FR pt_PT es_ES; do [ -d /usr/lib/locale/$l.utf8 ] || localedef -i $l -f UTF-8 --no-archive $l.UTF-8; done
     fc-cache >/dev/null 2>&1
@@ -259,12 +289,15 @@ S
     esac ;;
   togli)
     id=$1; p=$(sed -n "s/^$id\t//p" $O/negozio.txt)
+    # Prima di togliere: i nomi con cui il programma tiene le sue cose nelle cartelle degli utenti.
+    nomi=$(nomi_di "$id" $p)
     [ "$id" = android ] && ls $D/app/*.apk >/dev/null 2>&1 && fallito "$(t "Togli prima le app Android." "Remove the Android apps first.")"
     if [ "$id" = android ] || [ -f "$D/app/android-$id.apk" ]; then dimentica "$id"; android_togli "$id"
     elif [ "$id" = android-completo ]; then pgrep -x osu-cornice >/dev/null && fallito "$(t "Chiudi prima la finestra di Android." "Close the Android window first.")"; rm -rf $AC
     elif [ "$id" = arm64 ]; then arm64_togli || fallito "$(causa)"
     elif [ "$id" = firefox ]; then rm -rf /opt/firefox /usr/local/bin/firefox; else con_barra 5 90 purge $p && con_barra 90 99 autoremove --purge || fallito "$(causa)"; fi
-    dimentica "$id" ;;
+    dimentica "$id"
+    pulisci "$2" $nomi ;;
   aggiorna)
     elenchi forza || fallito "$rete"
     con_barra 5 60 dist-upgrade || fallito "$(causa)"

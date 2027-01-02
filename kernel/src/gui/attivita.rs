@@ -629,7 +629,7 @@ impl Gui {
         // Finestre senza un processo riconosciuto, e quelle del sistema stesso.
         let lost: Vec<usize> = wins.into_values().flatten().collect();
         let ours = self.windows.iter().enumerate().filter(|(_, w)| {
-            !w.is_app() && (w.visible) && !matches!(w.kind, Kind::Processes | Kind::Login | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Dialog)
+            !w.is_app() && (w.visible) && !matches!(w.kind, Kind::Processes | Kind::Login | Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Dialog)
         });
         for i in ours.map(|w| w.0).chain(lost).collect::<Vec<_>>() {
             apps.push(Row {

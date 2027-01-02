@@ -26,6 +26,8 @@ pub enum Su {
     More,
     System(bool),
     Field(usize),
+    /// Cifra tutto il disco.
+    Seal,
     Accept,
     Next,
     Back,
@@ -54,7 +56,9 @@ pub struct Setup {
     top: usize,
     /// GB per il sistema; None: la misura consigliata.
     system: Option<u64>,
-    user: [String; 3],
+    /// Nome, password e ripetizione; poi password del disco e ripetizione.
+    user: [String; 5],
+    seal: bool,
     focus: usize,
     accepted: bool,
     error: String,
@@ -116,7 +120,7 @@ impl Setup {
             _ => Place::Whole,
         };
         let user = (!self.user[0].trim().is_empty()).then(|| (self.user[0].trim().into(), self.user[1].clone()));
-        Plan { disks, level: self.group.then_some(self.level), place, system: self.system.map(|g| g * (GIB / 512)), user }
+        Plan { disks, level: self.group.then_some(self.level), place, system: self.system.map(|g| g * (GIB / 512)), user, seal: self.seal.then(|| self.user[3].clone()) }
     }
 
     /// Che cosa manca per andare avanti.
@@ -142,6 +146,15 @@ impl Setup {
                 crate::utenti::valid_name(&self.user[0]).map_err(err)?;
                 if self.user[1] != self.user[2] {
                     return s(t("Le due password sono diverse.", "The two passwords are different."));
+                }
+                if self.seal && self.group {
+                    return s(t("La cifratura di tutto il disco non si usa insieme al RAID.", "Whole-disk encryption cannot be used together with RAID."));
+                }
+                if self.seal && self.user[3].chars().count() < crate::serratura::MIN {
+                    return s(t("La password del disco deve avere almeno 8 caratteri.", "The disk password needs at least 8 characters."));
+                }
+                if self.seal && self.user[3] != self.user[4] {
+                    return s(t("Le due password del disco sono diverse.", "The two disk passwords are different."));
                 }
                 Ok(())
             }
@@ -422,15 +435,37 @@ fn draw_space(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i3
 }
 
 fn draw_user(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, y: i32, maxw: i32) {
+    let top = y;
+    // Due colonne: a sinistra l'utente, a destra la cifratura del disco.
+    let (full, maxw) = (maxw, if maxw >= 520 { (maxw - 28) / 2 } else { maxw });
     let mut y = paragraph_in(c, x, y, maxw, t("È il primo utente e amministra il computer. Altri utenti si aggiungono poi dal Pannello di controllo.", "This is the first user and manages the computer. Add other users later from the Control panel."), C_DIM()) + 12;
     let labels = [t("Nome", "Name"), t("Password (facoltativa)", "Password (optional)"), t("Ripeti la password", "Repeat the password")];
     for (i, l) in labels.iter().enumerate() {
         c.write(Font::Small, x, y, l, C_DIM());
-        textbox(c, hits, x, y + 18, 340.min(maxw), &st.user[i], i > 0, i == st.focus, Action::Setup(Su::Field(i)));
+        textbox(c, hits, x, y + 18, maxw, &st.user[i], i > 0, i == st.focus, Action::Setup(Su::Field(i)));
         y += 62;
     }
     let text = if st.user[1].is_empty() { t("Senza password il computer si apre da solo all'avvio.", "Without a password the computer opens by itself at startup.") } else { t("La password verrà chiesta a ogni avvio. Non c'è modo di recuperarla.", "The password will be asked at every start. It cannot be recovered.") };
     paragraph_in(c, x, y, maxw, text, C_DIM());
+    if full < 520 {
+        return;
+    }
+    let x = x + maxw + 28;
+    let mut y = top;
+    tick(c, x, y, st.seal);
+    c.write(Font::Bold, x + 28, y, t("Cifra tutto il disco", "Encrypt the whole disk"), C_TEXT());
+    hits.push(Hit { x: x - 4, y: y - 4, w: maxw, h: 26, a: Action::Setup(Su::Seal) });
+    y += 30;
+    if !st.seal {
+        paragraph_in(c, x, y, maxw, t("Per un portatile che può essere perso o rubato: senza la password del disco nessuno legge programmi e documenti. La password si scrive a ogni avvio.", "For a laptop that may be lost or stolen: without the disk password nobody can read programs and documents. You type the password at every start."), C_DIM());
+        return;
+    }
+    for (i, l) in [t("Password del disco (almeno 8 caratteri)", "Disk password (at least 8 characters)"), t("Ripeti la password del disco", "Repeat the disk password")].iter().enumerate() {
+        c.write(Font::Small, x, y, l, C_DIM());
+        textbox(c, hits, x, y + 18, maxw, &st.user[3 + i], true, 3 + i == st.focus, Action::Setup(Su::Field(3 + i)));
+        y += 62;
+    }
+    paragraph_in(c, x, y, maxw, t("Alla fine ricevi un codice di recupero da scrivere su carta: se dimentichi la password e perdi il codice, i dati sono persi per sempre. Un po' più lento sui computer vecchi.", "At the end you get a recovery code to write down on paper: if you forget the password and lose the code, the data is lost for ever. A little slower on old computers."), C_WARN());
 }
 
 fn draw_summary(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: i32, maxw: i32) {
@@ -455,6 +490,9 @@ fn draw_summary(c: &mut Canvas, hits: &mut Vec<Hit>, st: &Setup, x: i32, mut y: 
     if let Some((n, pw)) = &p.user {
         row(c, t("Utente", "User"), &format!("{n}, {}", if pw.is_empty() { t("senza password", "no password") } else { t("con password", "with a password") }));
     }
+    if p.seal.is_some() {
+        row(c, t("Cifratura", "Encryption"), t("tutto il disco, password a ogni avvio", "whole disk, password at every start"));
+    }
     y += 6;
     let lost: Vec<String> = st.remove.iter().filter_map(|i| st.parts.get(*i)).map(|g| { let k = block::describe(&g.guid); format!("{} ({})", if g.name.is_empty() { t(k.0, k.1) } else if g.name == block::NAMES[1] { "Wolmuti OS" } else { &g.name }, human(g.count * 512)) }).collect();
     let warn = match &p.place {
@@ -477,6 +515,14 @@ fn draw_progress(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, maxw: i32)
     if pct == 0 {
         big_button(c, hits, x, y, t("Torna indietro", "Go back"), Action::Setup(Su::Back), true);
     } else if pct == 100 {
+        let mut y = y;
+        // Disco cifrato: il codice di recupero si vede solo adesso.
+        if let Some(code) = install::INSTALLER.lock().recovery.clone() {
+            y = paragraph_in(c, x, y, maxw, t("Codice di recupero del disco cifrato. Scrivilo su carta adesso e tienilo lontano dal computer: apre il disco se dimentichi la password, e non verrà più mostrato.", "Recovery code of the encrypted disk. Write it down on paper now and keep it away from the computer: it opens the disk if you forget the password, and it will not be shown again."), C_WARN()) + 10;
+            c.round_rect(x, y, maxw.min(520), 46, 10, C_SIDE());
+            c.write(Font::Title, x + 16, y + 10, &code, C_TEXT());
+            y += 62;
+        }
         let e = paragraph_in(c, x, y, maxw, t("Al riavvio trovi il tuo utente e la scrivania come l'hai lasciata.", "After restarting you find your user and the desktop as you left it."), C_DIM());
         big_button(c, hits, x, e + 14, t("Riavvia ora", "Restart now"), Action::Reboot, true);
     } else {
@@ -534,6 +580,11 @@ impl Gui {
                 }
             }
             Su::Field(i) => s.focus = i,
+            Su::Seal => {
+                s.seal = !s.seal;
+                s.focus = if s.seal { 3 } else { 0 };
+                (s.user[3], s.user[4]) = (String::new(), String::new());
+            }
             Su::Accept => s.accepted = !s.accepted,
             Su::Copies(on) => {
                 s.copies = on.then(|| crate::intera::points(&crate::intera::places(&self.files.cwd)));
@@ -601,9 +652,9 @@ impl Gui {
         let s = &mut self.setup;
         s.error.clear();
         match key {
-            DecodedKey::Unicode('\t') => s.focus = (s.focus + 1) % 3,
+            DecodedKey::Unicode('\t') => s.focus = (s.focus + 1) % if s.seal { 5 } else { 3 },
             DecodedKey::Unicode('\n' | '\r') | DecodedKey::RawKey(KeyCode::Return) => {
-                if s.focus < 2 {
+                if s.focus < if s.seal { 4 } else { 2 } {
                     s.focus += 1;
                 } else {
                     self.setup_act(Su::Next);

@@ -9,13 +9,32 @@
 
 extern crate alloc;
 
+// Su ARM64 i nomi `x86_64::instructions::...` usati in tutto il nucleo portano a src/arm (vedi arm/mod.rs).
+#[cfg(target_arch = "aarch64")]
+extern crate self as x86_64;
+#[cfg(target_arch = "aarch64")]
+mod arm;
+#[cfg(target_arch = "aarch64")]
+pub use arm::instructions;
+mod arch;
+
 mod acpi;
 mod ahci;
 mod altri;
 mod android;
 mod audio;
+mod avvisi;
 mod backup;
 mod cassaforte;
+mod portachiavi;
+mod genitori;
+mod vpn;
+mod muro;
+mod nuovo;
+mod provati;
+mod telefono;
+mod trasloco;
+mod lontano;
 mod cavi;
 mod cavo;
 mod cerca;
@@ -23,7 +42,16 @@ mod comandi;
 mod console;
 mod diagnosi;
 mod conta;
+#[cfg(target_arch = "x86_64")]
 mod compat;
+// Su ARM64 non ci sono programmi Intel a 32 bit.
+#[cfg(target_arch = "aarch64")]
+mod compat {
+    pub fn active() -> bool {
+        false
+    }
+    pub fn dispatch(_regs: &mut crate::process::Regs) {}
+}
 mod copia;
 mod errno;
 mod dente;
@@ -39,6 +67,7 @@ mod inet;
 mod keyboard;
 mod launch;
 mod mm;
+mod monta;
 mod pic;
 mod pipe;
 mod ponte;
@@ -50,6 +79,7 @@ mod energia;
 mod schede;
 mod scsi;
 mod seccomp;
+mod sem;
 mod virtio;
 mod proc;
 mod signal;
@@ -73,6 +103,7 @@ mod negozio;
 mod net;
 mod pci;
 mod raid;
+mod registra;
 mod random;
 mod http;
 mod html;
@@ -91,6 +122,8 @@ mod intera;
 mod iso9660;
 mod istantanea;
 mod rtc;
+mod parla;
+mod serratura;
 mod servizi;
 mod settings;
 mod ufs;
@@ -117,6 +150,11 @@ mod parole;
 mod tastiere;
 mod process;
 mod programs;
+#[cfg(target_arch = "x86_64")]
+mod gdt;
+// Su ARM64 i dati per core stanno in arm/cpu.rs, con gli stessi nomi.
+#[cfg(target_arch = "aarch64")]
+#[path = "arm/cpu.rs"]
 mod gdt;
 mod interrupts;
 mod memory;
@@ -137,7 +175,13 @@ use print::{set_color, status};
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
+#[cfg(target_arch = "x86_64")]
 static BASE_REVISION: BaseRevision = BaseRevision::with_revision(3);
+// Su ARM64 il caricatore accetta solo la revisione piu' recente.
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+#[cfg(target_arch = "aarch64")]
+static BASE_REVISION: BaseRevision = BaseRevision::with_revision(6);
 
 #[used]
 #[unsafe(link_section = ".limine_requests")]
@@ -199,6 +243,11 @@ static _END: RequestsEndMarker = RequestsEndMarker::new();
 
 #[unsafe(no_mangle)]
 extern "C" fn kmain() -> ! {
+    // Il caricatore ci lascia sullo stack "dei programmi": il nucleo lavora su quello suo, con lo stesso indirizzo.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!("mov {t}, sp", "msr spsel, #1", "mov sp, {t}", t = out(reg) _, options(nomem, preserves_flags));
+    }
     serial::SERIAL.lock().init();
     let _ = writeln!(serial::SERIAL.lock(), "\n[serial] Wolmuti OS: avvio del kernel");
 
@@ -283,10 +332,26 @@ extern "C" fn kmain() -> ! {
         }
     }
     *install::UEFI.lock() = FIRMWARE.response().is_some_and(|r| r.firmware_type != firmware::FIRMWARE_TYPE_X86BIOS);
+    // Disco cifrato: la password si chiede qui, prima di montare qualsiasi cosa.
+    if slot.is_some() {
+        if let Some(dev) = install::our_disk().as_ref().and_then(install::volumes_raw).and_then(|v| v[1].clone()) {
+            serratura::ask_at_boot(&*dev);
+        }
+    }
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
+    if nuovo::pending() {
+        status(true, format_args!("{}", lingua::t("Riporto il sistema come nuovo: può durare qualche minuto, non spegnere il computer.", "Resetting the system as new: it can take a few minutes, do not switch the computer off.")));
+    }
+    if let Some(line) = nuovo::at_boot() {
+        status(true, format_args!("{}", line));
+        avvisi::add("Wolmuti OS", &line);
+    }
     utenti::load();
+    genitori::load();
+    muro::load();
+    lontano::load();
     condividi::load();
     let installed = vfs::with(|v| v.installed);
     boot!(true, "Avvio {}", "Started {}", if installed { tf!("dal disco, slot {}", "from disk, slot {}", slot.unwrap_or('?').to_ascii_uppercase()) } else { alloc::string::String::from(t("dal CD o dalla chiavetta (modalità prova)", "from the CD or USB stick (trial mode)")) });
@@ -331,7 +396,7 @@ extern "C" fn kmain() -> ! {
     let gui_on = match FRAMEBUFFER.response().and_then(|r| r.framebuffers().first().copied()) {
         Some(fb) => {
             let t0 = interrupts::uptime_ms();
-            while interrupts::uptime_ms() < t0 + 800 {
+            while interrupts::uptime_ms() < t0 + 200 {
                 process::relax();
             }
             schermo::init(fb.address() as *mut u8, fb.width as usize, fb.height as usize);
@@ -381,7 +446,9 @@ pub fn banner() {
 }
 
 pub fn reboot() -> ! {
+    serratura::follow(&install::sealed_parts());
     store::flush();
+    store::seal();
     esterni::calm(None, true);
     raid::stop();
     unsafe {
@@ -400,9 +467,14 @@ pub fn reboot() -> ! {
         reset.write(2);
         reset.write(6);
         interrupts::pause_ms(50);
-        let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
-        x86_64::instructions::tables::lidt(&empty);
-        core::arch::asm!("int3");
+        #[cfg(target_arch = "x86_64")]
+        {
+            let empty = x86_64::structures::DescriptorTablePointer { limit: 0, base: x86_64::VirtAddr::zero() };
+            x86_64::instructions::tables::lidt(&empty);
+            core::arch::asm!("int3");
+        }
+        #[cfg(target_arch = "aarch64")]
+        arm::psci::reset();
     }
     halt();
 }

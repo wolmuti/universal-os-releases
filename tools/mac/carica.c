@@ -16,7 +16,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 
-#define MAXIMG 64
+#define MAXIMG 256
 struct seg { u64 addr, size, off, fsize; int prot; char name[17]; };
 struct tls { u64 start, size, filled; pthread_key_t key; };
 struct img {
@@ -24,8 +24,8 @@ struct img {
     u8 *file, *base;      // file mappato (solo la parte x86-64) e indirizzo dell'intestazione
     long slide;
     struct seg seg[32]; int nseg;
-    struct img *dep[128]; int ndep;
-    char *sys[128];       // nome della libreria di sistema al posto di dep
+    struct img *dep[256]; int ndep;
+    char *sys[256];       // nome della libreria di sistema al posto di dep
     const u8 *exports; u32 exports_n;
     u32 *rebase, *bind, *weak, *lazy; // {off, n} dentro il comando
     const u8 *chained;
@@ -188,6 +188,9 @@ static void *risolvi(struct img *m, long ord, const char *sym, int weak) {
     else for (int i = 0; i < nimg && !p; i++) if (ord != 0 || &imgs[i] == m) p = esporta(&imgs[i], sym, 0);
     if (!p) p = trova(sym + (*sym == '_'));
     if (!p && ord == -3) p = esporta(m, sym, 0);
+    // Un simbolo "debole" che manca varrebbe zero, ma su un macOS recente ci sono tutti: nei programmi con
+    // finestre si tratta come gli altri (senza contarlo fra le mancanze).
+    if (!p && weak && c_trova) p = !e_funzione(m, sym) ? cella(sym + (*sym == '_')) : segnaposto(sym + (*sym == '_'));
     if (!p && !weak) {
         if (nmanca++ < 2000 && strlen(manca) + 300 < sizeof manca) snprintf(manca + strlen(manca), sizeof manca - strlen(manca), " %s", sym + (*sym == '_'));
         // I dati costanti (kCF..., nomi di classi) diventano una cella vuota, le funzioni un segnaposto.
@@ -296,7 +299,7 @@ static struct img *carica(const char *path, struct img *from) {
         case 0x33: if (w[3]) { m->exports = h + w[2]; m->exports_n = w[3]; } break;
         case 0x34: m->chained = h + w[2]; break;
         case 0x0C: case 0x18: case 0x1F: case 0x23: {
-            if (m->ndep == 128) return errore("troppe librerie", "too many libraries");
+            if (m->ndep == 256) return errore("troppe librerie", "too many libraries");
             char *n = (char *)c + w[2]; int j = m->ndep++; m->sys[j] = n;
             static const char *const gui[] = { "/AppKit", "/Cocoa", "/Foundation", "/CoreFoundation", "/libobjc", 0 }, *const no_qui[] = { "/SwiftUI", "/UIKit", "/Electron Framework", "libswift", 0 };
             for (int g = 0; gui[g]; g++) if (strstr(n, gui[g])) vuole_cocoa = 1;

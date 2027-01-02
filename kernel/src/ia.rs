@@ -21,6 +21,8 @@ use spin::Mutex;
 const PROGRAM: &str = "/usr/local/bin/wolmuti-ia";
 /// Pagine libere che servono per caricare il modello (1,3 GiB): con meno il sistema va avanti senza AI.
 const NEED: u64 = (1300 << 20) / 4096;
+/// Lo stesso per il modello piu' capace (2,8 GiB).
+const NEED_BIG: u64 = (2800 << 20) / 4096;
 /// Comandi che l'AI non puo' proporre (oltre a quelli tecnici). Lo stesso elenco sta in ia/src/aiuto.rs.
 const NEVER: [&str; 16] = ["rm", "linux", "admin", "permessi", "cambiaslot", "versioni", "installa", "esegui", "programmi", "pacchetti", "manuale", "aiuto", "impronta", "risolvi", "ia", "spiega"];
 /// Comandi con file che devono gia' esserci: (nome, quante parole sono file).
@@ -59,9 +61,14 @@ pub fn understand(text: &str, cwd: &str, live: &mut dyn FnMut(&str)) -> Result<A
     Ok(Answer::Command(resolve(&c, cwd), what))
 }
 
-/// Riassume un testo o lo traduce in inglese: `job` e' "riassumi" o "inglese".
-pub fn write(job: &str, text: &str, live: &mut dyn FnMut(&str)) -> Result<String, String> {
-    let r = run(job, text, live)?;
+/// I lavori su un testo, nell'ordine di `subito::Now::Text`: nome per il programma e lingua in cui gli si
+/// danno le istruzioni (per tradurre, quella di arrivo: il modello sbaglia meno).
+pub const JOBS: [(&str, Option<&str>); 6] = [("riassumi", None), ("inglese", None), ("Italiano", Some("it")), ("Francese", Some("fr")), ("Portoghese", Some("pt")), ("Spagnolo", Some("es"))];
+
+/// Riassume un testo o lo traduce: `job` e' la posizione in `JOBS`.
+pub fn write(job: usize, text: &str, live: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let (name, lang) = JOBS[job.min(JOBS.len() - 1)];
+    let r = run_in(name, lang.unwrap_or(crate::lingua::short()), text, live)?;
     if r.is_empty() { Err(t("Non ho trovato niente da scrivere.", "I found nothing to write.").into()) } else { Ok(r) }
 }
 
@@ -111,7 +118,16 @@ fn warn(s: &str) {
 /// Avvia il programma e raccoglie la risposta, cioe' quello che segue il byte 1; il resto
 /// (avanzamento ed errori) va subito a `show`.
 fn run(job: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
-    if !loaded() && crate::memory::free_pages() + (crate::fs::cached_pages() as u64) < NEED {
+    run_in(job, crate::lingua::short(), text, show)
+}
+
+fn run_in(job: &str, lang: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let big = big();
+    let free = crate::memory::free_pages() + (crate::fs::cached_pages() as u64);
+    if !loaded() && big && free < NEED_BIG {
+        return Err(t("Memoria libera insufficiente per il modello più capace: ne servono 2,8 GB. Chiudi qualche programma, oppure torna al modello piccolo.", "Not enough free memory for the more capable model: it needs 2.8 GB. Close some programs, or go back to the small model.").to_string());
+    }
+    if !loaded() && free < NEED {
         return Err(t("Memoria libera insufficiente per Wolmuti AI: ne servono 1,3 GB.", "Not enough free memory for Wolmuti AI: it needs 1.3 GB.").to_string());
     }
     let p = crate::pipe::Pipe::new();
@@ -119,7 +135,8 @@ fn run(job: &str, text: &str, show: &mut dyn FnMut(&str)) -> Result<String, Stri
         *p.readers.g() += 1;
         File::new(FileKind::PipeW(p.clone()), O_WRONLY)
     });
-    let pid = crate::launch::start(&[PROGRAM, job, crate::lingua::short(), text], "/", Some(out), None, &[], crate::utenti::uid())?;
+    let env: &[&str] = if big { &["WOLMUTI_IA_MODELLO=grande"] } else { &[] };
+    let pid = crate::launch::start(&[PROGRAM, job, lang, text], "/", Some(out), None, env, crate::utenti::uid())?;
     let mut answer: Option<Vec<u8>> = None;
     let mut live: Vec<u8> = Vec::new();
     let mut halted = false;
@@ -262,6 +279,8 @@ pub struct Fetch {
     /// Il disco appena installato; senza, quello in uso.
     fs: Option<Ufs>,
     web: bool,
+    /// Da dove si scarica.
+    base: &'static str,
     todo: VecDeque<One>,
     cur: Option<Current>,
     done: u64,
@@ -286,7 +305,7 @@ impl Fetch {
     }
 
     fn new(fs: Option<Ufs>, web: bool) -> Result<Fetch, String> {
-        let mut f = Fetch { fs, web, todo: files().collect(), cur: None, done: 0, total: 0 };
+        let mut f = Fetch { fs, web, base: WEB, todo: files().collect(), cur: None, done: 0, total: 0 };
         // Quello che c'e' gia' non si riscrive: lo stato invece cambia a ogni versione.
         let there = f.disk(|u| Ok(u.stat("/ia/modello.gguf", ROOT_CRED).map(|n| n.size).unwrap_or(0)))?;
         if f.todo.front().is_some_and(|g| g.size == there) {
@@ -301,6 +320,16 @@ impl Fetch {
             let _ = u.mkdir("/ia", ROOT_CRED, 0o755);
             Ok(())
         })?;
+        Ok(f)
+    }
+
+    /// Solo il modello piu' capace, sempre da Internet.
+    fn bigger() -> Result<Fetch, String> {
+        let mut f = Fetch { fs: None, web: true, base: WEB_BIG, todo: [BIG].into(), cur: None, done: 0, total: BIG.size };
+        let (all, used) = f.disk(|u| u.usage())?;
+        if all - used < f.total + SPARE {
+            return Err(tf!("Sul disco di sistema servono {} MB liberi, ce ne sono {}.", "The system disk needs {} MB free, it has {}.", (f.total + SPARE) >> 20, (all - used) >> 20));
+        }
         Ok(f)
     }
 
@@ -356,7 +385,7 @@ impl Fetch {
                     }
                     let r = match stream {
                         Some(s) => s.read(&mut b[..n]).and_then(|k| if k == n { Ok(true) } else { Err("il file e' piu' corto del previsto".into()) }),
-                        None => crate::http::Stream::open(&format!("{}/{}", crate::aggiorna::address().as_deref().unwrap_or(WEB), c.f.name), c.at).map(|s| {
+                        None => crate::http::Stream::open(&format!("{}/{}", crate::aggiorna::address().as_deref().unwrap_or(self.base), c.f.name), c.at).map(|s| {
                             *stream = Some(s);
                             false
                         }),
@@ -396,6 +425,65 @@ impl Fetch {
     }
 }
 
+// ---------------- il modello piu' capace, a scelta ----------------
+
+/// Qwen3.5 da 2 miliardi di parametri, pesi a 8 bit (Docker Hub ai/qwen3.5, etichetta 2b-q8_0), licenza Apache 2.0.
+const BIG: One = One { name: "modello-grande.gguf", size: 2_012_012_800, sha: "1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1" };
+/// Si pubblica con la 2.0.0.
+const WEB_BIG: &str = "https://github.com/wolmuti/wolmuti-os-releases/releases/download/v2.0.0";
+const CHOICE: &str = "/config/ia.txt";
+/// La scelta letta dal disco: 0 da leggere, 1 piccolo, 2 piu' capace.
+static CHOSEN: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+/// Lo scaricamento in corso e' quello del modello piu' capace.
+static BIGGER: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Il modello piu' capace e' sul disco?
+pub fn big_here() -> bool {
+    ["/sistema/ia/modello-grande.gguf", "/cd/ia/modello-grande.gguf"].iter().any(|p| vfs::with(|v| v.entry(p)).is_ok_and(|e| e.size == BIG.size))
+}
+
+/// Si usa il modello piu' capace?
+pub fn big() -> bool {
+    use core::sync::atomic::Ordering::Relaxed;
+    if CHOSEN.load(Relaxed) == 0 {
+        let raw = vfs::with(|v| v.system.as_ref().and_then(|s| s.read(CHOICE, ROOT_CRED).ok())).unwrap_or_default();
+        CHOSEN.store(if raw.starts_with(b"modello=grande") { 2 } else { 1 }, Relaxed);
+    }
+    CHOSEN.load(Relaxed) == 2 && big_here()
+}
+
+/// Megabyte da scaricare per il modello piu' capace.
+pub fn big_mb() -> u64 {
+    BIG.size >> 20
+}
+
+/// Sceglie il modello; quello in memoria si spegne, cosi' la prossima richiesta usa l'altro.
+pub fn set_big(on: bool) -> Result<(), &'static str> {
+    vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(CHOICE, ROOT_CRED, if on { b"modello=grande\n" } else { b"modello=piccolo\n" }))?;
+    CHOSEN.store(if on { 2 } else { 1 }, core::sync::atomic::Ordering::Relaxed);
+    for p in crate::process::list().iter().filter(|p| p.name.starts_with("wolmuti-ia")) {
+        crate::process::kill_group(p.pid);
+    }
+    Ok(())
+}
+
+pub fn fetch_big() -> Result<(), String> {
+    if !vfs::with(|v| v.installed) {
+        return Err(t("Il modello più capace si può scaricare solo dopo aver installato il sistema sul disco.", "The more capable model can be downloaded only after installing the system on the disk.").into());
+    }
+    let f = Fetch::bigger()?;
+    STOP.store(false, core::sync::atomic::Ordering::Relaxed);
+    BIGGER.store(true, core::sync::atomic::Ordering::Relaxed);
+    *FETCH.lock() = Some(f);
+    Ok(())
+}
+
+/// Toglie dal disco il modello piu' capace e torna al piccolo.
+pub fn drop_big() -> Result<(), &'static str> {
+    set_big(false)?;
+    vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.remove("/ia/modello-grande.gguf", ROOT_CRED))
+}
+
 static FETCH: Mutex<Option<Fetch>> = Mutex::new(None);
 static STOP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
@@ -409,6 +497,7 @@ pub fn fetch() -> Result<(), String> {
         Some(f) => f,
         None => Fetch::new(None, true)?,
     };
+    BIGGER.store(false, core::sync::atomic::Ordering::Relaxed);
     STOP.store(false, core::sync::atomic::Ordering::Relaxed);
     *FETCH.lock() = Some(f);
     Ok(())
@@ -430,6 +519,12 @@ pub fn tick() {
             crate::gui::assistant_fetched(None, f.done >> 20, f.total >> 20);
             *FETCH.lock() = Some(f);
         }
-        r => crate::gui::assistant_fetched(Some(r.map(|_| ())), 0, 0),
+        r => {
+            // Scaricato il modello piu' capace, lo si usa subito.
+            if r.is_ok() && BIGGER.swap(false, core::sync::atomic::Ordering::Relaxed) {
+                let _ = set_big(true);
+            }
+            crate::gui::assistant_fetched(Some(r.map(|_| ())), 0, 0)
+        }
     }
 }

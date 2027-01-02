@@ -319,11 +319,15 @@ pub fn pulse() {
     pump_keys();
     crate::net::poll();
     crate::audio::tick();
+    crate::parla::tick();
+    crate::usb::suono::tick();
     crate::dente::legame::settle();
     crate::store::tick();
     crate::raid::tick();
     crate::smb::tick();
     crate::condividi::tick();
+    crate::lontano::tick();
+    crate::telefono::tick();
     crate::ospite::tick();
     copy_tick();
     crate::zip::tick();
@@ -517,6 +521,16 @@ fn ours(cmd: &str, info: &BootInfo) {
         "mem" => mem(),
         "mappa" => memmap(info),
         "cpu" => cpu(),
+        // Per le prove: il calcolo della cifratura del disco, su un disco in memoria.
+        "prova-cifratura" => match crate::serratura::selftest() {
+            Ok(()) => kprintln!("cifratura del disco: prove riuscite"),
+            Err(e) => kprintln!("cifratura del disco: {}", e),
+        },
+        // Per le prove: tempo di disegno della scrivania.
+        "misura-schermo" => match crate::gui::bench() {
+            Some((all, small)) => kprintln!("schermo intero {} us, riquadro 200x200 {} us", all, small),
+            None => kprintln!("-"),
+        },
         "tempo" | "uptime" => {
             let ms = interrupts::uptime_ms();
             say!("Acceso da {}.{:02} secondi ({} tick del timer)", "On for {}.{:02} seconds ({} timer ticks)", ms / 1000, (ms % 1000) / 10, interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed));
@@ -858,6 +872,7 @@ fn ours(cmd: &str, info: &BootInfo) {
         }
         "spegni" | "shutdown" => shutdown(),
         "panico" => panic!("panico richiesto dall'utente (test del gestore errori)"),
+        #[cfg(target_arch = "x86_64")]
         "int3" => x86_64::instructions::interrupts::int3(),
         // I comandi Linux si scrivono come gli altri.
         // I programmi con finestre si aprono a parte: il Terminale resta libero.
@@ -1087,7 +1102,7 @@ fn store(arg: &str) {
         "aggiorna" => Op::Upgrade,
         "cerca" if !name.is_empty() => Op::Search(name),
         "installa" if !name.is_empty() => Op::Install(name),
-        "togli" if !name.is_empty() => Op::Remove(name),
+        "togli" if !name.is_empty() => Op::Remove(name, false),
         _ => return err(t("uso: store [cerca|installa|togli|aggiorna|componenti] <nome>", "usage: store [search|install|remove|update|components] <name>")),
     };
     let search = matches!(op, Op::Search(_));
@@ -1338,7 +1353,7 @@ fn memmap(info: &BootInfo) {
 }
 
 fn cpu() {
-    use core::arch::x86_64::__cpuid;
+    use crate::arch::cpuid as __cpuid;
     let v = __cpuid(0);
     let mut vendor = [0u8; 12];
     vendor[0..4].copy_from_slice(&v.ebx.to_le_bytes());
@@ -1401,7 +1416,9 @@ fn colors() {
 
 pub fn shutdown() {
     say!("Salvo i dati e spengo...", "Saving data and shutting down...");
+    crate::serratura::follow(&crate::install::sealed_parts());
     crate::store::flush();
+    crate::store::seal();
     crate::esterni::calm(None, true);
     crate::raid::stop();
     crate::energia::before_off();

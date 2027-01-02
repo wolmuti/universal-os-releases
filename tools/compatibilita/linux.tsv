@@ -1,0 +1,30 @@
+# Programmi Linux della misura di compatibilita': id, secondi di attesa in QEMU senza KVM, comando
+libreoffice	240	libreoffice --writer
+gimp	200	gimp
+inkscape	240	inkscape
+vlc	150	vlc
+audacity	150	audacity
+chrome	240	google-chrome-stable
+evolution	200	evolution
+filezilla	150	filezilla
+transmission	120	transmission-gtk
+keepassxc	150	keepassxc
+qbittorrent	150	qbittorrent
+geany	100	geany
+kate	200	kate
+okular	200	okular
+evince	120	evince
+shotwell	150	shotwell
+krita	300	krita
+kdenlive	300	kdenlive
+blender	300	blender
+obs	240	obs
+handbrake	150	ghb
+calibre	300	calibre
+gnucash	240	gnucash
+scribus	240	scribus
+stellarium	300	stellarium
+rhythmbox	200	rhythmbox
+mpv	100	mpv --player-operation-mode=pseudo-gui
+remmina	150	remmina
+supertuxkart	300	supertuxkart

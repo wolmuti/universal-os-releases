@@ -72,6 +72,9 @@ pub static CATALOG: &[Item] = &[
     item("inkscape", 3, "Inkscape", ("Disegno vettoriale.", "Vector drawing."), "Inkscape Project", "GPL 3", How::Apt(&["inkscape"])),
     item("mc", 4, "Midnight Commander", ("Gestore di file a due colonne, nel terminale.", "Two-pane file manager, in the terminal."), "MC Team", "GPL 3", How::Apt(&["mc"])),
     item("filezilla", 4, "FileZilla", ("Trasferisce file con FTP e SFTP.", "Transfers files with FTP and SFTP."), "Tim Kosse", "GPL 2", How::Apt(&["filezilla"])),
+    item("espeak-ng", 4, "eSpeak NG", ("La voce sintetica che il lettore dello schermo usa per parlare, in italiano, inglese, francese, portoghese e spagnolo. Il lettore si accende dal Pannello, alla voce Accessibilità, o con Win+Ctrl+Invio.", "The synthetic voice the screen reader speaks with, in Italian, English, French, Portuguese and Spanish. Turn the reader on from the Control panel, under Accessibility, or with Win+Ctrl+Enter."), "espeak-ng", "GPL 3", How::Apt(&["espeak-ng"])),
+    item("clamav", 4, "Antivirus ClamAV", ("Cerca i virus nei file quando lo chiedi tu: dal Pannello, alla voce Protezione, o con il tasto destro su un file. Scarica l'elenco dei virus da database.clamav.net.", "Looks for viruses in files when you ask: from the Control panel, under Protection, or by right-clicking a file. Downloads the virus list from database.clamav.net."), "Cisco Talos", "GPL 2", How::Apt(&["clamav", "clamav-freshclam"])),
+    item("remmina", 4, "Remmina", ("Desktop remoto: vedi e usi un altro computer, anche Windows (RDP) o con VNC.", "Remote desktop: see and use another computer, Windows too (RDP) or with VNC."), "Remmina", "GPL 2", How::Apt(&["remmina", "remmina-plugin-rdp", "remmina-plugin-vnc"])),
     item("galculator", 4, "Galculator", ("Calcolatrice scientifica.", "Scientific calculator."), "Simon Flöry", "GPL 2", How::Apt(&["galculator"])),
     item("arm64", 4, "Programmi ARM64", ("Librerie per aprire i programmi Linux fatti per processori ARM a 64 bit (.deb e .AppImage arm64). Più lenti: vengono tradotti mentre girano.", "Libraries to open Linux programs made for 64-bit ARM processors (arm64 .deb and .AppImage). Slower: they are translated as they run."), "Ubuntu, QEMU", "GPL 2, LGPL 2.1", How::Own),
     item("geany", 5, "Geany", ("Editor di testo per programmare.", "Text editor for programming."), "Geany contributors", "GPL 2", How::Apt(&["geany"])),
@@ -103,6 +106,12 @@ pub static CATALOG: &[Item] = &[
 ];
 
 /// Ubuntu Base 24.04: la piu' recente per prima. Le impronte vengono da SHA256SUMS, firmato da Ubuntu.
+#[cfg(target_arch = "aarch64")]
+const BASE: [(&str, &str); 2] = [
+    ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz", "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"),
+    ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-arm64.tar.gz", "04207713ece899c3740823d33690441ad3a7f0ded1101aca744e2b0f37ac7ff2"),
+];
+#[cfg(target_arch = "x86_64")]
 const BASE: [(&str, &str); 2] = [
     ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz", "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86"),
     ("http://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz", "c1e67ef7b17a6300e136118bd1dc04725009cb376c1aad10abcf8cd453628d58"),
@@ -120,7 +129,8 @@ pub const CARDS: &str = "/usr/share/osu/schede";
 pub enum Op {
     Base,
     Install(String),
-    Remove(String),
+    /// Con `true` se ne vanno anche le impostazioni e i dati del programma nelle cartelle degli utenti.
+    Remove(String, bool),
     Upgrade,
     Search(String),
 }
@@ -208,6 +218,80 @@ fn read(p: &str) -> Option<String> {
     })
 }
 
+// ---------------- aggiornamento automatico ----------------
+
+const AUTO: &str = "/config/negozio-auto.txt";
+/// Ogni quanti giorni.
+const EVERY: u64 = 7;
+/// (acceso, giorno dell'ultimo aggiornamento riuscito), letti una volta.
+static AUTO_NOW: Mutex<Option<(bool, u64)>> = Mutex::new(None);
+/// L'aggiornamento in corso e' partito da solo: se non riesce non si disturba nessuno.
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+fn today() -> u64 {
+    crate::time::unix(&crate::time::now_local()) / 86_400
+}
+
+fn auto_read() -> (bool, u64) {
+    if let Some(a) = *AUTO_NOW.lock() {
+        return a;
+    }
+    let raw = crate::vfs::with(|v| v.system.as_ref().and_then(|s| s.read(AUTO, crate::ufs::ROOT_CRED).ok())).unwrap_or_default();
+    let mut a = (true, 0);
+    for l in String::from_utf8_lossy(&raw).lines() {
+        match l.split_once('=') {
+            Some(("auto", v)) => a.0 = v != "0",
+            Some(("ultimo", v)) => a.1 = v.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    *AUTO_NOW.lock() = Some(a);
+    a
+}
+
+fn auto_write(a: (bool, u64)) -> Result<(), &'static str> {
+    *AUTO_NOW.lock() = Some(a);
+    crate::vfs::with(|v| v.system.as_mut().ok_or("sistema non montato")?.write(AUTO, crate::ufs::ROOT_CRED, format!("auto={}\nultimo={}\n", a.0 as u8, a.1).as_bytes()))
+}
+
+/// I programmi dello Store si aggiornano da soli?
+pub fn auto() -> bool {
+    auto_read().0
+}
+
+pub fn set_auto(on: bool) -> Result<(), &'static str> {
+    auto_write((on, auto_read().1))
+}
+
+/// Quando sono stati aggiornati l'ultima volta, in giorni da oggi.
+pub fn auto_age() -> Option<u64> {
+    let last = auto_read().1;
+    (last > 0).then(|| today().saturating_sub(last))
+}
+
+fn auto_done() {
+    let _ = auto_write((auto_read().0, today()));
+}
+
+/// Una volta alla settimana, a computer acceso da un po' e con la rete, mette in coda l'aggiornamento.
+fn auto_tick() {
+    static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(10 * 60_000);
+    let now = interrupts::uptime_ms();
+    if now < NEXT.load(Ordering::Relaxed) {
+        return;
+    }
+    // Si riprova fra un'ora, che sia andata o no.
+    NEXT.store(now + 3_600_000, Ordering::Relaxed);
+    let (on, last) = auto_read();
+    let day = today();
+    // Con l'orologio sbagliato (anni prima del 2024) non si decide niente.
+    if !on || day < 19_723 || day < last + EVERY || !crate::net::configured() || read(DONE).is_none() || !crate::vfs::with(|v| v.installed) {
+        return;
+    }
+    QUIET.store(true, Ordering::Relaxed);
+    push(Op::Upgrade);
+}
+
 // ---------------- lavoro ----------------
 
 /// Dal ciclo principale: un lavoro alla volta. Intanto il resto del sistema continua.
@@ -215,6 +299,7 @@ pub fn tick() {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
+    auto_tick();
     let op = without_interrupts(|| {
         let mut s = ST.lock();
         if s.queue.is_empty() { None } else { Some(s.queue.remove(0)) }
@@ -241,7 +326,12 @@ pub fn tick() {
         if let Err(e) = &r {
             crate::serial_log(format_args!("[store] {e}"));
         }
-        if !matches!(op, Op::Search(_)) {
+        // Un aggiornamento partito da solo e non riuscito (rete caduta) si riprova piu' tardi, in silenzio.
+        let quiet = matches!(op, Op::Upgrade) && QUIET.swap(false, Ordering::Relaxed) && r.is_err();
+        if quiet {
+            st(|s| (s.text, s.failed) = (String::new(), false));
+        }
+        if !matches!(op, Op::Search(_)) && !quiet {
             gui::programs_changed();
             gui::message(&match r {
                 Ok(m) => m,
@@ -255,12 +345,17 @@ pub fn tick() {
 fn run(op: &Op) -> Result<String, String> {
     // Appena acceso il computer l'indirizzo di rete può non essere ancora arrivato.
     let t0 = interrupts::uptime_ms();
-    while !crate::net::configured() && !matches!(op, Op::Remove(_)) && interrupts::uptime_ms() < t0 + 10_000 {
+    while !crate::net::configured() && !matches!(op, Op::Remove(..)) && interrupts::uptime_ms() < t0 + 10_000 {
         crate::net::poll();
         crate::shell::pulse();
     }
-    if !crate::net::configured() && !matches!(op, Op::Remove(_)) {
+    if !crate::net::configured() && !matches!(op, Op::Remove(..)) {
         return Err(t("Non c'è rete: controllala nel Pannello di controllo, alla voce Rete.", "There is no network: check it in the Control panel, under Network.").into());
+    }
+    // Su ARM64 per ora ci sono solo i programmi Linux: meglio dirlo subito che fallire a meta'.
+    #[cfg(target_arch = "aarch64")]
+    if matches!(op, Op::Install(id) if matches!(id.as_str(), "wine" | "arm64" | "android-completo") || CATALOG.iter().any(|i| i.id == id && matches!(i.group, WINDOWS | MAC | ANDROID))) {
+        return Err(t("Su ARM64 per ora si installano solo i programmi Linux.", "On ARM64 only Linux programs can be installed for now.").into());
     }
     if let Op::Install(id) = op {
         if let Some(Item { how: How::File(url, sum), name, .. }) = CATALOG.iter().find(|i| i.id == id) {
@@ -306,16 +401,20 @@ fn run(op: &Op) -> Result<String, String> {
                 return Ok(t("Wine è installato: parte da solo con i programmi Windows che il nostro strato non apre.", "Wine is installed: it starts on its own for the Windows programs our layer cannot open.").into());
             }
             if !icon {
+                if id == "clamav" {
+                    return Ok(String::from(t("L'antivirus è installato: Pannello di controllo → Protezione → «Controlla i documenti», oppure tasto destro su un file in Esplora.", "The antivirus is installed: Control panel → Protection → “Check the documents”, or right-click a file in Files.")));
+                }
                 return Ok(tf!("{} è installato: si usa dal Terminale.", "{} is installed: use it from the Terminal.", name_of(id)));
             }
             Ok(tf!("{} è installato: lo trovi nel menu Orbita.", "{} is installed: find it in the Orbit menu.", name_of(id)))
         }
-        Op::Remove(id) => {
-            script(&["togli", id])?;
-            Ok(tf!("{} è stato tolto.", "{} was removed.", name_of(id)))
+        Op::Remove(id, all) => {
+            if *all { script(&["togli", id, "--tutto"])? } else { script(&["togli", id])? }
+            Ok(if *all { tf!("{} è stato tolto, con le sue impostazioni.", "{} was removed, with its settings.", name_of(id)) } else { tf!("{} è stato tolto.", "{} was removed.", name_of(id)) })
         }
         Op::Upgrade => {
             script(&["aggiorna"])?;
+            auto_done();
             Ok(t("I programmi sono aggiornati.", "The programs are up to date.").into())
         }
         Op::Search(q) => {

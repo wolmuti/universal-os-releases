@@ -1,6 +1,7 @@
 //! Desktop di Wolmuti OS: compositore a doppio buffer, finestre trascinabili, barra superiore,
 //! barra dei programmi, cursore e le applicazioni Esplora, Impostazioni, Processi e Navigatore.
 
+mod accesso;
 mod agenda;
 mod attivita;
 mod aggiorna;
@@ -8,10 +9,15 @@ mod barra;
 mod blocco;
 mod bluetooth;
 pub mod calcola;
+mod chiavi;
+mod campana;
 mod dialogo;
 mod notte;
 mod negozio;
+mod foglietti;
+mod meteo;
 mod orbita;
+mod orologio;
 mod pannello;
 mod radio;
 mod dischi;
@@ -20,14 +26,19 @@ mod periferiche;
 mod personalizza;
 mod progresso;
 mod energia;
+mod faccine;
 mod assistente;
 mod resoconto;
 mod fotocamera;
 mod scanner;
+mod ripresa;
 mod scrivania;
+mod spazi;
 mod tasto;
+mod telefono;
 mod tendine;
 mod vetro;
+mod voce;
 
 use crate::console::{self, Console};
 use crate::gfx::{self, Canvas, FONT_H, Font, blend, rgb, text_width, width};
@@ -58,30 +69,33 @@ const ROW_H: i32 = 28;
 static SYMBOL: &[u8] = include_bytes!("simbolo.bin");
 /// Scritte sopra il colore scelto dall'utente.
 fn ink() -> u32 {
+    if settings::contrast() {
+        return 0x000000;
+    }
     if settings::light() || settings::blue() { 0xFFFFFF } else { 0x0B1018 }
 }
 /// I colori del desktop, scuro e chiaro: quelli di tutti i programmi Wolmuti (policy 11).
 macro_rules! colours {
-    ($($n:ident $d:literal $l:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::light() { $l } else { $d } })* };
+    ($($n:ident $d:literal $l:literal $h:literal),* $(,)?) => { $(#[allow(non_snake_case)] fn $n() -> u32 { if settings::contrast() { $h } else if settings::light() { $l } else { $d } })* };
 }
 colours! {
-    C_TOP 0x081629 0xF3F5F8,
-    C_TEXT 0xF3F7FC 0x0B1F3A,
-    C_DIM 0xB4C6DE 0x4F5B70,
-    C_TITLE_ON 0x12305A 0xE6F2FC,
-    C_TITLE_OFF 0x0D213D 0xFFFFFF,
-    C_BORDER 0x23416B 0xDCE3EC,
-    C_EDGE 0x5B7BA6 0x8A94A6,
-    C_PANEL 0x081629 0xF3F5F8,
-    C_SIDE 0x0D213D 0xFFFFFF,
-    C_FIELD 0x0D213D 0xFFFFFF,
-    C_CHOSEN 0x12305A 0xE6F2FC,
-    C_CLOSE 0xA32A15 0xA32A15,
-    C_WARN 0xFFD08A 0x8A3A00,
-    C_ERR 0xFF9A85 0xA32A15,
-    C_OK 0x7BD6A3 0x1F7A4D,
-    C_LINK 0x8CCBFF 0x155C96,
-    C_PRE 0x7BD6A3 0x1F7A4D,
+    C_TOP 0x081629 0xF3F5F8 0x000000,
+    C_TEXT 0xF3F7FC 0x0B1F3A 0xFFFFFF,
+    C_DIM 0xB4C6DE 0x4F5B70 0xFFFFFF,
+    C_TITLE_ON 0x12305A 0xE6F2FC 0x0A3A8C,
+    C_TITLE_OFF 0x0D213D 0xFFFFFF 0x000000,
+    C_BORDER 0x23416B 0xDCE3EC 0xFFFFFF,
+    C_EDGE 0x5B7BA6 0x8A94A6 0xFFFFFF,
+    C_PANEL 0x081629 0xF3F5F8 0x000000,
+    C_SIDE 0x0D213D 0xFFFFFF 0x000000,
+    C_FIELD 0x0D213D 0xFFFFFF 0x000000,
+    C_CHOSEN 0x12305A 0xE6F2FC 0x0A3A8C,
+    C_CLOSE 0xA32A15 0xA32A15 0xC00000,
+    C_WARN 0xFFD08A 0x8A3A00 0xFFFF00,
+    C_ERR 0xFF9A85 0xA32A15 0xFF8080,
+    C_OK 0x7BD6A3 0x1F7A4D 0x00FF80,
+    C_LINK 0x8CCBFF 0x155C96 0xFFFF00,
+    C_PRE 0x7BD6A3 0x1F7A4D 0x00FF80,
 }
 
 
@@ -114,6 +128,16 @@ pub enum Kind {
     Shop,
     Calc,
     Calendar,
+    /// Orologio: sveglie, conto alla rovescia, cronometro.
+    Clock,
+    Weather,
+    /// Note veloci.
+    Memo,
+    /// Registratore vocale.
+    Voice,
+    /// Portachiavi delle password.
+    Keys,
+    Phone,
     /// Blocco note.
     Notes,
     /// Avanzamento delle installazioni.
@@ -127,6 +151,10 @@ pub enum Kind {
     Assistant,
     /// Menu della batteria.
     Energy,
+    /// Il centro notifiche.
+    Notices,
+    /// Il pannello delle emoji.
+    Emoji,
     /// Domande del sistema: sta sopra tutte le altre finestre.
     Dialog,
     /// Schermata d'ingresso, a tutto schermo.
@@ -142,6 +170,10 @@ enum Action {
     /// Una pagina inclusa nel sistema, nel Navigatore.
     Page(&'static str),
     Accent(usize),
+    /// Uno stile pronto (sfondo, colore e tema insieme), un riquadro della scrivania, le animazioni.
+    Look(usize),
+    Card(u8),
+    Motion,
     Wallpaper(usize),
     Lettering(usize),
     Theme(bool),
@@ -210,6 +242,8 @@ enum Action {
     FileFind,
     FilePrint,
     FileWith,
+    /// Controlla con l'antivirus cio' che e' selezionato in Esplora.
+    FileScan,
     FileShare,
     Calc(usize),
     /// Un tasto della Calcolatrice, dal menu.
@@ -219,7 +253,20 @@ enum Action {
     Report(resoconto::Re),
     Assistant(assistente::As),
     Energy(energia::En),
+    Notice(campana::Nt),
+    /// Cattura di una zona e registrazione dello schermo.
+    Pick,
+    Record,
+    Emoji(usize),
+    /// Scorciatoia a scelta: voce di Orbita e numero (0 la toglie).
+    Shortcut(usize, u8),
     Cal(agenda::Ca),
+    Alarm(orologio::Ck),
+    Weather(meteo::Me),
+    Memo(foglietti::Fo),
+    Tape(voce::Vo),
+    Keys(chiavi::Ky),
+    Phone(telefono::Te),
     Note(blocco::No),
     SetWallpaper,
     Private,
@@ -309,10 +356,20 @@ struct Window {
     old: Option<(i32, i32, i32, i32)>,
     /// Ridotta nella barra: non si vede, ma e' ancora aperta.
     low: bool,
+    /// Messa da parte perche' sta su un'altra scrivania, e quale.
+    away: bool,
+    desk: u8,
+    /// Quando e' comparsa (ms dall'avvio) e se si vedeva all'ultimo giro: per farla comparire sfumando.
+    born: u64,
+    was: bool,
+    /// Le scritte dell'ultimo disegno con il loro posto, per il lettore dello schermo.
+    words: Vec<(i32, i32, String)>,
 }
 
 /// Opzioni oltre a quelle del ponte.
 const F_NOMAX: u32 = 1 << 8;
+/// Quanto dura la comparsa di una finestra, in ms.
+const FADE: u64 = 140;
 const F_NOMIN: u32 = 1 << 9;
 
 impl Window {
@@ -355,8 +412,13 @@ impl Window {
 
 struct Fb {
     base: *mut u8,
+    /// Le misure con cui lavora il desktop; con l'ingrandimento sono piu' piccole di quelle vere.
     w: usize,
     h: usize,
+    /// Le misure vere dello schermo e l'ingrandimento in quarti (4 = 100%).
+    pw: usize,
+    ph: usize,
+    z: usize,
     pitch: usize,
     bpp: usize,
     shifts: (u8, u8, u8),
@@ -448,8 +510,23 @@ struct Jobs {
     report: bool,
     trial: bool,
     assistant: bool,
+    /// L'ingrandimento scelto non e' quello in uso.
+    rezoom: bool,
+    /// Cattura di una zona, fotogramma della registrazione, fine della registrazione.
+    area: Option<(i32, i32, i32, i32)>,
+    rec: bool,
+    rec_stop: bool,
     /// Prendere il modello di Wolmuti AI.
     fetch: bool,
+    /// Prendere il modello piu' capace.
+    fetch_big: bool,
+    /// Meteo: citta' da cercare (se c'e') e posto attuale.
+    weather: Option<(Option<String>, meteo::Place)>,
+    /// Registratore: campioni da salvare, file da far sentire.
+    voice: Option<Vec<i16>>,
+    voice_play: Option<String>,
+    /// Portachiavi: i conti con la password principale.
+    keys: Option<chiavi::Job>,
     /// Cattura: tutto lo schermo, o solo la finestra davanti.
     shot: Option<bool>,
     resize: Option<(usize, usize)>,
@@ -521,6 +598,9 @@ pub struct Gui {
     sound_at: i32,
     lang_at: i32,
     energy_at: i32,
+    /// La campanella del centro notifiche, e l'ultimo avviso gia' messo nell'elenco.
+    bell_at: i32,
+    toast_logged: String,
     /// Chiesto di dormire.
     nap: u8,
     /// Quanto e' scarica la batteria (0..3), e quando si spegne da soli.
@@ -533,6 +613,11 @@ pub struct Gui {
     trial: resoconto::State,
     assistant: assistente::State,
     agenda: agenda::State,
+    clock: orologio::State,
+    weather: meteo::State,
+    memo: foglietti::State,
+    voice: voce::State,
+    vault: chiavi::State,
     note: blocco::State,
     browser: BrowserState,
     orbita: orbita::State,
@@ -544,10 +629,26 @@ pub struct Gui {
     inst: Vec<progresso::Inst>,
     inst_shown: usize,
     inst_seen: u64,
+    /// Lettore dello schermo: finestra davanti gia' detta, dove sta fermo il puntatore, da quando, e se e' gia' stato letto.
+    read_top: Option<(usize, String)>,
+    read_at: (i32, i32, u64, bool),
     /// Installazioni da fermare, fuori dal blocco del desktop.
     stops: Vec<(String, u32)>,
     /// Si sta selezionando nel Terminale.
     term_drag: bool,
+    /// La scrivania che si vede (da 0).
+    space: u8,
+    /// Si sta scegliendo una zona da catturare (con il punto di partenza, se si trascina gia').
+    pick: Option<Option<(i32, i32)>>,
+    /// Quando prendere il prossimo fotogramma della registrazione.
+    rec_next: u64,
+    /// La lente: 0 spenta, altrimenti quante volte ingrandisce.
+    lens: u8,
+    /// Il pulsante scelto con Tab nella finestra davanti: (finestra, numero).
+    nav: Option<(usize, usize)>,
+    /// Le emoji, preparate alla prima apertura, e la finestra in cui scriverle.
+    emoji: Option<faccine::Set>,
+    emoji_for: Option<usize>,
 }
 
 /// Lo sfondo scelto. Un'immagine che non si apre lascia il posto al primo sfondo.
@@ -599,7 +700,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         ch,
         xid: 0,
         flags: match kind {
-            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello => F_NOFRAME,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => F_NOFRAME,
             Kind::Login => F_NOFRAME | F_FULL,
             _ => 0,
         },
@@ -614,6 +715,11 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         cursor: 0,
         old: None,
         low: false,
+        away: false,
+        desk: 0,
+        born: 0,
+        was: visible,
+        words: Vec::new(),
     };
     let windows = alloc::vec![
         mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
@@ -630,9 +736,17 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         Window { x: 0, y: 0, cw: wi, ch: hi, ..mk(Kind::Login, 0, 0, 1, 1, false) },
         mk(Kind::Calc, wi - calcola::SIZE.0 - 60 - bar_x, TOPBAR + 40, calcola::SIZE.0, calcola::SIZE.1, false),
         mk(Kind::Calendar, (wi - agenda::SIZE.0) / 2, TOPBAR + 30, agenda::SIZE.0, agenda::SIZE.1, false),
+        mk(Kind::Clock, (wi - orologio::SIZE.0) / 2 + 40, TOPBAR + 50, orologio::SIZE.0, orologio::SIZE.1, false),
+        mk(Kind::Weather, (wi - meteo::SIZE.0) / 2 - 30, TOPBAR + 60, meteo::SIZE.0, meteo::SIZE.1, false),
+        mk(Kind::Memo, (wi - foglietti::SIZE.0) / 2 + 20, TOPBAR + 40, foglietti::SIZE.0, foglietti::SIZE.1, false),
+        mk(Kind::Voice, (wi - voce::SIZE.0) / 2 - 50, TOPBAR + 44, voce::SIZE.0, voce::SIZE.1, false),
+        mk(Kind::Keys, (wi - chiavi::SIZE.0) / 2, TOPBAR + 36, chiavi::SIZE.0, chiavi::SIZE.1, false),
+        mk(Kind::Phone, (wi - telefono::SIZE.0) / 2, TOPBAR + 44, telefono::SIZE.0, telefono::SIZE.1, false),
         mk(Kind::Notes, side + 10, TOPBAR + 26, 760.min(wi - 20), avail_h.min(560), false),
         mk(Kind::Net, 0, 0, 1, 1, false),
         mk(Kind::Energy, 0, 0, 1, 1, false),
+        mk(Kind::Notices, 0, 0, 1, 1, false),
+        mk(Kind::Emoji, 0, 0, 1, 1, false),
         // Dal CD una finestra sola: installa oppure prova.
         mk(Kind::Hello, (wi - tendine::HELLO.0) / 2 - bar_x, (hi * 56 / 100).min(hi - DOCK_H - tendine::HELLO.1 - 8), tendine::HELLO.0, tendine::HELLO.1, live),
         mk(Kind::Setup, (wi - installa::SIZE.0.min(wi - 20)) / 2 - bar_x, TOPBAR + 40, installa::SIZE.0.min(wi - 20), avail_h.min(installa::SIZE.1), false),
@@ -645,12 +759,18 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         // Di lato, alta quanto lo schermo: si continua a vedere il programma che si sta usando.
         mk(Kind::Assistant, wi - assistente::SIZE.0.min(wi - 20) - 16, TOPBAR + 8, assistente::SIZE.0.min(wi - 20), hi - TOPBAR - TITLE - 24, false),
     ];
+    // Tutte le finestre stanno nell'ordine (dal fondo alla cima), tranne quella d'ingresso; le domande per ultime.
+    // L'elenco era scritto a mano e i programmi aggiunti dopo spostavano i numeri: la finestra di benvenuto non si vedeva piu'.
+    let order: Vec<usize> = [8, 7, 6, 5, 4, 0, 1, 2, 3, 9].into_iter().chain(12..windows.len()).chain([10]).collect();
     let wall = wallpaper(w, h);
     let mut g = Gui {
         fb: Fb {
             base: fb.address() as *mut u8,
             w,
             h,
+            pw: w,
+            ph: h,
+            z: 4,
             pitch: fb.pitch as usize,
             bpp: fb.bpp as usize / 8,
             shifts: (fb.red_mask_shift, fb.green_mask_shift, fb.blue_mask_shift),
@@ -664,7 +784,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         disks: Default::default(),
         devices: Default::default(),
         tasks: Default::default(),
-        order: alloc::vec![8, 7, 6, 5, 4, 0, 1, 2, 3, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 10],
+        order,
         mx: wi / 2,
         my: hi / 2,
         rest: (0, 0),
@@ -680,6 +800,13 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         title_click: (usize::MAX, 0),
         keys: crate::keyboard::Raw::new(),
         win_alone: false,
+        space: 0,
+        pick: None,
+        rec_next: 0,
+        lens: 0,
+        nav: None,
+        emoji: None,
+        emoji_for: None,
         paste_at: 0,
         planet: 0,
         damage: None,
@@ -704,6 +831,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         sound_at: i32::MIN / 2,
         lang_at: i32::MIN / 2,
         energy_at: i32::MIN / 2,
+        bell_at: i32::MIN / 2,
+        toast_logged: String::new(),
         nap: 0,
         low: (0, 0),
         clock_at: i32::MAX,
@@ -713,6 +842,11 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         trial: Default::default(),
         assistant: assistente::State::new(),
         agenda: agenda::State::load(),
+        clock: orologio::State::load(),
+        weather: meteo::State::load(),
+        memo: foglietti::State::load(),
+        voice: voce::State::new(),
+        vault: chiavi::State::new(),
         note: blocco::State::new(),
         browser: BrowserState {
             address: String::new(),
@@ -737,6 +871,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         inst: Vec::new(),
         inst_shown: 0,
         inst_seen: 0,
+        read_top: None,
+        read_at: (0, 0, 0, true),
         stops: Vec::new(),
         term_drag: false,
     };
@@ -1257,13 +1393,14 @@ impl Gui {
                 if w.is_app() {
                     return w.xid != 0 && w.mapped && w.flags & F_OVERRIDE == 0 && !self.windows.iter().any(|p| p.xid != 0 && p.xid == w.parent);
                 }
-                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello | Kind::Login | Kind::Dialog)
+                (w.visible || w.low) && !matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello | Kind::Login | Kind::Dialog)
             })
             .collect()
     }
 
     /// Riporta davanti una finestra aperta, anche se ridotta.
     fn bring(&mut self, i: usize) {
+        self.space_of(i);
         if finestre::mine(self.windows[i].xid) && !self.windows[i].visible {
             finestre::send(self.windows[i].xid, finestre::E_STATE, 0, 0, 0, 0, 0);
         }
@@ -1289,6 +1426,10 @@ impl Gui {
             Kind::Feedback => self.feedback_open(),
             Kind::Scan => self.scan_opened(),
             Kind::Camera => self.camera.opened(),
+            Kind::Weather => self.weather_opened(),
+            Kind::Voice => self.voice_opened(),
+            Kind::Keys => self.keys_opened(),
+            Kind::Phone => self.phone_opened(),
             Kind::Trial => self.jobs.trial = true,
             Kind::Assistant => (self.jobs.assistant, self.jobs.scan) = (true, true),
             _ => {}
@@ -1299,6 +1440,7 @@ impl Gui {
         if k == Kind::Update && !self.windows[i].visible {
             crate::aggiorna::ask(crate::aggiorna::Ask::Search);
         }
+        self.windows[i].away = false;
         self.windows[i].visible = true;
         self.windows[i].low = false;
         self.windows[i].stale = true;
@@ -1313,7 +1455,7 @@ impl Gui {
         let (sw, sh) = (self.fb.w as i32, self.fb.h as i32);
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
-            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy) || w.xid != 0 && (!w.frame() || !w.visible) {
+            if matches!(w.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji) || w.xid != 0 && (!w.frame() || !w.visible) {
                 continue;
             }
             let (x, y) = (w.x.min(sw - 80).max(l), w.y.min(sh - b - TITLE).max(top));
@@ -1434,7 +1576,7 @@ impl Gui {
                 }
                 Msg::Activate(id) => {
                     if let Some(i) = self.app(id) {
-                        self.windows[i].visible = true;
+                        (self.windows[i].visible, self.windows[i].away) = (true, false);
                         self.raise(i);
                     }
                 }
@@ -1455,7 +1597,7 @@ impl Gui {
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
             kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0, born: 0, was: false, words: Vec::new(),
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
@@ -1478,6 +1620,27 @@ impl Gui {
     }
 
     /// Da ridisegnare solo la finestra `k`, se si vede.
+    /// Le finestre appena comparse sfumano: finche' dura, la loro zona si ridisegna a ogni giro.
+    fn fade_tick(&mut self, now: u64) {
+        let motion = SETTINGS.lock().motion;
+        let mut zones = Vec::new();
+        for w in self.windows.iter_mut() {
+            if w.visible && !w.was && motion && w.flags & F_FULL == 0 && w.kind != Kind::Login {
+                w.born = now;
+            }
+            w.was = w.visible;
+            if w.visible && w.born != 0 {
+                zones.push((w.x - 30, w.y - 26, w.x + w.w() + 30, w.y + w.h() + 40));
+                if now >= w.born + FADE {
+                    w.born = 0;
+                }
+            }
+        }
+        for z in zones {
+            self.damage(z);
+        }
+    }
+
     fn damage_window(&mut self, k: Kind) {
         let w = &self.windows[self.index_of(k)];
         if w.visible {
@@ -1752,6 +1915,13 @@ impl Gui {
         if self.login.is_some() {
             return false;
         }
+        // Esc annulla la scelta della zona.
+        if self.pick.is_some() && code == 9 {
+            if press {
+                self.pick_cancel();
+            }
+            return true;
+        }
         let alt = self.keys.held(64);
         // Alt+Tab: finestra successiva. Alt+F4: chiudi.
         // Ctrl+Maiusc+Esc e Ctrl+Alt+Canc: Gestione attivita'.
@@ -1760,6 +1930,10 @@ impl Gui {
             self.show(Kind::Processes);
             self.sync_focus();
             DIRTY.store(true, Ordering::Release);
+            return true;
+        }
+        // Ctrl+Alt e un numero: la scorciatoia scelta dall'utente in Orbita.
+        if press && !repeat && ctrl && alt && (10..=18).contains(&code) && self.shortcut_run(code as usize - 10) {
             return true;
         }
         // Stamp: cattura lo schermo; con Alt solo la finestra davanti.
@@ -1874,7 +2048,7 @@ impl Gui {
         self.order.sort_by_key(|&k| match w[k].kind {
             Kind::Login => 4,
             Kind::Dialog => 3,
-            Kind::Orbita | Kind::Net | Kind::Energy => 2,
+            Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji => 2,
             _ => (w[k].flags & F_OVERRIDE != 0) as u8,
         });
     }
@@ -1990,11 +2164,19 @@ impl Gui {
         let now = interrupts::uptime_ms();
         match a {
             Action::Nothing => {}
-            Action::Accent(_) | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Cards | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
+            Action::Accent(_) | Action::Look(_) | Action::Card(_) | Action::Motion | Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Cards | Action::Language(_) | Action::MouseSpeed | Action::Clock | Action::Keyboard | Action::Daily => {
                 {
                     let mut s = SETTINGS.lock();
                     match a {
                         Action::Accent(i) => s.accent = i,
+                        Action::Look(i) => {
+                            let l = settings::LOOKS[i % settings::LOOKS.len()];
+                            // Senza scritta: al centro resta il posto per l'ora e i riquadri non coprono niente.
+                            (s.wallpaper, s.accent, s.lettering) = (l.2, l.3, if l.2 == 0 { 0 } else { 2 });
+                            settings::LIGHT.store(l.4, Ordering::Relaxed);
+                        }
+                        Action::Card(b) => s.shown ^= 1 << (b & 3),
+                        Action::Motion => s.motion = !s.motion,
                         Action::Wallpaper(i) => s.wallpaper = i,
                         Action::Lettering(i) => s.lettering = i,
                         Action::Cards => s.cards = !s.cards,
@@ -2025,7 +2207,7 @@ impl Gui {
                         self.files.message = (t("Seleziona un'immagine e premi Usa come sfondo.", "Select a picture and press Use as wallpaper.").into(), C_WARN());
                         self.show(Kind::Files);
                     }
-                    Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) => self.jobs.wallpaper = true,
+                    Action::Wallpaper(_) | Action::Lettering(_) | Action::Theme(_) | Action::Look(_) => self.jobs.wallpaper = true,
                     Action::Language(_) => {
                         crate::shell::GREET.store(true, Ordering::Release);
                         for w in self.windows.iter_mut().filter(|w| !w.is_app()) {
@@ -2197,6 +2379,12 @@ impl Gui {
                     self.dialog_open(d);
                 }
             }
+            Action::FileScan => {
+                if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)).cloned() {
+                    let p = vfs::join(&self.files.cwd, &e.name);
+                    self.open("Antivirus", alloc::vec![String::from("osu-antivirus"), p]);
+                }
+            }
             Action::FileWith => {
                 if let Some(e) = self.files.selected.and_then(|i| self.files.entries.get(i)).cloned() {
                     let p = vfs::join(&self.files.cwd, &e.name);
@@ -2216,7 +2404,18 @@ impl Gui {
             Action::Report(a) => self.report_act(a),
             Action::Assistant(a) => self.assistant_act(a),
             Action::Energy(a) => self.energy_act(a),
+            Action::Notice(a) => self.notice_act(a),
+            Action::Pick => self.pick_start(),
+            Action::Record => self.record_toggle(),
+            Action::Emoji(n) => self.emoji_use(n),
+            Action::Shortcut(n, d) => self.shortcut_set(n, d),
             Action::Cal(a) => self.cal_act(a),
+            Action::Alarm(a) => self.clock_act(a),
+            Action::Weather(a) => self.weather_act(a),
+            Action::Memo(a) => self.memo_act(a),
+            Action::Tape(a) => self.voice_act(a),
+            Action::Keys(a) => self.keys_act(a),
+            Action::Phone(a) => self.phone_act(a),
             Action::Note(a) => return self.note_act(a),
             // Dai risultati di una ricerca si torna alla cartella.
             Action::Up if self.files.searched => {
@@ -2554,6 +2753,15 @@ impl Gui {
         let pressed = ev.left && !old.0;
         let released = !ev.left && old.0;
         let right = ev.right && !old.2;
+        if self.pick.is_some() {
+            return self.pick_mouse(pressed, released, right);
+        }
+        if self.lens != 0 {
+            DIRTY.store(true, Ordering::Release);
+        }
+        if pressed || right {
+            self.nav = None;
+        }
         if self.login.is_none() && self.menu.is_some() && !self.menu_mouse(pressed || right || ev.middle && !old.1) {
             return;
         }
@@ -2645,6 +2853,12 @@ impl Gui {
         if pressed && over != Some(self.index_of(Kind::Energy)) && !self.on_energy() {
             self.close_energy();
         }
+        if pressed && over != Some(self.index_of(Kind::Notices)) && !self.on_bell() {
+            self.close_bell();
+        }
+        if pressed && over != Some(self.index_of(Kind::Emoji)) {
+            self.close_emoji();
+        }
         if let Some(i) = inside.filter(|&i| finestre::mine(self.windows[i].xid)) {
             if pressed || ev.middle && !old.1 || ev.right && !old.2 {
                 self.dismiss();
@@ -2709,6 +2923,12 @@ impl Gui {
             } else if over == Some(self.index_of(Kind::Feedback)) {
                 self.feedback_scroll(-ev.wheel * 3);
                 DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Keys)) {
+                self.keys_scroll(-ev.wheel);
+                DIRTY.store(true, Ordering::Release);
+            } else if over == Some(self.index_of(Kind::Memo)) {
+                self.memo_scroll(-ev.wheel);
+                DIRTY.store(true, Ordering::Release);
             } else if over == Some(self.index_of(Kind::Calendar)) {
                 self.cal_scroll(ev.wheel);
                 DIRTY.store(true, Ordering::Release);
@@ -2741,6 +2961,9 @@ impl Gui {
             }
             if self.on_energy() {
                 return self.toggle_energy();
+            }
+            if self.on_bell() {
+                return self.toggle_bell();
             }
             if self.my < TOPBAR && (self.sound_at..self.sound_at + 30).contains(&self.mx) {
                 self.panel_section(pannello::SOUND);
@@ -2859,6 +3082,10 @@ impl Gui {
                 continue;
             }
             self.windows[i].stale = false;
+            let listen = settings::reader();
+            if listen {
+                crate::parla::begin();
+            }
             let mut hits = core::mem::take(&mut self.windows[i].hits);
             if matches!(self.windows[i].kind, Kind::Panel | Kind::Net) {
                 self.panel.air = crate::schede::wifi();
@@ -2882,7 +3109,15 @@ impl Gui {
                 Kind::Login => dialogo::draw_login(&mut self.windows[i].content, &mut hits, &self.wallpaper, self.login.as_ref(), self.session),
                 Kind::Calc => calcola::draw(&mut self.windows[i].content, &mut hits, &self.calc),
                 Kind::Calendar => agenda::draw(&mut self.windows[i].content, &mut hits, &self.agenda),
+                Kind::Clock => orologio::draw(&mut self.windows[i].content, &mut hits, &self.clock),
+                Kind::Weather => meteo::draw(&mut self.windows[i].content, &mut hits, &self.weather),
+                Kind::Memo => foglietti::draw(&mut self.windows[i].content, &mut hits, &self.memo),
+                Kind::Voice => voce::draw(&mut self.windows[i].content, &mut hits, &self.voice),
+                Kind::Keys => chiavi::draw(&mut self.windows[i].content, &mut hits, &self.vault),
+                Kind::Phone => telefono::draw(&mut self.windows[i].content, &mut hits),
                 Kind::Energy => energia::draw(&mut self.windows[i].content, &mut hits),
+                Kind::Notices => campana::draw(&mut self.windows[i].content, &mut hits),
+                Kind::Emoji => faccine::draw(&mut self.windows[i].content, &mut hits, &self.emoji),
                 Kind::Camera => fotocamera::draw(&mut self.windows[i].content, &mut hits, &self.camera),
                 Kind::Scan => scanner::draw(&mut self.windows[i].content, &mut hits, &self.scan),
                 Kind::Assistant => assistente::draw(&mut self.windows[i].content, &mut hits, &mut self.assistant),
@@ -2890,6 +3125,9 @@ impl Gui {
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
+            }
+            if listen {
+                self.windows[i].words = crate::parla::end();
             }
             self.windows[i].hits = hits;
         }
@@ -2933,7 +3171,7 @@ impl Gui {
             }
         }
         let (cx, cy) = win.origin();
-        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Hello) {
+        if matches!(win.kind, Kind::Orbita | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello) {
             back.shadow(x, y + 8, w, h, 28, if settings::light() { 70 } else { 130 });
             back.glass(soft, x - 1, y - 1, w + 2, h + 2, 22, C_PANEL(), vetro::veil(), vetro::edge());
             let keep = back.corners(x, y, w, h, 21, true);
@@ -2988,18 +3226,40 @@ impl Gui {
         }
         self.redraw_stale();
         self.back.clip = r;
+        let now = interrupts::uptime_ms();
         let top = self.top();
         let full = self.fullscreen();
-        if !full {
+        // Una finestra con la cornice non lascia vedere niente di cio' che ha sotto (il vetro viene dallo sfondo
+        // sfocato, non da quello che copre): se la zona da ridisegnare sta tutta dentro una finestra, lo sfondo
+        // e le finestre sotto si saltano.
+        let cover = if full {
+            None
+        } else {
+            self.order.iter().rposition(|&i| {
+                let v = &self.windows[i];
+                v.visible && v.born == 0 && v.frame() && v.kind != Kind::Dialog && v.flags & F_OVERRIDE == 0 && r.0 >= v.x + 16 && r.1 >= v.y + 16 && r.2 <= v.x + v.w() - 16 && r.3 <= v.y + v.h() - 16
+            })
+        };
+        if !full && cover.is_none() {
             self.back.blit(&self.wallpaper, 0, 0);
             self.draw_back(r);
             self.draw_desk();
         }
-        for &i in &self.order {
+        for (at, &i) in self.order.iter().enumerate() {
+            if cover.is_some_and(|c| at < c) {
+                continue;
+            }
             let win = &self.windows[i];
             let hit = win.x - 28 < r.2 && win.y - 24 < r.3 && win.x + win.w() + 28 > r.0 && win.y + win.h() + 38 > r.1;
             if win.visible && hit && (full || win.kind != Kind::Dialog) && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
+                // Appena comparsa: si disegna e poi si rimette sopra, in parte, quello che c'era.
+                let age = if win.born == 0 { FADE } else { now.saturating_sub(win.born) };
+                let zone = (r.0.max(win.x - 30), r.1.max(win.y - 26), r.2.min(win.x + win.w() + 30), r.3.min(win.y + win.h() + 40));
+                let under = (age < FADE).then(|| self.back.copy_zone(zone));
                 Self::draw_window(&mut self.back, &self.soft, win, Some(i) == top && !self.desk.focus);
+                if let Some(u) = under {
+                    self.back.blend_zone(zone, &u, 255 - (age * 255 / FADE) as u32);
+                }
             }
         }
         if !full {
@@ -3022,6 +3282,9 @@ impl Gui {
         if let Some(m) = &self.menu {
             m.draw(&mut self.back, &self.soft);
         }
+        self.nav_draw();
+        self.pick_draw();
+        self.lens_draw();
         if self.mouse_ok {
             let shape = self.cursor_shape();
             if self.cursor_img.0 != shape {
@@ -3093,6 +3356,45 @@ impl Gui {
         // Di sera meno verde e molto meno blu.
         let (dg, db) = notte::scale(dim);
         let fast = fb.bpp == 4 && fb.shifts == (16, 8, 0) && dim >= 256 && db >= 256;
+        if fb.z != 4 {
+            // Ingrandito: ogni punto vero prende il colore dai punti del desktop che copre, mescolati.
+            let z = fb.z;
+            // Un punto del desktop colora anche i punti veri appena prima.
+            let (px0, py0) = ((r.0 as usize).saturating_sub(1) * z / 4, (r.1 as usize).saturating_sub(1) * z / 4);
+            let (px1, py1) = (((r.2 as usize * z + 3) / 4 + 1).min(fb.pw), ((r.3 as usize * z + 3) / 4 + 1).min(fb.ph));
+            let mix = |a: u32, b: u32, k: u32| {
+                let rb = ((a & 0xFF00FF) * (256 - k) + (b & 0xFF00FF) * k) >> 8 & 0xFF00FF;
+                let g = ((a & 0xFF00) * (256 - k) + (b & 0xFF00) * k) >> 8 & 0xFF00;
+                rb | g
+            };
+            for py in py0..py1 {
+                let fy = py * 1024 / z;
+                let (sy, ky) = ((fy >> 8).min(fb.h - 1), if z == 8 { 0 } else { (fy & 255) as u32 });
+                let sy1 = (sy + 1).min(fb.h - 1);
+                let (top, bottom) = (&self.back.px[sy * fb.w..(sy + 1) * fb.w], &self.back.px[sy1 * fb.w..(sy1 + 1) * fb.w]);
+                unsafe {
+                    let row = fb.base.add(py * fb.pitch);
+                    for px in px0..px1 {
+                        let fx = px * 1024 / z;
+                        let (sx, kx) = ((fx >> 8).min(fb.w - 1), if z == 8 { 0 } else { (fx & 255) as u32 });
+                        let sx1 = (sx + 1).min(fb.w - 1);
+                        let p = mix(mix(top[sx], top[sx1], kx), mix(bottom[sx], bottom[sx1], kx), ky);
+                        let (r, g, b) = (((p >> 16) & 0xFF) * dim >> 8, ((p >> 8) & 0xFF) * dg >> 8, (p & 0xFF) * db >> 8);
+                        let v = (r << fb.shifts.0) | (g << fb.shifts.1) | (b << fb.shifts.2);
+                        let o = row.add(px * fb.bpp);
+                        if fb.bpp == 4 {
+                            (o as *mut u32).write_unaligned(v);
+                        } else {
+                            for k in 0..fb.bpp {
+                                o.add(k).write((v >> (8 * k)) as u8);
+                            }
+                        }
+                    }
+                }
+            }
+            crate::schermo::changed((px0 as i32, py0 as i32, px1 as i32, py1 as i32), fb.pw, fb.ph);
+            return;
+        }
         let (x0, x1) = (r.0 as usize, r.2 as usize);
         for y in r.1 as usize..r.3 as usize {
             let src = &self.back.px[y * fb.w + x0..y * fb.w + x1];
@@ -3177,6 +3479,7 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 g.menu_key(key);
             } else if g.dialog.is_some() {
                 g.dialog_key(key);
+            } else if g.nav_key(key) {
             } else if g.desk.focus && !g.windows[g.index_of(Kind::Orbita)].visible {
                 // Senza finestre aperte quello che si scrive va nel Terminale, come sempre.
                 taken = g.desk_key(key) || g.top().is_some();
@@ -3188,11 +3491,15 @@ pub fn on_key(key: &DecodedKey) -> bool {
                 taken = g.shop_key(key);
             } else if g.top() == Some(g.index_of(Kind::Setup)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.setup_key(key) {
             } else if g.top() == Some(g.index_of(Kind::Disks)) && !g.windows[g.index_of(Kind::Orbita)].visible && g.disks_key(key) {
-            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes | Kind::Processes))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
+            } else if let (false, Some(k @ (Kind::Calc | Kind::Calendar | Kind::Notes | Kind::Processes | Kind::Clock | Kind::Weather | Kind::Memo | Kind::Keys))) = (g.windows[g.index_of(Kind::Orbita)].visible, g.top().map(|i| g.windows[i].kind)) {
                 match k {
                     Kind::Calc => g.calc_key(key),
                     Kind::Processes => g.tasks_key(key),
                     Kind::Calendar => g.cal_key(key),
+                    Kind::Clock => g.clock_key(key),
+                    Kind::Weather => g.weather_key(key),
+                    Kind::Memo => g.memo_key(key),
+                    Kind::Keys => g.keys_key(key),
                     _ => g.note_key(key),
                 }
             } else {
@@ -3297,6 +3604,25 @@ fn direct_ended() {
     }
 }
 
+/// Misura: quanti microsecondi servono per ridisegnare tutto lo schermo e un riquadro piccolo (media di 5).
+pub fn bench() -> Option<(u64, u64)> {
+    without_interrupts(|| {
+        let mut guard = GUI.lock();
+        let g = guard.as_mut()?;
+        let (w, h) = (g.fb.w as i32, g.fb.h as i32);
+        let t0 = crate::time::mono_ns();
+        for _ in 0..5 {
+            g.render((0, 0, w, h));
+        }
+        let t1 = crate::time::mono_ns();
+        for _ in 0..5 {
+            g.render((w / 2 - 100, h / 2 - 100, w / 2 + 100, h / 2 + 100));
+        }
+        let t2 = crate::time::mono_ns();
+        Some(((t1 - t0) / 5000, (t2 - t1) / 5000))
+    })
+}
+
 pub fn poll() {
     if energia::asleep() {
         return;
@@ -3307,9 +3633,15 @@ pub fn poll() {
     without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return };
+        progresso::told_queue(g);
         g.app_messages();
         g.window_messages();
         g.guard_questions();
+        for (x, y, b, wheel) in crate::lontano::pointer() {
+            // Da lontano: la posizione e' gia' quella dello schermo; l'ultimo messaggio lascia i pulsanti.
+            let at = (x != u32::MAX).then_some((x, y));
+            g.handle_mouse(mouse::Event { dx: 0, dy: 0, left: b & 1 != 0, middle: b & 2 != 0, right: b & 4 != 0, wheel, at });
+        }
         for p in crate::ospite::pointer() {
             let (left, middle, right) = p.buttons.map(|b| (b & 1 != 0, b & 4 != 0, b & 2 != 0)).unwrap_or(g.buttons);
             let (dx, dy) = p.step.unwrap_or_default();
@@ -3331,12 +3663,27 @@ pub fn poll() {
             g.stale(Kind::Setup);
             DIRTY.store(true, Ordering::Release);
         }
+        if g.session {
+            g.clock_tick(now);
+            g.voice_tick(now);
+        }
         if now / 1000 != g.last_second {
             g.last_second = now / 1000;
             g.damage((0, 0, g.fb.w as i32, TOPBAR + 8));
             if g.meter.tick(now) {
                 if let Some(z) = g.card_zone() {
                     g.damage(z);
+                }
+            }
+            g.keys_tick(now);
+            g.phone_tick();
+            g.weather_card_tick(now);
+            if g.session {
+                crate::muro::wake();
+                match crate::genitori::tick() {
+                    Some(0) => crate::servizi::push(crate::servizi::Job::TimeUp),
+                    Some(m) => g.toast = (tf!("Fra {} min il tempo al computer finisce: salva il lavoro.", "Computer time ends in {} min: save your work.", m), now + 60_000),
+                    None => {}
                 }
             }
             if let Some(m) = if g.session { g.agenda.remind() } else { None } {
@@ -3355,6 +3702,9 @@ pub fn poll() {
             }
             crate::conta::tick(now);
             g.tasks_tick(now);
+            if zoom_for(g.fb.pw, g.fb.ph) != g.fb.z {
+                g.jobs.rezoom = true;
+            }
             for k in [Kind::Processes, Kind::Panel, Kind::Orbita, Kind::Net, Kind::Energy, Kind::Login] {
                 g.stale(k);
                 g.damage_window(k);
@@ -3368,8 +3718,11 @@ pub fn poll() {
             g.stale(Kind::Install);
             g.damage_window(Kind::Install);
         }
+        g.fade_tick(now);
+        g.reader_tick(now);
         g.planet_tick(now);
         g.clip_tick(now);
+        g.record_tick(now);
         if g.assistant.waiting() && now > g.assistant.seen + 90 {
             g.assistant.seen = now;
             g.stale(Kind::Assistant);
@@ -3452,18 +3805,36 @@ pub fn poll() {
 }
 
 /// Cambia la dimensione dello schermo a desktop aperto, se la scheda video lo permette.
-pub fn resize(w: usize, h: usize) -> bool {
-    let (w, h) = crate::schermo::fit(w, h);
-    let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.w, g.fb.h)));
-    if now.is_none() || now == Some((w, h)) || crate::memory::heap_free() < w * h * 16 {
+/// L'ingrandimento scelto, ridotto se lo schermo e' piccolo: al desktop servono almeno 800x600 punti.
+fn zoom_for(pw: usize, ph: usize) -> usize {
+    let mut i = SETTINGS.lock().zoom.min(settings::ZOOMS.len() - 1);
+    while i > 0 && (pw * 4 / settings::ZOOMS[i] < 800 || ph * 4 / settings::ZOOMS[i] < 600) {
+        i -= 1;
+    }
+    settings::ZOOMS[i]
+}
+
+/// `pw` e `ph` sono le misure vere dello schermo; il desktop lavora su quelle divise per l'ingrandimento.
+pub fn resize(pw: usize, ph: usize) -> bool {
+    let (pw, ph) = crate::schermo::fit(pw, ph);
+    let z = zoom_for(pw, ph);
+    let (w, h) = ((pw * 4 / z) & !1, ph * 4 / z);
+    let now = without_interrupts(|| GUI.lock().as_ref().map(|g| (g.fb.pw, g.fb.ph, g.fb.z)));
+    if now.is_none() || now == Some((pw, ph, z)) || crate::memory::heap_free() < w * h * 16 {
         return false;
     }
+    let same = now.map(|n| (n.0, n.1)) == Some((pw, ph));
     let (mut back, mut wall, mut soft) = (Some(Canvas::new(w, h, 0)), Some(Canvas::new(w, h, C_SIDE())), Some(Canvas::new(w, h, C_SIDE())));
     let ok = without_interrupts(|| {
         let mut guard = GUI.lock();
         let Some(g) = guard.as_mut() else { return false };
-        let Some(m) = crate::schermo::set(w, h) else { return false };
-        g.fb = Fb { base: m.base, w, h, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
+        // Se cambia solo l'ingrandimento la scheda video resta com'e'.
+        if same {
+            (g.fb.w, g.fb.h, g.fb.z) = (w, h, z);
+        } else {
+            let Some(m) = crate::schermo::set(pw, ph) else { return false };
+            g.fb = Fb { base: m.base, w, h, pw, ph, z, pitch: m.pitch, bpp: 4, shifts: (16, 8, 0) };
+        }
         g.back = back.take().unwrap();
         g.wallpaper = wall.take().unwrap();
         g.soft = soft.take().unwrap();
@@ -3516,6 +3887,11 @@ fn run_jobs() {
     if let Some((w, h)) = jobs.resize {
         resize(w, h);
     }
+    if jobs.rezoom {
+        let mut now = (0, 0);
+        done(&mut |g| now = (g.fb.pw, g.fb.ph));
+        resize(now.0, now.1);
+    }
     if jobs.wallpaper {
         let c = wallpaper(w, h);
         let mut both = Some((gfx::soften(&c), c));
@@ -3555,6 +3931,32 @@ fn run_jobs() {
             done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
         }
     }
+    if let Some(r) = jobs.area {
+        let mut c = None;
+        done(&mut |g| c = Some(g.shot_area(r)));
+        if let Some(c) = c {
+            let m = match crate::schermata::save(&c) {
+                Ok(p) => tf!("Schermata salvata in Immagini: {}", "Screenshot saved in Pictures: {}", p.rsplit('/').next().unwrap_or("")),
+                Err(e) => tf!("Schermata non salvata: {}", "Screenshot not saved: {}", err(e)),
+            };
+            message(&m);
+            done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
+        }
+    }
+    let mut rec_stop = jobs.rec_stop;
+    if jobs.rec && !rec_stop && crate::registra::on() {
+        let mut px = Vec::new();
+        done(&mut |g| px = g.back.px.to_vec());
+        rec_stop = crate::registra::frame(&px, interrupts::uptime_ms());
+    }
+    if rec_stop {
+        let m = match crate::registra::stop() {
+            Ok(p) => tf!("Registrazione salvata in Immagini: {}", "Recording saved in Pictures: {}", p.rsplit('/').next().unwrap_or("")),
+            Err(e) => tf!("Registrazione non salvata: {}", "Recording not saved: {}", err(e)),
+        };
+        message(&m);
+        done(&mut |g| if g.files.cwd == "/dati/Immagini" && !g.files.searched { g.files_refresh() });
+    }
     if jobs.report {
         let mut r = crate::servizi::report();
         done(&mut |g| g.feedback_report(core::mem::take(&mut r)));
@@ -3568,6 +3970,31 @@ fn run_jobs() {
             let mut e = Some(Err(e));
             done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
         }
+    }
+    if jobs.fetch_big {
+        if let Err(e) = crate::ia::fetch_big() {
+            let mut e = Some(Err(e));
+            done(&mut |g| g.assistant_fetched(e.take(), 0, 0));
+        }
+    }
+    if let Some(j) = jobs.keys {
+        let mut r = Some(match j {
+            chiavi::Job::Create(m) => crate::portachiavi::Ring::create(&m).map(Some),
+            chiavi::Job::Open(m) => crate::portachiavi::Ring::open(&m),
+        });
+        done(&mut |g| g.keys_done(r.take().unwrap()));
+    }
+    if let Some(v) = jobs.voice {
+        let mut r = Some(voce::save(v));
+        done(&mut |g| g.voice_saved(r.take().unwrap()));
+    }
+    if let Some(p) = jobs.voice_play {
+        let mut r = Some(voce::load(&p));
+        done(&mut |g| g.voice_loaded(r.take().unwrap()));
+    }
+    if let Some((find, place)) = jobs.weather {
+        let mut r = Some(meteo::fetch(find, place));
+        done(&mut |g| g.weather_done(r.take().unwrap()));
     }
     if jobs.trial {
         let mut l = resoconto::look();
@@ -3591,13 +4018,50 @@ fn run_jobs() {
 }
 
 /// Cambia il desktop dall'esterno e lo ridisegna.
+///
+/// Chi chiama da una chiamata di sistema possiede il blocco del kernel. Se il desktop e' occupato e a
+/// sua volta aspetta quel blocco, i due non si muoverebbero piu': dopo un'attesa lunga lo si cede un
+/// momento, quanto basta perche' il desktop finisca.
 fn change(f: impl FnOnce(&mut Gui)) {
     without_interrupts(|| {
-        if let Some(g) = GUI.lock().as_mut() {
+        let mut spins = 0u32;
+        let mut guard = loop {
+            if let Some(g) = GUI.try_lock() {
+                break g;
+            }
+            spins += 1;
+            if spins > 2_000_000 && crate::smp::owned() {
+                crate::smp::unlock();
+                for _ in 0..2000 {
+                    core::hint::spin_loop();
+                }
+                crate::smp::lock();
+                spins = 0;
+            }
+            core::hint::spin_loop();
+        };
+        if let Some(g) = guard.as_mut() {
             f(g);
         }
     });
     DIRTY.store(true, Ordering::Release);
+}
+
+/// Le misure della scrivania, per chi la guarda da lontano.
+pub fn remote_size() -> (usize, usize) {
+    // Mai in attesa: chi chiama puo' girare mentre la scrivania e' occupata; riprovera' al giro dopo.
+    without_interrupts(|| GUI.try_lock().and_then(|g| g.as_ref().map(|g| (g.back.w, g.back.h))).unwrap_or((0, 0)))
+}
+
+/// La scrivania cosi' com'e' disegnata adesso.
+pub fn remote_look(f: &mut dyn FnMut(&[u32], usize, usize)) {
+    without_interrupts(|| {
+        if let Some(g) = GUI.try_lock() {
+            if let Some(g) = g.as_ref() {
+                f(&g.back.px, g.back.w, g.back.h);
+            }
+        }
+    })
 }
 
 pub fn active() -> bool {
@@ -3629,6 +4093,10 @@ pub fn panel_changed() {
 }
 pub fn disks_result(r: Result<String, String>) {
     change(|g| g.disks_done(r));
+}
+/// La scrittura della chiavetta e' andata avanti.
+pub fn disks_step() {
+    change(|g| g.stale(Kind::Disks));
 }
 pub fn admin_changed() {
     change(|g| g.files_refresh());
@@ -3694,6 +4162,12 @@ pub fn window(name: &str) {
             "attivita" => Kind::Processes,
             "note" => Kind::Notes,
             "calcolatrice" => Kind::Calc,
+            "orologio" => Kind::Clock,
+            "meteo" => Kind::Weather,
+            "foglietti" => Kind::Memo,
+            "registratore" => Kind::Voice,
+            "portachiavi" => Kind::Keys,
+            "telefono" => Kind::Phone,
             "pannello" => Kind::Panel,
             _ => Kind::Files,
         }),
@@ -3761,6 +4235,7 @@ pub fn session_started() {
             w.stale = true;
         }
         g.agenda = agenda::State::load();
+        (g.clock, g.weather, g.memo) = (orologio::State::load(), meteo::State::load(), foglietti::State::load());
         g.note = blocco::State::new();
         g.go_to("/dati");
         g.desk = scrivania::State::new();
@@ -3784,6 +4259,8 @@ pub fn session_closed() {
         g.calc = calcola::State::new();
         g.assistant = assistente::State::new();
         g.agenda = agenda::State::new();
+        (g.clock, g.weather, g.memo) = (orologio::State::new(), meteo::State::new(), foglietti::State::new());
+        g.vault = chiavi::State::new();
         g.note = blocco::State::new();
         g.panel.programs = None;
         g.panel.copies.clear();
@@ -3868,6 +4345,16 @@ pub fn copy_changed(end: Option<Result<String, String>>) {
 }
 
 /// Un lavoro sui file va avanti: la riga in fondo a Esplora lo racconta.
+/// Un file e' passato dal telefono o verso il telefono.
+pub fn phone_changed() {
+    change(|g| {
+        g.stale(Kind::Phone);
+        if g.files.cwd == crate::telefono::FOLDER && !g.files.searched {
+            g.files_refresh();
+        }
+    });
+}
+
 pub fn files_changed() {
     change(|g| g.stale(Kind::Files));
 }
@@ -3906,6 +4393,7 @@ pub fn printed(r: Result<String, String>) {
 }
 
 pub use progresso::told;
+pub use voce::unwav;
 pub use scanner::{scan_step, scanned, scanners_found};
 
 pub fn open_note(path: &str) {
@@ -3918,9 +4406,19 @@ pub fn take_shot() {
 
 /// Avviso temporaneo nella barra in alto.
 pub fn message(t: &str) {
+    message_from("", t)
+}
+
+/// Un avviso da un programma: compare in alto e resta nel centro notifiche.
+pub fn message_from(from: &str, t: &str) {
+    crate::avvisi::add(from, t);
     without_interrupts(|| {
         if let Some(g) = GUI.lock().as_mut() {
-            g.toast = (String::from(t), interrupts::uptime_ms() + 7000);
+            // Con "Non disturbare" l'avviso non compare, ma nell'elenco resta.
+            g.toast_logged = String::from(t);
+            if !crate::avvisi::quiet() {
+                g.toast = (String::from(t), interrupts::uptime_ms() + 7000);
+            }
         }
     });
     DIRTY.store(true, Ordering::Release);
@@ -4145,8 +4643,15 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     let url = normalize(input);
     let err_page = |title: &str, msg: &str, url: &str| -> html::Page {
         let src = format!(
-            "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>Indirizzo: {url}</p><p>Se il sito usa HTTPS, puoi provare la versione semplificata: <a href=\"http://frogfind.com/read.php?a={u}\">apri con FrogFind</a>.</p><p><a href=\"{HOME}\">Torna alla pagina iniziale</a></p>",
-            u = html::urlencode(url)
+            "<title>{title}</title><h1>{title}</h1><p>{msg}</p><p>{}: {url}</p>{}<p><a href=\"{HOME}\">{}</a></p>",
+            t("Indirizzo", "Address"),
+            // Il consiglio serve solo quando il sito non si apre, non quando Internet e' spento apposta.
+            if crate::genitori::net_blocked() {
+                String::new()
+            } else {
+                format!("<p>{} <a href=\"http://frogfind.com/read.php?a={}\">{}</a>.</p>", t("Se il sito usa HTTPS, puoi provare la versione semplificata:", "If the site uses HTTPS, you can try the simplified version:"), html::urlencode(url), t("apri con FrogFind", "open with FrogFind"))
+            },
+            t("Torna alla pagina iniziale", "Back to the home page"),
         );
         html::render(&src, &http::Url::parse("http://localhost/").unwrap(), cols, &none)
     };
@@ -4188,6 +4693,9 @@ fn load(input: &str, cols: usize) -> (html::Page, String, bool, Option<(String, 
     }
     if !net::available() {
         return (err_page(t("Nessuna rete", "No network"), t("Non ho trovato una scheda di rete compatibile. Nelle impostazioni della VM scegli una scheda Intel PRO/1000 (e1000) collegata in NAT.", "I found no compatible network card. In the VM settings choose an Intel PRO/1000 (e1000) card connected through NAT."), &url), url.clone(), false, None, Vec::new());
+    }
+    if crate::genitori::net_blocked() {
+        return (err_page(t("Internet è spento", "Internet is off"), t("Per questo utente Internet è spento dal controllo dei genitori. Lo può riaccendere un amministratore dal Pannello di controllo, alla voce Utenti.", "Internet is turned off for this user by parental controls. An administrator can turn it back on in the Control panel, under Users."), &url), url.clone(), false, None, Vec::new());
     }
     let mut last = 0usize;
     let r = http::get(&url, &mut |n| {

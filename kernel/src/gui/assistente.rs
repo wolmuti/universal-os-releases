@@ -31,6 +31,8 @@ pub enum As {
     Begin(usize),
     /// Un pulsante dell'ultima risposta.
     Do(usize),
+    /// Scegliere il modello.
+    Model,
 }
 
 #[derive(Clone)]
@@ -53,6 +55,10 @@ enum Deed {
     Page(Page),
     /// Il manuale non basta: ci pensa il modello.
     Think(String),
+    /// Il modello piu' capace: scaricarlo, usarlo (o tornare al piccolo), toglierlo.
+    FetchBig,
+    UseBig(bool),
+    DropBig,
 }
 
 #[derive(Default)]
@@ -271,14 +277,19 @@ fn hello(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
                 y = buttons(c, hits, x, y + 6, w, &[(t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Action::Assistant(As::Do(0)), true)]) + 14;
             }
             None => {
-                para(c, &mut y, t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni.", "This ISO does not have the model: I understand only the most common requests."), C_TEXT());
+                para(c, &mut y, if cfg!(target_arch = "aarch64") { t("Sui computer ARM64 il modello non c'è ancora: capisco solo le richieste più comuni.", "On ARM64 computers the model is not available yet: I understand only the most common requests.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni.", "This ISO does not have the model: I understand only the most common requests.") }, C_TEXT());
                 y += 10;
             }
         }
     }
     c.write(Font::Bold, x, y, t("Oppure scegli che cosa non va", "Or choose what is wrong"), settings::accent());
     let l: Vec<_> = choices().into_iter().enumerate().map(|(i, b)| (b.0, Action::Assistant(As::Do(i + 1)), false)).collect();
-    buttons(c, hits, x, y + 24, w - 2 * x, &l);
+    let y = buttons(c, hits, x, y + 24, w - 2 * x, &l);
+    if st.here {
+        let s = t("Modello più capace…", "More capable model…");
+        c.write(Font::Small, x, y + 10, s, settings::accent());
+        hits.push(Hit { x: x - 4, y: y + 4, w: gfx::width(Font::Small, s) + 8, h: 26, a: Action::Assistant(As::Model) });
+    }
 }
 
 pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &mut State) {
@@ -398,6 +409,8 @@ impl Gui {
     }
 
     pub(super) fn assistant_state(&mut self, here: bool, missing: Option<u64>) {
+        // Su ARM64 il programma del modello non c'è ancora (il calcolo è scritto per i processori Intel/AMD): non offrire il download.
+        let missing = if cfg!(target_arch = "aarch64") { None } else { missing };
         (self.assistant.here, self.assistant.missing) = (here, missing);
         self.stale(Kind::Assistant);
     }
@@ -431,7 +444,7 @@ impl Gui {
         }
         let a = &mut self.assistant;
         if !a.here {
-            let say = if a.missing.is_some() { t("Senza il modello capisco solo le richieste più comuni, e questa no. Scegli che cosa non va, oppure scaricalo.", "Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.") };
+            let say = if a.missing.is_some() { t("Senza il modello capisco solo le richieste più comuni, e questa no. Scegli che cosa non va, oppure scaricalo.", "Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.") } else { if cfg!(target_arch = "aarch64") { t("Sui computer ARM64 il modello non c'è ancora: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "On ARM64 computers the model is not available yet: I understand only the most common requests, and not this one. Choose what is wrong.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.") } };
             let mut b = choices();
             if a.missing.is_some() {
                 b.push((t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Deed::Fetch));
@@ -460,6 +473,8 @@ impl Gui {
                 st.case = None;
                 st.up = 0;
             }
+            As::Model if st.busy.is_some() => {}
+            As::Model => return self.assistant_do(t("Modello più capace", "More capable model").into(), Deed::Now(Now::Model)),
             As::Do(_) if st.busy.is_some() => {}
             As::Do(i) => {
                 let deed = match st.log.last() {
@@ -539,6 +554,26 @@ impl Gui {
                 st.wait(t("Preparo il download…", "Preparing the download…"), true);
                 (st.fetching, st.part) = (true, Some(0));
                 self.jobs.fetch = true;
+            }
+            Deed::FetchBig => {
+                st.wait(t("Preparo il download…", "Preparing the download…"), true);
+                (st.fetching, st.part) = (true, Some(0));
+                self.jobs.fetch_big = true;
+            }
+            Deed::UseBig(on) => {
+                let r = crate::ia::set_big(on);
+                st.say(match r {
+                    Ok(()) if on => Reply { say: t("Da ora uso il modello più capace. La prima richiesta in ogni lingua richiede circa un minuto, poi va spedito.", "From now on I use the more capable model. The first request in each language takes about a minute, then it is quick.").into(), ..Default::default() },
+                    Ok(()) => Reply { say: t("Da ora uso il modello piccolo.", "From now on I use the small model.").into(), ..Default::default() },
+                    Err(e) => Reply { rows: alloc::vec![Row { good: false, text: err(e) }], ..Default::default() },
+                });
+            }
+            Deed::DropBig => {
+                let r = crate::ia::drop_big();
+                st.say(match r {
+                    Ok(()) => Reply { say: t("Ho tolto dal disco il modello più capace. Resta quello piccolo.", "I removed the more capable model from the disk. The small one stays.").into(), ..Default::default() },
+                    Err(e) => Reply { rows: alloc::vec![Row { good: false, text: err(e) }], ..Default::default() },
+                });
             }
             Deed::Terminal => self.show(Kind::Terminal),
             Deed::Open(r, name) => {
@@ -626,7 +661,40 @@ impl Gui {
                 Reply { say: tf!("Sono le {}:{:02}.", "It is {}:{:02}.", d.hour, d.minute), ..Default::default() }
             }
             Now::Day => Reply { say: tf!("Oggi è {}.", "Today is {}.", orbita::day()), ..Default::default() },
-            Now::Text(english, from) => return self.assistant_write(english, from),
+            Now::Text(job, from) => return self.assistant_write(job as usize, from),
+            Now::Inside(words) => {
+                self.open_at("/dati");
+                crate::cerca::start("/dati", &words);
+                self.files.message = (tf!("Cerco '{}'…", "Searching for '{}'…", words), C_DIM());
+                self.stale(Kind::Files);
+                Reply { say: tf!("Cerco «{}» nei nomi e dentro i file di testo di Dati: i risultati arrivano in Esplora. Guardo solo i testi semplici, non dentro documenti di Office o PDF.", "I am searching for “{}” in the names and inside the text files of Data: the results appear in Files. I only look at plain text, not inside Office documents or PDFs.", words), ..Default::default() }
+            }
+            Now::Setting(section, it, en) => {
+                match section {
+                    Some(i) => {
+                        self.show(Kind::Panel);
+                        self.panel_section(i);
+                        self.stale(Kind::Panel);
+                    }
+                    None => self.show(Kind::Custom),
+                }
+                self.assistant.say(Reply { say: tf!("Si trova qui: {}. L'ho aperto.", "It is here: {}. I opened it.", t(it, en)), ..Default::default() });
+                return;
+            }
+            Now::Model => {
+                let (here, on) = (crate::ia::big_here(), crate::ia::big());
+                let mut r = Reply { say: String::from(t("Il modello più capace capisce meglio le richieste e traduce anche in italiano, francese, portoghese e spagnolo. Pesa 2 GB, usa 2,8 GB di memoria mentre lavora (serve un computer con almeno 6 GB) ed è più lento. Quello piccolo resta sempre sul disco.", "The more capable model understands requests better and also translates into Italian, French, Portuguese and Spanish. It takes 2 GB, uses 2.8 GB of memory while working (the computer needs at least 6 GB) and is slower. The small one always stays on the disk.")), ..Default::default() };
+                if !self.assistant.here {
+                    r.rows.push(Row { good: false, text: t("Prima serve Wolmuti AI con il modello piccolo.", "Wolmuti AI with the small model is needed first.").into() });
+                } else if here {
+                    r.rows.push(Row { good: true, text: if on { t("In uso: il modello più capace.", "In use: the more capable model.").into() } else { t("In uso: il modello piccolo.", "In use: the small model.").into() } });
+                    r.buttons.push(if on { (t("Usa il modello piccolo", "Use the small model").into(), Deed::UseBig(false)) } else { (t("Usa il modello più capace", "Use the more capable model").into(), Deed::UseBig(true)) });
+                    r.buttons.push((t("Toglilo dal disco", "Remove it from the disk").into(), Deed::DropBig));
+                } else {
+                    r.buttons.push((tf!("Scaricalo ({} MB)", "Download it ({} MB)", crate::ia::big_mb()), Deed::FetchBig));
+                }
+                r
+            }
             Now::Command(it, en) => return self.assistant_answer(Ok(Answer::Command(crate::lingua::two(it, en).into(), crate::comandi::summary(it).unwrap_or("")))),
             Now::Problem(i) => {
                 self.assistant.wait(t("Controllo il sistema…", "Checking the system…"), false);
@@ -637,8 +705,14 @@ impl Gui {
     }
 
     /// Riassume o traduce: il testo si legge soltanto, e il risultato va copiato da chi lo vuole.
-    fn assistant_write(&mut self, english: bool, from: Source) {
+    fn assistant_write(&mut self, job: usize, from: Source) {
         let no = |s: &str| Reply { say: s.into(), ..Default::default() };
+        // Verso le altre lingue il modello piccolo sbaglia troppo.
+        if job >= 2 && self.assistant.here && !crate::ia::big() {
+            let mut r = no(t("In questa lingua traduco solo con il modello più capace: quello piccolo sbaglia troppo. In inglese traduco anche adesso.", "I translate into this language only with the more capable model: the small one makes too many mistakes. I can translate into English right now."));
+            r.buttons.push((t("Modello più capace", "More capable model").into(), Deed::Now(Now::Model)));
+            return self.assistant.say(r);
+        }
         if !self.assistant.here {
             let mut r = no(t("Per riassumere e tradurre serve il modello, che su questo computer non c'è ancora.", "Summarizing and translating need the model, which is not on this computer yet."));
             if self.assistant.missing.is_some() {
@@ -665,7 +739,7 @@ impl Gui {
             return self.assistant.say(no(t("Il testo è troppo lungo per me: arrivo a circa 5000 lettere. Copiane una parte alla volta.", "The text is too long for me: I can manage about 5000 letters. Copy one part at a time.")));
         }
         self.assistant.wait(t("Leggo il testo…", "Reading the text…"), true);
-        servizi::push(Job::Write(if english { "inglese" } else { "riassumi" }, text.into()));
+        servizi::push(Job::Write(job, text.into()));
     }
 
     pub(super) fn assistant_wrote(&mut self, r: Result<String, String>) {
@@ -673,7 +747,7 @@ impl Gui {
             Ok(s) => Reply {
                 say: s.clone(),
                 buttons: alloc::vec![(t("Copia", "Copy").into(), Deed::Copy(s))],
-                note: t("Posso sbagliare: controlla nomi, date e numeri.", "I can be wrong: check names, dates and numbers."),
+                note: t("Posso sbagliare, anche giorni, ore e numeri: rileggi sempre prima di usarlo.", "I can be wrong, even about days, times and numbers: always reread before using it."),
                 ..Default::default()
             },
             Err(e) => Reply { rows: alloc::vec![Row { good: false, text: e }], ..Default::default() },

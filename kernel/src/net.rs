@@ -35,6 +35,8 @@ pub struct Net {
     pub fixed: bool,
     closing: Vec<(SocketHandle, u64)>,
     checked: u64,
+    /// Il socket UDP verso il server della VPN, finche' e' accesa.
+    vpn: Option<SocketHandle>,
 }
 
 pub static NET: Mutex<Option<Net>> = Mutex::new(None);
@@ -54,7 +56,21 @@ impl phy::RxToken for RxTok {
 
 impl phy::TxToken for TxTok<'_> {
     fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
-        self.0.send(len, f)
+        if !crate::vpn::on() {
+            return self.0.send(len, |b| {
+                let r = f(b);
+                crate::muro::outbound(b);
+                r
+            });
+        }
+        // Con la VPN accesa la trama si guarda prima: quelle per il tunnel non arrivano alla scheda.
+        let mut frame = alloc::vec![0u8; len];
+        let r = f(&mut frame);
+        crate::muro::outbound(&frame);
+        if !crate::vpn::outgoing(&frame) {
+            self.0.send(len, |b| b.copy_from_slice(&frame));
+        }
+        r
     }
 }
 
@@ -63,12 +79,18 @@ impl Device for Nic {
     type TxToken<'a> = TxTok<'a>;
 
     fn receive(&mut self, _t: Instant) -> Option<(RxTok, TxTok<'_>)> {
+        // Prima i pacchetti usciti dal tunnel della VPN.
+        while let Some(p) = crate::vpn::take_inner(&self.mac) {
+            if crate::muro::inbound(&p) {
+                return Some((RxTok(p), TxTok(self)));
+            }
+        }
         loop {
             let p = self.recv()?;
             if let (Some(l), true) = (self.seen.as_mut(), p.len() >= 42 && p[12..14] == [8, 6] && p[21] == 2) {
                 l.push(Ipv4Addr::new(p[28], p[29], p[30], p[31]));
             }
-            if !p.is_empty() {
+            if !p.is_empty() && crate::muro::inbound(&p) {
                 return Some((RxTok(p), TxTok(self)));
             }
         }
@@ -81,7 +103,7 @@ impl Device for Nic {
     fn capabilities(&self) -> DeviceCapabilities {
         let mut c = DeviceCapabilities::default();
         c.medium = Medium::Ethernet;
-        c.max_transmission_unit = 1514;
+        c.max_transmission_unit = if crate::vpn::on() { 14 + crate::vpn::MTU } else { 1514 };
         c.max_burst_size = Some(32);
         let mut cs = ChecksumCapabilities::default();
         cs.ipv4 = Checksum::Both;
@@ -162,6 +184,7 @@ fn begin(mut nic: Nic, spare: Vec<Nic>) {
         fixed: false,
         closing: Vec::new(),
         checked: 0,
+        vpn: None,
     });
 }
 
@@ -216,6 +239,43 @@ impl Net {
         }
     }
 
+    /// La VPN: porta al tunnel i datagrammi del server e spedisce i suoi. Vero se c'e' altro da far girare.
+    fn tunnel(&mut self) -> bool {
+        use smoltcp::socket::udp;
+        if !crate::vpn::on() {
+            if let Some(h) = self.vpn.take() {
+                self.sockets.remove(h);
+            }
+            return false;
+        }
+        let h = match self.vpn {
+            Some(h) => h,
+            None => {
+                let buf = || udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 64], alloc::vec![0u8; 96 * 1024]);
+                let mut s = udp::Socket::new(buf(), buf());
+                let port = self.port();
+                if s.bind(port).is_err() {
+                    return false;
+                }
+                let h = self.sockets.add(s);
+                self.vpn = Some(h);
+                h
+            }
+        };
+        crate::vpn::set_local(self.ip.map(|c| c.address()), self.ip.map(|c| c.prefix_len()).unwrap_or(32));
+        let s = self.sockets.get_mut::<udp::Socket>(h);
+        let mut arrived = Vec::new();
+        while let Ok((d, from)) = s.recv() {
+            arrived.push((from.endpoint.addr, d.to_vec()));
+        }
+        let Some((ip, port, out)) = crate::vpn::step(arrived.into_iter().filter_map(|(a, d)| matches!(a, IpAddress::Ipv4(_)).then_some((a, d))).collect()) else { return false };
+        let sent = !out.is_empty();
+        for m in out {
+            let _ = s.send_slice(&m, (IpAddress::Ipv4(ip), port));
+        }
+        sent || crate::vpn::pending()
+    }
+
     /// Fa avanzare la rete; true se qualche socket ha cambiato stato.
     pub fn poll(&mut self) -> bool {
         self.choose();
@@ -227,6 +287,17 @@ impl Net {
                 break;
             }
             changed = true;
+        }
+        if self.tunnel() {
+            // Qualcosa e' partito verso il server o e' uscito dal tunnel: un altro giro lo porta a destinazione.
+            for _ in 0..4 {
+                if self.iface.poll(t, &mut self.nic, &mut self.sockets) == smoltcp::iface::PollResult::SocketStateChanged {
+                    changed = true;
+                }
+                if !self.tunnel() {
+                    break;
+                }
+            }
         }
         if !self.closing.is_empty() {
             let ms = interrupts::uptime_ms();

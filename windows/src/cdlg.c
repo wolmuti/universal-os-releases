@@ -38,6 +38,8 @@ DWORD_PTR WINAPI SHGetFileInfoW(LPCWSTR p, DWORD at, SHFILEINFOW *i, UINT n, UIN
     if (f & SHGFI_SYSICONINDEX) { if (!il[s]) { il[s] = ImageList_Create(k, k, ILC_COLOR32, 2, 2); ImageList_AddIcon(il[s], fic(0, k)); ImageList_AddIcon(il[s], fic(1, k)); } return (DWORD_PTR)il[s]; } return 1;
 }
 DWORD_PTR WINAPI SHGetFileInfoA(LPCSTR p, DWORD at, SHFILEINFOA *i, UINT n, UINT f) { SHFILEINFOW w; WCHAR *q = f & SHGFI_PIDL ? (WCHAR *)p : A2W(p); DWORD_PTR r = SHGetFileInfoW(q, at, &w, sizeof w, f); if (!(f & SHGFI_PIDL)) xfree(q); if (i && r) { i->hIcon = w.hIcon; i->iIcon = w.iIcon; i->dwAttributes = w.dwAttributes; outA(w.szDisplayName, i->szDisplayName, 260); outA(w.szTypeName, i->szTypeName, 80); } return r; }
+// Icone di sistema (Vista in poi): avviso, informazione, errore, domanda, scudo; le altre hanno l'icona generica.
+HRESULT WINAPI SHGetStockIconInfo(SHSTOCKICONID k, UINT f, SHSTOCKICONINFO *i) { if (!i || i->cbSize != sizeof *i) return E_INVALIDARG; i->hIcon = 0; i->iSysImageIndex = 0; i->iIcon = 0; i->szPath[0] = 0; if (f & SHGSI_ICON) { LPCWSTR n = k == SIID_WARNING ? IDI_WARNING : k == SIID_INFO ? IDI_INFORMATION : k == SIID_ERROR ? IDI_ERROR : k == SIID_HELP ? IDI_QUESTION : k == SIID_SHIELD ? IDI_SHIELD : IDI_APPLICATION; int d = f & SHGSI_SMALLICON ? 16 : 32; i->hIcon = CopyImage(LoadImageW(0, n, IMAGE_ICON, d, d, LR_SHARED), IMAGE_ICON, d, d, 0); if (!i->hIcon) i->hIcon = LoadIconW(0, n); } return S_OK; }
 
 static int matches(const WCHAR *n, const WCHAR *p) { return !p || !*p || PathMatchSpecW(n, p); }
 static void fs_list(Fs *f) {

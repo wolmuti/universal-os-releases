@@ -44,6 +44,12 @@ pub fn key(i: &Item) -> String {
             Kind::Notes => "note",
             Kind::Calc => "calcolatrice",
             Kind::Calendar => "calendario",
+            Kind::Clock => "orologio",
+            Kind::Weather => "meteo",
+            Kind::Memo => "foglietti",
+            Kind::Voice => "registratore",
+            Kind::Keys => "portachiavi",
+            Kind::Phone => "telefono",
             Kind::Devices => "periferiche",
             Kind::Disks => "dischi",
             Kind::Scan => "scansione",
@@ -75,7 +81,7 @@ pub struct State {
 }
 
 /// I programmi del sistema: nome, colore, icona, finestra.
-fn native() -> [(&'static str, u32, Icon, Kind); 18] {
+fn native() -> [(&'static str, u32, Icon, Kind); 24] {
     [
         ("Wolmuti AI", 0x7CB8FF, Icon::Spark, Kind::Assistant),
         ("Store", 0xFF7A7A, Icon::Bag, Kind::Shop),
@@ -90,6 +96,12 @@ fn native() -> [(&'static str, u32, Icon, Kind); 18] {
         (t("Blocco note", "Notepad"), 0x5FD3A0, Icon::Note, Kind::Notes),
         (t("Calcolatrice", "Calculator"), 0xB08CFF, Icon::Calc, Kind::Calc),
         (t("Calendario", "Calendar"), 0xFFA94D, Icon::Calendar, Kind::Calendar),
+        (t("Orologio e sveglie", "Clock and alarms"), 0x7CB8FF, Icon::Clock, Kind::Clock),
+        (t("Meteo", "Weather"), 0x5FD3A0, Icon::Cloud, Kind::Weather),
+        (t("Note veloci", "Quick notes"), 0xFFC857, Icon::Note, Kind::Memo),
+        (t("Registratore vocale", "Voice recorder"), 0xFF7A7A, Icon::Mic, Kind::Voice),
+        (t("Portachiavi", "Keyring"), 0xB08CFF, Icon::Key, Kind::Keys),
+        (t("Telefono", "Phone"), 0x5FD3A0, Icon::Share, Kind::Phone),
         (t("Gestione periferiche", "Device manager"), 0x7CB8FF, Icon::Cable, Kind::Devices),
         (t("Utilità disco", "Disk utility"), 0x4CD18C, Icon::Disk, Kind::Disks),
         (t("Scansione", "Scan"), 0x7CB8FF, Icon::Scanner, Kind::Scan),
@@ -452,6 +464,30 @@ impl Gui {
         }
     }
 
+    /// Assegna (o toglie, con 0) la scorciatoia Ctrl+Alt+numero alla voce `n` di Orbita.
+    pub(super) fn shortcut_set(&mut self, n: usize, digit: u8) {
+        let Some(it) = self.orbita.shown.get(n).cloned() else { return };
+        let k = key(&it);
+        {
+            let mut s = SETTINGS.lock();
+            s.shortcuts.resize(9, String::new());
+            s.shortcuts.iter_mut().filter(|x| **x == k).for_each(|x| x.clear());
+            if digit > 0 {
+                s.shortcuts[digit as usize - 1] = k;
+            }
+        }
+        self.save_settings();
+        self.toast = (if digit > 0 { tf!("Ctrl+Alt+{} ora apre {}.", "Ctrl+Alt+{} now opens {}.", digit, it.name) } else { tf!("{} non ha più una scorciatoia.", "{} no longer has a shortcut.", it.name) }, interrupts::uptime_ms() + 4000);
+    }
+
+    /// Ctrl+Alt+numero: apre il programma scelto. Falso se il numero e' libero.
+    pub(super) fn shortcut_run(&mut self, d: usize) -> bool {
+        let Some(k) = SETTINGS.lock().shortcuts.get(d).filter(|k| !k.is_empty()).cloned() else { return false };
+        let Some(it) = self.orbita.all.iter().find(|i| key(i) == k).cloned() else { return false };
+        self.run_item(it.run, &it.name);
+        true
+    }
+
     pub(super) fn orbita_place(&mut self, i: usize) {
         self.run_item(Run::Path(PLACES[i].2.into(), true), "");
     }
@@ -547,8 +583,14 @@ pub fn title(k: Kind) -> String {
         Kind::Notes => t("Blocco note", "Notepad"),
         Kind::Calc => t("Calcolatrice", "Calculator"),
         Kind::Calendar => t("Calendario", "Calendar"),
+        Kind::Clock => t("Orologio e sveglie", "Clock and alarms"),
+        Kind::Weather => t("Meteo", "Weather"),
+        Kind::Memo => t("Note veloci", "Quick notes"),
+        Kind::Voice => t("Registratore vocale", "Voice recorder"),
+        Kind::Keys => t("Portachiavi", "Keyring"),
+        Kind::Phone => t("Telefono", "Phone"),
         Kind::Install => t("Installazione", "Installation"),
-        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Hello => "",
+        Kind::Login | Kind::Dialog | Kind::App | Kind::Net | Kind::Energy | Kind::Notices | Kind::Emoji | Kind::Hello => "",
     };
     s.into()
 }

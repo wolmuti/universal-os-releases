@@ -2,20 +2,33 @@
 
 *[Versione italiana](README.md)*
 
-**Version 1.5.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
+**Version 2.0.0 beta, for study and testing only.** An experimental operating system with a kernel written from scratch in Rust. It opens Linux, Windows and Intel Mac programs, and Android apps. It is free, in five languages, and comes without warranty: do not use it for banking, work or important data.
 
-## What is new in 1.5.0
+## What is new in 2.0.0
 
-- Wolmuti AI also understands French, Portuguese and Spanish, and answers in the language of the system.
-- French, Portuguese and Spanish keyboards, with accents that wait for the letter: they work in the system and in Windows and Linux programs.
-- Windows key and space bar change the keyboard, on the sign-in screen too.
-- Clipboard history with the Windows key and V: the last twelve texts you copied, in memory only.
-- Night light: warmer colours always or only in the evening, at the hours you choose.
-- In the Orbit menu the dot of the logo travels around the W.
-- Demo videos with subtitles in the five languages.
-- During installation the keyboard follows the chosen language.
-- Windows key with E, I and L: Files, Control panel, lock the computer.
-- Updated manuals in the five languages.
+- Installation also on ARM64 computers and virtual machines, as an experiment: UEFI boot only, Linux programs from the Store, tested only in emulation.
+- Full-disk encryption, optional during installation: password at startup, recovery code, password change from the Control Panel.
+- WireGuard VPN and a firewall, on by default, in Control Panel, Network.
+- Remote desktop on the home network, off by default, with a password.
+- Keychain for passwords, encrypted with a main password.
+- Guest user, which leaves no traces, and parental controls: hours, minutes per day, Internet on or off.
+- On-demand antivirus with ClamAV, from the Store: checks a folder or the documents and moves files to quarantine.
+- Screen reader, first version: reads aloud the system's windows, buttons and notices.
+- Accessibility: high contrast, magnifier, screen scaling at 125, 150 and 200%, buttons reachable with the Tab key.
+- Four desktops and windows placed side by side with the keyboard.
+- Notification centre in the bell, with “Do not disturb”.
+- Screen recording and capture of an area.
+- Emoji panel and keyboard shortcuts of your choice for programs.
+- New programs: Clock and alarms, Quick notes, Weather, Voice recorder, Phone to exchange files with a QR code.
+- Wolmuti AI: optional more capable model, search of documents by content, guidance to the right setting, translation into the five languages as a draft to reread.
+- Store: Compatibility page with the tested programs, automatic update every week, uninstall that also removes settings if you ask.
+- USB speakers and headphones.
+- Installation stick created from Disk Utility.
+- “Reset as new”, which keeps the documents, and “Bring the files from the old computer”.
+- Cards on the desktop (Today, Computer, Notes, Weather), five ready-made styles and windows that fade in.
+- Faster startup of the installed system: in our emulation tests about a third of the previous time.
+- More programs work: in our tests 29 of 29 for Linux, 22 of 26 for Windows, 11 of 22 for Mac, 27 of 30 for Android.
+- Manual with a chapter on the new features, in the five languages.
 
 What was new in earlier versions is in the [releases](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
@@ -36,7 +49,7 @@ Start from the ISO and press **Install on this computer**. If you use the whole 
 
 ## Limits to know
 
-- It works only on 64-bit Intel and AMD processors, not on ARM.
+- It works on 64-bit Intel and AMD processors. The ARM64 version is experimental, tested only in emulation, without Wolmuti AI and without Windows, Mac and Android programs.
 - The system was tested in QEMU only, with simulated devices: never with real printers, webcams, Bluetooth radios, Wi-Fi cards or laptops.
 - Wi-Fi: no company networks or USB sticks.
 - Bluetooth: no headset microphone, calls, LE Audio or file transfer.

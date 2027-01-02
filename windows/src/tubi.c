@@ -20,8 +20,10 @@ static int indirizzo(u8 *a, const char *p) { memset(a, 0, 110); a[0] = 1; strcpy
 static i64 stato(DWORD e) { switch (e) { case 0: return 0; case ERROR_OPERATION_ABORTED: return (LONG)0xC0000120; case ERROR_BROKEN_PIPE: return (LONG)0xC000014B; case ERROR_MORE_DATA: return (LONG)0x80000005; case ERROR_HANDLE_EOF: return (LONG)0xC0000011; } return (LONG)(0xC0070000 | e); }
 static DWORD errore(ULONG_PTR s) { switch ((u32)s) { case 0: return 0; case 0x103: return ERROR_IO_INCOMPLETE; case 0xC0000120: return ERROR_OPERATION_ABORTED; case 0xC000014B: return ERROR_BROKEN_PIPE; case 0x80000005: return ERROR_MORE_DATA; case 0xC0000011: return ERROR_HANDLE_EOF; } return (u32)s >> 16 == 0xC007 ? (u32)s & 0xFFFF : (u32)s >> 30 == 3 ? ERROR_GEN_FAILURE : 0; }
 // Segna finita un'operazione: numeri, evento, porta di completamento, chi aspetta.
+int ex_fine(LPOVERLAPPED ov, DWORD n, DWORD err);
 void ov_fine(Obj *o, LPOVERLAPPED ov, DWORD n, DWORD err) {
     HANDLE ev = ov->hEvent; volatile LONG *w = (volatile LONG *)&ov->Internal; ov->InternalHigh = n; __sync_synchronize(); ov->Internal = (ULONG_PTR)stato(err); fwake(w, 0x7fffffff);
+    if (ex_fine(ov, n, err)) return;   // ReadFileEx/WriteFileEx: la fine arriva al thread come chiamata accodata
     if ((ULONG_PTR)ev & ~(ULONG_PTR)1) SetEvent((HANDLE)((ULONG_PTR)ev & ~(ULONG_PTR)1)); if (o && o->iocp && !((ULONG_PTR)ev & 1)) porta_manda(o->iocp, n, o->chiave, ov, err);
 }
 // Un tentativo che non aspetta mai (o che aspetta, se fl non ha DW): -1 = non ancora, altrimenti l'errore di Windows.
@@ -95,7 +97,7 @@ BOOL WINAPI GetMailslotInfo(HANDLE h, LPDWORD a, LPDWORD b, LPDWORD c, LPDWORD d
 HANDLE tubo_apri(LPCWSTR n, DWORD fl) { // CreateFile su un canale
     const WCHAR *ca = nome_cassetta(n); if (ca) { char p[90]; percorso(ca, p); u8 in[112]; int l = indirizzo(in, p), fd = (int)sys3(S_SOCKET, 1, 2 | 0x80000, 0); if (sys3(S_CONN, fd, P(in), l) >= 0) return cassetta(fd); sys1(S_CLOSE, fd); if (n[2] == '*') return CreateFileW(L"NUL", GENERIC_WRITE, 3, 0, OPEN_EXISTING, 0, 0); FAIL(ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     char p[90]; percorso(nome_tubo(n), p); u8 in[112]; int l = indirizzo(in, p), msg = 0, fd = sock(0); i64 r = sys3(S_CONN, fd, P(in), l);
-    if (r < 0 && r != -2 && r != -111) { sys1(S_CLOSE, fd); fd = sock(msg = 1); r = sys3(S_CONN, fd, P(in), l); } if (r < 0) { sys1(S_CLOSE, fd); FAIL(r == -11 ? ERROR_PIPE_BUSY : ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
+    if (r < 0 && r != -2 && r != -111) { sys1(S_CLOSE, fd); fd = sock(msg = 1); r = sys3(S_CONN, fd, P(in), l); } if (r < 0) { sys1(S_CLOSE, fd); if (r == -111) sys1(S_UNLINK, P(p)); /* nessuno ascolta piu': il tubo e' rimasto da un programma chiuso male, e WaitNamedPipe continuerebbe a dire che c'e' (OpenOffice ci girava all'infinito) */ FAIL(r == -11 ? ERROR_PIPE_BUSY : ERROR_FILE_NOT_FOUND, INVALID_HANDLE_VALUE); }
     struct Tubo *t = xalloc(sizeof *t); t->msg = msg; t->ov = !!(fl & FILE_FLAG_OVERLAPPED); Obj *o = onew(O_FILE); o->fd = fd; o->tu = t; HANDLE h = hnew(o); SetLastError(0); return h;
 }
 #define TUBO(R) Obj *o = hget(h, O_FILE); if (!o) return R; if (!o->tu) FAIL(ERROR_INVALID_FUNCTION, R)

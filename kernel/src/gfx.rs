@@ -12,6 +12,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 #[inline]
+#[optimize(speed)]
 pub fn blend(bg: u32, fg: u32, a: u32) -> u32 {
     let ch = |s: u32| {
         let b = (bg >> s) & 0xFF;
@@ -30,17 +31,20 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    #[optimize(speed)]
     pub fn new(w: usize, h: usize, color: u32) -> Self {
         Canvas { w, h, px: vec![color; w * h], clip: (0, 0, w as i32, h as i32) }
     }
 
     #[inline]
+    #[optimize(speed)]
     pub fn put(&mut self, x: i32, y: i32, c: u32) {
         if x >= self.clip.0 && y >= self.clip.1 && x < self.clip.2 && y < self.clip.3 {
             self.px[y as usize * self.w + x as usize] = c;
         }
     }
 
+    #[optimize(speed)]
     pub fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         let x0 = x.max(self.clip.0) as usize;
         let y0 = y.max(self.clip.1) as usize;
@@ -55,6 +59,7 @@ impl Canvas {
     }
 
     /// Rettangolo semitrasparente (alpha 0-255).
+    #[optimize(speed)]
     pub fn fill_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32, a: u32) {
         let x0 = x.max(self.clip.0) as usize;
         let y0 = y.max(self.clip.1) as usize;
@@ -69,14 +74,17 @@ impl Canvas {
     }
 
     /// Rettangolo con angoli arrotondati (raggio r) e bordi sfumati.
+    #[optimize(speed)]
     pub fn round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32) {
         self.round_with(x, y, w, h, r, 255, |_, _, _| c);
     }
+    #[optimize(speed)]
     pub fn round_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, c: u32, a: u32) {
         self.round_with(x, y, w, h, r, a, |_, _, _| c);
     }
 
     /// Riquadro arrotondato colorato punto per punto: `paint(x, y, sotto)`, con x e y dal suo angolo.
+    #[optimize(speed)]
     pub fn round_with(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, a: u32, paint: impl Fn(i32, i32, u32) -> u32) {
         let r = r.min(w / 2).min(h / 2).max(0);
         for yy in (self.clip.1 - y).max(0)..h.min(self.clip.3 - y) {
@@ -95,6 +103,7 @@ impl Canvas {
 
     /// Vetro: lo sfondo sfocato, velato di `tint`, con il filo di luce sul bordo.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(speed)]
     pub fn glass(&mut self, soft: &Canvas, x: i32, y: i32, w: i32, h: i32, r: i32, tint: u32, a: u32, edge: u32) {
         let (sw, sh) = (soft.w as i32 - 1, soft.h as i32 - 1);
         self.round_with(x, y, w, h, r, 255, |xx, yy, _| {
@@ -111,6 +120,7 @@ impl Canvas {
     }
 
     /// Icona a colori: un riquadro sfumato con il disegno bianco sopra.
+    #[optimize(speed)]
     pub fn tile(&mut self, i: Icon, x: i32, y: i32, s: i32, c: u32) {
         let (top, low) = tile_colours(c);
         self.shade(x, y, s, s, s * 27 / 100, top, low);
@@ -120,6 +130,7 @@ impl Canvas {
 
     /// Sfumatura dall'alto in basso, con un filo di luce in cima.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(speed)]
     pub fn shade(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, top: u32, low: u32) {
         self.round_with(x, y, w, h, r, 255, |xx, yy, _| {
             let c = blend(top, low, ((yy * 4 + xx) * 255 / (h * 4 + w)) as u32);
@@ -128,6 +139,7 @@ impl Canvas {
     }
 
     /// Gli angoli di un riquadro, da rimettere con `corners_back` dopo averci disegnato sopra.
+    #[optimize(speed)]
     pub fn corners(&self, x: i32, y: i32, w: i32, h: i32, r: i32, all: bool) -> Vec<(i32, i32, u32, u32)> {
         let mut v = Vec::new();
         for yy in (0..r).filter(|_| all).chain(h - r..h) {
@@ -141,6 +153,26 @@ impl Canvas {
         }
         v
     }
+    /// I punti di una zona, per rimetterli (in parte) con `blend_zone`.
+    #[optimize(speed)]
+    pub fn copy_zone(&self, z: (i32, i32, i32, i32)) -> Vec<u32> {
+        let mut v = Vec::new();
+        for y in z.1..z.3 {
+            v.extend_from_slice(&self.px[y as usize * self.w + z.0 as usize..y as usize * self.w + z.2.max(z.0) as usize]);
+        }
+        v
+    }
+    #[optimize(speed)]
+    pub fn blend_zone(&mut self, z: (i32, i32, i32, i32), old: &[u32], a: u32) {
+        let w = (z.2 - z.0).max(0) as usize;
+        for (k, y) in (z.1..z.3).enumerate() {
+            let row = &mut self.px[y as usize * self.w + z.0 as usize..y as usize * self.w + z.0 as usize + w];
+            for (p, o) in row.iter_mut().zip(&old[k * w..(k + 1) * w]) {
+                *p = blend(*p, *o, a);
+            }
+        }
+    }
+    #[optimize(speed)]
     pub fn corners_back(&mut self, v: &[(i32, i32, u32, u32)]) {
         for &(x, y, c, k) in v {
             let i = y as usize * self.w + x as usize;
@@ -149,6 +181,7 @@ impl Canvas {
     }
 
     /// Copia una tela facendo diventare vetro i suoi colori di fondo: (colore, velatura).
+    #[optimize(speed)]
     pub fn blit_glass(&mut self, src: &Canvas, soft: &Canvas, x: i32, y: i32, keys: &[(u32, u32)]) {
         let (x0, x1) = (x.max(self.clip.0), (x + src.w as i32).min(self.clip.2));
         let (y0, y1) = (y.max(self.clip.1), (y + src.h as i32).min(self.clip.3));
@@ -174,6 +207,7 @@ impl Canvas {
 
     #[allow(dead_code)]
     /// Ombra morbida attorno a un riquadro arrotondato: si disegna solo fuori, prima del riquadro.
+    #[optimize(speed)]
     pub fn shadow(&mut self, x: i32, y: i32, w: i32, h: i32, size: i32, a: u32) {
         let r = 12;
         for yy in (y - size).max(self.clip.1)..(y + h + size).min(self.clip.3) {
@@ -194,6 +228,7 @@ impl Canvas {
         }
     }
 
+    #[optimize(speed)]
     pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         self.fill(x, y, w, 1, c);
         self.fill(x, y + h - 1, w, 1, c);
@@ -202,14 +237,19 @@ impl Canvas {
     }
 
     /// Scrive testo con il carattere dell'interfaccia; restituisce la larghezza in pixel.
+    #[optimize(speed)]
     pub fn text(&mut self, x: i32, y: i32, s: &str, c: u32) -> i32 {
         self.write(Font::Ui, x, y, s, c)
     }
 
+    #[optimize(speed)]
     pub fn write(&mut self, f: Font, x: i32, y: i32, s: &str, c: u32) -> i32 {
         let t = table(f);
         if y >= self.clip.3 || y + t.line as i32 + 4 <= self.clip.1 {
             return width(f, s);
+        }
+        if crate::parla::LISTEN.load(core::sync::atomic::Ordering::Relaxed) {
+            crate::parla::heard(x, y, s);
         }
         let mut at = x * 64;
         let mut before = '\0';
@@ -242,11 +282,13 @@ impl Canvas {
     }
 
     /// Testo a larghezza fissa (8 pixel), per codice e tabelle.
+    #[optimize(speed)]
     pub fn mono(&mut self, x: i32, y: i32, s: &str, c: u32) {
         self.write(Font::Mono, x, y, s, c);
     }
 
     /// Icona 24x24 di un solo colore.
+    #[optimize(speed)]
     pub fn icon(&mut self, i: Icon, x: i32, y: i32, c: u32) {
         let d = &ICONS[i as usize * 576..i as usize * 576 + 576];
         for (k, &v) in d.iter().enumerate() {
@@ -259,6 +301,7 @@ impl Canvas {
     }
 
     /// Icona in una misura qualsiasi fino a 40 pixel (oltre si ingrandisce).
+    #[optimize(speed)]
     pub fn icon_at(&mut self, i: Icon, x: i32, y: i32, s: i32, c: u32) {
         const B: i32 = 40;
         let d = &BIG[i as usize * 1600..i as usize * 1600 + 1600];
@@ -285,6 +328,7 @@ impl Canvas {
     }
 
     /// Grafico: valori a distanza uguale, in sedicesimi di pixel dal basso; sotto la linea il colore e' velato di `under`.
+    #[optimize(speed)]
     pub fn chart(&mut self, x: i32, y: i32, w: i32, h: i32, v: &[i32], c: u32, under: u32) {
         let at = |i: i32| {
             let p = i.clamp(0, w - 1) * (v.len() as i32 - 1) * 256 / (w - 1).max(1);
@@ -311,6 +355,7 @@ impl Canvas {
     }
 
     /// Cerchio con i bordi sfumati: pieno, o solo il contorno se `thick4` > 0. Misure in quarti di pixel.
+    #[optimize(speed)]
     pub fn circle(&mut self, cx4: i32, cy4: i32, r4: i32, thick4: i32, c: u32) {
         let (x0, x1) = ((cx4 - r4) / 4 - 1, (cx4 + r4) / 4 + 1);
         let (y0, y1) = ((cy4 - r4) / 4 - 1, (cy4 + r4) / 4 + 1);
@@ -345,6 +390,7 @@ impl Canvas {
 
     /// Alone attorno a un cerchio: pieno fino al raggio `r`, poi sfuma in `size` pixel.
     #[allow(clippy::too_many_arguments)]
+    #[optimize(speed)]
     pub fn glow(&mut self, cx: i32, cy: i32, r: i32, size: i32, c: u32, a: u32) {
         let m = r + size;
         for y in (cy - m).max(self.clip.1)..(cy + m).min(self.clip.3) {
@@ -361,6 +407,7 @@ impl Canvas {
     }
 
     /// Il contorno sfumato di un'ellisse.
+    #[optimize(speed)]
     pub fn ellipse(&mut self, cx: i32, cy: i32, rx: i32, ry: i32, c: u32, a: u32) {
         let (a2, b2) = ((rx * rx) as i64 * 4, (ry * ry) as i64 * 4);
         // Oltre questo valore si e' di sicuro lontani dal bordo.
@@ -385,16 +432,19 @@ impl Canvas {
     }
 
     /// Copia un'altra tela in (x, y), con ritaglio.
+    #[optimize(speed)]
     pub fn blit(&mut self, src: &Canvas, x: i32, y: i32) {
         self.blit_raw(src.px.as_ptr(), src.w, src.w as i32, src.h as i32, x, y);
     }
 
     /// Copia un'altra tela con gli angoli arrotondati.
+    #[optimize(speed)]
     pub fn blit_round(&mut self, src: &Canvas, x: i32, y: i32, r: i32) {
         self.round_with(x, y, src.w as i32, src.h as i32, r, 255, |xx, yy, _| src.px[yy as usize * src.w + xx as usize]);
     }
 
     /// Copia un'immagine `w` x `h` (righe lunghe `stride` pixel) in (x, y).
+    #[optimize(speed)]
     pub fn blit_raw(&mut self, src: *const u32, stride: usize, w: i32, h: i32, x: i32, y: i32) {
         let (x0, x1) = (x.max(self.clip.0), (x + w).min(self.clip.2));
         let (y0, y1) = (y.max(self.clip.1), (y + h).min(self.clip.3));
@@ -412,6 +462,7 @@ impl Canvas {
     /// Come `blit_raw`, con trasparenza: `a` per tutta l'immagine e, se `per_pixel`, quella di ogni
     /// punto (con i colori gia' moltiplicati, come li passano i programmi Windows).
     #[allow(clippy::too_many_arguments)]
+    #[optimize(speed)]
     pub fn blend_raw(&mut self, src: *const u32, stride: usize, w: i32, h: i32, x: i32, y: i32, a: u32, per_pixel: bool) {
         for yy in y.max(self.clip.1)..(y + h).min(self.clip.3) {
             for xx in x.max(self.clip.0)..(x + w).min(self.clip.2) {
@@ -431,6 +482,7 @@ impl Canvas {
 
 /// Quanto il punto (x, y) di un riquadro arrotondato e' coperto, da 0 a 255.
 #[inline]
+#[optimize(speed)]
 fn corner(x: i32, y: i32, w: i32, h: i32, r: i32) -> u32 {
     let dy = if y < r { r - y } else if y >= h - r { y - (h - r) + 1 } else { return 255 };
     let dx = if x < r { r - x } else if x >= w - r { x - (w - r) + 1 } else { return 255 };
@@ -440,6 +492,7 @@ fn corner(x: i32, y: i32, w: i32, h: i32, r: i32) -> u32 {
 }
 
 /// I due estremi della sfumatura di un'icona, dal suo colore.
+#[optimize(speed)]
 fn tile_colours(c: u32) -> (u32, u32) {
     let low = |s: u32| {
         let v = c >> s & 255;
@@ -449,6 +502,7 @@ fn tile_colours(c: u32) -> (u32, u32) {
 }
 
 /// Una copia sfocata e un po' piu' viva: e' quello che si vede dietro il vetro.
+#[optimize(speed)]
 pub fn soften(src: &Canvas) -> Canvas {
     const Q: usize = 8;
     let (w, h) = (src.w.div_ceil(Q), src.h.div_ceil(Q));
@@ -518,10 +572,12 @@ pub fn soften(src: &Canvas) -> Canvas {
     out
 }
 
+#[optimize(speed)]
 pub fn text_width(s: &str) -> i32 {
     width(Font::Ui, s)
 }
 
+#[optimize(speed)]
 pub fn width(f: Font, s: &str) -> i32 {
     let t = table(f);
     let mut before = '\0';
@@ -530,6 +586,7 @@ pub fn width(f: Font, s: &str) -> i32 {
 }
 
 /// La parte iniziale di `s` che sta in `room` pixel, con i puntini se e' tagliata.
+#[optimize(speed)]
 pub fn fit(f: Font, s: &str, room: i32) -> alloc::string::String {
     if width(f, s) <= room {
         return s.into();
@@ -549,6 +606,7 @@ pub fn fit(f: Font, s: &str, room: i32) -> alloc::string::String {
 }
 
 /// La parte finale di `s` che sta in `room` pixel (per le caselle in cui si scrive).
+#[optimize(speed)]
 pub fn fit_tail(s: &str, room: i32) -> &str {
     let t = table(Font::Ui);
     let mut left = room * 64;
@@ -597,6 +655,7 @@ struct Table {
 static PACKED_FONTS: &[u8] = include_bytes!("caratteri.bin");
 
 /// I caratteri, decompressi la prima volta che servono. Succede prima che ci sia l'heap: la memoria e' fissa.
+#[optimize(speed)]
 fn fonts() -> &'static [u8] {
     const ROOM: usize = 1 << 20;
     static READY: spin::Once<&'static [u8]> = spin::Once::new();
@@ -656,8 +715,19 @@ pub enum Icon {
     Grid,
     Exit,
     Restart,
+    Bell,
+    Record,
+    Key,
+    Clock,
+    Mic,
+    Cloud,
+    Phone,
+    Smile,
+    Screen,
+    Eye,
 }
 
+#[optimize(speed)]
 fn table(f: Font) -> Table {
     let all = fonts();
     let word = |o: usize| u16::from_le_bytes([all[o], all[o + 1]]) as usize;
@@ -676,6 +746,7 @@ fn table(f: Font) -> Table {
 
 /// Quanto pesa la copertura di un punto: chiaro su scuro le aste sembrano piu' sottili, scuro su
 /// chiaro piu' spesse. Cosi' il testo ha lo stesso peso su ogni fondo.
+#[optimize(speed)]
 fn weight(c: u32) -> &'static [u8; 256] {
     const fn curve(light: bool) -> [u8; 256] {
         let mut t = [0u8; 256];
@@ -698,6 +769,7 @@ fn weight(c: u32) -> &'static [u8; 256] {
 }
 
 /// Il disegno di una lettera a larghezza fissa: per ogni punto acceso chiama `put(x, y, copertura)`.
+#[optimize(speed)]
 pub fn mono_dots(c: char, mut put: impl FnMut(usize, usize, u8)) {
     let t = table(Font::Mono);
     let g = t.glyph(c);
@@ -714,6 +786,7 @@ pub fn mono_dots(c: char, mut put: impl FnMut(usize, usize, u8)) {
 
 impl Table {
     /// Quanto avvicinare (o allontanare) due lettere, in 1/64 di pixel.
+    #[optimize(speed)]
     fn pair(&self, a: char, b: char) -> i32 {
         let want = (a as u32, b as u32);
         let (mut lo, mut hi) = (0, self.pairs.len() / 5);
@@ -728,6 +801,7 @@ impl Table {
         }
         0
     }
+    #[optimize(speed)]
     fn glyph(&self, c: char) -> Glyph {
         let find = |c: u32| {
             let (mut a, mut b) = (0, self.list.len() / 12);

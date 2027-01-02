@@ -864,3 +864,38 @@ DEL
 
 PAUSE
 > PAUSE
+
+$(basename "$f") is a .NET program: to open it install (or update) the Linux components from the Store, then try again.
+> $(basename "$f") est un programme .NET : pour l'ouvrir, installe (ou mets à jour) les composants Linux depuis le Store, puis réessaie.
+
+$n is not a file that can be installed.
+> $n n'est pas un fichier qui peut être installé.
+
+%@ is open. Use the menu above, for example File, to open or create a document.
+> %@ est ouvert. Utilise le menu ci-dessus, par exemple Fichier, pour ouvrir ou créer un document.
+Antivirus
+> Antivirus
+The antivirus is not installed yet. Open the Store, look for “ClamAV Antivirus” and install it, then try again.
+> L'antivirus n'est pas encore installé. Ouvrez le Store, cherchez « Antivirus ClamAV » et installez-le, puis réessayez.
+Antivirus: a check is already running.
+> Antivirus : une vérification est déjà en cours.
+Antivirus: updating the virus list. The first time it is about 300 MB: it can take a few minutes.
+> Antivirus : mise à jour de la liste des virus. La première fois, c'est environ 300 Mo : cela peut durer quelques minutes.
+I cannot download the virus list: check the Internet connection and try again.
+> Impossible de télécharger la liste des virus : vérifiez la connexion à Internet et réessayez.
+Warning: the virus list is more than a week old, because the update failed.
+> Attention : la liste des virus a plus d'une semaine, car la mise à jour a échoué.
+Antivirus: checking $che. With many files it can take long: I will tell you at the end.
+> Antivirus : vérification de $che. Avec beaucoup de fichiers, cela peut être long : je vous préviens à la fin.
+No virus found in $che (${quanti:-0} files checked).$vecchio
+> Aucun virus trouvé dans $che (${quanti:-0} fichiers vérifiés).$vecchio
+The check of $che failed: $(tail -1 "$D/errori.txt")
+> La vérification de $che a échoué : $(tail -1 "$D/errori.txt")
+and $((n - 6)) more.
+> et $((n - 6)) autres.
+Found $n suspicious files out of ${quanti:-0}: $elenco An antivirus can be wrong: if you are sure about a file, leave it where it is. In quarantine the files cannot be opened any more, but they are not deleted.$vecchio
+> $n fichiers suspects trouvés sur ${quanti:-0} : $elenco Un antivirus peut se tromper : si vous êtes sûr d'un fichier, laissez-le où il est. En quarantaine, les fichiers ne peuvent plus être ouverts, mais ils ne sont pas supprimés.$vecchio
+Leave them there|Move to quarantine
+> Les laisser là|Mettre en quarantaine
+Antivirus: $fatti files moved to quarantine (folder .antivirus/quarantena in your home folder).
+> Antivirus : $fatti fichiers mis en quarantaine (dossier .antivirus/quarantena dans votre dossier personnel).

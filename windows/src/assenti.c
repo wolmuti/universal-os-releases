@@ -58,7 +58,7 @@ N(PFXImportCertStore, 3, 0x80092004) N(PFXIsPFXBlob, 1, 0x80092004) N(PFXVerifyP
 // shell32
 H(SHGetPropertyStoreForWindow, 3, 0x80004001) 
 // usp10
-H(ScriptFreeCache, 1, 0) H(ScriptItemize, 7, 0x80004001) H(ScriptShape, 10, 0x80004001) 
+ 
 // gdi32
 N(SetMetaFileBitsEx, 2, 50) 
 // setupapi

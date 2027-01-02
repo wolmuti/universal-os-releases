@@ -2,20 +2,33 @@
 
 *[English version](README.en.md)*
 
-**Versione 1.5.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
+**Versione 2.0.0 beta, solo per studio e test.** Sistema operativo sperimentale con un nucleo scritto da zero in Rust. Apre programmi Linux, Windows e Mac con processore Intel, e app Android. È gratuito, in cinque lingue, e arriva senza garanzia: non usarlo per la banca, il lavoro o dati importanti.
 
-## Cosa c'è di nuovo nella 1.5.0
+## Cosa c'è di nuovo nella 2.0.0
 
-- Wolmuti AI capisce anche francese, portoghese e spagnolo, e risponde nella lingua del sistema.
-- Tastiere francese, portoghese e spagnola, con gli accenti che aspettano la lettera: valgono nel sistema e nei programmi Windows e Linux.
-- Tasto Windows e barra spaziatrice cambiano tastiera, anche nella schermata d'ingresso.
-- Cronologia degli appunti con il tasto Windows e V: gli ultimi dodici testi copiati, solo in memoria.
-- Luce notturna: colori più caldi sempre o solo la sera, negli orari che scegli.
-- Nel menu Orbita il pallino del logo gira attorno alla W.
-- Video dimostrativi con sottotitoli nelle cinque lingue.
-- All'installazione la tastiera segue la lingua scelta.
-- Tasto Windows con E, I e L: Esplora, Pannello di controllo, blocco del computer.
-- Manuali aggiornati nelle cinque lingue.
+- Installazione anche su computer e macchine virtuali ARM64, in forma sperimentale: solo con avvio UEFI, programmi Linux dallo Store, provata solo in emulazione.
+- Cifratura di tutto il disco, a scelta durante l'installazione: password all'avvio, codice di recupero, cambio della password dal Pannello di controllo.
+- VPN WireGuard e firewall, acceso di fabbrica, in Pannello di controllo, Rete.
+- Desktop remoto sulla rete di casa, spento di fabbrica, con password.
+- Portachiavi per le password, cifrato con una password principale.
+- Utente ospite, che non lascia tracce, e controllo dei genitori: orari, minuti al giorno, Internet sì o no.
+- Antivirus a richiesta con ClamAV, dallo Store: controlla una cartella o i documenti e mette in quarantena.
+- Lettore dello schermo, prima versione: legge a voce finestre, pulsanti e avvisi del sistema.
+- Accessibilità: alto contrasto, lente, ingrandimento dello schermo al 125, 150 e 200%, pulsanti raggiungibili con il tasto Tab.
+- Quattro scrivanie e finestre affiancate con la tastiera.
+- Centro notifiche nella campanella, con «Non disturbare».
+- Registrazione dello schermo e cattura di una zona.
+- Pannello delle emoji e scorciatoie da tastiera a scelta per i programmi.
+- Programmi nuovi: Orologio e sveglie, Note veloci, Meteo, Registratore vocale, Telefono per scambiare file con un codice QR.
+- Wolmuti AI: modello più capace a scelta, ricerca dei documenti dal contenuto, guida all'impostazione giusta, traduzione nelle cinque lingue come bozza da rileggere.
+- Store: pagina Compatibilità con i programmi provati, aggiornamento automatico ogni settimana, disinstallazione che toglie anche le impostazioni se lo chiedi.
+- Casse e cuffie USB.
+- Chiavetta di installazione creata dall'Utilità disco.
+- «Riporta come nuovo», che tiene i documenti, e «Porta i file dal vecchio computer».
+- Riquadri sulla scrivania (Oggi, Computer, Note, Meteo), cinque stili pronti e finestre che compaiono sfumando.
+- Avvio più rapido del sistema installato: nelle nostre prove in emulazione circa un terzo del tempo di prima.
+- Più programmi funzionano: nelle nostre prove 29 su 29 per Linux, 22 su 26 per Windows, 11 su 22 per Mac, 27 su 30 per Android.
+- Manuale con un capitolo sulle funzioni nuove, nelle cinque lingue.
 
 Le novità delle versioni precedenti sono nelle [release](https://github.com/wolmuti/wolmuti-os-releases/releases).
 
@@ -36,14 +49,14 @@ Avvia dalla ISO e premi **Installa sul computer**. Se usi tutto il disco, il con
 
 ## Aggiornamenti firmati
 
-1. `python3 tools/mkaggiornamento.py uscita 9 --sistema 1.5.0 kernel --app 1.5.0 applicazioni.img` prepara i file.
+1. `python3 tools/mkaggiornamento.py uscita 10 --sistema 2.0.0 kernel --app 2.0.0 applicazioni.img` prepara i file.
 2. In [wolmuti-os-releases](https://github.com/wolmuti/wolmuti-os-releases) crea una release con il tag scritto in `aggiornamento.txt` e allega `kernel` e `applicazioni.img`. Il modello di Wolmuti AI resta quello della release v1.2.0: non toglierla.
 3. Metti `aggiornamento.txt` in `da-firmare/` nel ramo `main`: parte "Firma aggiornamento", che firma solo dopo l'approvazione. La chiave privata sta solo nei Secret dell'ambiente `firma`: mai in un file del deposito, in chat o nei registri.
 4. Copia i due file firmati nella radice di `main`.
 
 ## Limiti da conoscere
 
-- Funziona solo su processori Intel e AMD a 64 bit, non su ARM.
+- Funziona su processori Intel e AMD a 64 bit. La versione ARM64 è sperimentale, provata solo in emulazione, senza Wolmuti AI e senza programmi Windows, Mac e Android.
 - Il sistema è stato provato solo in QEMU, con apparecchi simulati: mai con stampanti, webcam, radio Bluetooth, schede Wi-Fi o portatili veri.
 - Wi-Fi: senza reti aziendali e chiavette USB.
 - Bluetooth: senza microfono delle cuffie, chiamate, LE Audio e scambio di file.

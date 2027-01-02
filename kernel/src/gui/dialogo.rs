@@ -3,7 +3,7 @@
 use super::*;
 use crate::gfx::{Font, width};
 use crate::guardia::{self, Ask as Guard};
-use crate::launch::Program;
+use crate::launch::{Program, Remove};
 use crate::lingua::t;
 use crate::servizi::{self, Feedback, Job};
 use crate::utenti;
@@ -26,6 +26,7 @@ pub enum What {
     NetPassword(u32),
     /// Password della copia dell'intero computer.
     CopyPassword,
+    DiskPassword,
     /// Rete senza fili, con il nome in esadecimale.
     Wifi(String),
     BlueNumber,
@@ -39,6 +40,18 @@ pub enum What {
     Vault,
     VaultCode(String),
     VaultOff,
+    /// Controllo dei genitori per questo utente.
+    Limits(u32),
+    VpnFile,
+    /// Riporta il sistema come nuovo, dopo la parola di conferma.
+    Fresh,
+    /// Togliere un programma dello Store: il secondo pulsante toglie anche le sue impostazioni.
+    ShopRemove(String),
+    MoveIn,
+    /// Scrive la chiavetta di installazione su questo disco.
+    Stick(usize),
+    WallPorts,
+    RemotePassword,
     /// Solo da leggere.
     Info,
 }
@@ -240,7 +253,10 @@ impl Gui {
         let n = d.fields.len();
         match key {
             DecodedKey::Unicode('\u{1b}') | DecodedKey::RawKey(KeyCode::Escape) => return self.dialog_cancel(),
-            DecodedKey::Unicode('\t') if n > 0 => d.focus = (d.focus + 1) % n,
+            DecodedKey::Unicode('\t') if n > 0 => {
+                d.focus = (d.focus + 1) % n;
+                crate::parla::say(&d.fields[d.focus].label);
+            }
             DecodedKey::Unicode('\n' | '\r') | DecodedKey::RawKey(KeyCode::Return) => {
                 // Invio non concede mai un permesso: serve un clic.
                 if d.focus + 1 < n {
@@ -268,7 +284,8 @@ impl Gui {
             guardia::answer(id, i as u8);
             return self.dialog_close();
         }
-        if i > 0 {
+        let second = i == 1 && d.buttons.len() == 3 && matches!(d.what, What::ShopRemove(_) | What::Uninstall(_));
+        if i > 0 && !second {
             return self.dialog_close();
         }
         // Un errore lascia la finestra aperta con la spiegazione.
@@ -302,6 +319,58 @@ impl Gui {
                     }
                     self.panel_say(r, t("Nome cambiato.", "Name changed."));
                 }
+                What::VpnFile => {
+                    let text = vfs::with(|v| v.read(d.value(0))).map_err(|e| err(e))?;
+                    if text.len() > 8192 {
+                        return Err(t("Questo non è un file di WireGuard.", "This is not a WireGuard file.").into());
+                    }
+                    crate::vpn::stop();
+                    let c = crate::vpn::import(&String::from_utf8_lossy(&text))?;
+                    self.panel_say(Ok(()), &tf!("File importato: server {}. Ora puoi accendere la VPN.", "File imported: server {}. You can now turn the VPN on.", c.host));
+                }
+                What::RemotePassword => {
+                    if crate::lontano::set_password(d.value(0)).is_err() {
+                        return Err(t("Servono esattamente otto caratteri: lettere senza accenti, cifre e segni.", "Exactly eight characters are needed: unaccented letters, digits and signs.").into());
+                    }
+                    self.panel_say(Ok(()), t("Password cambiata.", "Password changed."));
+                }
+                What::Stick(id) => {
+                    let source = String::from(d.value(0).trim());
+                    if source.is_empty() && !crate::dischi::installer() {
+                        return Err(t("Scrivi dove si trova il file .iso.", "Type where the .iso file is.").into());
+                    }
+                    self.disks_run(*id, crate::dischi::Op::Stick { source });
+                }
+                What::MoveIn => {
+                    let found = crate::trasloco::find(&self.files.cwd);
+                    let n = if found.len() > 1 { d.value(0).trim().parse::<usize>().unwrap_or(0) } else { 1 };
+                    let Some(s) = n.checked_sub(1).and_then(|n| found.get(n)) else {
+                        return Err(t("Scrivi uno dei numeri dell'elenco.", "Type one of the numbers in the list.").into());
+                    };
+                    crate::trasloco::start(s).map_err(|e| err(e))?;
+                    self.panel.message = (t("Copia cominciata: va avanti da sola, puoi continuare a lavorare.", "Copy started: it goes on by itself, you can keep working.").into(), C_OK());
+                    self.stale(Kind::Panel);
+                }
+                What::Fresh => {
+                    if !d.value(0).trim().eq_ignore_ascii_case(t("NUOVO", "NEW")) {
+                        return Err(t("Per confermare scrivi NUOVO.", "To confirm type NEW.").into());
+                    }
+                    crate::nuovo::ask().map_err(|e| err(e))?;
+                    self.power = 2;
+                }
+                What::WallPorts => {
+                    if let Err(e) = crate::muro::set_ports(d.value(0)) {
+                        return Err(err(e));
+                    }
+                    self.panel_say(Ok(()), t("Porte salvate.", "Ports saved."));
+                }
+                What::Limits(id) => {
+                    let net = !matches!(d.value(2).to_lowercase().as_str(), "no" | "n" | "non" | "não" | "nao" | "0");
+                    if let Err(e) = crate::genitori::set(*id, d.value(0), d.value(1), net) {
+                        return Err(e);
+                    }
+                    self.panel_say(Ok(()), t("Limiti salvati.", "Limits saved."));
+                }
                 What::RemoveUser(id) => {
                     let r = utenti::remove(*id);
                     self.panel_say(r, t("Utente eliminato.", "User deleted."));
@@ -310,8 +379,12 @@ impl Gui {
                 What::Logout => servizi::push(Job::Logout),
                 What::Uninstall(p) => {
                     self.panel.message = (tf!("Tolgo {}…", "Removing {}…", p.name), C_DIM());
-                    servizi::push(Job::Remove(p.clone()));
+                    match &p.remove {
+                        Remove::Shop(id) if second => crate::negozio::push(crate::negozio::Op::Remove(id.clone(), true)),
+                        _ => servizi::push(Job::Remove(p.clone())),
+                    }
                 }
+                What::ShopRemove(id) => crate::negozio::push(crate::negozio::Op::Remove(id.clone(), second)),
                 What::Address => {
                     // La maschera si puo' scrivere anche come numero di bit.
                     let bits = d.value(1).parse::<core::net::Ipv4Addr>().ok().map(u32::from).filter(|m| m.leading_ones() + m.trailing_zeros() >= 32).map(|m| m.leading_ones());
@@ -353,6 +426,11 @@ impl Gui {
                     crate::intera::set_password(&d.fields[0].text).map_err(err)?;
                     self.panel_say(Ok(()), t("Salvato: la prossima copia ricomincia da capo.", "Saved: the next copy starts from the beginning."));
                 }
+                What::DiskPassword => {
+                    twice(&d, 1)?;
+                    crate::serratura::change(&crate::install::sealed_parts(), &d.fields[0].text, &d.fields[1].text).map_err(err)?;
+                    self.panel_say(Ok(()), t("Password del disco cambiata. Il codice di recupero resta lo stesso.", "Disk password changed. The recovery code stays the same."));
+                }
                 What::NetPassword(id) => {
                     twice(&d, 0)?;
                     let r = crate::condividi::set_key(*id, &d.fields[0].text);
@@ -376,6 +454,7 @@ impl Gui {
         match r {
             Ok(_) => self.dialog_close(),
             Err(e) => {
+                crate::parla::say(&e);
                 d.error = e;
                 self.dialog = Some(d);
                 self.stale(Kind::Dialog);

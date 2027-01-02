@@ -29,12 +29,19 @@ pub enum Now {
     Sum(String),
     Clock,
     Day,
-    /// Riassumere (o, se vero, tradurre in inglese): il testo stesso, un file, o quello copiato.
-    Text(bool, Source),
+    /// Riassumere (0) o tradurre (1 inglese, 2 italiano, 3 francese, 4 portoghese, 5 spagnolo): il testo
+    /// stesso, un file, o quello copiato.
+    Text(u8, Source),
+    /// Cercare dentro i file di testo: le parole.
+    Inside(String),
+    /// Dove si cambia una cosa: sezione del Pannello (None = Personalizza) e il posto preciso, in italiano e inglese.
+    Setting(Option<usize>, &'static str, &'static str),
     /// Un comando senza argomenti: nome italiano e inglese.
     Command(&'static str, &'static str),
     /// Un problema da controllare: posizione in `diagnosi::NAMES`.
     Problem(usize),
+    /// Scegliere il modello di Wolmuti AI.
+    Model,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +163,7 @@ const SECTIONS: [(usize, &str); 13] = [
 
 /// Comandi senza argomenti e problemi: (che cosa ci dev'essere, che cosa puo' esserci in piu', risposta).
 const RULES: &[(&[&str], &str, Now)] = &[
+    (&["modello model modele modelo"], "piu capace grande grosso migliore potente more capable bigger better big large larger powerful plus grand meilleur mais capaz maior melhor mas mejor mayor ai ia wolmuti scarica usa cambia scegli download use change choose switch", Now::Model),
     (&["spegni spegnere spegnilo shutdown"], PC, Now::Command("spegni", "shutdown")),
     (&["off", "turn power switch shut"], PC, Now::Command("spegni", "shutdown")),
     (&["shut", "down"], PC, Now::Command("spegni", "shutdown")),
@@ -180,27 +188,63 @@ const RULES: &[(&[&str], &str, Now)] = &[
     (&["stampante printer stampa"], "non stampa funziona va parte trova stampo riesco stampare vede risponde not isn doesn t can won work working print find my does", Now::Problem(4)),
 ];
 
+/// Le lingue in cui si traduce, nell'ordine di `Now::Text`, come le chiamano le cinque lingue.
+const TONGUES: [&str; 5] = [
+    " inglese english anglais ingles ", " italiano italian italien ", " francese french francais frances ", " portoghese portuguese portugais portugues ", " spagnolo spanish espagnol espanhol espanol ",
+];
+
+/// Dove si cambiano le cose che la gente cerca per nome: parole (nelle cinque lingue, senza accenti), sezione
+/// del Pannello (None = Personalizza) e posto preciso.
+// lingue
+const WHERE: &[(&str, Option<usize>, (&str, &str))] = &[
+    (" sfondo wallpaper background fond papel fondo ", None, ("Personalizza → Sfondo", "Personalize → Wallpaper")),
+    (" lingua language langue idioma ", Some(0), ("Pannello di controllo → Generale → Lingua", "Control panel → General → Language")),
+    (" tastiera keyboard clavier teclado ", Some(0), ("Pannello di controllo → Generale → Tastiera", "Control panel → General → Keyboard")),
+    (" vpn firewall ", Some(5), ("Pannello di controllo → Rete e Wi-Fi → VPN e firewall", "Control panel → Network and Wi-Fi → VPN and firewall")),
+    (" remoto remote distance ", Some(5), ("Pannello di controllo → Rete e Wi-Fi → Desktop remoto", "Control panel → Network and Wi-Fi → Remote desktop")),
+    (" ospite guest invite convidado invitado ", Some(1), ("Pannello di controllo → Utenti → Ospite", "Control panel → Users → Guest")),
+    (" genitori parental parentale parentais parentales limiti limits ", Some(1), ("Pannello di controllo → Utenti → Limiti", "Control panel → Users → Limits")),
+    (" antivirus virus ", Some(4), ("Pannello di controllo → Protezione → Controlla i documenti", "Control panel → Protection → Check the documents")),
+    (" ingrandimento ingrandire zoom scaling agrandissement ampliacao ampliacion ", Some(6), ("Pannello di controllo → Schermo → Ingrandimento", "Control panel → Screen → Scaling")),
+    (" contrasto contrast contraste lente magnifier loupe lupa accessibilita accessibility accessibilite acessibilidade accesibilidad ", Some(15), ("Pannello di controllo → Accessibilità", "Control panel → Accessibility")),
+];
+
+/// "Dove cambio lo sfondo?", "come si attiva la VPN": la sezione giusta, se la richiesta parla di una di queste cose.
+fn setting(whole: &[&str], asking: bool) -> Option<Now> {
+    let wants = asking || has(whole, " dove where cambio cambiare cambia change modifica modificare imposta impostare set regola regolare attiva attivare enable accendi accendere impostazione impostazioni settings ");
+    let w = WHERE.iter().find(|w| whole.iter().any(|x| is(x, w.0)))?;
+    wants.then_some(Now::Setting(w.1, (w.2).0, (w.2).1))
+}
+
+/// "Trova i documenti che parlano di mutuo", "cerca i file con dentro la parola fattura": le parole da cercare.
+fn inside(whole: &[&str]) -> Option<Now> {
+    let mark = " parla parlano parlo contiene contengono dentro scritto mention mentions mentioning contain contains containing about inside ";
+    let i = whole.iter().position(|w| is(w, mark))?;
+    let w: Vec<&str> = whole[i + 1..].iter().copied().filter(|w| !is(w, EMPTY) && !is(w, " parola parole word words testo text c ")).collect();
+    (!w.is_empty() && w.len() <= 4).then(|| Now::Inside(w.join(" ")))
+}
+
 /// "Riassumi il testo copiato", "traduci in inglese lettera.txt", "riassumi: ...".
 fn writing(text: &str, w: &[&str], files: &[&str]) -> Option<Now> {
     let lead = " puoi potresti mi can you please per favore ";
     let i = w.iter().position(|w| !is(w, lead))?;
     let english = match w[i] {
-        "riassumi" | "riassumimi" | "riassumere" | "riassunto" | "summarize" | "summarise" => false,
-        "traduci" | "traducimi" | "tradurre" | "translate" => true,
+        "riassumi" | "riassumimi" | "riassumere" | "riassunto" | "summarize" | "summarise" => 0,
+        "traduci" | "traducimi" | "tradurre" | "translate" => match TONGUES.iter().position(|l| w.iter().any(|w| is(w, l))) {
+            Some(n) => n as u8 + 1,
+            None => return None,
+        },
         _ => return None,
     };
-    if english && !w.iter().any(|w| *w == "inglese" || *w == "english") {
-        return None;
-    }
     if let Some((_, t)) = text.split_once(':').filter(|t| t.1.trim().len() > 20) {
         return Some(Now::Text(english, Source::Words(t.trim().into())));
     }
-    let small = " in inglese into to english testo text copiato copiata copied appunti clipboard selezionato selected quello cio ho che what i have this pagina page mail email messaggio message lettera letter ";
+    let small = " in inglese italiano francese portoghese spagnolo italian french portuguese spanish anglais italien francais portugais espagnol ingles frances portugues espanhol espanol into to english testo text copiato copiata copied appunti clipboard selezionato selected quello cio ho che what i have this pagina page mail email messaggio message lettera letter ";
     let rest: Vec<&str> = w[i + 1..].iter().copied().filter(|w| !is(w, EMPTY) && !is(w, lead)).collect();
     if rest.iter().all(|w| is(w, small)) && !text.trim_end_matches('.').contains('.') {
         return Some(Now::Text(english, Source::Clipboard));
     }
-    let name: Vec<&str> = rest.into_iter().filter(|w| !is(w, " in inglese into to english testo text ") && !is(w, FILE)).collect();
+    let name: Vec<&str> = rest.into_iter().filter(|w| !is(w, " in into to testo text ") && !TONGUES.iter().any(|l| is(w, l)) && !is(w, FILE)).collect();
     look(&name, files).map(|l| Now::Text(english, Source::File(l[0])))
 }
 
@@ -286,7 +330,13 @@ pub fn understand(text: &str, lang: usize, programs: &[&str], files: &[&str]) ->
     }
     // Trovare un file: "dove ho messo la relazione", "cerca la bolletta".
     let seek = has(&v, " trova trovami trovare cerca cercami cercare find search ") || has(&whole, " dove where ") && has(&whole, " file documento foglio foto messo messa salvato salvata put saved document photo ");
+    if let Some(n) = setting(&whole, asking) {
+        return Some(n);
+    }
     if seek {
+        if let Some(n) = inside(&whole) {
+            return Some(n);
+        }
         let w: Vec<&str> = v.iter().copied().filter(|w| !is(w, FILE)).collect();
         return look(&w, files).map(Now::Files);
     }

@@ -90,8 +90,19 @@ void __attribute__((used)) osu_exc(Saved *s) {
     osu_dispatch(&r, &c);
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
+// Tabelle registrate mentre il programma gira (codice creato al volo: Java, .NET).
+typedef struct { RUNTIME_FUNCTION *f; u32 n; u64 base, fine; PGET_RUNTIME_FUNCTION_CALLBACK cb; void *x; u64 id; } TabDin;
+static TabDin g_td[64]; static volatile LONG g_tdl;
+static void td_entra(void) { while (InterlockedExchange(&g_tdl, 1)) Sleep(0); }
+static PRUNTIME_FUNCTION tab_din(u64 pc, PDWORD64 base) {
+    PRUNTIME_FUNCTION r = 0; PGET_RUNTIME_FUNCTION_CALLBACK cb = 0; void *x = 0; td_entra();
+    for (int i = 0; i < 64 && !r && !cb; i++) { TabDin *t = g_td + i; if (!t->base && !t->f && !t->cb) continue;
+        if (t->cb) { if (pc >= t->base && pc < t->fine) { cb = t->cb; x = t->x; *base = t->base; } continue; }
+        if (pc < t->base) continue; u64 rva = pc - t->base; for (u32 k = 0; k < t->n; k++) if (rva >= t->f[k].BeginAddress && rva < t->f[k].EndAddress) { r = t->f + k; *base = t->base; break; } }
+    g_tdl = 0; if (cb) r = cb(pc, x); return r;
+}
 PRUNTIME_FUNCTION WINAPI RtlLookupFunctionEntry(DWORD64 pc, PDWORD64 base, PUNWIND_HISTORY_TABLE h) {
-    Mod *m = mod_of((void *)pc); u8 *b = m ? m->base : pc >= P(g_self) && pc < P(g_self) + nth(g_self)->OptionalHeader.SizeOfImage ? g_self : 0; if (!b) return 0; *base = P(b);
+    Mod *m = mod_of((void *)pc); u8 *b = m ? m->base : pc >= P(g_self) && pc < P(g_self) + nth(g_self)->OptionalHeader.SizeOfImage ? g_self : 0; if (!b) return tab_din(pc, base); *base = P(b);
     IMAGE_DATA_DIRECTORY d = nth(b)->OptionalHeader.DataDirectory[3]; RUNTIME_FUNCTION *f = (void *)(b + d.VirtualAddress); int lo = 0, hi = d.VirtualAddress ? (int)(d.Size / sizeof *f) - 1 : -1; u32 rva = (u32)(pc - P(b));
     while (lo <= hi) { int k = (lo + hi) / 2; if (rva < f[k].BeginAddress) hi = k - 1; else if (rva >= f[k].EndAddress) lo = k + 1; else { f += k; while (f->UnwindData & 1) f = (void *)(b + (f->UnwindData & ~1)); return f; } } return 0;
 }
@@ -156,7 +167,7 @@ void WINAPI RtlUnwindEx(PVOID target, PVOID tip, PEXCEPTION_RECORD r, PVOID ret,
         if (!f) { if (!inst(c.Rsp)) break; c.Rip = *(u64 *)c.Rsp; c.Rsp += 8; if (!c.Rip) break; continue; }
         PEXCEPTION_ROUTINE h = RtlVirtualUnwind(UNW_FLAG_UHANDLER, base, pc, f, &nx, &data, &est, 0); if (!inst(est)) break; int last = est == P(target); if (last) r->ExceptionFlags |= 0x20;
         if (h) { d.ControlPc = pc; d.ImageBase = base; d.FunctionEntry = f; d.EstablisherFrame = est; d.TargetIp = P(tip); d.ContextRecord = &c; d.LanguageHandler = h; d.HandlerData = data; d.ScopeIndex = 0; c.Rax = P(ret); h(r, (void *)est, &c, &d); r->ExceptionFlags &= ~0x40; }
-        if (last) { c.Rax = P(ret); c.Rip = P(tip); if (r->ExceptionCode == 0x80000029 && r->NumberParameters >= 1) { extern void osu_consol(CONTEXT *, void *, EXCEPTION_RECORD *); osu_consol(&c, (void *)r->ExceptionInformation[0], r); } if (cx) *cx = c; osu_restore(&c); }
+        if (last) { c.Rax = P(ret); c.Rip = P(tip); if (r->ExceptionCode == 0x80000029 && r->NumberParameters >= 1) { extern void osu_consol(CONTEXT *, void *, EXCEPTION_RECORD *); osu_consol(&c, (void *)r->ExceptionInformation[0], r); } if (cx) memcpy(cx, &c, offsetof(CONTEXT, VectorRegister)); /* come Windows: non oltre lo stato x87/SSE (il CONTEXT di Free Pascal e' piu' corto) */ osu_restore(&c); }
         if (est > P(target) && target) break; c = nx; if (!c.Rip && !trap_ctx(&c, est)) break;
     }
     die(r, &c);
@@ -170,9 +181,10 @@ EXCEPTION_DISPOSITION __C_specific_handler(PEXCEPTION_RECORD r, void *frame, PCO
         for (u32 i = d->ScopeIndex; i < t->Count; i++) if (pc >= t->ScopeRecord[i].BeginAddress && pc < t->ScopeRecord[i].EndAddress) { if (r->ExceptionFlags & 0x20 && tg >= t->ScopeRecord[i].BeginAddress && tg < t->ScopeRecord[i].EndAddress && !t->ScopeRecord[i].JumpTarget) break; if (t->ScopeRecord[i].JumpTarget) { if (r->ExceptionFlags & 0x20 && tg == t->ScopeRecord[i].JumpTarget) break; } else { d->ScopeIndex = i + 1; ((void (*)(int, void *))(d->ImageBase + t->ScopeRecord[i].HandlerAddress))(1, frame); } }
     } return ExceptionContinueSearch;
 }
-BOOLEAN WINAPI RtlAddFunctionTable(PRUNTIME_FUNCTION f, DWORD n, DWORD64 b) { return TRUE; }
-BOOLEAN WINAPI RtlDeleteFunctionTable(PRUNTIME_FUNCTION f) { return TRUE; }
-BOOLEAN WINAPI RtlInstallFunctionTableCallback(DWORD64 a, DWORD64 b, DWORD l, PGET_RUNTIME_FUNCTION_CALLBACK c, PVOID x, PCWSTR d) { return TRUE; }
+static BOOLEAN td_metti(TabDin v) { BOOLEAN ok = FALSE; td_entra(); for (int i = 0; i < 64; i++) if (!g_td[i].f && !g_td[i].cb) { g_td[i] = v; ok = TRUE; break; } g_tdl = 0; return ok; }
+BOOLEAN WINAPI RtlAddFunctionTable(PRUNTIME_FUNCTION f, DWORD n, DWORD64 b) { if (!f || !n) return FALSE; return td_metti((TabDin){ .f = f, .n = n, .base = b }); }
+BOOLEAN WINAPI RtlDeleteFunctionTable(PRUNTIME_FUNCTION f) { BOOLEAN ok = FALSE; td_entra(); for (int i = 0; i < 64; i++) if ((g_td[i].f && g_td[i].f == f) || (g_td[i].cb && g_td[i].id == (P(f) | 3))) { memset(g_td + i, 0, sizeof g_td[i]); ok = TRUE; } g_tdl = 0; return ok; }
+BOOLEAN WINAPI RtlInstallFunctionTableCallback(DWORD64 a, DWORD64 b, DWORD l, PGET_RUNTIME_FUNCTION_CALLBACK c, PVOID x, PCWSTR d) { if ((a & 3) != 3 || !c) return FALSE; return td_metti((TabDin){ .cb = c, .x = x, .base = b, .fine = b + l, .id = a }); }
 LONG run_guarded(LPTHREAD_START_ROUTINE f, void *arg) { return f(arg); }
 #else
 // Il salto lungo smonta prima i blocchi attraversati, come la libreria di Microsoft.
@@ -198,12 +210,16 @@ void __attribute__((used)) osu_exc(Saved *s0) { // il puntatore sta in 4(%esp) g
 }
 void WINAPI RtlRaiseException(PEXCEPTION_RECORD r) { CONTEXT c; volatile int again = 0; RtlCaptureContext(&c); if (again) return; again = 1; osu_dispatch(r, &c); } // chi gestisce puo' dire "continua": si riparte da dopo la cattura
 void osu_pila(void *sp) { if (uenv("OSU_PILA")) for (u32 *q = sp, n = 0, k = 0; n < 3000 && k < 60; n++) { Mod *m = mod_of((void *)q[n]); if (!m || q[n] < (u32)m->base + 4096) continue; IMAGE_SECTION_HEADER *z = IMAGE_FIRST_SECTION(nth(m->base)); if (q[n] - (u32)m->base >= z->VirtualAddress + z->Misc.VirtualSize) continue; u8 *i = (u8 *)q[n]; if (i[-5] == 0xE8 || i[-6] == 0xFF || i[-3] == 0xFF || i[-2] == 0xFF) { LOG("   +%x %S+%x", n * 4, m->name, (u32)(i - m->base)); k++; } } }
+static int nodo_sistema(EXCEPTION_RECORD *r, Reg *f, CONTEXT *c, void *d) { return 1; } // continua la ricerca
 void osu_dispatch(EXCEPTION_RECORD *r, CONTEXT *c) {
     if ((r->ExceptionCode & 0xFFFFFF00) == 0xC06D0000 && r->NumberParameters) { struct { DWORD cb; void *d; void **t; const char *dll; BOOL byn; const char *nome; } *q = (void *)r->ExceptionInformation[0]; LOG("[osu] manca %s in %s", q->byn ? q->nome : "un numero", q->dll); }
     if (uenv("OSU_ECC")) LOG("ecc %08X a %p dato %p", r->ExceptionCode, r->ExceptionAddress, (void *)r->ExceptionInformation[1]);
     if (r->ExceptionCode == 0xE06D7363 || r->ExceptionCode == 0xC0000005) osu_pila((void *)c->Esp);
     if (vectored(r, c)) osu_restore(c); u32 lo = (u32)*(void **)(teb() + 8), hi = (u32)*(void **)(teb() + 4);
-    for (Reg *f = head(); f != (Reg *)-1 && (u32)f >= lo && (u32)f < hi; f = f->next) { void *disp = 0; int q = f->h(r, f, c, &disp); if (q == 0) { if (r->ExceptionFlags & 1) break; osu_restore(c); } }
+    // Come fa Windows, mentre un gestore lavora in cima alla catena c'e' un nodo del sistema: il C++ di Microsoft
+    // (_UnwindNestedFrames) se lo salva prima di RtlUnwind e lo ricollega dopo. Senza, ricollegava un nodo del programma,
+    // anche a se stesso, e la ricerca del gestore girava all'infinito (OpenOffice con MSVCR90 vero, al primo "throw;").
+    for (Reg *f = head(); f != (Reg *)-1 && (u32)f >= lo && (u32)f < hi; ) { void *disp = 0; Reg io = { f, nodo_sistema }; *(Reg **)teb() = &io; int q = f->h(r, f, c, &disp); Reg *poi = f->next; if (head() == &io) *(Reg **)teb() = io.next; if (q == 0) { if (r->ExceptionFlags & 1) break; osu_restore(c); } f = poi; }
     die(r, c);
 }
 void WINAPI RtlRestoreContext(PCONTEXT c, PEXCEPTION_RECORD r) { osu_restore(c); }

@@ -78,10 +78,13 @@ static void metodi(struct ap_metodi *l, per_metodo f, void *ctx) {
         } else { void **q = (void **)p; f(ctx, q[0], q[1], (IMP)q[2]); }
     }
 }
-static void aggiungi(void *c, const char *n, const char *t, IMP i) { class_addMethod((Class)c, sel_registerTypedName(n, t), i, t); }
+// +load dei programmi Mac lo chiamiamo noi, una volta sola: se finisse fra i metodi della classe, la libreria
+// ObjC lo richiamerebbe quando piu' tardi si carica un modulo con una classe figlia (il disegno delle finestre).
+#define E_LOAD(c, n) (!strcmp(n, "load") && class_isMetaClass((Class)(c)))
+static void aggiungi(void *c, const char *n, const char *t, IMP i) { if (E_LOAD(c, n)) return; class_addMethod((Class)c, sel_registerTypedName(n, t), i, t); }
 // Attenzione: class_replaceMethod di questa libreria, se il metodo e' ereditato, lo cambia nella classe che lo presta, per tutti.
 static IMP rimpiazza(Class c, SEL s, IMP i, const char *t) { return class_addMethod(c, s, i, t) ? 0 : class_replaceMethod(c, s, i, t); }
-static void sostituisci(void *c, const char *n, const char *t, IMP i) { rimpiazza((Class)c, sel_registerTypedName(n, t), i, t); }
+static void sostituisci(void *c, const char *n, const char *t, IMP i) { if (E_LOAD(c, n)) return; rimpiazza((Class)c, sel_registerTypedName(n, t), i, t); }
 
 // ---------------- protocolli ----------------
 
@@ -220,8 +223,10 @@ static IMP cerca_metodo(id o, Class c, SEL s) {
 extern IMP (*GSUnknownSelector)(id, SEL);   // aggiunta nostra a gnustep-base
 static IMP sconosciuto(id o, SEL s) { return manca_metodo(object_getClass(o), s); }
 static void non_riconosce(id o, SEL c, SEL s) { manca_metodo(object_getClass(o), s); }
+static __thread id ultimo_o; static __thread SEL ultimo_s;   // per il rapporto di una caduta (OSU_MAC_DIAGNOSI)
 __attribute__((visibility("default"), used)) IMP cocoa_cerca(id o, SEL s) {
     if (!o) return (IMP)nulla;
+    if (parla) { ultimo_o = o; ultimo_s = s; }
     Class c = object_getClass(o);
     struct voce *v = &memoria[((uintptr_t)c >> 4 ^ (uintptr_t)s >> 3) & 4095];
     // Si scrive prima il metodo, poi la chiave; chi legge ricontrolla la chiave.
@@ -671,6 +676,7 @@ void cocoa_registra(const struct cocoa_img *imgs, int nimg) {
         for (int d = 0; DATI[d]; d++) {
             { OGNI(DATI[d], "__objc_classrefs", void *, c) c[i] = classe_di(c[i]); }
             { OGNI(DATI[d], "__objc_superrefs", void *, c) c[i] = classe_di(c[i]); }
+            { OGNI(DATI[d], "__objc_clsrefs", void *, c) c[i] = classe_di(c[i]); }   // il nome che usa Free Pascal
             { OGNI(DATI[d], "__objc_protorefs", void *, c) c[i] = protocollo(c[i]); }
             { OGNI(DATI[d], "__objc_catlist", struct ap_cat *, c) {
                 Class k = classe_di(c[i]->cls); if (!k) continue;
@@ -728,6 +734,20 @@ static void albero(NSView *v, int d) {
 }
 @interface OSUCoda : NSObject @end
 @implementation OSUCoda
+// Su macOS un programma senza finestre mostra comunque il suo menu in cima allo schermo. Qui il menu sta dentro
+// le finestre: se dopo l'avvio non ce n'e' nessuna, ne apriamo una piccola che lo porta (e chiude il programma).
++ (void)nessuna {
+    extern const char *dice(const char *, const char *);
+    for (NSWindow *w in [NSApp windows]) if ([w isVisible] && ![w isKindOfClass:NSClassFromString(@"NSIconWindow")] && [w frame].size.width > 80) return;
+    if ([NSApp modalWindow]) return;
+    NSString *nome = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleName"]; if (!nome) nome = [[NSProcessInfo processInfo] processName];
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 110) styleMask:NSTitledWindowMask | NSClosableWindowMask | NSMiniaturizableWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [w setTitle:nome]; [w setReleasedWhenClosed:NO];
+    NSTextField *t = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 640, 60)];
+    [t setBezeled:NO]; [t setDrawsBackground:NO]; [t setEditable:NO]; [t setSelectable:NO];
+    [t setStringValue:[NSString stringWithFormat:[NSString stringWithUTF8String:dice("%@ è aperto. Usa il menu qui sopra, per esempio File, per aprire o creare un documento.", "%@ is open. Use the menu above, for example File, to open or create a document.")], nome]];
+    [[w contentView] addSubview:t]; [w center]; [w makeKeyAndOrderFront:nil];
+}
 + (void)elenca {   // diagnosi: le finestre esistenti dopo l'avvio
     for (id w in [NSApp windows]) fprintf(stderr, "osu-mac: finestra %s \"%s\" %s visibile=%d\n", class_getName([w class]), [[w title] UTF8String], [NSStringFromRect([w frame]) UTF8String], [w isVisible]);
     if (getenv("OSU_MAC_ALBERO")) for (NSWindow *w in [NSApp windows]) if ([w isVisible]) { albero([[w contentView] superview], 1); NSToolbar *t = [w toolbar]; if (t) fprintf(stderr, "osu-mac: barra %s visibile=%d comandi=%s\n", [[t identifier] UTF8String], [t isVisible], [[[t items] description] UTF8String]); }
@@ -864,13 +884,88 @@ static id cf_arr_new(void *a, const id *v, long n, void *cb) { return [[NSArray 
 static id cf_arr_mut(void *a, long n, void *cb) { return [NSMutableArray new]; }
 static id cf_arr_mutc(void *a, long n, NSArray *o) { return [o mutableCopy]; }
 static void cf_arr_app(NSMutableArray *a, id o) { if (o) [a addObject:o]; }
-static id cf_dict_get(NSDictionary *d, id k) { return [d objectForKey:k]; }
-static BOOL cf_dict_getif(NSDictionary *d, id k, id *v) { id o = [d objectForKey:k]; if (o && v) *v = o; return o != nil; }
+// Un CFDictionary con chiavi o valori che non sono oggetti (numeri, puntatori: senza le funzioni di CFType):
+// non puo' essere un NSDictionary. Chiavi confrontate per valore, oppure con isEqual: se sono oggetti.
+// Le funzioni del programma per tenere, lasciare e confrontare chiavi e valori (kr, kl, ke, vr, vl) si rispettano.
+typedef const void *(*cf_tieni)(void *, const void *); typedef void (*cf_lascia)(void *, const void *); typedef unsigned char (*cf_uguali)(const void *, const void *);
+@interface OSUGrezzo : NSObject { @public void **k, **v; long n, posti; BOOL oggetti_k, oggetti_v; cf_tieni kr, vr; cf_lascia kl, vl; cf_uguali ke; } @end
+static long gr_dove(OSUGrezzo *g, void *c); static void gr_metti(OSUGrezzo *g, void *c, void *val); static void gr_togli(OSUGrezzo *g, long i); static void gr_vuota(OSUGrezzo *g);
+@implementation OSUGrezzo
+- (void)dealloc { gr_vuota(self); free(k); free(v); [super dealloc]; }
+- (NSUInteger)count { return n; }
+- (id)objectForKey:(id)c { long i = gr_dove(self, c); return i < 0 ? nil : v[i]; }
+- (id)valueForKey:(id)c { return [self objectForKey:c]; }
+- (id)objectForKeyedSubscript:(id)c { return [self objectForKey:c]; }
+- (void)setObject:(id)o forKey:(id)c { gr_metti(self, c, o); }
+- (void)setObject:(id)o forKeyedSubscript:(id)c { gr_metti(self, c, o); }
+- (void)removeObjectForKey:(id)c { long i = gr_dove(self, c); if (i >= 0) gr_togli(self, i); }
+- (void)removeAllObjects { gr_vuota(self); }
+- (NSArray *)allKeys { return [NSArray arrayWithObjects:(id *)k count:n]; }
+- (NSArray *)allValues { return [NSArray arrayWithObjects:(id *)v count:n]; }
+- (NSEnumerator *)keyEnumerator { return [[self allKeys] objectEnumerator]; }
+- (NSEnumerator *)objectEnumerator { return [[self allValues] objectEnumerator]; }
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)st objects:(id *)buf count:(NSUInteger)len {
+    if (st->state >= (unsigned long)n) return 0; st->itemsPtr = (id *)k + st->state; st->mutationsPtr = (unsigned long *)&posti; NSUInteger q = n - st->state; st->state = n; return q;
+}
+@end
+static char cf_cb_chiavi[48], cf_cb_valori[40], cf_cb_copia[48];
+static Class grezzo;
+static int e_grezzo(id d) { if (!grezzo) grezzo = [OSUGrezzo class]; return d && object_getClass(d) == grezzo; }
+static long gr_dove(OSUGrezzo *g, void *c) {
+    for (long i = 0; i < g->n; i++) if (g->k[i] == c || (g->ke ? g->ke(g->k[i], c) : (g->oggetti_k && c && [(id)g->k[i] isEqual:(id)c]))) return i;
+    return -1;
+}
+static void *gr_kt(OSUGrezzo *g, void *c) { return g->oggetti_k ? [(id)c retain] : g->kr ? (void *)g->kr(0, c) : c; }
+static void *gr_vt(OSUGrezzo *g, void *c) { return g->oggetti_v ? [(id)c retain] : g->vr ? (void *)g->vr(0, c) : c; }
+static void gr_kl(OSUGrezzo *g, void *c) { if (g->oggetti_k) [(id)c release]; else if (g->kl) g->kl(0, c); }
+static void gr_vl(OSUGrezzo *g, void *c) { if (g->oggetti_v) [(id)c release]; else if (g->vl) g->vl(0, c); }
+static void gr_metti(OSUGrezzo *g, void *c, void *val) {
+    long i = gr_dove(g, c);
+    if (i >= 0) { void *nv = gr_vt(g, val), *vv = g->v[i]; g->v[i] = nv; gr_vl(g, vv); return; }
+    if (g->n == g->posti) { g->posti = g->posti ? g->posti * 2 : 16; g->k = realloc(g->k, g->posti * sizeof(void *)); g->v = realloc(g->v, g->posti * sizeof(void *)); }
+    g->k[g->n] = gr_kt(g, c); g->v[g->n] = gr_vt(g, val); g->n++;
+}
+static void gr_togli(OSUGrezzo *g, long i) { void *c = g->k[i], *val = g->v[i]; g->n--; g->k[i] = g->k[g->n]; g->v[i] = g->v[g->n]; gr_kl(g, c); gr_vl(g, val); }
+static void gr_vuota(OSUGrezzo *g) { while (g->n > 0) gr_togli(g, g->n - 1); }
+static id gr_nuovo(void *kc, void *vc) {
+    OSUGrezzo *g = [OSUGrezzo new]; g->oggetti_k = kc == cf_cb_chiavi || kc == cf_cb_copia; g->oggetti_v = vc == cf_cb_valori;
+    // Strutture del Mac: { versione, tieni, lascia, descrizione, uguali, impronta } per le chiavi, senza impronta per i valori.
+    if (kc && !g->oggetti_k) { void **q = kc; g->kr = (cf_tieni)q[1]; g->kl = (cf_lascia)q[2]; g->ke = (cf_uguali)q[4]; }
+    if (vc && !g->oggetti_v) { void **q = vc; g->vr = (cf_tieni)q[1]; g->vl = (cf_lascia)q[2]; }
+    return g;
+}
+static int cb_normali(void *kc, void *vc) { return (kc == cf_cb_chiavi || kc == cf_cb_copia) && vc == cf_cb_valori; }
+static id cf_dict_get(NSDictionary *d, id k) { if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); return i < 0 ? nil : g->v[i]; } return [d objectForKey:k]; }
+static void cf_dict_vuota(NSMutableDictionary *d) { if (e_grezzo(d)) gr_vuota((id)d); else [d removeAllObjects]; }
+static void cf_dict_cambia(NSMutableDictionary *d, id k, id v) { if (e_grezzo(d)) { if (gr_dove((id)d, k) >= 0) gr_metti((id)d, k, v); } else if (k && v && [d objectForKey:k]) [d setObject:v forKey:k]; }
+static id cf_dict_copia(void *a, NSDictionary *d) {
+    if (!e_grezzo(d)) return [d mutableCopy];
+    OSUGrezzo *g = (id)d, *c = [OSUGrezzo new]; c->oggetti_k = g->oggetti_k; c->oggetti_v = g->oggetti_v; c->kr = g->kr; c->kl = g->kl; c->ke = g->ke; c->vr = g->vr; c->vl = g->vl;
+    for (long i = 0; i < g->n; i++) gr_metti(c, g->k[i], g->v[i]); return c;
+}
+static id cf_dict_copia_m(void *a, long cap, NSDictionary *d) { return cf_dict_copia(a, d); }
+static BOOL cf_dict_getif(NSDictionary *d, id k, id *v) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; long i = gr_dove(g, k); if (i >= 0 && v) *v = g->v[i]; return i >= 0; }
+    id o = [d objectForKey:k]; if (o && v) *v = o; return o != nil; }
+static BOOL cf_dict_ha(NSDictionary *d, id k) { if (e_grezzo(d)) return gr_dove((id)d, k) >= 0; return [d objectForKey:k] != nil; }
 static long cf_dict_n(NSDictionary *d) { return [d count]; }
-static id cf_dict_mut(void *a, long n, void *k, void *v) { return [NSMutableDictionary new]; }
-static id cf_dict_new(void *a, const id *k, const id *v, long n, void *kc, void *vc) { return [[NSDictionary alloc] initWithObjects:v forKeys:k count:n]; }
-static void cf_dict_set(NSMutableDictionary *d, id k, id v) { if (k && v) [d setObject:v forKey:k]; }
-static void cf_dict_rem(NSMutableDictionary *d, id k) { [d removeObjectForKey:k]; }
+static id cf_dict_mut(void *a, long n, void *k, void *v) { return cb_normali(k, v) ? [NSMutableDictionary new] : gr_nuovo(k, v); }
+static id cf_dict_new(void *a, const id *k, const id *v, long n, void *kc, void *vc) {
+    if (cb_normali(kc, vc)) return [[NSDictionary alloc] initWithObjects:v forKeys:k count:n];
+    id g = gr_nuovo(kc, vc); for (long i = 0; i < n; i++) gr_metti(g, k[i], v[i]); return g;
+}
+static void cf_dict_set(NSMutableDictionary *d, id k, id v) { if (e_grezzo(d)) { gr_metti((id)d, k, v); return; } if (k && v) [d setObject:v forKey:k]; }
+static void cf_dict_rem(NSMutableDictionary *d, id k) {
+    if (e_grezzo(d)) { long i = gr_dove((id)d, k); if (i >= 0) gr_togli((id)d, i); return; }
+    [d removeObjectForKey:k]; }
+static void cf_dict_tutti(NSDictionary *d, void **k, void **v) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; for (long i = 0; i < g->n; i++) { if (k) k[i] = g->k[i]; if (v) v[i] = g->v[i]; } return; }
+    long i = 0; for (id c in d) { if (k) k[i] = c; if (v) v[i] = [d objectForKey:c]; i++; }
+}
+static void cf_dict_ogni(NSDictionary *d, void (*f)(const void *, const void *, void *), void *ctx) {
+    if (e_grezzo(d)) { OSUGrezzo *g = (id)d; for (long i = 0; i < g->n; i++) f(g->k[i], g->v[i], ctx); return; }
+    for (id c in [d allKeys]) f(c, [d objectForKey:c], ctx);
+}
 static long cf_data_n(NSData *d) { return [d length]; }
 static const void *cf_data_p(NSData *d) { return [d bytes]; }
 static id cf_data_new(void *a, const void *p, long n) { return [[NSData alloc] initWithBytes:p length:n]; }
@@ -976,6 +1071,7 @@ static NSString *bundle_path(NSBundle *b, SEL s) { NSString *p = [b bundlePath];
 static NSURL *bundle_url(NSBundle *b, SEL s) { return [NSURL fileURLWithPath:bundle_path(b, s)]; }
 static NSBundle *principale(Class c, SEL s) { static NSBundle *b; if (!b) b = [[NSBundle alloc] initWithPath:cartella_app]; return b; }
 static NSBundle *bundle_di_classe(Class c, SEL s, Class k) {
+    if (!k || !class_getName(k)) return principale(c, s);
     if (!tab_get(&nostre, k)) return [NSBundle bundleForClass:k];
     const char *f = cocoa_file(tab_get(&origini, k)); NSString *p = f ? [NSString stringWithUTF8String:f] : nil;
     NSRange r = [p rangeOfString:@"/Contents/MacOS/" options:NSBackwardsSearch], q = [p rangeOfString:@".framework/" options:NSBackwardsSearch];
@@ -1034,6 +1130,7 @@ static int m_NSApplicationMain(int argc, const char **argv) {
     NSString *nib = [info objectForKey:@"NSMainNibFile"];
     if (parla) fprintf(stderr, "osu-mac: %s, finestra principale %s\n", [[[NSBundle mainBundle] bundlePath] UTF8String], [nib UTF8String]);
     if (nib && ![NSBundle loadNibNamed:nib owner:NSApp]) fprintf(stderr, "osu-mac: la finestra principale (%s) non si carica\n", [nib UTF8String]);
+    [OSUCoda performSelector:@selector(nessuna) withObject:nil afterDelay:6];
     if (parla) [OSUCoda performSelector:@selector(elenca) withObject:nil afterDelay:getenv("OSU_MAC_ALBERO") ? MAX(3, atoi(getenv("OSU_MAC_ALBERO"))) : 3];
     [NSApp run];
     [pool release];
@@ -1041,7 +1138,74 @@ static int m_NSApplicationMain(int argc, const char **argv) {
 }
 
 #define F(n, f) { n, (void *)f }
+// imp_implementationWithBlock: un pezzetto di codice che mette il blocco al posto di self, self al posto del
+// selettore, e salta alla funzione del blocco (come fa macOS).
+static IMP m_imp_blocco(id blocco) {
+    static unsigned char *pagina; static int usati;
+    void **b = m_Block_copy(blocco); if (!b) return 0;
+    if (!pagina || usati == 4096 / 32) { pagina = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); usati = 0; if (pagina == MAP_FAILED) { pagina = 0; return 0; } }
+    unsigned char *c = pagina + 32 * usati++, *q = c;
+    *q++ = 0x48; *q++ = 0x89; *q++ = 0xfe;                       // mov %rdi,%rsi
+    *q++ = 0x48; *q++ = 0xbf; memcpy(q, &b, 8); q += 8;           // movabs $blocco,%rdi
+    *q++ = 0x48; *q++ = 0xb8; memcpy(q, &b[2], 8); q += 8;        // movabs $funzione,%rax
+    *q++ = 0xff; *q++ = 0xe0;                                     // jmp *%rax
+    return (IMP)c;
+}
+static id m_imp_blocco_di(IMP i) { unsigned char *c = (void *)i; id b = nil; if (c && c[0] == 0x48 && c[1] == 0x89 && c[2] == 0xfe && c[3] == 0x48 && c[4] == 0xbf) memcpy(&b, c + 5, 8); return b; }
+static BOOL m_imp_togli(IMP i) { return m_imp_blocco_di(i) != nil; }
+// GNUstep (compilato senza blocchi) tiene il blocco cosi' com'e': se stava sulla pila di chi chiama, quando arriva
+// l'avviso non c'e' piu'. Lo copiamo prima.
+static id (*osserva_vero)(id, SEL, id, id, id, id);
+static id osserva(id c, SEL s, id nome, id ogg, id coda, id blocco) { return osserva_vero(c, s, nome, ogg, coda, blocco ? m_Block_copy(blocco) : nil); }
+// Le distanze fra parentesi del formato visivo ("-(>=8)-", "-(12@250)-") GNUstep non le capisce: diventano
+// distanze semplici. Un formato che resta incomprensibile non deve fermare il programma: nessun vincolo.
+static NSArray *(*formato_vero)(id, SEL, NSString *, NSUInteger, id, id);
+static NSArray *formato(id c, SEL s, NSString *f, NSUInteger o, id metriche, id viste) {
+    NSMutableString *m = [NSMutableString stringWithString:f ? f : @""]; NSUInteger da = 0;
+    for (;;) {
+        NSRange a = [m rangeOfString:@"-(" options:0 range:NSMakeRange(da, [m length] - da)]; if (a.location == NSNotFound) break;
+        NSRange b = [m rangeOfString:@")-" options:0 range:NSMakeRange(a.location, [m length] - a.location)]; if (b.location == NSNotFound) break;
+        NSString *dentro = [m substringWithRange:NSMakeRange(a.location + 2, b.location - a.location - 2)];
+        NSRange v = [dentro rangeOfString:@","]; if (v.location != NSNotFound) dentro = [dentro substringToIndex:v.location];
+        v = [dentro rangeOfString:@"@"]; if (v.location != NSNotFound) dentro = [dentro substringToIndex:v.location];
+        dentro = [dentro stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"=<> "]];
+        NSString *nuovo = [NSString stringWithFormat:@"-%@-", dentro];
+        [m replaceCharactersInRange:NSMakeRange(a.location, b.location + 2 - a.location) withString:nuovo]; da = a.location + [nuovo length] - 1;
+    }
+    @try { return formato_vero(c, s, m, o, metriche, viste); }
+    @catch (id e) { if (parla) fprintf(stderr, "osu-mac: formato dei vincoli non capito: %s\n", [f UTF8String]); return [NSArray array]; }
+}
+static void osserva_prepara(void) {
+    formato_vero = (void *)class_replaceMethod(object_getClass((id)[NSLayoutConstraint class]), @selector(constraintsWithVisualFormat:options:metrics:views:), (IMP)formato, "@48@0:8@16Q24@32@40");
+    osserva_vero = (void *)class_replaceMethod([NSNotificationCenter class], @selector(addObserverForName:object:queue:usingBlock:), (IMP)osserva, "@48@0:8@16@24@32@40");
+}
+// Una classe creata con objc_allocateClassPair e non ancora registrata: in questa libreria la madre e' ancora
+// soltanto un nome, e chi cerca un metodo ereditato cadrebbe (TransformerKit lo fa in +load).
+struct cl_gnu { struct cl_gnu *meta; void *madre; const char *nome; long versione; unsigned long info; };
+static Class madre_vera(Class c) {
+    struct cl_gnu *g = (void *)c;
+    if (!(g->info & 0x10)) return c;
+    Class m = g->madre ? objc_lookUpClass((const char *)g->madre) : Nil;
+    return (g->info & 2) && m ? object_getClass((id)m) : m;
+}
+static Method mac_metodo(Class c, SEL s) {
+    if (!c || !s) return 0;
+    if (!(((struct cl_gnu *)c)->info & 0x10)) return class_getInstanceMethod(c, s);
+    unsigned n = 0; Method *l = class_copyMethodList(c, &n), r = 0;
+    for (unsigned i = 0; i < n && !r; i++) if (sel_isEqual(method_getName(l[i]), s)) r = l[i];
+    free(l);
+    return r ? r : mac_metodo(madre_vera(c), s);
+}
+static Method mac_metodo_classe(Class c, SEL s) { return c ? mac_metodo((Class)((struct cl_gnu *)c)->meta, s) : 0; }
+static IMP mac_imp(Class c, SEL s) {
+    if (c && (((struct cl_gnu *)c)->info & 0x10)) { Method m = mac_metodo(c, s); return m ? method_getImplementation(m) : 0; }
+    return class_getMethodImplementation(c, s);
+}
+static BOOL mac_risponde(Class c, SEL s) { return c && (((struct cl_gnu *)c)->info & 0x10) ? mac_metodo(c, s) != 0 : class_respondsToSelector(c, s); }
+static Class mac_madre(Class c) { return c && (((struct cl_gnu *)c)->info & 0x10) ? madre_vera(c) : class_getSuperclass(c); }
 static const struct { const char *n; void *p; } nomi[] = {
+    F("imp_implementationWithBlock", m_imp_blocco), F("imp_getBlock", m_imp_blocco_di), F("imp_removeBlock", m_imp_togli),
+    F("class_getInstanceMethod", mac_metodo), F("class_getClassMethod", mac_metodo_classe), F("class_getMethodImplementation", mac_imp), F("class_respondsToSelector", mac_risponde), F("class_getSuperclass", mac_madre),
     F("objc_msgSend", porta_msg), F("objc_msgSend_fpret", porta_msg), F("objc_msgSend_fp2ret", porta_msg), F("objc_msgSend_stret", porta_msg_stret),
     F("objc_msgSendSuper", porta_super), F("objc_msgSendSuper2", porta_super2), F("objc_msgSendSuper_stret", porta_super_stret), F("objc_msgSendSuper2_stret", porta_super2_stret),
     F("objc_msgSend_fixup", porta_fix), F("objc_msgSend_fpret_fixup", porta_fix), F("objc_msgSend_stret_fixup", porta_fix_stret), F("objc_msgSendSuper2_fixup", porta_fix_super), F("objc_msgSendSuper2_stret_fixup", porta_fix_super_stret),
@@ -1063,7 +1227,7 @@ static const struct { const char *n; void *p; } nomi[] = {
     F("CFRetain", cf_retain), F("CFRelease", cf_release), F("CFAutorelease", cf_autorelease), F("CFBridgingRelease", cf_autorelease), F("CFBridgingRetain", cf_retain), F("CFMakeCollectable", m_identico), F("CFEqual", cf_equal), F("CFHash", cf_hash), F("CFGetTypeID", cf_tipo_di), F("CFCopyDescription", cf_str_copy),
     F("CFStringCreateWithCString", cf_str_c), F("CFStringCreateWithBytes", cf_str_bytes), F("CFStringCreateWithCharacters", cf_str_chars), F("CFStringGetLength", cf_str_len), F("CFStringGetCStringPtr", cf_str_cptr), F("CFStringGetCString", cf_str_getc), F("CFStringGetCharacters", cf_str_getchars), F("CFStringGetCharacterAtIndex", cf_str_at), F("CFStringGetMaximumSizeForEncoding", cf_str_max), F("CFStringCompare", cf_str_cmp), F("CFStringCreateCopy", cf_str_copy), F("CFStringCreateMutableCopy", cf_str_mut), F("CFStringCreateMutable", cf_str_mut0), F("CFStringAppend", cf_str_app), F("CFStringCreateWithSubstring", cf_str_sub), F("CFStringCreateWithFormat", cf_str_fmt),
     F("CFArrayGetCount", cf_arr_n), F("CFArrayGetValueAtIndex", cf_arr_at), F("CFArrayCreate", cf_arr_new), F("CFArrayCreateMutable", cf_arr_mut), F("CFArrayCreateMutableCopy", cf_arr_mutc), F("CFArrayCreateCopy", cf_str_copy), F("CFArrayAppendValue", cf_arr_app),
-    F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
+    F("kCFTypeDictionaryKeyCallBacks", cf_cb_chiavi), F("kCFTypeDictionaryValueCallBacks", cf_cb_valori), F("kCFCopyStringDictionaryKeyCallBacks", cf_cb_copia), F("CFDictionaryContainsKey", cf_dict_ha), F("CFDictionaryRemoveAllValues", cf_dict_vuota), F("CFDictionaryReplaceValue", cf_dict_cambia), F("CFDictionaryCreateCopy", cf_dict_copia), F("CFDictionaryCreateMutableCopy", cf_dict_copia_m), F("CFDictionaryGetKeysAndValues", cf_dict_tutti), F("CFDictionaryApplyFunction", cf_dict_ogni), F("CFDictionaryGetValue", cf_dict_get), F("CFDictionaryGetValueIfPresent", cf_dict_getif), F("CFDictionaryGetCount", cf_dict_n), F("CFDictionaryCreate", cf_dict_new), F("CFDictionaryCreateMutable", cf_dict_mut), F("CFDictionarySetValue", cf_dict_set), F("CFDictionaryAddValue", cf_dict_set), F("CFDictionaryRemoveValue", cf_dict_rem),
     F("CFDataGetLength", cf_data_n), F("CFDataGetBytePtr", cf_data_p), F("CFDataCreate", cf_data_new), F("CFNumberGetValue", cf_num_get), F("CFNumberCreate", cf_num_new), F("CFBooleanGetValue", cf_bool),
     F("CFStringGetTypeID", cf_t_str), F("CFArrayGetTypeID", cf_t_arr), F("CFDictionaryGetTypeID", cf_t_dict), F("CFDataGetTypeID", cf_t_data), F("CFNumberGetTypeID", cf_t_num), F("CFURLGetTypeID", cf_t_url), F("CFDateGetTypeID", cf_t_date), F("CFBundleGetTypeID", cf_t_bundle), F("CFSetGetTypeID", cf_t_set),
     F("CFBundleGetMainBundle", cf_bundle_main), F("CFBundleGetIdentifier", cf_bundle_id), F("CFBundleGetValueForInfoDictionaryKey", cf_bundle_info), F("CFBundleCopyBundleURL", cf_bundle_url), F("CFBundleCopyResourceURL", cf_bundle_res), F("CFBundleCopyLocalizedString", cf_bundle_loc),
@@ -1084,6 +1248,11 @@ void *cocoa_trova(const char *n) {
     if (!strcmp(n, "_NSConcreteGlobalBlock")) return b_globale;
     if (!strcmp(n, "_NSConcreteMallocBlock")) return b_memoria;
     if (!strcmp(n, "__CFConstantStringClassReference")) return objc_getClass("NSConstantString");
+    // @YES e @NO dei compilatori recenti puntano all'oggetto stesso, non alla variabile che lo contiene.
+    if (!strcmp(n, "__kCFBooleanTrue")) return [NSNumber numberWithBool:YES];
+    if (!strcmp(n, "__NSArray0__struct")) { static id v; if (!v) v = [[NSArray alloc] init]; return v; }
+    if (!strcmp(n, "__NSDictionary0__struct")) { static id v; if (!v) v = [[NSDictionary alloc] init]; return v; }
+    if (!strcmp(n, "__kCFBooleanFalse")) return [NSNumber numberWithBool:NO];
     if (!strcmp(n, "kCFBooleanTrue")) return &cf_costanti[0];
     if (!strcmp(n, "kCFBooleanFalse")) return &cf_costanti[1];
     if (!strcmp(n, "kCFPreferencesCurrentApplication")) return &cf_costanti[2];
@@ -1124,10 +1293,30 @@ static void fuso(void) {
 #include <signal.h>
 static void dove(int s) { void *p[64]; int e = errno; backtrace_symbols_fd(p, backtrace(p, 64), 2); errno = e; }
 
+// Con OSU_MAC_DIAGNOSI, a una caduta scrive i registri e gli indirizzi di codice trovati sulla pila
+// (serve dove non c'e' un debugger, cioe' dentro Wolmuti OS).
+#include <ucontext.h>
+static void caduta(int s, siginfo_t *i, void *u) {
+    greg_t *g = ((ucontext_t *)u)->uc_mcontext.gregs; char b[256]; Dl_info d;
+    int n = snprintf(b, sizeof b, "osu-mac: caduta %d a %p, rip %p rdi %p rsi %p rdx %p\n", s, i->si_addr, (void *)g[REG_RIP], (void *)g[REG_RDI], (void *)g[REG_RSI], (void *)g[REG_RDX]); write(2, b, n);
+    uintptr_t *p = (uintptr_t *)g[REG_RSP];
+    n = snprintf(b, sizeof b, "  ultimo messaggio: %s a %p\n", ultimo_s ? sel_getName(ultimo_s) : "?", ultimo_o); write(2, b, n);
+    // Gli indirizzi dentro il programma Mac e le sue librerie trovati sulla pila: chi ha chiamato.
+    int (*quante)(void) = dlsym(RTLD_DEFAULT, "immagini"); void *(*testa)(unsigned) = dlsym(RTLD_DEFAULT, "immagine_testa"); const char *(*nome)(unsigned) = dlsym(RTLD_DEFAULT, "immagine_nome");
+    if (quante && testa && nome) for (int k = 0, t = 0; k < 1500 && t < 16; k++) {
+        uintptr_t v = p[k]; if (v < 0x10000) continue;
+        int meglio = -1; uintptr_t mb = 0; for (int q = quante() - 1; q >= 0; q--) { uintptr_t a = (uintptr_t)testa(q); if (v > a && a > mb) { mb = a; meglio = q; } }
+        if (meglio >= 0 && v - mb < 0x1000000) { const char *f = nome(meglio), *e = f ? strrchr(f, '/') : 0; n = snprintf(b, sizeof b, "  [%d] %s+0x%lx\n", k, e ? e + 1 : "?", (unsigned long)(v - mb)); write(2, b, n); t++; }
+    }
+    { void *q[48]; int m = backtrace(q, 48); for (int k = 0; k < m; k++) { if (dladdr(q[k], &d) && d.dli_fname) { const char *f = strrchr(d.dli_fname, '/'); n = snprintf(b, sizeof b, "  #%d %s+0x%lx %s\n", k, f ? f + 1 : d.dli_fname, (unsigned long)((uintptr_t)q[k] - (uintptr_t)d.dli_fbase), d.dli_sname ? d.dli_sname : ""); } else n = snprintf(b, sizeof b, "  #%d %p\n", k, q[k]); write(2, b, n); } }
+    signal(s, SIG_DFL); raise(s);
+}
+
 int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     extern char **environ; fuso();
     parla = getenv("OSU_MAC_DIAGNOSI") != 0;
     if (parla) signal(SIGUSR2, dove);
+    if (parla) { static char pila[65536]; stack_t ss = { pila, 0, sizeof pila }; sigaltstack(&ss, 0); struct sigaction sa = { 0 }; sa.sa_sigaction = caduta; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); }
     if (getenv("OSU_MAC_CENSO")) censo = calloc(65536, sizeof *censo);
     // "osu-mac Programma.app documento": GNUstep vuole sapere che e' un documento da aprire.
     char *av[argc + 2]; int ac = 0; for (int i = 0; i < argc; i++) { if (i == 1 && argv[1][0] != '-' && !access(argv[1], R_OK)) av[ac++] = "-GSFilePath"; av[ac++] = argv[i]; } av[ac] = 0;
@@ -1161,13 +1350,16 @@ int cocoa_avvia(int argc, char **argv, char **envp, const char *exe) {
     [arg setObject:lingue forKey:@"NSLanguages"]; [arg setObject:lingue forKey:@"AppleLanguages"];
     [u removeVolatileDomainForName:NSArgumentDomain]; [u setVolatileDomain:arg forName:NSArgumentDomain];
     // Disegno con cairo, menu dentro la finestra come negli altri programmi, niente icona sulla scrivania.
-    [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
+    [[NSUserDefaults standardUserDefaults] registerDefaults:[NSDictionary dictionaryWithObjectsAndKeys:@"YES", @"moveToApplicationsFolderAlertSuppress", @"libgnustep-cairo", @"GSBackend", @"NSWindows95InterfaceStyle", @"NSMenuInterfaceStyle",
         @"YES", @"GSSuppressAppIcon", @"NO", @"SUEnableAutomaticChecks", @"YES", @"SUHasLaunchedBefore",   // Sparkle non puo' aggiornare niente qui
          @"YES", @"GSDisableSpellCheckerServer", // non c'e' un correttore: cercarlo ferma il programma fino a 30 secondi
          @"Control_L", @"GSFirstCommandKey", @"Control_R", @"GSSecondCommandKey", @"Super_L", @"GSFirstControlKey", @"Super_R", @"GSSecondControlKey",
         @"Alt_L", @"GSFirstAlternateKey", @"NoSymbol", @"GSSecondAlternateKey",
         @"Ctrl+", @"GSCommandKeyString", @"Super+", @"GSControlKeyString", @"Alt+", @"GSAlternateKeyString", l && !strncmp(l, "en", 2) ? @"Shift+" : @"Maiusc+", @"GSShiftKeyString", nil]];   // Ctrl fa da Comando, come negli altri programmi qui
     if (!getenv("OSU_MAC_PROVA")) { extern void cocoa_tema(void), cocoa_pdf(void); cocoa_tema(); cocoa_pdf(); }
+    // Il disegno si prepara subito: c'e' chi chiede i caratteri prima di creare l'applicazione (Lazarus).
+    if (!getenv("OSU_MAC_PROVA") && getenv("DISPLAY")) { extern BOOL initialize_gnustep_backend(void); initialize_gnustep_backend(); }
+    osserva_prepara();
     { extern void cocoa_tipi(void); cocoa_tipi(); extern void cocoa_salva(void); cocoa_salva(); }
     [pool release];
     [NSAutoreleasePool new];   // sul Mac gli oggetti senza riserva si perdono in silenzio

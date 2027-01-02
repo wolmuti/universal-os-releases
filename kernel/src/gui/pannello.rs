@@ -17,10 +17,31 @@ pub enum Pa {
     Password(u32),
     RenameUser(u32),
     ToggleAdmin(u32),
+    /// Accende o spegne l'utente ospite.
+    Guest,
+    /// Riporta il sistema come nuovo.
+    Fresh,
+    ShopAuto,
+    MoveIn,
+    /// Desktop remoto: acceso o spento, password, via chi e' collegato.
+    Remote,
+    RemotePassword,
+    RemoteDrop,
+    Vpn(bool),
+    VpnFile,
+    VpnForget,
+    /// Firewall acceso o spento, e le porte aperte.
+    Wall,
+    WallPorts,
+    /// Controllo dei genitori per questo utente.
+    Limits(u32),
     Vault,
     RemoveUser(u32),
     Lock,
     NetSpeed,
+    Contrast,
+    Reader,
+    Lens,
     Logout,
     Run(usize),
     Uninstall(usize),
@@ -31,6 +52,8 @@ pub enum Pa {
     Warn,
     Wine,
     RestoreWave,
+    /// Controlla i documenti con l'antivirus.
+    Virus,
     Protect,
     Restore(usize),
     Address,
@@ -40,6 +63,7 @@ pub enum Pa {
     SyncNow,
     Volume(bool),
     Resolution(bool),
+    Zoom(bool),
     /// Copia di sicurezza: dove, ogni quanto, Scaricati, adesso, ripresa.
     Place(usize),
     Every(u32),
@@ -52,6 +76,7 @@ pub enum Pa {
     WholeEvery(u32),
     WholeKeep(u32),
     WholeKey,
+    DiskKey,
     WholeNow,
     WholeStop,
     WholeOpen(usize),
@@ -70,7 +95,7 @@ pub enum Pa {
 }
 
 // lingue
-pub(super) const SECTIONS: [((&str, &str), Icon); 15] = [
+pub(super) const SECTIONS: [((&str, &str), Icon); 16] = [
     (("Generale", "General"), Icon::Gear),
     (("Utenti", "Users"), Icon::Text),
     (("Programmi", "Programs"), Icon::Windows),
@@ -86,7 +111,9 @@ pub(super) const SECTIONS: [((&str, &str), Icon); 15] = [
     (("Stampanti", "Printers"), Icon::Printer),
     (("Condivisioni", "Sharing"), Icon::Share),
     (("Informazioni", "About"), Icon::Book),
+    (("Accessibilità", "Accessibility"), Icon::Eye),
 ];
+pub const ACCESS: usize = 15;
 pub const SCREEN: usize = 0;
 pub const USERS: usize = 1;
 pub const PROGRAMS: usize = 2;
@@ -160,8 +187,12 @@ fn pill(c: &mut Canvas, x: i32, y: i32, s: &str, color: u32) -> i32 {
 
 pub fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: Pa) {
     c.round_rect(x, y, 40, 22, 11, if on { settings::fill() } else { C_EDGE() });
-    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else { C_TEXT() });
+    c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else if settings::contrast() { 0 } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
+    // Per il lettore dello schermo: lo stato non ha una scritta sua.
+    if crate::parla::LISTEN.load(Ordering::Relaxed) {
+        crate::parla::heard(x, y, if on { t("acceso", "on") } else { t("spento", "off") });
+    }
 }
 
 /// Riga con spiegazione e interruttore a destra.
@@ -242,6 +273,7 @@ pub fn draw(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState) {
         BACKUP => backup(c, hits, st, x, y, maxw),
         PRINTERS => printers(c, hits, x, y, maxw),
         SHARES => shares(c, hits, st, x, y, maxw, bottom),
+        ACCESS => access(c, hits, x, y, maxw),
         _ => about(c, hits, x, y, maxw),
     }
     if !st.message.0.is_empty() {
@@ -296,12 +328,29 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         if u.admin {
             tx += pill(c, tx, y + 6, t("amministratore", "administrator"), C_WARN()) + 6;
         }
-        if !u.locked() {
+        let lim = crate::genitori::get(u.uid);
+        if u.uid == utenti::GUEST {
+            pill(c, tx, y + 6, t("quando esce non resta niente", "nothing is kept on sign out"), C_DIM());
+        } else if lim.any() {
+            let mut s = lim.hours();
+            if lim.daily != 0 {
+                s = format!("{}{}{} min", s, if s.is_empty() { "" } else { ", " }, lim.daily);
+            }
+            if !lim.net {
+                s = format!("{}{}{}", s, if s.is_empty() { "" } else { ", " }, t("senza Internet", "no Internet"));
+            }
+            pill(c, tx, y + 6, &s, settings::accent());
+        } else if !u.locked() {
             pill(c, tx, y + 6, t("senza password", "no password"), C_DIM());
         } else if u.uid == me.uid && crate::cassaforte::active() {
             pill(c, tx, y + 6, t("documenti cifrati", "encrypted documents"), C_OK());
         }
         y += 38;
+        if u.uid == utenti::GUEST {
+            c.fill(x, y - 4, maxw, 1, C_BORDER());
+            y += 6;
+            continue;
+        }
         if me.admin || u.uid == me.uid {
             let mut bx = x + 40;
             bx += button(c, hits, bx, y, t("Password", "Password"), Action::Panel(Pa::Password(u.uid)), false) + 8;
@@ -312,7 +361,10 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
             if me.admin && u.uid != utenti::FIRST {
                 bx += button(c, hits, bx, y, if u.admin { t("Togli amministratore", "Make standard") } else { t("Rendi amministratore", "Make administrator") }, Action::Panel(Pa::ToggleAdmin(u.uid)), false) + 8;
                 if u.uid != me.uid {
-                    button(c, hits, bx, y, t("Elimina", "Delete"), Action::Panel(Pa::RemoveUser(u.uid)), false);
+                    bx += button(c, hits, bx, y, t("Elimina", "Delete"), Action::Panel(Pa::RemoveUser(u.uid)), false) + 8;
+                }
+                if !u.admin {
+                    button(c, hits, bx, y, t("Limiti", "Limits"), Action::Panel(Pa::Limits(u.uid)), false);
                 }
             }
             y += 38;
@@ -326,6 +378,7 @@ fn users(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
     if me.admin {
         bx += button(c, hits, bx, y + 4, t("+ Nuovo utente", "+ New user"), Action::Panel(Pa::NewUser), true) + 8;
+        bx += button(c, hits, bx, y + 4, if utenti::guest_on() { t("Togli l'ospite", "Remove the guest") } else { t("+ Ospite", "+ Guest") }, Action::Panel(Pa::Guest), false) + 8;
         let root = vfs::with(|v| v.cred.uid == 0);
         bx += button(c, hits, bx, y + 4, if root { t("Torna utente normale", "Stop being administrator") } else { t("Lavora come amministratore", "Work as administrator") }, Action::Admin, false) + 8;
     }
@@ -428,6 +481,14 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     };
     y = option(c, hits, x, y, maxw, t("Avvisa sui programmi senza firma", "Warn about unsigned programs"), t("Prima di aprire un programma scaricato che non ha una firma valida, il sistema chiede conferma.", "Before opening a downloaded program without a valid signature, the system asks you to confirm."), warn, Pa::Warn);
     y = option(c, hits, x, y, maxw, t("Difesa dai ransomware", "Ransomware defence"), t("Un programma che cambia molti documenti in poco tempo viene fermato finché non decidi tu. Prima di ogni modifica o cancellazione si tiene una copia del documento per 30 giorni.", "A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days."), protect, Pa::Protect);
+    if crate::serratura::on() {
+        y = heading(c, x, y, t("Disco cifrato", "Encrypted disk"));
+        let bw = button(c, hits, x, y + 2, t("Cambia la password del disco…", "Change the disk password…"), Action::Panel(Pa::DiskKey), false);
+        y = sentence(c, hits, x + bw + 14, y, maxw - bw - 14, &[(t("Sistema e documenti sono cifrati: a ogni accensione serve la password del disco o il codice di recupero.", "System and documents are encrypted: every start needs the disk password or the recovery code."), None)], C_DIM()).max(y + 40) + 6;
+    }
+    y = heading(c, x, y, "Antivirus");
+    let bw = button(c, hits, x, y + 2, t("Controlla i documenti", "Check the documents"), Action::Panel(Pa::Virus), false);
+    y = sentence(c, hits, x + bw + 14, y, maxw - bw - 14, &[(t("Cerca i virus in tutta la cartella Dati con ClamAV (si installa dallo Store). Un solo file: tasto destro in Esplora. Guarda solo quando lo chiedi.", "Looks for viruses in the whole Data folder with ClamAV (install it from the Store). A single file: right-click in Files. It only looks when you ask."), None)], C_DIM()).max(y + 40) + 6;
     let wave = guardia::last_wave(&st.copies).len();
     if wave > 2 {
         let label = tf!("Recupera gli ultimi {wave} insieme", "Restore the last {wave} together");
@@ -497,7 +558,7 @@ pub fn net_label() -> (String, bool) {
 
 fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i32, maxw: i32) {
     let mut bx = x;
-    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth"].iter().enumerate() {
+    for (i, name) in [t("Collegamento", "Connection"), "Wi-Fi", "Bluetooth", t("VPN e firewall", "VPN and firewall"), t("Desktop remoto", "Remote desktop")].iter().enumerate() {
         bx += button(c, hits, bx, y, name, Action::Panel(Pa::NetTab(i)), st.net_tab == i) + 8;
     }
     y += 44;
@@ -530,6 +591,8 @@ fn network(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: 
             }
             c.write(Font::Small, x, y + 8, gfx::fit(Font::Small, t("I driver Wi-Fi sono quelli originali di Linux: qui non sono ancora stati provati su schede vere.", "The Wi-Fi drivers are the original ones from Linux: they have not been tested here on real cards yet."), maxw).as_ref(), C_DIM());
         }
+        3 => shelter(c, hits, x, y, maxw),
+        4 => faraway(c, hits, x, y, maxw),
         _ => {
             let r = &st.radio;
             y = heading(c, x, y, "Bluetooth");
@@ -576,6 +639,105 @@ fn wired(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     sentence(c, hits, x, y + 44, maxw, &[(t("Computer e cartelle condivise si aprono da Esplora, alla voce Rete.", "Computers and shared folders open from Files, under Network."), None)], C_DIM());
 }
 
+/// Desktop remoto: la scrivania vista e usata da un altro computer.
+fn faraway(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    use crate::lontano;
+    let on = lontano::enabled();
+    y = option(c, hits, x, y, maxw, t("Consenti il controllo da un altro computer", "Allow control from another computer"), t("Da un altro computer della tua rete si vede e si usa questa scrivania con un programma VNC (per esempio TigerVNC o RealVNC).", "From another computer on your network this desktop can be seen and used with a VNC program (for example TigerVNC or RealVNC)."), on, Pa::Remote);
+    if on {
+        let at = crate::net::with(|n| n.ip.map(|c| format!("{}", c.address()))).flatten().unwrap_or_else(|| String::from(t("nessuna rete", "no network")));
+        y = fact(c, x, y, maxw, t("Indirizzo da scrivere nel programma", "Address to type in the program"), &format!("{at}:{}", lontano::PORT));
+        y = fact(c, x, y, maxw, "Password", &lontano::password()) + 6;
+        let bw = button(c, hits, x, y, t("Cambia password…", "Change password…"), Action::Panel(Pa::RemotePassword), false);
+        match lontano::guest() {
+            Some((who, secs)) => {
+                button(c, hits, x + bw + 8, y, t("Scollega", "Disconnect"), Action::Panel(Pa::RemoteDrop), true);
+                y += 44;
+                y = sentence(c, hits, x, y, maxw, &[(&tf!("Collegato adesso: {} (da {} min).", "Connected now: {} (for {} min).", who, secs / 60), None)], C_WARN()) + 4;
+            }
+            None => {
+                y += 44;
+                y = sentence(c, hits, x, y, maxw, &[(t("Adesso non è collegato nessuno.", "Nobody is connected now."), None)], C_DIM()) + 4;
+            }
+        }
+    }
+    let y = 8 + sentence(c, hits, x, y, maxw, &[(t("Risponde solo ai computer della rete locale o della VPN, uno alla volta. Chi si collega vede tutto e può fare tutto quello che fai tu. Questo collegamento non è cifrato: fuori casa usalo solo dentro una VPN, e spegnilo quando non serve.", "It answers only computers on the local network or on the VPN, one at a time. Whoever connects sees everything and can do everything you do. This connection is not encrypted: away from home use it only inside a VPN, and turn it off when not needed."), None)], C_DIM());
+    sentence(c, hits, x, y, maxw, &[(t("Per collegarti tu a un altro computer (Windows, Mac, Linux) installa Remmina dallo Store.", "To connect yourself to another computer (Windows, Mac, Linux) install Remmina from the Store."), None)], C_TEXT());
+}
+
+/// VPN e firewall.
+fn shelter(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    use crate::{muro, vpn};
+    y = heading(c, x, y, "VPN (WireGuard)");
+    match (vpn::status(), vpn::saved()) {
+        (Some(s), _) => {
+            let (state, col) = match s.agreed {
+                Some(ms) => (tf!("Collegata a {}. Chiave rinnovata {} s fa.", "Connected to {}. Key renewed {} s ago.", s.host, ms / 1000), C_OK()),
+                None if !s.error.is_empty() => (s.error.clone(), C_ERR()),
+                None => (tf!("Mi collego a {}…", "Connecting to {}…", s.host), C_WARN()),
+            };
+            y = sentence(c, hits, x, y, maxw, &[(&state, None)], col) + 4;
+            y = fact(c, x, y, maxw, t("Traffico nel tunnel", "Traffic in the tunnel"), &tf!("{} ricevuti, {} inviati", "{} received, {} sent", human(s.rx), human(s.tx))) + 8;
+            button(c, hits, x, y, t("Spegni la VPN", "Turn the VPN off"), Action::Panel(Pa::Vpn(false)), true);
+            y += 44;
+            y = sentence(c, hits, x, y, maxw, &[(t("Finché è accesa, quello che va verso Internet passa solo dal tunnel: se il server non risponde, non esce niente.", "While it is on, what goes to the Internet only travels through the tunnel: if the server does not answer, nothing gets out."), None)], C_DIM());
+        }
+        (None, Some(cfg)) => {
+            y = sentence(c, hits, x, y, maxw, &[(&tf!("Spenta. Server: {}, porta {}.", "Off. Server: {}, port {}.", cfg.host, cfg.port), None)], C_TEXT()) + 4;
+            let bw = button(c, hits, x, y, t("Accendi la VPN", "Turn the VPN on"), Action::Panel(Pa::Vpn(true)), true);
+            let bw2 = button(c, hits, x + bw + 8, y, t("Cambia file…", "Change file…"), Action::Panel(Pa::VpnFile), false);
+            button(c, hits, x + bw + bw2 + 16, y, t("Togli", "Remove"), Action::Panel(Pa::VpnForget), false);
+            y += 44;
+        }
+        (None, None) => {
+            y = sentence(c, hits, x, y, maxw, &[(t("Con una VPN il traffico verso Internet passa cifrato da un server scelto da te. Serve il file .conf che ti dà chi gestisce il server WireGuard (un servizio VPN, l'ufficio, il router di casa).", "With a VPN the traffic to the Internet travels encrypted through a server you choose. You need the .conf file given by whoever runs the WireGuard server (a VPN service, the office, the home router)."), None)], C_TEXT()) + 4;
+            button(c, hits, x, y, t("Importa il file…", "Import the file…"), Action::Panel(Pa::VpnFile), true);
+            y += 44;
+        }
+    }
+    y += 6;
+    y = heading(c, x, y, "Firewall");
+    y = option(c, hits, x, y, maxw, t("Blocca le connessioni in entrata", "Block incoming connections"), t("Dall'esterno entra solo ciò che il computer ha chiesto. Le cartelle condivise restano raggiungibili.", "From outside only what the computer asked for gets in. Shared folders stay reachable."), muro::on(), Pa::Wall);
+    let ports = muro::ports();
+    let list = if ports.is_empty() { String::from(t("nessuna", "none")) } else { ports.iter().map(|p| format!("{p}")).collect::<Vec<_>>().join(", ") };
+    y = fact(c, x, y, maxw, t("Porte aperte", "Open ports"), &list) + 6;
+    button(c, hits, x, y, t("Porte aperte…", "Open ports…"), Action::Panel(Pa::WallPorts), false);
+    y += 44;
+    y = fact(c, x, y, maxw, t("Tentativi fermati", "Attempts stopped"), &format!("{}", muro::blocked()));
+    for (from, kind, port, ago) in muro::last().into_iter().take(4) {
+        let what = match kind {
+            6 => format!("TCP {port}"),
+            17 => format!("UDP {port}"),
+            _ => String::from("ping"),
+        };
+        y = fact(c, x, y, maxw, &format!("{from}"), &tf!("{}, {} s fa", "{}, {} s ago", what, ago));
+    }
+    let _ = y;
+}
+
+/// Accessibilita': contrasto, ingrandimento, lente e uso dalla tastiera.
+fn access(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
+    y = option(c, hits, x, y, maxw, t("Alto contrasto", "High contrast"), t("Fondo nero, scritte bianche, evidenza gialla e niente trasparenze.", "Black background, white text, yellow highlights and no transparency."), settings::contrast(), Pa::Contrast);
+    y = option(c, hits, x, y, maxw, t("Lente", "Magnifier"), t("Ingrandisce la zona attorno al puntatore. Dalla tastiera: Win e + per accenderla o ingrandire di più, Win e - per ridurre e spegnere.", "Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off."), lens_on(), Pa::Lens);
+    y = option(c, hits, x, y, maxw, t("Lettore dello schermo", "Screen reader"), t("Dice a voce la finestra che si apre, il pulsante scelto con Tab, la scritta su cui si ferma il puntatore e gli avvisi. Win+Ctrl+Invio lo accende e lo spegne, Win+Ctrl+R legge tutta la finestra. Legge le finestre del sistema; dei programmi dice solo il titolo. Serve «eSpeak NG» dallo Store.", "Speaks the window that opens, the button chosen with Tab, the text the pointer rests on and the notices. Win+Ctrl+Enter turns it on and off, Win+Ctrl+R reads the whole window. It reads the system's windows; of programs it only says the title. It needs eSpeak NG from the Store."), settings::reader(), Pa::Reader);
+    y = heading(c, x, y, t("Testo e tutto il resto più grandi", "Bigger text and everything else"));
+    let zoom = SETTINGS.lock().zoom.min(3);
+    y = stepper(c, hits, x, y, 170, ["100%", "125%", "150%", "200%"][zoom], Pa::Zoom(false), Pa::Zoom(true)) + 6;
+    y = heading(c, x, y, t("Uso dalla tastiera", "Keyboard use"));
+    for s in [
+        t("Tab e Maiusc+Tab passano da un pulsante all'altro nelle finestre del sistema; Invio o Spazio lo premono, Esc toglie il riquadro.", "Tab and Shift+Tab move from one button to the next in system windows; Enter or Space presses it, Esc removes the frame."),
+        t("Win apre Orbita. Alt+Tab cambia finestra, Alt+F4 la chiude. Win con le frecce affianca, ingrandisce o riduce la finestra.", "Win opens Orbit. Alt+Tab switches window, Alt+F4 closes it. Win with the arrows tiles, maximizes or minimizes the window."),
+        t("Win+Ctrl con le frecce cambia scrivania. Win+N apre le notifiche, Win+I il Pannello di controllo, Win+E Esplora, Win+L blocca.", "Win+Ctrl with the arrows changes desktop. Win+N opens notifications, Win+I the Control panel, Win+E Files, Win+L locks."),
+    ] {
+        y = sentence(c, hits, x, y, maxw, &[(s, None)], C_TEXT()) + 4;
+    }
+    let _ = y;
+}
+
+fn lens_on() -> bool {
+    super::accesso::LENS.load(Ordering::Relaxed)
+}
+
 fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     let r = SETTINGS.lock().resolution;
     let (w, h) = without_interrupts(|| *finestre::SCREEN.lock());
@@ -583,6 +745,11 @@ fn screen(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = heading(c, x, y, t("Risoluzione", "Resolution"));
     let v = if r == 0 { t("automatica", "automatic") } else { settings::RESOLUTIONS[r] };
     y = stepper(c, hits, x, y, 170, v, Pa::Resolution(false), Pa::Resolution(true));
+    y = heading(c, x, y + 6, t("Ingrandimento", "Scaling"));
+    // Il valore si legge prima: chi disegna chiede a sua volta le impostazioni.
+    let zoom = SETTINGS.lock().zoom.min(3);
+    y = stepper(c, hits, x, y, 170, ["100%", "125%", "150%", "200%"][zoom], Pa::Zoom(false), Pa::Zoom(true));
+    y = sentence(c, hits, x, y, maxw, &[(t("Ingrandisce tutto: scritte, finestre e programmi. Utile sugli schermi con molti punti. Se lo schermo è piccolo si ferma prima.", "Makes everything bigger: text, windows and programs. Useful on screens with many pixels. On a small screen it stops earlier."), None)], C_DIM()) + 6;
     let installed = vfs::with(|v| v.installed);
     y = sentence(c, hits, x, y, maxw, &[(if crate::schermo::can_change() { t("Cambia subito, e resta per i prossimi avvii se il sistema è sul disco. In VirtualBox e VMware lo schermo segue anche la finestra.", "Changes at once, and stays for the next starts if the system is on the disk. In VirtualBox and VMware the screen also follows the window.") } else if installed { t("Vale dal prossimo avvio. Se lo schermo non la può mostrare, se ne sceglie un'altra.", "Applies from the next start. If the screen cannot show it, another one is chosen.") } else { t("Si può scegliere solo dopo aver installato il sistema sul disco.", "This works only after installing the system on the disk.") }, None)], C_DIM()) + 10;
     y = heading(c, x, y, t("Luce notturna", "Night light"));
@@ -703,6 +870,20 @@ fn updates(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
         C_TEXT(),
     ) + 6;
     button(c, hits, x, y, t("Aggiorna ora", "Update now"), Action::Open(Kind::Update), true);
+    y += 52;
+    y = heading(c, x, y, t("Programmi dello Store", "Store programs"));
+    let when = match crate::negozio::auto_age() {
+        None => String::from(t("Mai aggiornati finora.", "Never updated so far.")),
+        Some(0) => String::from(t("Ultimo aggiornamento: oggi.", "Last update: today.")),
+        Some(n) => tf!("Ultimo aggiornamento: {} giorni fa.", "Last update: {} days ago.", n),
+    };
+    y = option(c, hits, x, y, maxw, t("Aggiornali da soli, una volta alla settimana", "Update them automatically, once a week"), &format!("{} {}", t("Scarica le versioni nuove e le correzioni di sicurezza mentre lavori, dagli stessi archivi da cui sono arrivati. Quando vuoi puoi farlo a mano dallo Store.", "Downloads new versions and security fixes while you work, from the same archives they came from. You can do it by hand from the Store at any time."), when), crate::negozio::auto(), Pa::ShopAuto) - 40;
+    if crate::nuovo::possible() {
+        y += 52;
+        y = heading(c, x, y, t("Riporta il sistema come nuovo", "Reset the system as new"));
+        y = sentence(c, hits, x, y, maxw, &[(t("Se il sistema non va più bene: toglie i programmi installati e le impostazioni, e lascia dove sono gli utenti e tutto quello che c'è in Dati. Poi i programmi si rimettono dallo Store.", "If the system no longer works well: it removes the installed programs and the settings, and leaves the users and everything in Data where they are. Programs can then be installed again from the Store."), None)], C_DIM()) + 6;
+        button(c, hits, x, y, t("Riporta come nuovo…", "Reset as new…"), Action::Panel(Pa::Fresh), false);
+    }
 }
 
 fn about(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
@@ -762,6 +943,9 @@ fn backup(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut y: i
     } else {
         let bw = button(c, hits, x, y, t("Fai la copia adesso", "Back up now"), Action::Panel(Pa::Backup), true);
         button(c, hits, x + bw + 8, y, t("Riprendi i file mancanti", "Restore missing files"), Action::Panel(Pa::Recover), false);
+        y = heading(c, x, y + 52, t("Da un altro computer", "From another computer"));
+        y = sentence(c, hits, x, y, maxw, &[(t("Porta qui documenti, foto, musica e video del vecchio computer: collega il suo disco (o una chiavetta con le sue cartelle), oppure apri in Esplora la sua cartella di rete. Programmi e impostazioni non si portano.", "Bring the documents, photos, music and videos of the old computer here: plug in its disk (or a stick with its folders), or open its network folder in the file manager. Programs and settings are not carried over."), None)], C_DIM());
+        button(c, hits, x, y, t("Porta i file dal vecchio computer…", "Bring the files from the old computer…"), Action::Panel(Pa::MoveIn), false);
     }
 }
 
@@ -1010,6 +1194,68 @@ impl Gui {
                 d.buttons = alloc::vec![t("Continua", "Continue").into(), cancel()];
                 self.dialog_open(d);
             }
+            Pa::ShopAuto if admin => {
+                let on = !crate::negozio::auto();
+                self.panel_say(crate::negozio::set_auto(on), if on { t("I programmi dello Store si aggiornano da soli.", "Store programs update automatically.") } else { t("I programmi dello Store si aggiornano solo a mano.", "Store programs are updated only by hand.") });
+            }
+            Pa::Fresh if admin => {
+                let mut d = Dialog::new(What::Fresh, t("Riporta il sistema come nuovo", "Reset the system as new"), t("Verranno tolti: tutti i programmi presi dallo Store o installati a mano (Linux, Windows, Mac, Android) con i loro dati, le impostazioni, le reti Wi-Fi salvate, la VPN, le cartelle condivise e le stampanti. Restano: gli utenti con le loro password, i documenti in Dati, il Portachiavi, le note e il calendario. Il computer si riavvia subito: salva prima il lavoro aperto. Per confermare scrivi NUOVO.", "These will be removed: every program taken from the Store or installed by hand (Linux, Windows, Mac, Android) with its data, the settings, the saved Wi-Fi networks, the VPN, the shared folders and the printers. These stay: the users with their passwords, the documents in Data, the Keyring, the notes and the calendar. The computer restarts at once: save your open work first. To confirm type NEW."));
+                d.field(t("Conferma", "Confirm"), "", false);
+                d.buttons = alloc::vec![t("Riporta come nuovo e riavvia", "Reset as new and restart").into(), t("Annulla", "Cancel").into()];
+                self.dialog_open(d);
+            }
+            Pa::Remote if admin => {
+                let on = !crate::lontano::enabled();
+                self.panel_say(crate::lontano::set_on(on), if on { t("Desktop remoto acceso.", "Remote desktop on.") } else { t("Desktop remoto spento.", "Remote desktop off.") });
+            }
+            Pa::RemotePassword if admin => {
+                let mut d = Dialog::new(What::RemotePassword, t("Password del desktop remoto", "Remote desktop password"), t("Esattamente otto caratteri: lettere senza accenti, cifre e segni. Chi è collegato adesso viene scollegato.", "Exactly eight characters: unaccented letters, digits and signs. Whoever is connected now is disconnected."));
+                d.field("Password", &crate::lontano::password(), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::RemoteDrop if admin => {
+                crate::lontano::drop_guest();
+                self.panel_say(Ok(()), t("Scollegato.", "Disconnected."));
+            }
+            Pa::Vpn(on) if admin => {
+                self.panel.message = (t("Un momento…", "One moment…").into(), C_DIM());
+                crate::servizi::push(crate::servizi::Job::Vpn(on));
+            }
+            Pa::VpnFile if admin => {
+                let mut d = Dialog::new(What::VpnFile, t("File della VPN", "VPN file"), t("Scrivi dove si trova il file .conf di WireGuard, per esempio /dati/Scaricati/casa.conf. Dentro c'è una chiave privata: dopo averlo importato puoi cancellarlo.", "Type where the WireGuard .conf file is, for example /dati/Scaricati/casa.conf. It holds a private key: after importing it you can delete it."));
+                d.field(t("Percorso del file", "Path of the file"), "/dati/Scaricati/", false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::VpnForget if admin => {
+                crate::vpn::forget();
+                crate::muro::set_vpn(false);
+                self.panel.message = (t("Configurazione della VPN tolta.", "VPN configuration removed.").into(), C_OK());
+            }
+            Pa::Wall if admin => {
+                let on = !crate::muro::on();
+                self.panel_say(crate::muro::set_on(on), if on { t("Firewall acceso.", "Firewall on.") } else { t("Firewall spento: dalla rete si può arrivare a tutti i programmi in ascolto.", "Firewall off: every listening program can be reached from the network.") });
+            }
+            Pa::WallPorts if admin => {
+                let mut d = Dialog::new(What::WallPorts, t("Porte aperte", "Open ports"), t("I numeri delle porte a cui si può arrivare da fuori, separati da virgole (per esempio 8080, 51413). Vuoto: nessuna.", "The numbers of the ports reachable from outside, separated by commas (for example 8080, 51413). Empty: none."));
+                d.field(t("Porte", "Ports"), &crate::muro::ports().iter().map(|p| format!("{p}")).collect::<Vec<_>>().join(", "), false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
+            Pa::Guest if admin => {
+                let on = !utenti::guest_on();
+                self.panel_say(utenti::set_guest(on), if on { t("Utente ospite creato: entra senza password e quando esce non resta niente di suo.", "Guest user created: signs in without a password and nothing is kept on sign out.") } else { t("Utente ospite tolto.", "Guest user removed.") });
+            }
+            Pa::Limits(id) if admin => {
+                let l = crate::genitori::get(id);
+                let mut d = Dialog::new(What::Limits(id), &tf!("Limiti per {}", "Limits for {}", name_of(id)), t("Fuori orario o a tempo finito l'utente non entra; cinque minuti prima della fine riceve un avviso, poi i suoi programmi si chiudono. Lascia vuoto per non mettere limiti.", "Outside the hours or when time is up the user cannot sign in; five minutes before the end a notice appears, then the programs are closed. Leave empty for no limit."));
+                d.field(t("Orario permesso (per esempio 8:00-20:30)", "Allowed hours (for example 8:00-20:30)"), &l.hours(), false);
+                d.field(t("Minuti al giorno", "Minutes a day"), &if l.daily == 0 { String::new() } else { format!("{}", l.daily) }, false);
+                d.field(t("Internet (sì o no)", "Internet (yes or no)"), if l.net { t("sì", "yes") } else { "no" }, false);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
             Pa::ToggleAdmin(id) if admin => {
                 let on = utenti::list().iter().any(|u| u.uid == id && u.admin);
                 self.panel_say(utenti::set_admin(id, !on), t("Fatto.", "Done."));
@@ -1019,7 +1265,7 @@ impl Gui {
                 d.buttons = alloc::vec![String::from(t("Elimina", "Delete")), cancel()];
                 self.dialog_open(d);
             }
-            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) => {
+            Pa::NewUser | Pa::Password(_) | Pa::RenameUser(_) | Pa::ToggleAdmin(_) | Pa::RemoveUser(_) | Pa::Guest | Pa::Limits(_) | Pa::Fresh | Pa::ShopAuto | Pa::Remote | Pa::RemotePassword | Pa::RemoteDrop | Pa::Vpn(_) | Pa::VpnFile | Pa::VpnForget | Pa::Wall | Pa::WallPorts => {
                 self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_WARN());
             }
             Pa::Run(i) => {
@@ -1033,8 +1279,12 @@ impl Gui {
                     Remove::Hide => tf!("{} fa parte del sistema: sparisce dal menu ma non libera spazio, e si può rimettere quando vuoi.", "{} is part of the system: it leaves the menu but frees no space, and you can bring it back any time.", p.name),
                     _ => tf!("{} (programma {}) verrà cancellato da questo computer. I tuoi documenti non si toccano.", "{} ({} program) will be deleted from this computer. Your documents are not touched.", p.name, p.origin.name()),
                 };
+                let shop = matches!(p.remove, Remove::Shop(_));
                 let mut d = Dialog::new(What::Uninstall(p), t("Disinstalla", "Uninstall"), &text);
                 d.buttons = alloc::vec![String::from(t("Togli", "Remove")), cancel()];
+                if shop {
+                    d.buttons.insert(1, t("Togli anche le impostazioni", "Remove the settings too").into());
+                }
                 self.dialog_open(d);
             }
             Pa::Unhide(i) | Pa::Auto(i) => {
@@ -1075,6 +1325,7 @@ impl Gui {
                 self.save_settings();
             }
             Pa::RestoreWave => servizi::push(Job::RestoreWave),
+            Pa::Virus => self.open("Antivirus", alloc::vec![String::from("osu-antivirus"), String::from("/dati")]),
             Pa::Restore(i) => {
                 if let Some(f) = self.panel.copies.get(i) {
                     servizi::push(Job::Restore(f.file.clone()));
@@ -1089,6 +1340,23 @@ impl Gui {
             Pa::Downloads => {
                 let c = crate::backup::config();
                 self.panel_say(crate::backup::set(crate::backup::Config { downloads: !c.downloads, ..c }), t("Salvato.", "Saved."));
+            }
+            Pa::MoveIn => {
+                let found = crate::trasloco::find(&self.files.cwd);
+                if found.is_empty() {
+                    self.panel.message = (t("Non trovo cartelle personali (Documenti, Immagini, Musica…) da portare. Collega il disco del vecchio computer, oppure apri la sua cartella di rete in Esplora e torna qui. Senza cavi: apri «Telefono» e scrivi il suo indirizzo nel browser del vecchio computer.", "I cannot find personal folders (Documents, Pictures, Music…) to bring. Plug in the old computer's disk, or open its network folder in the file manager and come back here. Without cables: open “Phone” and type its address in the old computer's browser.").into(), C_WARN());
+                } else {
+                    let mut text = String::from(t("Ho trovato queste cartelle. Vengono copiate nelle cartelle di questo computer; ciò che c'è già non viene toccato e sul vecchio disco non si cancella niente.", "I found these folders. They are copied into this computer's folders; what is already here is not touched and nothing is deleted on the old disk."));
+                    for (i, s) in found.iter().take(8).enumerate() {
+                        text.push_str(&format!("\n{}. {}: {}", i + 1, s.label, s.names.join(", ")));
+                    }
+                    let mut d = Dialog::new(What::MoveIn, t("Porta i file dal vecchio computer", "Bring the files from the old computer"), &text);
+                    if found.len() > 1 {
+                        d.field(t("Numero da portare", "Number to bring"), "1", false);
+                    }
+                    d.buttons = alloc::vec![t("Porta qui", "Bring here").into(), t("Annulla", "Cancel").into()];
+                    self.dialog_open(d);
+                }
             }
             Pa::Backup | Pa::Recover => {
                 let r = if matches!(a, Pa::Backup) { crate::backup::start() } else { crate::backup::restore() };
@@ -1107,6 +1375,15 @@ impl Gui {
             }
             Pa::WholeEvery(n) => self.panel_say(crate::intera::change(|c| c.every = n), t("Salvato.", "Saved.")),
             Pa::WholeKeep(n) => self.panel_say(crate::intera::change(|c| c.keep = n), t("Salvato.", "Saved.")),
+            Pa::DiskKey if !admin => self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_ERR()),
+            Pa::DiskKey => {
+                let mut d = Dialog::new(What::DiskPassword, t("Password del disco", "Disk password"), t("È la password chiesta a ogni accensione, prima di tutto il resto. Al posto di quella di adesso puoi scrivere il codice di recupero. Il controllo dura qualche secondo.", "It is the password asked at every start, before anything else. Instead of the current one you can type the recovery code. The check takes a few seconds."));
+                d.field(t("Password di adesso", "Current password"), "", true);
+                d.field(t("Password nuova (almeno 8 caratteri)", "New password (at least 8 characters)"), "", true);
+                d.field(t("Ripeti la password nuova", "Repeat the new password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
             Pa::WholeKey if !admin => self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_ERR()),
             Pa::WholeKey => {
                 let mut d = Dialog::new(What::CopyPassword, t("Password della copia", "Password of the copy"), t("Cifra le copie da qui in avanti e serve per ripristinarle: se la perdi non si recuperano. Le copie già fatte restano come sono. Vuota: nessuna cifratura.", "It encrypts copies from now on and is needed to restore them: if you lose it they cannot be recovered. Copies already made stay as they are. Empty: no encryption."));
@@ -1223,6 +1500,23 @@ impl Gui {
                 };
                 crate::audio::VOLUME.store(v, Ordering::Relaxed);
                 self.save_settings();
+            }
+            Pa::Contrast => {
+                settings::CONTRAST.store(!settings::contrast(), Ordering::Relaxed);
+                self.save_settings();
+                self.jobs.wallpaper = true;
+                self.windows.iter_mut().for_each(|w| w.stale = true);
+            }
+            Pa::Reader => self.reader_toggle(),
+            Pa::Lens => self.lens_step(if self.lens == 0 { 1 } else { -9 }),
+            Pa::Zoom(next) => {
+                {
+                    let mut s = SETTINGS.lock();
+                    let n = settings::ZOOMS.len();
+                    s.zoom = if next { (s.zoom + 1).min(n - 1) } else { s.zoom.saturating_sub(1) };
+                }
+                self.save_settings();
+                self.jobs.rezoom = true;
             }
             Pa::Resolution(next) => {
                 {

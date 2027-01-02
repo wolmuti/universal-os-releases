@@ -148,3 +148,127 @@ void cocoa_menu(void) {
     m = class_getInstanceMethod([NSView class], @selector(convertSize:fromView:)); conv_size_fromView_vero = (void *)method_setImplementation(m, (IMP)conv_size_fromView);
     m = class_getInstanceMethod([NSView class], @selector(convertSize:toView:)); conv_size_toView_vero = (void *)method_setImplementation(m, (IMP)conv_size_toView);
     menu_vero = (void *)class_replaceMethod([NSMenu class], sel_registerName("_updateMenuWithDelegate"), (IMP)menu_aggiorna, "v@:"); }
+
+// L'archivio "sicuro" dei macOS recenti: qui e' lo stesso archivio a chiavi di sempre.
+@implementation NSKeyedArchiver (OSUSicuro)
+- (id)initRequiringSecureCoding:(BOOL)s { return [self initForWritingWithMutableData:[NSMutableData data]]; }
+- (NSData *)encodedData { [self finishEncoding]; NSMutableData *d = nil; object_getInstanceVariable(self, "_data", (void **)&d); return d; }
+- (void)setRequiresSecureCoding:(BOOL)s {}
+- (BOOL)requiresSecureCoding { return NO; }
+@end
+@implementation NSKeyedUnarchiver (OSUSicuro)
+- (id)initForReadingFromData:(NSData *)d error:(NSError **)e {
+    if (e) *e = nil;
+    @try { return [self initForReadingWithData:d]; } @catch (id x) { if (e) *e = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:nil]; return nil; }
+}
++ (id)unarchivedObjectOfClasses:(NSSet *)c fromData:(NSData *)d error:(NSError **)e {
+    if (e) *e = nil;
+    @try { return d ? [self unarchiveObjectWithData:d] : nil; } @catch (id x) { if (e) *e = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:nil]; return nil; }
+}
++ (id)unarchivedObjectOfClass:(Class)c fromData:(NSData *)d error:(NSError **)e { return [self unarchivedObjectOfClasses:nil fromData:d error:e]; }
+- (void)setRequiresSecureCoding:(BOOL)s {}
+- (BOOL)requiresSecureCoding { return NO; }
+@end
+
+// Numeri, elenchi e dizionari costanti scritti dal compilatore dentro il programma (Xcode 13 e seguenti):
+// oggetti gia' pronti nel file, con una forma fissa. Non si contano e non si liberano.
+#define ETERNO - (id)retain { return self; } - (oneway void)release {} - (id)autorelease { return self; } - (NSUInteger)retainCount { return UINT_MAX; } \
+    - (void)dealloc { if (0) [super dealloc]; } - (id)copyWithZone:(NSZone *)z { return self; }
+@interface NSConstantIntegerNumber : NSNumber { @public const char *osu_tipo; long long osu_v; } @end
+@implementation NSConstantIntegerNumber
+ETERNO
+- (const char *)objCType { return osu_tipo && *osu_tipo ? osu_tipo : "q"; }
+- (void)getValue:(void *)p {
+    switch (*[self objCType]) { case 'c': case 'C': case 'B': *(char *)p = osu_v; break; case 's': case 'S': *(short *)p = osu_v; break; case 'i': case 'I': *(int *)p = osu_v; break; default: *(long long *)p = osu_v; }
+}
+- (BOOL)boolValue { return osu_v != 0; } - (char)charValue { return osu_v; } - (unsigned char)unsignedCharValue { return osu_v; }
+- (short)shortValue { return osu_v; } - (unsigned short)unsignedShortValue { return osu_v; } - (int)intValue { return osu_v; } - (unsigned)unsignedIntValue { return osu_v; }
+- (long)longValue { return osu_v; } - (unsigned long)unsignedLongValue { return osu_v; } - (long long)longLongValue { return osu_v; } - (unsigned long long)unsignedLongLongValue { return osu_v; }
+- (NSInteger)integerValue { return osu_v; } - (NSUInteger)unsignedIntegerValue { return osu_v; }
+- (float)floatValue { return osu_v; } - (double)doubleValue { return osu_v; }
+- (NSString *)descriptionWithLocale:(id)l { return [NSString stringWithFormat:@"%lld", osu_v]; }
+- (NSUInteger)hash { return (NSUInteger)osu_v; }
+- (BOOL)isEqualToNumber:(NSNumber *)n { return n && [n doubleValue] == (double)osu_v; }
+- (NSComparisonResult)compare:(NSNumber *)n { double a = osu_v, b = [n doubleValue]; return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame; }
+@end
+#define VIRGOLA(Nome, tipo, lettera) \
+@interface Nome : NSNumber { @public tipo osu_v; } @end \
+@implementation Nome \
+ETERNO \
+- (const char *)objCType { return lettera; } - (void)getValue:(void *)p { *(tipo *)p = osu_v; } \
+- (BOOL)boolValue { return osu_v != 0; } - (char)charValue { return osu_v; } - (unsigned char)unsignedCharValue { return osu_v; } \
+- (short)shortValue { return osu_v; } - (unsigned short)unsignedShortValue { return osu_v; } - (int)intValue { return osu_v; } - (unsigned)unsignedIntValue { return osu_v; } \
+- (long)longValue { return osu_v; } - (unsigned long)unsignedLongValue { return osu_v; } - (long long)longLongValue { return osu_v; } - (unsigned long long)unsignedLongLongValue { return osu_v; } \
+- (NSInteger)integerValue { return osu_v; } - (NSUInteger)unsignedIntegerValue { return osu_v; } - (float)floatValue { return osu_v; } - (double)doubleValue { return osu_v; } \
+- (NSString *)descriptionWithLocale:(id)l { return [NSString stringWithFormat:@"%g", (double)osu_v]; } - (NSUInteger)hash { return (NSUInteger)(long long)osu_v; } \
+- (BOOL)isEqualToNumber:(NSNumber *)n { return n && [n doubleValue] == (double)osu_v; } \
+- (NSComparisonResult)compare:(NSNumber *)n { double a = osu_v, b = [n doubleValue]; return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame; } \
+@end
+VIRGOLA(NSConstantFloatNumber, float, "f")
+VIRGOLA(NSConstantDoubleNumber, double, "d")
+@interface NSConstantArray : NSArray { @public NSUInteger osu_n; id *osu_o; } @end
+@implementation NSConstantArray
+ETERNO
+- (NSUInteger)count { return osu_n; }
+- (id)objectAtIndex:(NSUInteger)i { if (i >= osu_n) [NSException raise:NSRangeException format:@"index %lu beyond bounds (%lu)", (unsigned long)i, (unsigned long)osu_n]; return osu_o[i]; }
+@end
+@interface NSConstantDictionary : NSDictionary { @public NSUInteger osu_opz, osu_n; id *osu_k, *osu_o; } @end
+@implementation NSConstantDictionary
+ETERNO
+- (NSUInteger)count { return osu_n; }
+- (id)objectForKey:(id)k { if (k) for (NSUInteger i = 0; i < osu_n; i++) if (osu_k[i] == k || [osu_k[i] isEqual:k]) return osu_o[i]; return nil; }
+- (NSEnumerator *)keyEnumerator { return [[NSArray arrayWithObjects:osu_k count:osu_n] objectEnumerator]; }
+- (NSEnumerator *)objectEnumerator { return [[NSArray arrayWithObjects:osu_o count:osu_n] objectEnumerator]; }
+@end
+
+// CFSTR() quando il compilatore non prepara la stringa nel programma (Free Pascal): una sola per ogni testo, per sempre.
+PUB id __CFStringMakeConstantString(const char *s) {
+    static NSMutableDictionary *t; static NSLock *l;
+    if (!s) return nil;
+    @synchronized([NSString class]) {
+        if (!t) t = [NSMutableDictionary new];
+        NSString *k = [NSString stringWithUTF8String:s]; if (!k) k = [NSString stringWithCString:s encoding:NSISOLatin1StringEncoding];
+        id v = [t objectForKey:k]; if (!v) { [t setObject:k forKey:k]; v = k; }
+        return v;
+    }
+}
+
+// HIShape (le regioni di Carbon che usa ancora Lazarus): un elenco di rettangoli.
+@interface OSUForma : NSObject { @public NSRect *r; int n; } @end
+@implementation OSUForma
+- (void)dealloc { free(r); [super dealloc]; }
+@end
+static OSUForma *fo_nuova(void) { return [OSUForma new]; }
+static void fo_piu(OSUForma *f, NSRect q) { if (!f || NSIsEmptyRect(q)) return; f->r = realloc(f->r, (f->n + 1) * sizeof(NSRect)); f->r[f->n++] = q; }
+static void fo_copia(OSUForma *a, OSUForma *da) { for (int i = 0; da && i < da->n; i++) fo_piu(a, da->r[i]); }
+PUB id HIShapeCreateEmpty(void) { return fo_nuova(); }
+PUB id HIShapeCreateMutable(void) { return fo_nuova(); }
+PUB id HIShapeCreateWithRect(const NSRect *q) { OSUForma *f = fo_nuova(); if (q) fo_piu(f, *q); return f; }
+PUB id HIShapeCreateCopy(OSUForma *a) { OSUForma *f = fo_nuova(); fo_copia(f, a); return f; }
+PUB id HIShapeCreateMutableCopy(OSUForma *a) { return HIShapeCreateCopy(a); }
+PUB BOOL HIShapeIsEmpty(OSUForma *a) { return !a || a->n == 0; }
+PUB BOOL HIShapeIsRectangular(OSUForma *a) { return a && a->n == 1; }
+PUB NSRect *HIShapeGetBounds(OSUForma *a, NSRect *q) { NSRect t = NSZeroRect; for (int i = 0; a && i < a->n; i++) t = i ? NSUnionRect(t, a->r[i]) : a->r[i]; if (q) *q = t; return q; }
+PUB BOOL HIShapeContainsPoint(OSUForma *a, const NSPoint *p) { for (int i = 0; a && p && i < a->n; i++) if (NSPointInRect(*p, a->r[i])) return YES; return NO; }
+PUB int HIShapeSetEmpty(OSUForma *a) { if (a) a->n = 0; return 0; }
+PUB int HIShapeOffset(OSUForma *a, CGFloat dx, CGFloat dy) { for (int i = 0; a && i < a->n; i++) a->r[i] = NSOffsetRect(a->r[i], dx, dy); return 0; }
+PUB int HIShapeUnion(OSUForma *a, OSUForma *b, OSUForma *esito) {
+    OSUForma *t = fo_nuova(); fo_copia(t, a); fo_copia(t, b);
+    if (esito) { esito->n = 0; fo_copia(esito, t); } [t release]; return 0;
+}
+PUB id HIShapeCreateUnion(OSUForma *a, OSUForma *b) { OSUForma *f = fo_nuova(); fo_copia(f, a); fo_copia(f, b); return f; }
+PUB id HIShapeCreateIntersection(OSUForma *a, OSUForma *b) {
+    OSUForma *f = fo_nuova();
+    for (int i = 0; a && i < a->n; i++) for (int j = 0; b && j < b->n; j++) fo_piu(f, NSIntersectionRect(a->r[i], b->r[j]));
+    return f;
+}
+// La differenza esatta non serve quasi mai: un rettangolo coperto del tutto sparisce, gli altri restano.
+PUB id HIShapeCreateDifference(OSUForma *a, OSUForma *b) {
+    OSUForma *f = fo_nuova();
+    for (int i = 0; a && i < a->n; i++) { BOOL coperto = NO; for (int j = 0; b && j < b->n && !coperto; j++) coperto = NSContainsRect(b->r[j], a->r[i]); if (!coperto) fo_piu(f, a->r[i]); }
+    return f;
+}
+PUB int HIShapeReplacePathInCGContext(OSUForma *a, void *ctx) {
+    extern void CGContextBeginPath(void *), CGContextAddRect(void *, NSRect);
+    CGContextBeginPath(ctx); for (int i = 0; a && i < a->n; i++) CGContextAddRect(ctx, a->r[i]); return 0;
+}

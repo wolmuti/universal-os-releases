@@ -68,10 +68,12 @@ fn words(w: &[u32]) -> Vec<u8> {
 
 // ---------------- parlare con l'ospite ----------------
 
-#[cfg(not(feature = "hvprova"))]
+#[cfg(all(not(feature = "hvprova"), target_arch = "x86_64"))]
 fn msr(reg: u32, v: u64) {
     crate::gdt::wrmsr(reg, v);
 }
+#[cfg(all(not(feature = "hvprova"), target_arch = "aarch64"))]
+fn msr(_reg: u32, _v: u64) {}
 #[cfg(feature = "hvprova")]
 fn msr(reg: u32, v: u64) {
     finto::msr(reg, v);
@@ -82,7 +84,13 @@ fn call(control: u64, input: u64) -> u64 {
     finto::call(control, input)
 }
 
-#[cfg(not(feature = "hvprova"))]
+/// Hyper-V su ARM64 non e' previsto: la chiamata fallisce e il bus resta spento.
+#[cfg(all(not(feature = "hvprova"), target_arch = "aarch64"))]
+fn call(_control: u64, _input: u64) -> u64 {
+    u64::MAX
+}
+
+#[cfg(all(not(feature = "hvprova"), target_arch = "x86_64"))]
 fn call(control: u64, input: u64) -> u64 {
     let r: u64;
     unsafe {
@@ -98,7 +106,7 @@ fn present() -> bool {
     if cfg!(feature = "hvprova") {
         return true;
     }
-    let c = |l: u32| core::arch::x86_64::__cpuid(l);
+    let c = |l: u32| crate::arch::cpuid(l);
     // Servono le chiamate all'ospite (bit 5) e il controller dei messaggi (bit 2).
     crate::ospite::name() == Some("Hyper-V") && c(0x4000_0003).eax & 0x24 == 0x24
 }

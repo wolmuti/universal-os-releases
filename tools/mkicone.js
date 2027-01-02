@@ -42,6 +42,16 @@ const icone = [
   'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', // Tutti i programmi
   'M10 4H4v16h6M9 12h11M16 8l4 4l-4 4', // Esci
   'M4 12a8 8 0 1 0 2.500-5.800M4 3v5h5', // Riavvia
+  'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4M12 3v2', // Campanella
+  'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', // Registra
+  'M8 11a4 4 0 1 0 0 8a4 4 0 1 0 0-8M11 12.500l9-9M16 7.500l3 3M14 9.500l2 2', // Chiave
+  'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4.500l3 2', // Orologio
+  'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6', // Microfono
+  'M7 19a4.500 4.500 0 0 1-.5-9a6 6 0 0 1 11.500 1.500a3.800 3.800 0 0 1-.5 7.500z', // Nuvola (meteo)
+  'M8 3h8v18H8zM11 18h2', // Telefono
+  'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8.500 14.500c2 2.500 5 2.500 7 0M9 9.500h.01M15 9.500h.01', // Faccina
+  'M3 5h18v12H3zM8 21h8M12 17v4', // Schermo
+  'M2.500 12c3-5.500 6-7 9.500-7s6.500 1.500 9.500 7c-3 5.500-6 7-9.500 7s-6.500-1.500-9.500-7M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', // Occhio
 ];
 (async () => {
   const b = await chromium.launch();

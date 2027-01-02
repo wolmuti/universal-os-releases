@@ -56,14 +56,34 @@ pub fn unknown_flags(nr: u64, a: &[u64; 6]) -> bool {
     f as u32 & !known != 0
 }
 
+/// Come ci presentiamo ai filtri sulle chiamate di sistema.
+#[cfg(target_arch = "x86_64")]
+const ARCH: u32 = 0xC000_003E;
+#[cfg(target_arch = "aarch64")]
+const ARCH: u32 = 0xC000_00B7;
+
 pub fn dispatch(regs: &mut Regs) {
-    let nr = regs.orig;
-    let a = [regs.rdi, regs.rsi, regs.rdx, regs.r10, regs.r8, regs.r9];
+    #[cfg(target_arch = "x86_64")]
+    let (nr, a) = (regs.orig, regs.args());
+    // Su ARM64 numeri e qualche argomento sono diversi: da qui in poi valgono quelli dei PC.
+    #[cfg(target_arch = "aarch64")]
+    let (nr, a) = {
+        let mut a = regs.args();
+        match crate::arm::chiamate::traduci(regs.orig, &mut a) {
+            Some(n) => (n, a),
+            None => {
+                if TRACE.load(Ordering::Relaxed) {
+                    crate::serial_log(format_args!("[{}] chiamata ARM64 {} sconosciuta", current().tid, regs.orig));
+                }
+                return regs.set_ret(-(ENOSYS as i64) as u64);
+            }
+        }
+    };
     if TRACE.load(Ordering::Relaxed) {
         crate::serial_log(format_args!("[{}] {} {:x} {:x} {:x} {:x} {:x} {:x}", current().tid, nr, a[0], a[1], a[2], a[3], a[4], a[5]));
     }
-    if let Some(r) = crate::seccomp::check(regs, 0xC000_003E) {
-        regs.rax = r;
+    if let Some(r) = crate::seccomp::check(regs, ARCH) {
+        regs.set_ret(r);
         return;
     }
     let r = match nr {
@@ -82,10 +102,13 @@ pub fn dispatch(regs: &mut Regs) {
         _ if unknown_flags(nr, &a) => Err(EINVAL),
         _ => call(nr, a),
     };
-    regs.rax = match r {
+    regs.set_ret(match r {
+        #[cfg(target_arch = "aarch64")]
+        Ok(v) => crate::arm::chiamate::risultato(regs.orig, &regs.args(), v),
+        #[cfg(target_arch = "x86_64")]
         Ok(v) => v,
         Err(e) => -(e as i64) as u64,
-    };
+    });
     crate::guardia::hold();
     if crate::android::TRACE && proc().droid {
         if let Err(e) = r {
@@ -99,11 +122,12 @@ pub fn dispatch(regs: &mut Regs) {
         }
     }
     if TRACE.load(Ordering::Relaxed) {
-        crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.rax));
+        crate::serial_log(format_args!("[{}] {} = {:x}", current().tid, nr, regs.ret()));
     }
 }
 
 /// int 0x80 dai programmi a 64 bit: Wine lo usa solo per set_thread_area.
+#[cfg(target_arch = "x86_64")]
 pub fn int80(regs: &mut Regs) {
     if crate::compat::active() {
         return crate::compat::dispatch(regs);
@@ -121,6 +145,7 @@ pub fn int80(regs: &mut Regs) {
     };
 }
 
+#[cfg(target_arch = "x86_64")]
 pub fn set_thread_area(p: u64) -> R {
     let mut d: [u32; 4] = get(p)?;
     let t = current();
@@ -345,6 +370,10 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             }
         }
         29 => shmget(a[0] as i32, a[1], a[2] as u32),
+        64 => crate::sem::semget(a[0] as i32, a[1] as usize, a[2] as u32),
+        65 => crate::sem::semop(a[0] as u32, a[1], a[2] as usize, 0),
+        66 => crate::sem::semctl(a[0] as u32, a[1] as usize, a[2] as u32, a[3]),
+        220 => crate::sem::semop(a[0] as u32, a[1], a[2] as usize, a[3]),
         30 => shmat(a[0] as u32, a[1], a[2] as u32),
         31 => shmctl(a[0] as u32, a[1] as u32, a[2]),
         67 => shmdt(a[0]),
@@ -483,7 +512,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         }
         63 => {
             let mut b = [0u8; 390];
-            for (i, s) in ["Linux", "wolmuti-os", "6.8.0-osu", "#1 SMP PREEMPT Wolmuti OS", "x86_64", "(none)"].iter().enumerate() {
+            for (i, s) in ["Linux", "wolmuti-os", "6.8.0-osu", "#1 SMP PREEMPT Wolmuti OS", MACCHINA, "(none)"].iter().enumerate() {
                 b[i * 65..i * 65 + s.len()].copy_from_slice(s.as_bytes());
             }
             put(a[0], b)?;
@@ -552,28 +581,37 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             Ok(p.len() as u64 + 1)
         }
         80 | 81 => {
-            let n = if nr == 80 { find(AT_FDCWD, &path(a[0])?, true)? } else { file::get(fd)?.node().cloned().ok_or(ENOTDIR)? };
+            let (n, m) = if nr == 80 { punto(&path(a[0])?, true)? } else { (file::get(fd)?.node().cloned().ok_or(ENOTDIR)?, u32::MAX) };
             if !n.is_dir() {
                 return Err(ENOTDIR);
             }
             if !fs::may(&n, proc().uid, 1) {
                 return Err(EACCES);
             }
-            proc().cwd = n;
+            (proc().cwd, proc().sp.cwd_m) = (n, m);
+            fs_shared();
             ok
         }
         161 => {
-            let n = find(AT_FDCWD, &path(a[0])?, true)?;
+            let (n, m) = punto(&path(a[0])?, true)?;
             if !n.is_dir() {
                 return Err(ENOTDIR);
             }
             // Senza essere amministratore va bene solo una radice preparata dall'amministratore: in una
             // propria si potrebbero ingannare i programmi con privilegi.
             let safe = |n: &Arc<Node>| n.i.g().uid == 0 && n.i.g().mode & 0o022 == 0;
-            if proc().uid != 0 && !(safe(&n) && n.lookup("etc").is_some_and(|e| safe(&e))) {
+            // In uno spazio degli utenti chi ha la capacita' puo' chiudersi dove vuole, ma da li' in poi
+            // nessun programma gli dara' privilegi.
+            let isolato = proc().sp.utente && proc().sp.caps.eff >> 18 & 1 != 0;
+            if proc().uid != 0 && !isolato && !(safe(&n) && n.lookup("etc").is_some_and(|e| safe(&e))) {
                 return Err(EPERM);
             }
+            if isolato {
+                (proc().no_new_privs, proc().sp.stretta) = (true, true);
+            }
             proc().root = (!Arc::ptr_eq(&n, &fs::root())).then_some(n);
+            proc().sp.radice_m = m;
+            fs_shared();
             ok
         }
         82 => rename(AT_FDCWD, a[0], AT_FDCWD, a[1], 0),
@@ -622,6 +660,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         95 => {
             let o = proc().umask;
             proc().umask = a[0] as u32 & 0o777;
+            fs_shared();
             Ok(o as u64)
         }
         96 => {
@@ -683,6 +722,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             }
             Ok(mono_ns() / 10_000_000)
         }
+        102 | 104 | 107 | 108 | 105 | 106 | 113 | 114 | 117 | 119 | 116 | 118 | 120 | 115 | 122 | 123 if proc().sp.utente => spazi_ids(nr, a),
         102 if proc().droid => Ok(proc().ruid as u64),
         102 | 107 => Ok(proc().uid as u64),
         105 | 106 | 113 | 114 | 117 | 119 | 116 | 118 | 115 if proc().droid => droid_ids(nr, a),
@@ -716,6 +756,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             p.p.g().pgid = if a[1] == 0 { p.pid } else { a[1] as u32 };
             ok
         }
+        110 if proc().sp.init == cur_proc().pid => Ok(0),
         110 => Ok(process::seen_pid(proc().ppid) as u64),
         111 => Ok(proc().pgid as u64),
         121 => Ok(if a[0] == 0 { proc().pgid } else { process::by_pid(a[0] as u32).ok_or(ESRCH)?.p.g().pgid } as u64),
@@ -733,16 +774,16 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             }
             if a[1] != 0 {
                 let who = if h[1] == 0 { cur_proc().clone() } else { process::by_pid(h[1]).ok_or(ESRCH)? };
-                let c = who.p.g().caps;
+                let c = *caps_of(who.p.g());
                 let w = |s: u32| [(c.eff >> s) as u32, (c.perm >> s) as u32, (c.inh >> s) as u32];
                 put(a[1], [w(0), w(32)])?;
             }
             ok
         }
-        126 if proc().droid => {
+        126 if proc().droid || proc().sp.utente => {
             let d: [[u32; 3]; 2] = get(a[1])?;
             let w = |i: usize| d[0][i] as u64 | (d[1][i] as u64) << 32;
-            let c = &mut proc().caps;
+            let c = caps_of(proc());
             if w(1) & !c.perm != 0 || w(0) & !w(1) != 0 {
                 return Err(EPERM);
             }
@@ -836,6 +877,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         149 | 150 | 151 | 152 | 325 => ok, // mlock: non c'e' swap
         157 => prctl(a),
         317 => crate::seccomp::seccomp(a[0], a[1], a[2]),
+        #[cfg(target_arch = "x86_64")]
         158 => {
             match a[0] {
                 0x1002 => {
@@ -858,7 +900,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             }
             ok
         }
-        186 => Ok(current().tid as u64),
+        186 => Ok(process::seen_pid(current().tid) as u64),
         187 | 221 => ok,
         // Le etichette di sicurezza di Android si accettano e si ignorano: qui i permessi li decide altro.
         188..=190 if android_root() && path(a[1])?.starts_with("security.") => ok,
@@ -887,6 +929,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             mm::copy_out(a[2], &v[..n])?;
             Ok(n as u64)
         }
+        #[cfg(target_arch = "x86_64")]
         205 => set_thread_area(a[0]),
         213 | 291 => {
             let fl = if nr == 291 { a[0] as u32 & O_CLOEXEC != 0 } else { false };
@@ -916,7 +959,7 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
             let f = file::get(fd)?;
             let FileKind::Epoll(e) = &f.kind else { return Err(EINVAL) };
             let t = file::get(a[2] as i32)?;
-            let (ev, d) = if a[1] != 2 { (get::<u32>(a[3])?, get::<u64>(a[3] + 4)?) } else { (0, 0) };
+            let (ev, d) = if a[1] != 2 { (get::<u32>(a[3])?, get::<u64>(a[3] + file::EPOLL_DATO)?) } else { (0, 0) };
             e.ctl(a[1] as i32, a[2] as i32, &t, ev, d).map(|_| 0)
         }
         218 => {
@@ -1124,7 +1167,18 @@ pub fn call(nr: u64, a: [u64; 6]) -> R {
         }
         321 if proc().droid => crate::bpf::call(a[0] as u32, a[1], a[2] as usize),
         272 | 308 if android_root() => ok,
-        101 | 155 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 272 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
+        272 => unshare(a[0]),
+        // Montaggi dentro uno spazio isolato (vedi monta.rs).
+        165 if proc().sp.monta != 0 => {
+            let s = |x: u64| if x == 0 { Ok(String::new()) } else { path(x).map(String::from) };
+            let (da, tipo, dati) = (s(a[0])?, s(a[2])?, s(a[4]).unwrap_or_default());
+            let su = punto(&path(a[1])?, true)?;
+            let da = if a[3] & 0x1000 != 0 && a[3] & 0x20 == 0 { Some(find(AT_FDCWD, &da, true)?) } else { None };
+            crate::monta::monta(da, su, &tipo, a[3], &dati).map(|_| 0)
+        }
+        166 if proc().sp.monta != 0 => crate::monta::smonta(punto(&path(a[0])?, a[1] & 8 == 0)?).map(|_| 0),
+        155 if proc().sp.monta != 0 => crate::monta::scambia(punto(&path(a[0])?, true)?, punto(&path(a[1])?, true)?).map(|_| 0),
+        101 | 155 | 165 | 166 | 167 | 168 | 169 | 170 | 171 | 308 | 298 | 103 | 175 | 176 | 321 => Err(EPERM),
         _ => {
             // Ogni numero sconosciuto viene segnalato una volta sola.
             let w = &mut UNKNOWN.g()[(nr as usize / 64) & 7];
@@ -1276,6 +1330,16 @@ fn open(dir: i32, pa: u64, flags: u32, mode: u32) -> R {
         return Err(EOPNOTSUPP);
     }
     let w = fs::walk(&base(dir, &p)?, &p, flags & O_NOFOLLOW == 0 && flags & (O_CREAT | O_EXCL) != O_CREAT | O_EXCL)?;
+    // Un montaggio di sola lettura non lascia scrivere ne' creare file (i dispositivi restano scrivibili).
+    if w.m != 0 && crate::monta::sola_lettura(w.m) {
+        let scrive = match &w.node {
+            Some(n) => flags & 3 != 0 && flags & O_PATH == 0 && matches!(n.i.g().kind, Kind::File | Kind::Dir(_)),
+            None => flags & O_CREAT != 0,
+        };
+        if scrive {
+            return Err(EROFS);
+        }
+    }
     let uid = proc().uid;
     let n = match w.node {
         Some(n) => {
@@ -1355,6 +1419,7 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             Kind::Dev(Dev::Domanda) => Some(FileKind::Domanda(Bkl::new(None))),
             Kind::Fifo(q) => Some(if flags & 3 == 0 { FileKind::PipeR(q.clone()) } else { FileKind::PipeW(q.clone()) }),
             Kind::Sock(_) => return Err(ENXIO),
+            Kind::ProcFile(c) if flags & 3 != 0 && crate::proc::is_map(c) => Some(FileKind::Mappa(c.clone())),
             Kind::ProcFile(c) => {
                 let t = crate::proc::content(c);
                 let name = n.i.g().name.clone();
@@ -1373,7 +1438,22 @@ fn finish_open(n: Arc<Node>, flags: u32, p: String, cloexec: bool) -> R {
             n.truncate(0);
         }
     }
-    let full = n.path();
+    // In uno spazio dei montaggi il nome e' quello per cui si e' passati, non quello della cartella collegata.
+    let full = if process::mount_ns() != 0 && p.starts_with('/') {
+        let mut v: Vec<&str> = Vec::new();
+        for x in p.split('/') {
+            match x {
+                "" | "." => {}
+                ".." => drop(v.pop()),
+                x => v.push(x),
+            }
+        }
+        format!("/{}", v.join("/"))
+    } else if process::mount_ns() != 0 {
+        crate::monta::nome_di(&n).unwrap_or_else(|| n.path())
+    } else {
+        n.path()
+    };
     file::install(File::named(FileKind::Node(n), flags, full), cloexec, 0).map(|x| x as u64)
 }
 
@@ -1458,6 +1538,113 @@ fn xattr(nr: u64, a: [u64; 6]) -> R {
 }
 
 /// Utenti e gruppi dei processi di Android: qui contano davvero, perche' ogni app ha il suo.
+/// Utenti e gruppi dentro uno spazio degli utenti: cambiano solo quello che il processo vede di se',
+/// sui file continua a valere l'utente vero.
+fn spazi_ids(nr: u64, a: [u64; 6]) -> R {
+    let sp = &mut proc().sp;
+    let keep = u32::MAX;
+    match nr {
+        102 | 107 | 122 => Ok(sp.uid as u64),
+        104 | 108 | 123 => Ok(sp.gid as u64),
+        105 | 106 | 113 | 114 | 117 | 119 | 116 => {
+            let user = matches!(nr, 105 | 113 | 117);
+            if sp.caps.eff >> (if user { 7 } else { 6 }) & 1 == 0 {
+                let cur = if user { sp.uid } else { sp.gid };
+                let n = if matches!(nr, 105 | 106) { 1 } else if matches!(nr, 113 | 114) { 2 } else { 3 };
+                if nr == 116 || a[..n].iter().any(|x| *x as u32 != keep && *x as u32 != cur) {
+                    return Err(EPERM);
+                }
+                return Ok(0);
+            }
+            let e = if matches!(nr, 105 | 106) { a[0] as u32 } else { a[1] as u32 };
+            if nr != 116 && e != keep {
+                if user {
+                    // Chi lascia l'utente 0 perde le capacita', come fuori.
+                    if sp.uid == 0 && e != 0 && !sp.caps.keep {
+                        sp.caps = process::Caps { eff: 0, perm: 0, amb: 0, ..sp.caps };
+                    }
+                    sp.uid = e;
+                } else {
+                    sp.gid = e;
+                }
+            }
+            Ok(0)
+        }
+        118 | 120 => {
+            let v = if nr == 118 { sp.uid } else { sp.gid };
+            for p in &a[..3] {
+                put(*p, v)?;
+            }
+            Ok(0)
+        }
+        _ => {
+            if a[0] > 0 {
+                put(a[1], sp.gid)?;
+            }
+            Ok(1)
+        }
+    }
+}
+
+/// Le capacita' che contano per chi chiama: in uno spazio degli utenti sono quelle dello spazio.
+fn caps_of(p: &mut process::Proc) -> &mut process::Caps {
+    if p.sp.utente { &mut p.sp.caps } else { &mut p.caps }
+}
+
+/// Cartella corrente, radice e maschera passano ai processi che le condividono (CLONE_FS).
+fn fs_shared() {
+    let p = proc();
+    if p.sp.fs == 0 {
+        return;
+    }
+    let (g, cwd, root, umask, me, stretta, m) = (p.sp.fs, p.cwd.clone(), p.root.clone(), p.umask, cur_proc().pid, p.sp.stretta, (p.sp.radice_m, p.sp.cwd_m));
+    let l: Vec<Arc<process::Process>> = process::PROCS.g().values().filter(|x| x.pid != me && x.p.g().sp.fs == g).cloned().collect();
+    for x in l {
+        let x = x.p.g();
+        (x.cwd, x.root, x.umask) = (cwd.clone(), root.clone(), umask);
+        (x.sp.radice_m, x.sp.cwd_m) = m;
+        if stretta {
+            (x.sp.stretta, x.no_new_privs) = (true, true);
+        }
+    }
+}
+
+/// Una cartella e il montaggio in cui la si e' trovata.
+fn punto(p: &str, follow: bool) -> Result<(Arc<Node>, u32), i32> {
+    let w = fs::walk(&base(AT_FDCWD, p)?, p, follow)?;
+    Ok((w.node.ok_or(ENOENT)?, w.m))
+}
+
+fn unshare(flags: u64) -> R {
+    let p = proc();
+    let nuovi = flags & 0x7E02_0000;
+    if flags & !(0x7E02_0000 | 0x200 | 0x400 | 0x4_0000 | 0x800 | 0x100 | 0x10000) != 0 {
+        return Err(EINVAL);
+    }
+    if nuovi != 0 && (p.droid || nuovi & 0x1000_0000 == 0 && !p.sp.utente) {
+        return Err(EPERM);
+    }
+    if flags & (0x1000_0000 | 0x800 | 0x100 | 0x10000) != 0 && p.threads.len() > 1 {
+        return Err(EINVAL);
+    }
+    if flags & 0x1000_0000 != 0 {
+        p.new_user_space();
+    }
+    p.sp.prossimo |= nuovi & 0x2000_0000 != 0;
+    p.sp.rete |= nuovi & 0x4000_0000 != 0;
+    if nuovi & 0x2_0000 != 0 {
+        (p.sp.monta, p.sp.fs) = (crate::monta::nuovo(p.sp.monta), 0);
+    }
+    if flags & (0x200 | 0x1000_0000) != 0 {
+        p.sp.fs = 0;
+    }
+    if flags & 0x400 != 0 && Arc::strong_count(&p.files) > 1 {
+        let f = Arc::new(Bkl::new(process::Files { fds: p.files.g().fds.clone() }));
+        p.files = f;
+    }
+    Ok(0)
+}
+
 fn droid_ids(nr: u64, a: [u64; 6]) -> R {
     let p = proc();
     // CAP_SETUID per gli utenti, CAP_SETGID per i gruppi: li usa anche chi prepara i processi isolati del web.
@@ -1550,7 +1737,34 @@ fn node_size(n: &Node) -> u64 {
     }
 }
 
-fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u64, size: u64, t: [u64; 3]) -> [u64; 18] {
+#[cfg(target_arch = "x86_64")]
+const MACCHINA: &str = "x86_64";
+#[cfg(target_arch = "aarch64")]
+const MACCHINA: &str = "aarch64";
+
+type StatBuf = [u64; 18];
+
+/// Scrive `struct stat` nella memoria del programma: su ARM64 e' piu' corta e in un altro ordine.
+#[cfg(target_arch = "x86_64")]
+fn put_stat(a: u64, s: StatBuf) -> Result<(), i32> {
+    put(a, s)
+}
+#[cfg(target_arch = "aarch64")]
+fn put_stat(a: u64, s: StatBuf) -> Result<(), i32> {
+    let mut g = [0u64; 16];
+    g[0] = s[0];
+    g[1] = s[1];
+    g[2] = s[3] & 0xFFFF_FFFF | s[2].min(u32::MAX as u64) << 32;
+    g[3] = s[3] >> 32 | (s[4] & 0xFFFF_FFFF) << 32;
+    g[4] = s[5];
+    g[6] = s[6];
+    g[7] = s[7] & 0xFFFF_FFFF;
+    g[8] = s[8];
+    g[9..15].copy_from_slice(&s[9..15]);
+    put(a, g)
+}
+
+fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u64, size: u64, t: [u64; 3]) -> StatBuf {
     let mut s = [0u64; 18];
     s[0] = dev;
     s[1] = ino;
@@ -1567,15 +1781,15 @@ fn stat_buf(dev: u64, ino: u64, nlink: u64, mode: u32, uid: u32, gid: u32, rd: u
     }
     s
 }
-fn node_stat(n: &Arc<Node>) -> [u64; 18] {
+fn node_stat(n: &Arc<Node>) -> StatBuf {
     let i = n.i.g();
     stat_buf(dev_of(n), n.ino, i.nlink.max(if n.is_dir() { 2 } else { 0 }) as u64, i.mode, i.uid, i.gid, rdev(&i.kind), node_size(n), [i.atime, i.mtime, i.ctime])
 }
 fn stat_out(n: &Arc<Node>, a: u64) -> R {
-    put(a, node_stat(n))?;
+    put_stat(a, node_stat(n))?;
     Ok(0)
 }
-fn file_stat(f: &Arc<File>) -> [u64; 18] {
+fn file_stat(f: &Arc<File>) -> StatBuf {
     if let Some(n) = f.node() {
         return node_stat(n);
     }
@@ -1598,7 +1812,7 @@ fn file_stat(f: &Arc<File>) -> [u64; 18] {
     stat_buf(0xD, ino, 1, mode, proc().uid, if rd >> 8 == 136 { 5 } else { proc().gid }, rd, 0, [real_ns(); 3])
 }
 fn fstat(fd: i32, a: u64) -> R {
-    put(a, file_stat(&file::get(fd)?))?;
+    put_stat(a, file_stat(&file::get(fd)?))?;
     Ok(0)
 }
 
@@ -2653,17 +2867,22 @@ fn vm_rw(pid: u32, l: u64, ln: usize, r: u64, rn: usize, w: bool) -> R {
 // ---------------- processi ----------------
 
 pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> R {
-    if flags & 0x7E02_0000 != 0 {
-        return Err(EPERM); // spazi dei nomi separati
+    // Spazi separati: utenti, processi, rete, nome del computer, memoria condivisa, gruppi di controllo.
+    let nuovi = flags & 0x7E02_0000;
+    if nuovi != 0 {
+        let p = proc();
+        if flags & 0x10000 != 0 || p.droid || nuovi & 0x1000_0000 == 0 && !p.sp.utente {
+            return Err(if flags & 0x10000 != 0 { EINVAL } else { EPERM });
+        }
     }
     let me = current();
     let p = cur_proc().clone();
     let pp = p.p.g();
     let mut r = *regs;
-    r.rax = 0;
+    r.set_ret(0);
     r.vector = 0;
     if sp != 0 {
-        r.rsp = sp;
+        r.set_stack(sp);
     }
     let settle = |t: &mut process::Thread| {
         process::inherit(t);
@@ -2701,6 +2920,23 @@ pub fn clone(regs: &Regs, flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -
     cp.app = pp.app.clone();
     cp.no_new_privs = pp.no_new_privs;
     (cp.droid, cp.ruid, cp.groups, cp.caps) = (pp.droid, pp.ruid, pp.groups.clone(), pp.caps);
+    if flags & 0x200 != 0 && pp.sp.fs == 0 {
+        pp.sp.fs = process::FS_GROUP.fetch_add(1, Ordering::Relaxed);
+    }
+    cp.sp = pp.sp;
+    if flags & 0x200 == 0 {
+        cp.sp.fs = 0;
+    }
+    if cp.sp.prossimo || nuovi & 0x2000_0000 != 0 {
+        (cp.sp.init, cp.sp.prossimo) = (c.pid, false);
+    }
+    if nuovi & 0x1000_0000 != 0 {
+        cp.new_user_space();
+    }
+    cp.sp.rete |= nuovi & 0x4000_0000 != 0;
+    if nuovi & 0x2_0000 != 0 {
+        cp.sp.monta = crate::monta::nuovo(pp.sp.monta);
+    }
     cp.cmdline = pp.cmdline.clone();
     cp.tty = pp.tty.clone();
     cp.rlimit = pp.rlimit;
@@ -2784,15 +3020,16 @@ pub fn exec(regs: &mut Regs, fd: i32, pa: u64, av: u64, ev: u64, flags: u32) {
             (proc().droid, proc().ruid, proc().subreaper) = (true, 0, true);
         }
         elf::exec(regs, &p, node, argv, envp)?;
-        if proc().droid {
-            let c = &mut proc().caps;
-            *c = if proc().uid == 0 { process::Caps::FULL } else { process::Caps { eff: c.amb, perm: c.amb, inh: c.inh, amb: c.amb, keep: false } };
+        if proc().droid || proc().sp.utente {
+            let zero = if proc().sp.utente { proc().sp.uid == 0 } else { proc().uid == 0 };
+            let c = caps_of(proc());
+            *c = if zero { process::Caps::FULL } else { process::Caps { eff: c.amb, perm: c.amb, inh: c.inh, amb: c.amb, keep: false } };
         }
         Ok(())
     })();
     match r {
         Ok(()) => {}
-        Err(e) => regs.rax = -(e as i64) as u64,
+        Err(e) => regs.set_ret(-(e as i64) as u64),
     }
 }
 
@@ -2903,7 +3140,8 @@ fn kill(pid: i32, s: i32) -> R {
             // Android non esce dalla sua radice.
             -1 if proc().droid && !p.p.g().droid => false,
             -1 => p.pid != cur_proc().pid && !p.p.g().native,
-            1 if proc().droid => p.pid == process::DROID.load(Ordering::Relaxed),
+            -1 if proc().sp.init != 0 && p.p.g().sp.init != proc().sp.init => false,
+            1 => p.pid == process::real_pid(1),
             x if x > 0 => p.pid == x as u32,
             x => p.p.g().pgid == -x as u32,
         })
@@ -2943,7 +3181,7 @@ fn tkill(tgid: Option<u32>, tid: u32, s: i32) -> R {
     }
     let t = process::by_tid(tid).ok_or(ESRCH)?;
     let p = t.proc.as_ref().ok_or(ESRCH)?;
-    if tgid.map(|g| g != p.pid).unwrap_or(false) {
+    if tgid.map(|g| process::real_pid(g) != p.pid).unwrap_or(false) {
         return Err(ESRCH);
     }
     if !may_signal(p) {
@@ -3044,15 +3282,15 @@ fn prctl(a: [u64; 6]) -> R {
             Ok(0)
         }
         23 if a[1] > 40 => Err(EINVAL),
-        23 => Ok(proc().droid as u64),
+        23 => Ok((proc().droid || proc().sp.utente) as u64),
         // Capacita' che restano dopo il cambio di utente: per init contano come concesse.
-        8 | 28 if proc().droid => {
-            proc().caps.keep = a[1] != 0;
+        8 | 28 if proc().droid || proc().sp.utente => {
+            caps_of(proc()).keep = a[1] != 0;
             Ok(0)
         }
-        7 if proc().droid => Ok(proc().caps.keep as u64),
-        47 if proc().droid => {
-            let c = &mut proc().caps;
+        7 if proc().droid || proc().sp.utente => Ok(caps_of(proc()).keep as u64),
+        47 if proc().droid || proc().sp.utente => {
+            let c = caps_of(proc());
             let bit = 1u64 << (a[2] & 63);
             match a[1] {
                 1 => return Ok((c.amb & bit != 0) as u64),
@@ -3062,7 +3300,7 @@ fn prctl(a: [u64; 6]) -> R {
             }
             Ok(0)
         }
-        24 | 26 if proc().droid => Ok(0),
+        24 | 26 if proc().droid || proc().sp.utente => Ok(0),
         30 => Ok(50_000),
         36 => {
             proc().subreaper = a[1] != 0;

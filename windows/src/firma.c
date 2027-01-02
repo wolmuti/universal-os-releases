@@ -85,9 +85,11 @@ static int cert(const u8 *p, const u8 *e, Cert *c) {
     return 1;
 }
 static int cert_ok(const Cert *c, El *spki) { u8 h[64]; if (!c->k) return 0; hash(c->k, c->tbs.p, c->tbs.e - c->tbs.p, 0, 0, h); return rsa_ok(spki, c->k, h, c->sig.v, c->sig.e); }
+static struct { const u8 *p; size_t n; } g_cat[8]; static int g_ncat; static Lock g_catl;   // i certificati della catena di chi firma, per WTHelper...
 static LONG chain(Cert c, const El *bag, u64 t, int stamp) {
     if (stamp ? !c.stamp : c.eku && !c.code) return CERT_E_WRONG_USAGE;
     for (int d = 0; d < 8; d++) {
+        if (!stamp) { g_cat[d].p = c.all.p; g_cat[d].n = c.all.e - c.all.p; g_ncat = d + 1; }
         if (t < c.da || t > c.a) return CERT_E_EXPIRED; if (d && !c.ca) return TRUST_E_BASIC_CONSTRAINTS;
         for (int i = 0; i < LEN(radici); i++) {
             const u8 *p = (const u8 *)radici[i].d, *e = p + radici[i].n; El s, k; if (!next(&p, e, 0x30, &s) || !next(&p, e, 0x30, &k)) continue;
@@ -156,19 +158,33 @@ static LONG verify(const u8 *f, size_t n) {
     u64 t = un.p ? stamped(&un, &z.bag, &v) : 0; if (!t) { SYSTEMTIME s; GetSystemTime(&s); t = ((((s.wYear * 100ull + s.wMonth) * 100 + s.wDay) * 100 + s.wHour) * 100 + s.wMinute) * 100 + s.wSecond; }
     return chain(c, &z.bag, t, 0);
 }
+// Lo stato che resta dopo una verifica (WTD_STATEACTION_VERIFY): chi ha firmato e la sua catena, per chi vuole guardare i certificati (VeraCrypt).
+typedef struct { u32 segno; CRYPT_PROVIDER_DATA pd; CRYPT_PROVIDER_SGNR sg; CRYPT_PROVIDER_CERT ce[8]; } Stato;
+static Stato *stato_di(HANDLE h) { Stato *s = (Stato *)h; return (ULONG_PTR)h > 0x10000 && s->segno == 0x57565453 ? s : 0; }
+static void stato_via(HANDLE h) { Stato *s = stato_di(h); if (!s) return; for (DWORD i = 0; i < s->sg.csCertChain; i++) if (s->ce[i].pCert) CertFreeCertificateContext(s->ce[i].pCert); s->segno = 0; xfree(s); }
+static HANDLE stato_nuovo(const u8 *f, LONG r) {   // con g_catl preso, prima di lasciare il file
+    if (!g_ncat) return (HANDLE)1; Stato *s = xalloc(sizeof *s); s->segno = 0x57565453; s->pd.cbStruct = sizeof s->pd; s->pd.csSigners = 1; s->pd.pasSigners = &s->sg; s->pd.dwFinalError = r;
+    s->sg.cbStruct = sizeof s->sg; s->sg.pasCertChain = s->ce; s->sg.dwError = r; GetSystemTimeAsFileTime(&s->sg.sftVerifyAsOf);
+    for (int i = 0; i < g_ncat; i++) { PCCERT_CONTEXT c = CertCreateCertificateContext(X509_ASN_ENCODING, g_cat[i].p, (DWORD)g_cat[i].n); if (!c) break; s->ce[i].cbStruct = sizeof s->ce[i]; s->ce[i].pCert = c; s->ce[i].fCommercial = TRUE; s->ce[i].fTrustedRoot = !r && i == g_ncat - 1; s->sg.csCertChain = i + 1; }
+    return s;
+}
+CRYPT_PROVIDER_DATA *WINAPI WTHelperProvDataFromStateData(HANDLE h) { Stato *s = stato_di(h); return s ? &s->pd : 0; }
+CRYPT_PROVIDER_SGNR *WINAPI WTHelperGetProvSignerFromChain(CRYPT_PROVIDER_DATA *p, DWORD i, BOOL contro, DWORD ic) { return p && !i && !contro && p->csSigners ? p->pasSigners : 0; }
+CRYPT_PROVIDER_CERT *WINAPI WTHelperGetProvCertFromChain(CRYPT_PROVIDER_SGNR *g, DWORD i) { return g && i < g->csCertChain ? &g->pasCertChain[i] : 0; }
 LONG WINAPI WinVerifyTrust(HWND w, GUID *a, LPVOID dd) {
-    WINTRUST_DATA *d = dd; if (!d) return ERROR_INVALID_PARAMETER; if (d->dwStateAction == WTD_STATEACTION_CLOSE) { d->hWVTStateData = 0; return 0; }
+    WINTRUST_DATA *d = dd; if (!d) return ERROR_INVALID_PARAMETER; if (d->dwStateAction == WTD_STATEACTION_CLOSE) { stato_via(d->hWVTStateData); d->hWVTStateData = 0; return 0; }
+    HANDLE st = (HANDLE)1; lock(&g_catl); g_ncat = 0;
     LONG r = TRUST_E_SUBJECT_FORM_UNKNOWN; HANDLE h = INVALID_HANDLE_VALUE; int mine = 0;
-    if (d->dwUnionChoice == WTD_CHOICE_BLOB && d->pBlob) r = verify(d->pBlob->pbMemObject, d->pBlob->cbMemObject);
+    if (d->dwUnionChoice == WTD_CHOICE_BLOB && d->pBlob) { r = verify(d->pBlob->pbMemObject, d->pBlob->cbMemObject); if (d->dwStateAction == WTD_STATEACTION_VERIFY) st = stato_nuovo(d->pBlob->pbMemObject, r); }
     else if (d->dwUnionChoice == WTD_CHOICE_FILE && d->pFile) {
         if (d->pFile->hFile && d->pFile->hFile != INVALID_HANDLE_VALUE) h = d->pFile->hFile;
         else if (d->pFile->pcwszFilePath) { h = CreateFileW(d->pFile->pcwszFilePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0); mine = 1; }
         LARGE_INTEGER z; if (h == INVALID_HANDLE_VALUE || !GetFileSizeEx(h, &z)) r = CRYPT_E_FILE_ERROR;
-        else { HANDLE m = CreateFileMappingW(h, 0, PAGE_READONLY, 0, 0, 0); const u8 *p = m ? MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : 0; if (p) { r = verify(p, (size_t)z.QuadPart); UnmapViewOfFile(p); } if (m) CloseHandle(m); }
+        else { HANDLE m = CreateFileMappingW(h, 0, PAGE_READONLY, 0, 0, 0); const u8 *p = m ? MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : 0; if (p) { r = verify(p, (size_t)z.QuadPart); if (d->dwStateAction == WTD_STATEACTION_VERIFY) st = stato_nuovo(p, r); UnmapViewOfFile(p); } if (m) CloseHandle(m); }
         if (mine && h != INVALID_HANDLE_VALUE) CloseHandle(h);
     }
     if (uenv("OSU_DEBUG")) LOG("firma %S: %x", d->dwUnionChoice == WTD_CHOICE_FILE && d->pFile && d->pFile->pcwszFilePath ? d->pFile->pcwszFilePath : L"?", (u32)r);
-    if (d->dwStateAction == WTD_STATEACTION_VERIFY) d->hWVTStateData = (HANDLE)1; SetLastError(r); return r;
+    unlock(&g_catl); if (d->dwStateAction == WTD_STATEACTION_VERIFY) d->hWVTStateData = st; SetLastError(r); return r;
 }
 LONG WINAPI WinVerifyTrustEx(HWND w, GUID *a, WINTRUST_DATA *d) { return WinVerifyTrust(w, a, d); }
 

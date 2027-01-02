@@ -63,6 +63,79 @@ pub enum Op {
     Format { start: u64, name: String, format: Format },
     Rename { start: u64, name: String },
     Delete { start: u64 },
+    /// Chiavetta di installazione: un'immagine .iso (o, senza percorso, l'installatore da cui si e' partiti) su tutto il disco.
+    Stick { source: String },
+}
+
+/// A che punto e' la scrittura della chiavetta, in centesimi (0: niente in corso).
+pub static STICK: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// C'e' l'installatore da cui copiare (il computer e' partito dal CD o da una chiavetta)?
+pub fn installer() -> bool {
+    vfs::boot_cd().is_some()
+}
+
+/// Da dove si copia: (byte, lettore a settori da 512).
+fn image(source: &str, target: usize) -> Result<(u64, Arc<dyn BlockDev>), String> {
+    let (size, dev): (u64, Arc<dyn BlockDev>) = if source.is_empty() {
+        let id = vfs::boot_cd().ok_or_else(|| String::from(t("Questo computer non è partito dall'installatore: indica un file .iso.", "This computer did not start from the installer: give an .iso file.")))?;
+        let d = ide::drive(id).ok_or_else(|| String::from(t("Il disco non è più collegato.", "The disk is no longer connected.")))?;
+        if id == target {
+            return Err(t("Il sistema è partito da questo disco.", "The system started from this disk.").into());
+        }
+        let dev: Arc<dyn BlockDev> = if d.kind == Kind::Atapi { Arc::new(crate::block::CdFile { drive: d, lba: 0, size: 1 << 40 }) } else { Arc::new(Partition { count: d.sectors, drive: d, start: 0 }) };
+        (0, dev)
+    } else {
+        if !source.to_ascii_lowercase().ends_with(".iso") {
+            return Err(t("Serve un file .iso.", "An .iso file is needed.").into());
+        }
+        vfs::with(|v| v.open_extents(source)).map_err(|e| err(e))?
+    };
+    // Dev'essere un'immagine di CD; la misura vera e' scritta dentro.
+    let mut head = alloc::vec![0u8; 2048];
+    dev.read(16 * 4, &mut head).map_err(|e| err(e))?;
+    if &head[1..6] != b"CD001" {
+        return Err(t("Questo file non è un'immagine di CD.", "This file is not a CD image.").into());
+    }
+    let inside = u32::from_le_bytes([head[80], head[81], head[82], head[83]]) as u64 * 2048;
+    Ok((if size == 0 { inside } else { size.max(inside) }, dev))
+}
+
+/// Copia l'immagine sul disco e rilegge ogni pezzo per controllo.
+fn stick(d: &Drive, source: &str) -> Result<String, String> {
+    use core::sync::atomic::Ordering;
+    let (size, from) = image(source, d.id)?;
+    if size > d.sectors * 512 {
+        return Err(tf!("La chiavetta è troppo piccola: servono {}.", "The stick is too small: {} are needed.", crate::gui::human(size)));
+    }
+    const STEP: usize = 2 << 20;
+    let mut buf = alloc::vec![0u8; STEP];
+    let mut back = alloc::vec![0u8; STEP];
+    let total = size.div_ceil(512);
+    let mut at = 0u64;
+    STICK.store(1, Ordering::Relaxed);
+    let r = (|| {
+        while at < total {
+            let n = ((total - at) as usize * 512).min(STEP);
+            from.read(at, &mut buf[..n]).map_err(|e| err(e))?;
+            ide::write(d, at, &buf[..n]).map_err(|e| err(e))?;
+            ide::read(d, at, &mut back[..n]).map_err(|e| err(e))?;
+            if buf[..n] != back[..n] {
+                return Err(String::from(t("Rileggendo la chiavetta i dati non tornano: potrebbe essere guasta. Prova con un'altra.", "Reading the stick back the data does not match: it may be faulty. Try another one.")));
+            }
+            at += (n / 512) as u64;
+            STICK.store((at * 99 / total) as u32 + 1, Ordering::Relaxed);
+            // La scrivania resta viva e mostra a che punto siamo.
+            crate::gui::disks_step();
+            crate::gui::poll();
+            crate::process::relax();
+        }
+        Ok(())
+    })();
+    STICK.store(0, Ordering::Relaxed);
+    r?;
+    // La copia di riserva della tabella GPT, se c'era, ora e' nel posto sbagliato: non serve all'avvio.
+    Ok(t("Chiavetta pronta: rimuovila in sicurezza, poi avvia da lì l'altro computer.", "Stick ready: remove it safely, then start the other computer from it.").into())
 }
 
 /// I dischi da mostrare; i lettori CD no.
@@ -230,6 +303,15 @@ fn work(d: &Drive, op: Op) -> Result<String, String> {
     let old = |s: &str| err(s);
     esterni::leave(d.id);
     match op {
+        Op::Stick { source } => {
+            if let Some(e) = locked(d) {
+                return Err(e.into());
+            }
+            if d.usb.is_none() {
+                return Err(t("La chiavetta di installazione si prepara solo su un disco USB.", "The installation stick can only be made on a USB disk.").into());
+            }
+            stick(d, source.trim())
+        }
         Op::Erase { .. } | Op::Clear => {
             if let Some(e) = locked(d) {
                 return Err(e.into());
