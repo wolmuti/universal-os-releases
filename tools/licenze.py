@@ -34,6 +34,7 @@ def nucleo():
         ("GNUstep Base 1.31.1, GUI 0.33.0 e Back 0.33.0 (finestre dei programmi Mac)", "LGPL-2.1-or-later, strumenti GPL-3.0-or-later", [T + "gnustep-COPYING.LIB.txt", T + "GPL-3.txt"]),
         ("QEMU 8.2.2 (programmi per ARM), con dentro GLib e zlib", "GPL-2.0-only, LGPL-2.1-or-later, Zlib", [T + "qemu-copyright.txt", gpl2, T + "LGPL-2.1.txt"]),
         ("BusyBox 1.36.1 (comandi di Linux nel Terminale)", "GPL-2.0-only", [T + "busybox-copyright.txt", gpl2]),
+        ("Noto Color Emoji (disegni del pannello delle emoji)", "OFL-1.1", [T + "noto-color-emoji-copyright.txt"]),
         ("LZFSE 1.0 (immagini dei programmi Mac)", "BSD-3-Clause", [T + "lzfse-copyright.txt"]),
         ("ACPICA 20250807 (batteria e sospensione, programma osu-energia)", "BSD-3-Clause o GPL-2.0", [T + "acpica-licenza.txt"]),
         ("GNU C Library (dentro osu-schede e nei pezzi per Android)", "LGPL-2.1-or-later", [T + "LGPL-2.1.txt"]),
@@ -44,6 +45,8 @@ def nucleo():
             d = os.path.dirname(p["manifest_path"])
             files = sorted(f for f in glob.glob(d + "/*") + glob.glob(d + "/LICENSES/*") if NAMES.match(os.path.basename(f)) and os.path.isfile(f) or "/LICENSES/" in f)
             parts.append((f"{p['name']} {p['version']}", p["license"] or "?", files))
+            if not files and p["name"] == "qrcodegen-no-heap":   # il testo sta in cima al suo codice
+                files.append(T + "qrcodegen-licenza.txt")
             if not files:   # chi non allega il testo rimanda a quello comune di Apache 2.0
                 assert "Apache-2.0" in p["license"], p["name"]
                 parts[-1][2].append(glob.glob(os.path.dirname(d) + "/sha2-*/LICENSE-APACHE")[0])
