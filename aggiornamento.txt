@@ -1,15 +1,15 @@
 UniversalOS aggiornamento 1
-numero=9
-data=2026-12-31
-tag=v1.5.0
+numero=10
+data=2027-01-02
+tag=v2.0.0
 critico=0
-sistema=1.5.0
+sistema=2.0.0
 sistema.file=kernel
-sistema.byte=8003992
-sistema.sha256=0b3fedcdbbf11b30b28e46ab0635def6bdb4ab79d5a896be53efa6fcffd13212
-app=1.5.0
+sistema.byte=6757208
+sistema.sha256=4403930125e8d041c4b908da0a5c5aeb7c6da5997975efb50c26cd30984210ef
+app=2.0.0
 app.file=applicazioni.img
-app.byte=91144192
-app.sha256=93612407ad18f89a8c6afc86c3ef1d45c6e8740c80fb00e1dfdcff149511580d
-note.it=Wolmuti AI e tastiere anche in francese, portoghese e spagnolo, luce notturna, cronologia degli appunti e cambio rapido della tastiera. Documenti e impostazioni restano.
-note.en=Wolmuti AI and keyboards also in French, Portuguese and Spanish, night light, clipboard history and quick keyboard switching. Documents and settings stay.
+app.byte=91179008
+app.sha256=8cb15f70111bf1dd918695c7ee2f9a0d9f80d247ba54d01d06fd5eee7db06301
+note.it=Cifratura del disco, VPN e firewall, desktop remoto, portachiavi, ospite e controllo dei genitori, programmi nuovi, Wolmuti AI più capace e avvio più rapido. Documenti e impostazioni restano.
+note.en=Disk encryption, VPN and firewall, remote desktop, keychain, guest and parental controls, new programs, a more capable Wolmuti AI and faster startup. Documents and settings stay.
