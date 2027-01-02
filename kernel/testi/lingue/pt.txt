@@ -6963,3 +6963,7 @@ Speaks the window that opens, the button chosen with Tab, the text the pointer r
 > Diz em voz alta a janela que se abre, o botão escolhido com Tab, o texto onde o ponteiro para e os avisos. Win+Ctrl+Enter liga-o e desliga-o, Win+Ctrl+R lê a janela inteira. Lê as janelas do sistema; dos programas diz apenas o título. Precisa do eSpeak NG da Store.
 The synthetic voice the screen reader speaks with, in Italian, English, French, Portuguese and Spanish. Turn the reader on from the Control panel, under Accessibility, or with Win+Ctrl+Enter.
 > A voz sintética com que o leitor de ecrã fala, em italiano, inglês, francês, português e espanhol. Ligue o leitor no Painel de controlo, em Acessibilidade, ou com Win+Ctrl+Enter.
+On ARM64 computers the model is not available yet: I understand only the most common requests.
+> Nos computadores ARM64 o modelo ainda não está disponível: só percebo os pedidos mais comuns.
+On ARM64 computers the model is not available yet: I understand only the most common requests, and not this one. Choose what is wrong.
+> Nos computadores ARM64 o modelo ainda não está disponível: só percebo os pedidos mais comuns, e este não. Escolhe o que não funciona.

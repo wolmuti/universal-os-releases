@@ -277,7 +277,7 @@ fn hello(c: &mut Canvas, hits: &mut Vec<Hit>, st: &State) {
                 y = buttons(c, hits, x, y + 6, w, &[(t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Action::Assistant(As::Do(0)), true)]) + 14;
             }
             None => {
-                para(c, &mut y, t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni.", "This ISO does not have the model: I understand only the most common requests."), C_TEXT());
+                para(c, &mut y, if cfg!(target_arch = "aarch64") { t("Sui computer ARM64 il modello non c'è ancora: capisco solo le richieste più comuni.", "On ARM64 computers the model is not available yet: I understand only the most common requests.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni.", "This ISO does not have the model: I understand only the most common requests.") }, C_TEXT());
                 y += 10;
             }
         }
@@ -409,6 +409,8 @@ impl Gui {
     }
 
     pub(super) fn assistant_state(&mut self, here: bool, missing: Option<u64>) {
+        // Su ARM64 il programma del modello non c'è ancora (il calcolo è scritto per i processori Intel/AMD): non offrire il download.
+        let missing = if cfg!(target_arch = "aarch64") { None } else { missing };
         (self.assistant.here, self.assistant.missing) = (here, missing);
         self.stale(Kind::Assistant);
     }
@@ -442,7 +444,7 @@ impl Gui {
         }
         let a = &mut self.assistant;
         if !a.here {
-            let say = if a.missing.is_some() { t("Senza il modello capisco solo le richieste più comuni, e questa no. Scegli che cosa non va, oppure scaricalo.", "Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.") };
+            let say = if a.missing.is_some() { t("Senza il modello capisco solo le richieste più comuni, e questa no. Scegli che cosa non va, oppure scaricalo.", "Without the model I understand only the most common requests, and not this one. Choose what is wrong, or download it.") } else { if cfg!(target_arch = "aarch64") { t("Sui computer ARM64 il modello non c'è ancora: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "On ARM64 computers the model is not available yet: I understand only the most common requests, and not this one. Choose what is wrong.") } else { t("Su questa ISO il modello non c'è: capisco solo le richieste più comuni, e questa no. Scegli che cosa non va.", "This ISO does not have the model: I understand only the most common requests, and not this one. Choose what is wrong.") } };
             let mut b = choices();
             if a.missing.is_some() {
                 b.push((t("Scarica Wolmuti AI", "Download Wolmuti AI").into(), Deed::Fetch));
