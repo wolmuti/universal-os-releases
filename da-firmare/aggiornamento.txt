@@ -1,0 +1,15 @@
+UniversalOS aggiornamento 1
+numero=10
+data=2027-01-02
+tag=v2.0.0
+critico=0
+sistema=2.0.0
+sistema.file=kernel
+sistema.byte=6757208
+sistema.sha256=4403930125e8d041c4b908da0a5c5aeb7c6da5997975efb50c26cd30984210ef
+app=2.0.0
+app.file=applicazioni.img
+app.byte=91179008
+app.sha256=8cb15f70111bf1dd918695c7ee2f9a0d9f80d247ba54d01d06fd5eee7db06301
+note.it=Cifratura del disco, VPN e firewall, desktop remoto, portachiavi, ospite e controllo dei genitori, programmi nuovi, Wolmuti AI più capace e avvio più rapido. Documenti e impostazioni restano.
+note.en=Disk encryption, VPN and firewall, remote desktop, keychain, guest and parental controls, new programs, a more capable Wolmuti AI and faster startup. Documents and settings stay.
