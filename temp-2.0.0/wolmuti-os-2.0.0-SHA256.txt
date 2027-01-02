@@ -1,0 +1,10 @@
+e05860a49e01993c2c24b1b8d9e12abb6d50d88138d64f2933aa8caee65ca0c6  wolmuti-os-2.0.0-x64.iso
+cdbf14bd95923a29bccabbc7de8ba6044c070344dedc0a52bd509fb02a516716  wolmuti-os-2.0.0-arm64.iso
+1c6aa3f17ab70ae1b2fc10fa9e38ddbadef023fdc694e40d7646b71b47c747f0  wolmuti-os-2.0.0-sorgenti.zip
+e10486ecd7ac5a68e3e01442ba46d8c0eaa0884f72fa328a75ed38e98e458b48  wolmuti-os-2.0.0-componenti-sorgenti.tar
+1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1  modello-grande.gguf
+17b2298b5abaf0f732171ceb4fd2f9a2549ee4e5ffe6a1e4e7e1a82280d26af5  Manual-Wolmuti-OS-2.0.0-POR.pdf
+d8e3ee4b72b0cc23a1deaaee994e564567fdf776166e047252562cf4b7b7ec53  Manual-Wolmuti-OS-2.0.0-SPA.pdf
+adbf65317b723ee027535bb6fca214db5ba0016cf2d6d52a5bcc410339ae1583  Manuale-Wolmuti-OS-2.0.0-ITA.pdf
+0e173cb39c8a002e8f9ca3de4ab205bf9c05735733d8e016f624c879f1a01b0b  Manuel-Wolmuti-OS-2.0.0-FRA.pdf
+6410ac6926718f5bc4cecc20a1192b21ab5f054d2c15d59a994e1d3fe24e9c99  User-Guide-Wolmuti-OS-2.0.0-ENG.pdf
