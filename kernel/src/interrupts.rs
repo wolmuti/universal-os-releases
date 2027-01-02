@@ -261,6 +261,12 @@ fn read_ps2() {
     }
 }
 
+/// Per chi aspetta un tasto prima che la scrivania esista (password del disco cifrato).
+#[cfg(target_arch = "x86_64")]
+pub fn poll_ps2() {
+    x86_64::instructions::interrupts::without_interrupts(read_ps2);
+}
+
 /// Interrupt dei dispositivi (dal PIC). Chiamata con gli interrupt spenti.
 #[cfg(target_arch = "x86_64")]
 pub fn irq(v: u8) {
@@ -269,6 +275,9 @@ pub fn irq(v: u8) {
             TICKS.fetch_add(1, Ordering::Relaxed);
             crate::time::check();
             crate::schede::tick();
+            // Un tasto arrivato mentre il PIC non guardava (per esempio alla domanda della password del
+            // disco) non da' piu' il suo avviso e fermerebbe la tastiera per sempre: si guarda anche da qui.
+            read_ps2();
         }
         1 | 12 => read_ps2(),
         _ => {}

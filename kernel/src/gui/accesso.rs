@@ -54,7 +54,7 @@ impl Gui {
         }
         let i = self.top()?;
         let w = &self.windows[i];
-        (!w.is_app() && !matches!(w.kind, Kind::Terminal | Kind::Notes | Kind::Browser | Kind::Feedback | Kind::Assistant | Kind::Orbita | Kind::Login | Kind::Dialog | Kind::Emoji | Kind::Keys)).then_some(i)
+        (!w.is_app() && !matches!(w.kind, Kind::Terminal | Kind::Notes | Kind::Browser | Kind::Feedback | Kind::Assistant | Kind::Orbita | Kind::Login | Kind::Dialog | Kind::Emoji | Kind::Keys | Kind::Setup)).then_some(i)
     }
 
     /// I pulsanti veri della finestra, nell'ordine in cui sono disegnati.

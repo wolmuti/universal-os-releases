@@ -26,6 +26,7 @@ pub enum What {
     NetPassword(u32),
     /// Password della copia dell'intero computer.
     CopyPassword,
+    DiskPassword,
     /// Rete senza fili, con il nome in esadecimale.
     Wifi(String),
     BlueNumber,
@@ -421,6 +422,11 @@ impl Gui {
                     twice(&d, 0)?;
                     crate::intera::set_password(&d.fields[0].text).map_err(err)?;
                     self.panel_say(Ok(()), t("Salvato: la prossima copia ricomincia da capo.", "Saved: the next copy starts from the beginning."));
+                }
+                What::DiskPassword => {
+                    twice(&d, 1)?;
+                    crate::serratura::change(&crate::install::sealed_parts(), &d.fields[0].text, &d.fields[1].text).map_err(err)?;
+                    self.panel_say(Ok(()), t("Password del disco cambiata. Il codice di recupero resta lo stesso.", "Disk password changed. The recovery code stays the same."));
                 }
                 What::NetPassword(id) => {
                     twice(&d, 0)?;

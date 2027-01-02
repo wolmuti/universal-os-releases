@@ -6913,3 +6913,35 @@ Disk unlocked.
 > Disque ouvert.
 Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
 > Vérifiez le clavier et le verrouillage des majuscules. À la place du mot de passe, vous pouvez saisir le code de récupération reçu à l'installation.
+Disk password changed. The recovery code stays the same.
+> Mot de passe du disque modifié. Le code de récupération reste le même.
+Encrypted disk
+> Disque chiffré
+Change the disk password…
+> Changer le mot de passe du disque…
+System and documents are encrypted: every start needs the disk password or the recovery code.
+> Le système et les documents sont chiffrés : à chaque démarrage il faut le mot de passe du disque ou le code de récupération.
+Disk password
+> Mot de passe du disque
+It is the password asked at every start, before anything else. Instead of the current one you can type the recovery code. The check takes a few seconds.
+> C'est le mot de passe demandé à chaque démarrage, avant tout le reste. À la place de l'actuel, vous pouvez saisir le code de récupération. La vérification prend quelques secondes.
+Current password
+> Mot de passe actuel
+New password (at least 8 characters)
+> Nouveau mot de passe (au moins 8 caractères)
+Repeat the new password
+> Répétez le nouveau mot de passe
+the disk password needs at least 8 characters
+> le mot de passe du disque doit avoir au moins 8 caractères
+the disk is not encrypted
+> le disque n'est pas chiffré
+the current password is not right
+> le mot de passe actuel n'est pas correct
+the new password cannot be read back: nothing was changed
+> le nouveau mot de passe ne se relit pas : rien n'a été modifié
+the encryption maths gives a wrong result on this computer
+> le calcul du chiffrement donne un résultat faux sur cet ordinateur
+partition too small to be encrypted
+> partition trop petite pour être chiffrée
+the header of the encrypted disk does not read back the same
+> l'en-tête du disque chiffré ne se relit pas à l'identique

@@ -6913,3 +6913,35 @@ Disk unlocked.
 > Disco abierto.
 Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
 > Comprueba el teclado y el Bloq Mayús. En lugar de la contraseña puedes escribir el código de recuperación que recibiste en la instalación.
+Disk password changed. The recovery code stays the same.
+> Contraseña del disco cambiada. El código de recuperación sigue siendo el mismo.
+Encrypted disk
+> Disco cifrado
+Change the disk password…
+> Cambiar la contraseña del disco…
+System and documents are encrypted: every start needs the disk password or the recovery code.
+> El sistema y los documentos están cifrados: en cada inicio hace falta la contraseña del disco o el código de recuperación.
+Disk password
+> Contraseña del disco
+It is the password asked at every start, before anything else. Instead of the current one you can type the recovery code. The check takes a few seconds.
+> Es la contraseña que se pide en cada inicio, antes de todo lo demás. En lugar de la actual puede escribir el código de recuperación. La comprobación tarda unos segundos.
+Current password
+> Contraseña actual
+New password (at least 8 characters)
+> Contraseña nueva (al menos 8 caracteres)
+Repeat the new password
+> Repita la contraseña nueva
+the disk password needs at least 8 characters
+> la contraseña del disco necesita al menos 8 caracteres
+the disk is not encrypted
+> el disco no está cifrado
+the current password is not right
+> la contraseña actual no es correcta
+the new password cannot be read back: nothing was changed
+> la contraseña nueva no se puede releer: no se ha cambiado nada
+the encryption maths gives a wrong result on this computer
+> el cálculo del cifrado da un resultado incorrecto en este ordenador
+partition too small to be encrypted
+> partición demasiado pequeña para cifrarla
+the header of the encrypted disk does not read back the same
+> la cabecera del disco cifrado no se relee igual

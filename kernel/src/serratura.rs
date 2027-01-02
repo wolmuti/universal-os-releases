@@ -375,18 +375,10 @@ pub fn selftest() -> R<()> {
 /// Un tasto, senza interrupt: a questo punto dell'avvio non sono ancora accesi. Tastiera PS/2 letta dalla sua
 /// porta, tastiere USB con un giro sui loro canali.
 fn scancode() -> Option<u8> {
+    // Tutto passa dalla stessa coda del resto del sistema: leggere la porta per conto proprio lascerebbe
+    // la coda convinta che un tasto sia ancora premuto.
     #[cfg(target_arch = "x86_64")]
-    unsafe {
-        use x86_64::instructions::port::Port;
-        let st = Port::<u8>::new(0x64).read();
-        // Bit 0: c'e' un byte; bit 5: viene dal mouse.
-        if st & 1 != 0 {
-            let b = Port::<u8>::new(0x60).read();
-            if st & 0x20 == 0 {
-                return Some(b);
-            }
-        }
-    }
+    crate::interrupts::poll_ps2();
     crate::usb::keys();
     crate::interrupts::pop_scancode()
 }

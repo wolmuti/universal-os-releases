@@ -75,6 +75,7 @@ pub enum Pa {
     WholeEvery(u32),
     WholeKeep(u32),
     WholeKey,
+    DiskKey,
     WholeNow,
     WholeStop,
     WholeOpen(usize),
@@ -475,6 +476,11 @@ fn protection(c: &mut Canvas, hits: &mut Vec<Hit>, st: &PanelState, x: i32, mut 
     };
     y = option(c, hits, x, y, maxw, t("Avvisa sui programmi senza firma", "Warn about unsigned programs"), t("Prima di aprire un programma scaricato che non ha una firma valida, il sistema chiede conferma.", "Before opening a downloaded program without a valid signature, the system asks you to confirm."), warn, Pa::Warn);
     y = option(c, hits, x, y, maxw, t("Difesa dai ransomware", "Ransomware defence"), t("Un programma che cambia molti documenti in poco tempo viene fermato finché non decidi tu. Prima di ogni modifica o cancellazione si tiene una copia del documento per 30 giorni.", "A program that changes many documents quickly is stopped until you decide. Before every change or deletion a copy of the document is kept for 30 days."), protect, Pa::Protect);
+    if crate::serratura::on() {
+        y = heading(c, x, y, t("Disco cifrato", "Encrypted disk"));
+        let bw = button(c, hits, x, y + 2, t("Cambia la password del disco…", "Change the disk password…"), Action::Panel(Pa::DiskKey), false);
+        y = sentence(c, hits, x + bw + 14, y, maxw - bw - 14, &[(t("Sistema e documenti sono cifrati: a ogni accensione serve la password del disco o il codice di recupero.", "System and documents are encrypted: every start needs the disk password or the recovery code."), None)], C_DIM()).max(y + 40) + 6;
+    }
     y = heading(c, x, y, "Antivirus");
     let bw = button(c, hits, x, y + 2, t("Controlla i documenti", "Check the documents"), Action::Panel(Pa::Virus), false);
     y = sentence(c, hits, x + bw + 14, y, maxw - bw - 14, &[(t("Cerca i virus in tutta la cartella Dati con ClamAV (si installa dallo Store). Un solo file: tasto destro in Esplora. Guarda solo quando lo chiedi.", "Looks for viruses in the whole Data folder with ClamAV (install it from the Store). A single file: right-click in Files. It only looks when you ask."), None)], C_DIM()).max(y + 40) + 6;
@@ -1363,6 +1369,15 @@ impl Gui {
             }
             Pa::WholeEvery(n) => self.panel_say(crate::intera::change(|c| c.every = n), t("Salvato.", "Saved.")),
             Pa::WholeKeep(n) => self.panel_say(crate::intera::change(|c| c.keep = n), t("Salvato.", "Saved.")),
+            Pa::DiskKey if !admin => self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_ERR()),
+            Pa::DiskKey => {
+                let mut d = Dialog::new(What::DiskPassword, t("Password del disco", "Disk password"), t("È la password chiesta a ogni accensione, prima di tutto il resto. Al posto di quella di adesso puoi scrivere il codice di recupero. Il controllo dura qualche secondo.", "It is the password asked at every start, before anything else. Instead of the current one you can type the recovery code. The check takes a few seconds."));
+                d.field(t("Password di adesso", "Current password"), "", true);
+                d.field(t("Password nuova (almeno 8 caratteri)", "New password (at least 8 characters)"), "", true);
+                d.field(t("Ripeti la password nuova", "Repeat the new password"), "", true);
+                d.buttons = alloc::vec![ok(), cancel()];
+                self.dialog_open(d);
+            }
             Pa::WholeKey if !admin => self.panel.message = (t("Serve un amministratore.", "An administrator is needed.").into(), C_ERR()),
             Pa::WholeKey => {
                 let mut d = Dialog::new(What::CopyPassword, t("Password della copia", "Password of the copy"), t("Cifra le copie da qui in avanti e serve per ripristinarle: se la perdi non si recuperano. Le copie già fatte restano come sono. Vuota: nessuna cifratura.", "It encrypts copies from now on and is needed to restore them: if you lose it they cannot be recovered. Copies already made stay as they are. Empty: no encryption."));

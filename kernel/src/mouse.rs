@@ -59,9 +59,18 @@ pub fn init() -> bool {
         return false;
     }
     cmd(0xA8); // abilita la porta del mouse
+    // Un tasto premuto durante l'avvio (per esempio alla domanda della password del disco) lascia qui un
+    // byte che sembrerebbe la risposta: la tastiera resterebbe muta o con i tasti scambiati.
+    for _ in 0..32 {
+        if unsafe { Port::<u8>::new(0x64).read() } & 1 == 0 {
+            break;
+        }
+        let _ = unsafe { Port::<u8>::new(0x60).read() };
+    }
     cmd(0x20); // leggi il byte di configurazione
     let mut config = data_read().unwrap_or(0x47);
-    config |= 0x02; // IRQ 12 attivo
+    config |= 0x02 | 0x01 | 0x40; // IRQ 12 e IRQ 1 attivi, tasti tradotti nel primo insieme di codici
+    config &= !0x10; // clock della tastiera attivo
     config &= !0x20; // clock del mouse attivo
     cmd(0x60);
     data_write(config);
