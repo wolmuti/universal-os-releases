@@ -6881,3 +6881,35 @@ Animations
 > Animaciones
 Open Weather to update
 > Abre El tiempo para actualizar
+Whole-disk encryption cannot be used together with RAID.
+> El cifrado de todo el disco no se usa junto con el RAID.
+The disk password needs at least 8 characters.
+> La contraseña del disco necesita al menos 8 caracteres.
+The two disk passwords are different.
+> Las dos contraseñas del disco son distintas.
+Encrypt the whole disk
+> Cifrar todo el disco
+For a laptop that may be lost or stolen: without the disk password nobody can read programs and documents. You type the password at every start.
+> Para un portátil que puede perderse o ser robado: sin la contraseña del disco nadie puede leer los programas ni los documentos. La contraseña se escribe en cada arranque.
+Disk password (at least 8 characters)
+> Contraseña del disco (al menos 8 caracteres)
+Repeat the disk password
+> Repite la contraseña del disco
+At the end you get a recovery code to write down on paper: if you forget the password and lose the code, the data is lost for ever. A little slower on old computers.
+> Al final recibes un código de recuperación para apuntar en papel: si olvidas la contraseña y pierdes el código, los datos se pierden para siempre. Algo más lento en ordenadores antiguos.
+Encryption
+> Cifrado
+whole disk, password at every start
+> todo el disco, contraseña en cada arranque
+Recovery code of the encrypted disk. Write it down on paper now and keep it away from the computer: it opens the disk if you forget the password, and it will not be shown again.
+> Código de recuperación del disco cifrado. Apúntalo en papel ahora y guárdalo lejos del ordenador: abre el disco si olvidas la contraseña, y no se volverá a mostrar.
+This disk is encrypted.
+> Este disco está cifrado.
+Disk password:
+> Contraseña del disco:
+Checking… (a few seconds)
+> Comprobando… (unos segundos)
+Disk unlocked.
+> Disco abierto.
+Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
+> Comprueba el teclado y el Bloq Mayús. En lugar de la contraseña puedes escribir el código de recuperación que recibiste en la instalación.

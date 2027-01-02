@@ -122,6 +122,7 @@ mod intera;
 mod iso9660;
 mod istantanea;
 mod rtc;
+mod serratura;
 mod servizi;
 mod settings;
 mod ufs;
@@ -330,6 +331,12 @@ extern "C" fn kmain() -> ! {
         }
     }
     *install::UEFI.lock() = FIRMWARE.response().is_some_and(|r| r.firmware_type != firmware::FIRMWARE_TYPE_X86BIOS);
+    // Disco cifrato: la password si chiede qui, prima di montare qualsiasi cosa.
+    if slot.is_some() {
+        if let Some(dev) = install::our_disk().as_ref().and_then(install::volumes_raw).and_then(|v| v[1].clone()) {
+            serratura::ask_at_boot(&*dev);
+        }
+    }
     for line in vfs::mount_all(slot.is_some()) {
         status(true, format_args!("{}", line));
     }
@@ -438,6 +445,7 @@ pub fn banner() {
 }
 
 pub fn reboot() -> ! {
+    serratura::follow(&install::sealed_parts());
     store::flush();
     store::seal();
     esterni::calm(None, true);

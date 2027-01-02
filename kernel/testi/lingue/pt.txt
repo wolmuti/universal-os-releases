@@ -6881,3 +6881,35 @@ Animations
 > Animações
 Open Weather to update
 > Abra Meteorologia para atualizar
+Whole-disk encryption cannot be used together with RAID.
+> A cifragem de todo o disco não se usa juntamente com o RAID.
+The disk password needs at least 8 characters.
+> A palavra-passe do disco precisa de pelo menos 8 caracteres.
+The two disk passwords are different.
+> As duas palavras-passe do disco são diferentes.
+Encrypt the whole disk
+> Cifrar todo o disco
+For a laptop that may be lost or stolen: without the disk password nobody can read programs and documents. You type the password at every start.
+> Para um portátil que pode ser perdido ou roubado: sem a palavra-passe do disco ninguém lê os programas e os documentos. A palavra-passe escreve-se em cada arranque.
+Disk password (at least 8 characters)
+> Palavra-passe do disco (pelo menos 8 caracteres)
+Repeat the disk password
+> Repita a palavra-passe do disco
+At the end you get a recovery code to write down on paper: if you forget the password and lose the code, the data is lost for ever. A little slower on old computers.
+> No fim recebe um código de recuperação para escrever em papel: se esquecer a palavra-passe e perder o código, os dados ficam perdidos para sempre. Um pouco mais lento nos computadores antigos.
+Encryption
+> Cifragem
+whole disk, password at every start
+> todo o disco, palavra-passe em cada arranque
+Recovery code of the encrypted disk. Write it down on paper now and keep it away from the computer: it opens the disk if you forget the password, and it will not be shown again.
+> Código de recuperação do disco cifrado. Escreva-o em papel agora e guarde-o longe do computador: abre o disco se esquecer a palavra-passe, e não volta a ser mostrado.
+This disk is encrypted.
+> Este disco está cifrado.
+Disk password:
+> Palavra-passe do disco:
+Checking… (a few seconds)
+> A verificar… (alguns segundos)
+Disk unlocked.
+> Disco aberto.
+Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
+> Verifique o teclado e o Caps Lock. Em vez da palavra-passe pode escrever o código de recuperação recebido na instalação.

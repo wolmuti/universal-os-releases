@@ -520,6 +520,11 @@ fn ours(cmd: &str, info: &BootInfo) {
         "mem" => mem(),
         "mappa" => memmap(info),
         "cpu" => cpu(),
+        // Per le prove: il calcolo della cifratura del disco, su un disco in memoria.
+        "prova-cifratura" => match crate::serratura::selftest() {
+            Ok(()) => kprintln!("cifratura del disco: prove riuscite"),
+            Err(e) => kprintln!("cifratura del disco: {}", e),
+        },
         // Per le prove: tempo di disegno della scrivania.
         "misura-schermo" => match crate::gui::bench() {
             Some((all, small)) => kprintln!("schermo intero {} us, riquadro 200x200 {} us", all, small),
@@ -1410,6 +1415,7 @@ fn colors() {
 
 pub fn shutdown() {
     say!("Salvo i dati e spengo...", "Saving data and shutting down...");
+    crate::serratura::follow(&crate::install::sealed_parts());
     crate::store::flush();
     crate::store::seal();
     crate::esterni::calm(None, true);

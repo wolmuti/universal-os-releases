@@ -312,6 +312,20 @@ fn look() -> bool {
     changed
 }
 
+/// Solo i tasti delle tastiere USB, nella coda comune: per chi li legge prima che il sistema sia partito.
+pub fn keys() {
+    let mut out = Vec::new();
+    locked(|all| {
+        for b in all.iter_mut() {
+            for d in &mut b.devs {
+                for h in d.hids.iter_mut().filter(|h| h.is_keyboard()) {
+                    h.read(b.host.as_mut(), &mut out);
+                }
+            }
+        }
+    });
+}
+
 /// Dal ciclo principale: movimenti e tasti; ogni tanto un giro sulle porte.
 pub fn pointer() -> Vec<Pointer> {
     static TURN: AtomicU64 = AtomicU64::new(0);

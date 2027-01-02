@@ -69,6 +69,8 @@ pub struct Plan {
     pub system: Option<u64>,
     /// Nome e password del primo utente.
     pub user: Option<(String, String)>,
+    /// Cifratura di tutto il disco: la password del disco.
+    pub seal: Option<String>,
 }
 
 /// La partizione di avvio: 32 MiB, come la crea tools/mkdisk.py.
@@ -77,7 +79,7 @@ const NO_PARTS: [MbrPart; 4] = [MbrPart { kind: 0, start: 0, count: 0 }; 4];
 
 impl Plan {
     pub fn whole(d: Drive) -> Plan {
-        Plan { disks: vec![d], level: None, place: Place::Whole, system: None, user: None }
+        Plan { disks: vec![d], level: None, place: Place::Whole, system: None, user: None, seal: None }
     }
 
     /// Le quattro partizioni, uguali su tutti i dischi.
@@ -130,6 +132,17 @@ impl Plan {
         if self.disks.is_empty() || self.level.is_some() != (self.disks.len() > 1) || self.level.is_some_and(|l| !raid::fits(l, self.disks.len())) {
             return Err(String::from("numero di dischi non adatto a questo RAID"));
         }
+        if let Some(p) = &self.seal {
+            if self.level.is_some() {
+                return Err(String::from("la cifratura di tutto il disco non si usa insieme al RAID"));
+            }
+            if crate::serratura::on() {
+                return Err(String::from("da un sistema cifrato in uso non si prepara un altro disco cifrato: avvia dal CD"));
+            }
+            if p.chars().count() < crate::serratura::MIN {
+                return Err(String::from("la password del disco deve avere almeno 8 caratteri"));
+            }
+        }
         if self.place != Place::Whole && (self.level.is_some() || !*UEFI.lock()) {
             return Err(String::from("accanto ad altri sistemi si installa solo con UEFI e senza RAID"));
         }
@@ -147,9 +160,11 @@ pub struct Installer {
     /// Aggiornamento dal CD: in quale meta' vanno le applicazioni.
     half: Option<u64>,
     model: Option<crate::ia::Fetch>,
+    /// Disco cifrato: il codice di recupero, da mostrare alla fine.
+    pub recovery: Option<String>,
 }
 
-pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, plan: None, parts: NO_PARTS, image: None, apps: None, half: None, model: None });
+pub static INSTALLER: Mutex<Installer> = Mutex::new(Installer { step: Step::Idle, disk: None, plan: None, parts: NO_PARTS, image: None, apps: None, half: None, model: None, recovery: None });
 
 /// Slot da cui e' partito il kernel ("a", "b") o None se dal CD.
 pub static BOOT_SLOT: Mutex<Option<char>> = Mutex::new(None);
@@ -267,7 +282,14 @@ fn upgrade_kernel(disk: &Drive, half: u64) -> Result<(), &'static str> {
 pub fn start(plan: Plan) {
     let ready = plan.check().and_then(|_| plan.layout());
     let mut ins = INSTALLER.lock();
-    (ins.half, ins.model) = (None, None);
+    (ins.half, ins.model, ins.recovery) = (None, None, None);
+    // Disco cifrato: la chiave si prepara adesso, le partizioni la riceveranno appena create.
+    let ready = ready.and_then(|parts| {
+        if let Some(p) = &plan.seal {
+            ins.recovery = Some(crate::serratura::create(p).map_err(String::from)?);
+        }
+        Ok(parts)
+    });
     match ready {
         Ok(parts) => {
             let img = vfs::with(|v| v.cd.as_ref().and_then(|c| c.find("/boot/disco.img")));
@@ -351,6 +373,15 @@ pub fn tick() -> bool {
                     for i in (1..4).filter(|i| ins.parts[*i].count > 0) {
                         let p = &ins.parts[i];
                         raid::create(level, block::NAMES[i], plan.disks.iter().map(|d| Partition { drive: d.clone(), start: p.start, count: p.count }).collect())?;
+                    }
+                }
+                // Cifratura: l'intestazione all'inizio di sistema e dati; senza, via quella di un'installazione di prima.
+                let raw = volumes_raw(&disk).ok_or(TABLE)?;
+                for dev in raw[1..3].iter().flatten() {
+                    if plan.seal.is_some() {
+                        crate::serratura::stamp(&**dev)?;
+                    } else {
+                        crate::serratura::clear(&**dev)?;
                     }
                 }
                 Ok(Step::FormatSystem)
@@ -456,7 +487,12 @@ pub fn tick() -> bool {
     .map_err(|e: &str| String::from(e));
     ins.step = match result {
         Ok(s) => s,
-        Err(e) => Step::Failed(e),
+        Err(e) => {
+            if ins.recovery.take().is_some() {
+                crate::serratura::forget();
+            }
+            Step::Failed(e)
+        }
     };
     busy
 }
@@ -480,6 +516,10 @@ fn last(ins: &Installer) -> Result<Step, &'static str> {
 /// Ultimo passo: con UEFI il firmware deve sapere da dove partire.
 fn finish(ins: &Installer) -> Result<Step, &'static str> {
     raid::stop();
+    // Il disco cifrato appena fatto non e' quello in uso: la sua chiave non serve piu' (il codice resta da mostrare).
+    if ins.recovery.is_some() {
+        crate::serratura::forget();
+    }
     if *UEFI.lock() {
         let plan = ins.plan.as_ref().ok_or("disco assente")?;
         // L'ultimo inserito va per primo: il disco scelto per primo.
@@ -568,6 +608,21 @@ fn ata() -> Vec<Drive> {
 
 /// Avvio, sistema, dati e programmi dell'installazione su questo disco; con il RAID anche sugli altri.
 pub fn volumes(d: &Drive) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
+    volumes_how(d, true)
+}
+
+/// Le stesse, ma sistema e dati cosi' come stanno sul disco anche se cifrati: per chi scrive o legge l'intestazione.
+pub fn volumes_raw(d: &Drive) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
+    volumes_how(d, false)
+}
+
+/// Le partizioni cifrate del sistema in uso, senza velo.
+pub fn sealed_parts() -> Vec<Arc<dyn BlockDev>> {
+    let Some(raw) = our_disk().as_ref().and_then(volumes_raw) else { return Vec::new() };
+    raw.into_iter().skip(1).take(2).flatten().filter(|d| crate::serratura::sealed(&**d)).collect()
+}
+
+fn volumes_how(d: &Drive, clear: bool) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
     let l = block::read_table(d)?;
     let part = |d: &Drive, p: &MbrPart| Partition { drive: d.clone(), start: p.start, count: p.count };
     let all = || ata().iter().filter_map(|d| Some((d.clone(), block::read_table(d)?))).flat_map(|(d, l)| (1..4).filter(|i| l[*i].count > 0).map(|i| part(&d, &l[i])).collect::<Vec<_>>()).collect::<Vec<_>>();
@@ -594,6 +649,15 @@ pub fn volumes(d: &Drive) -> Option<[Option<Arc<dyn BlockDev>>; 4]> {
     let boots = if group { ata().iter().filter(|x| raid::uses(x.id)).filter_map(|x| Some(part(x, &block::read_table(x)?[0]))).filter(|p| p.count > 0).collect() } else { vec![part(d, &l[0])] };
     if l[0].count > 0 && !boots.is_empty() {
         out[0] = Some(Arc::new(raid::Mirror(boots)));
+    }
+    if !clear {
+        return Some(out);
+    }
+    // Disco cifrato: sistema e dati si vedono in chiaro se la chiave e' aperta, altrimenti non ci sono.
+    for i in 1..3 {
+        if let Some(dev) = out[i].take() {
+            out[i] = crate::serratura::wrap(dev, i);
+        }
     }
     // Quelli del sistema in uso si possono copiare mentre si lavora.
     if BOOT_SLOT.lock().is_some() && (group || our_disk().is_some_and(|o| o.id == d.id)) {

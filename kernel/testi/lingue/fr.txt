@@ -6881,3 +6881,35 @@ Animations
 > Animations
 Open Weather to update
 > Ouvrez Météo pour mettre à jour
+Whole-disk encryption cannot be used together with RAID.
+> Le chiffrement de tout le disque ne s'utilise pas avec le RAID.
+The disk password needs at least 8 characters.
+> Le mot de passe du disque doit avoir au moins 8 caractères.
+The two disk passwords are different.
+> Les deux mots de passe du disque sont différents.
+Encrypt the whole disk
+> Chiffrer tout le disque
+For a laptop that may be lost or stolen: without the disk password nobody can read programs and documents. You type the password at every start.
+> Pour un portable qui peut être perdu ou volé : sans le mot de passe du disque, personne ne peut lire les programmes et les documents. Le mot de passe se saisit à chaque démarrage.
+Disk password (at least 8 characters)
+> Mot de passe du disque (au moins 8 caractères)
+Repeat the disk password
+> Répétez le mot de passe du disque
+At the end you get a recovery code to write down on paper: if you forget the password and lose the code, the data is lost for ever. A little slower on old computers.
+> À la fin vous recevez un code de récupération à noter sur papier : si vous oubliez le mot de passe et perdez le code, les données sont perdues pour toujours. Un peu plus lent sur les vieux ordinateurs.
+Encryption
+> Chiffrement
+whole disk, password at every start
+> tout le disque, mot de passe à chaque démarrage
+Recovery code of the encrypted disk. Write it down on paper now and keep it away from the computer: it opens the disk if you forget the password, and it will not be shown again.
+> Code de récupération du disque chiffré. Notez-le sur papier maintenant et gardez-le loin de l'ordinateur : il ouvre le disque si vous oubliez le mot de passe, et il ne sera plus affiché.
+This disk is encrypted.
+> Ce disque est chiffré.
+Disk password:
+> Mot de passe du disque :
+Checking… (a few seconds)
+> Vérification… (quelques secondes)
+Disk unlocked.
+> Disque ouvert.
+Check the keyboard and Caps Lock. Instead of the password you can type the recovery code you were given at installation.
+> Vérifiez le clavier et le verrouillage des majuscules. À la place du mot de passe, vous pouvez saisir le code de récupération reçu à l'installation.
