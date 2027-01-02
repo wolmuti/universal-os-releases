@@ -138,6 +138,9 @@ impl Gui {
             20 | 82 => self.lens_step(-1),
             // Punto: le emoji.
             60 => self.toggle_emoji(),
+            // Ctrl+Invio: lettore dello schermo. Ctrl+R: legge la finestra.
+            36 | 104 if self.keys.held(37) || self.keys.held(105) => self.reader_toggle(),
+            27 if self.keys.held(37) || self.keys.held(105) => self.reader_all(),
             // N: notifiche.
             57 => self.toggle_bell(),
             _ => return,

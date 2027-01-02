@@ -6945,3 +6945,21 @@ partition too small to be encrypted
 > partição demasiado pequena para ser cifrada
 the header of the encrypted disk does not read back the same
 > o cabeçalho do disco cifrado não se relê igual
+button
+> botão
+For the screen reader, first install eSpeak NG from the Store.
+> Para o leitor de ecrã, instale primeiro o eSpeak NG a partir da Store.
+Screen reader on. Win+Ctrl+Enter turns it off.
+> Leitor de ecrã ligado. Win+Ctrl+Enter desliga-o.
+Screen reader off.
+> Leitor de ecrã desligado.
+program
+> programa
+window
+> janela
+Screen reader
+> Leitor de ecrã
+Speaks the window that opens, the button chosen with Tab, the text the pointer rests on and the notices. Win+Ctrl+Enter turns it on and off, Win+Ctrl+R reads the whole window. It reads the system's windows; of programs it only says the title. It needs eSpeak NG from the Store.
+> Diz em voz alta a janela que se abre, o botão escolhido com Tab, o texto onde o ponteiro para e os avisos. Win+Ctrl+Enter liga-o e desliga-o, Win+Ctrl+R lê a janela inteira. Lê as janelas do sistema; dos programas diz apenas o título. Precisa do eSpeak NG da Store.
+The synthetic voice the screen reader speaks with, in Italian, English, French, Portuguese and Spanish. Turn the reader on from the Control panel, under Accessibility, or with Win+Ctrl+Enter.
+> A voz sintética com que o leitor de ecrã fala, em italiano, inglês, francês, português e espanhol. Ligue o leitor no Painel de controlo, em Acessibilidade, ou com Win+Ctrl+Enter.

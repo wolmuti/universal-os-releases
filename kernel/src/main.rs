@@ -122,6 +122,7 @@ mod intera;
 mod iso9660;
 mod istantanea;
 mod rtc;
+mod parla;
 mod serratura;
 mod servizi;
 mod settings;

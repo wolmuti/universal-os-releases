@@ -84,6 +84,8 @@ impl Gui {
                     (Some(p), true) => (p + l.len() - 1) % l.len(),
                 };
                 self.nav = Some((i, l[next]));
+                let label = self.label(i, l[next]);
+                crate::parla::say(&label);
                 true
             }
             DecodedKey::Unicode('\n' | '\r' | ' ') | DecodedKey::RawKey(KeyCode::Return) if self.nav.is_some() => {
@@ -102,6 +104,145 @@ impl Gui {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Per il lettore dello schermo: le scritte della finestra riunite in righe (posto, fine, testo). Le parole
+    /// di una stessa riga stanno insieme se non c'e' un vuoto largo fra l'una e l'altra.
+    fn lines(&self, i: usize) -> Vec<(i32, i32, i32, String)> {
+        let mut l: Vec<&(i32, i32, String)> = self.windows[i].words.iter().collect();
+        l.sort_by_key(|t| (t.1, t.0));
+        let mut out: Vec<(i32, i32, i32, String)> = Vec::new();
+        for (x, y, s) in l {
+            let end = x + crate::gfx::text_width(s);
+            match out.last_mut() {
+                Some(r) if r.1 == *y && *x - r.2 < 16 => {
+                    r.3.push(' ');
+                    r.3.push_str(s);
+                    r.2 = r.2.max(end);
+                }
+                _ => out.push((*x, *y, end, s.clone())),
+            }
+        }
+        out
+    }
+
+    /// Il nome del pulsante `k` della finestra `i`: le scritte dentro il suo riquadro o, se non ne ha (un
+    /// interruttore), la riga piu' vicina a sinistra.
+    fn label(&self, i: usize, k: usize) -> String {
+        let Some(h) = self.windows[i].hits.get(k) else { return String::new() };
+        let l = self.lines(i);
+        let inside: Vec<&str> = l.iter().filter(|r| r.0 >= h.x - 2 && r.0 < h.x + h.w && r.1 >= h.y - 6 && r.1 < h.y + h.h).map(|r| r.3.as_str()).collect();
+        let inside = inside.join(", ");
+        if inside.chars().count() >= 12 {
+            return inside;
+        }
+        // Un nome corto («Recupera», «acceso») o nessun nome: serve anche la riga a cui si riferisce, cioe' le
+        // scritte alla stessa altezza a sinistra che non sono il nome di un altro pulsante.
+        let near = if inside.is_empty() { h.h.max(24) } else { 12 };
+        let hits = &self.windows[i].hits;
+        let other = |r: &(i32, i32, i32, String)| hits.iter().enumerate().any(|(n, o)| n != k && o.a != h.a && r.0 >= o.x - 2 && r.0 < o.x + o.w && r.1 >= o.y - 6 && r.1 < o.y + o.h);
+        let mut row: Vec<&(i32, i32, i32, String)> = l.iter().filter(|r| r.0 < h.x - 2 && (r.1 - h.y).abs() < near && !other(r)).collect();
+        row.sort_by_key(|r| r.0);
+        let mut parts: Vec<&str> = row.iter().map(|r| r.3.as_str()).collect();
+        if !inside.is_empty() {
+            parts.push(&inside);
+        }
+        if parts.is_empty() { String::from(t("pulsante", "button")) } else { parts.join(", ") }
+    }
+
+    /// Tutte le scritte della finestra: una colonna alla volta da sinistra, ciascuna dall'alto in basso. Le
+    /// righe di uno stesso paragrafo (stesso inizio, una sotto l'altra) si leggono di seguito.
+    fn all_words(&self, i: usize) -> String {
+        let mut l = self.lines(i);
+        // Le colonne: gli inizi di riga a meno di 24 punti l'uno dall'altro sono la stessa colonna.
+        let mut starts: Vec<i32> = l.iter().map(|r| r.0).collect();
+        starts.sort_unstable();
+        let mut cols: Vec<i32> = Vec::new();
+        for x in starts {
+            if cols.last().is_none_or(|c| x - *c >= 24) {
+                cols.push(x);
+            }
+        }
+        let col = |x: i32| cols.iter().rposition(|c| *c <= x).unwrap_or(0);
+        l.sort_by_key(|r| (col(r.0), r.1, r.0));
+        let mut out = String::new();
+        let mut before: Option<(i32, i32)> = None;
+        for r in &l {
+            if let Some((x, y)) = before {
+                out.push_str(if x == r.0 && r.1 - y <= 28 { " " } else { ". " });
+            }
+            out.push_str(&r.3);
+            before = Some((r.0, r.1));
+        }
+        out
+    }
+
+    /// Win+Ctrl+Invio: accende o spegne il lettore dello schermo.
+    pub(super) fn reader_toggle(&mut self) {
+        let on = !settings::reader();
+        if on && !crate::parla::ready() {
+            crate::avvisi::add(t("Accessibilità", "Accessibility"), t("Per il lettore dello schermo installa prima «eSpeak NG» dallo Store.", "For the screen reader, first install eSpeak NG from the Store."));
+            return;
+        }
+        if !on {
+            crate::parla::hush();
+        }
+        settings::READER.store(on, Ordering::Relaxed);
+        self.save_settings();
+        self.read_top = None;
+        self.windows.iter_mut().for_each(|w| w.stale = true);
+        crate::avvisi::add(t("Accessibilità", "Accessibility"), if on { t("Lettore dello schermo acceso. Win+Ctrl+Invio lo spegne.", "Screen reader on. Win+Ctrl+Enter turns it off.") } else { t("Lettore dello schermo spento.", "Screen reader off.") });
+    }
+
+    /// Win+Ctrl+R: legge tutta la finestra davanti.
+    pub(super) fn reader_all(&mut self) {
+        if let Some(i) = self.top() {
+            let s = format!("{}. {}", self.windows[i].title, self.all_words(i));
+            crate::parla::say(&s);
+        }
+    }
+
+    /// A ogni giro: dice la finestra che e' venuta davanti e la scritta su cui il puntatore si e' fermato.
+    pub(super) fn reader_tick(&mut self, now: u64) {
+        if !settings::reader() {
+            return;
+        }
+        let top = self.top().map(|i| (i, self.windows[i].title.clone()));
+        // Una finestra appena comparsa non ha ancora le sue scritte: si aspetta che sia disegnata.
+        if top.as_ref().is_some_and(|t| self.windows[t.0].stale) {
+            return;
+        }
+        if top != self.read_top {
+            self.read_top = top.clone();
+            if let Some((i, title)) = top {
+                // Le finestre di domanda e di benvenuto si leggono intere: vanno capite prima di rispondere.
+                let s = match self.windows[i].kind {
+                    Kind::Dialog | Kind::Hello | Kind::Notices => format!("{}. {}", title, self.all_words(i)),
+                    Kind::App => format!("{}, {}", title, t("programma", "program")),
+                    _ => format!("{}, {}", title, t("finestra", "window")),
+                };
+                crate::parla::say(&s);
+            }
+            return;
+        }
+        if (self.mx, self.my) != (self.read_at.0, self.read_at.1) {
+            self.read_at = (self.mx, self.my, now, false);
+            return;
+        }
+        if self.read_at.3 || now < self.read_at.2 + 450 {
+            return;
+        }
+        self.read_at.3 = true;
+        let Some(i) = self.top() else { return };
+        let (ox, oy) = self.windows[i].origin();
+        let (lx, ly) = (self.mx - ox, self.my - oy);
+        if lx < 0 || ly < 0 || lx >= self.windows[i].cw || ly >= self.windows[i].ch {
+            return;
+        }
+        let under = self.lines(i).into_iter().find(|r| lx >= r.0 - 2 && lx < r.2 + 4 && ly >= r.1 - 4 && ly < r.1 + 22);
+        if let Some(r) = under {
+            crate::parla::say(&r.3);
         }
     }
 

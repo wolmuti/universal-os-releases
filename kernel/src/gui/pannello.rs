@@ -40,6 +40,7 @@ pub enum Pa {
     Lock,
     NetSpeed,
     Contrast,
+    Reader,
     Lens,
     Logout,
     Run(usize),
@@ -188,6 +189,10 @@ pub fn toggle(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, y: i32, on: bool, a: 
     c.round_rect(x, y, 40, 22, 11, if on { settings::fill() } else { C_EDGE() });
     c.circle((if on { x + 29 } else { x + 11 }) * 4, (y + 11) * 4, 32, 0, if on { ink() } else if settings::contrast() { 0 } else { C_TEXT() });
     hits.push(Hit { x: x - 4, y: y - 4, w: 48, h: 30, a: Action::Panel(a) });
+    // Per il lettore dello schermo: lo stato non ha una scritta sua.
+    if crate::parla::LISTEN.load(Ordering::Relaxed) {
+        crate::parla::heard(x, y, if on { t("acceso", "on") } else { t("spento", "off") });
+    }
 }
 
 /// Riga con spiegazione e interruttore a destra.
@@ -714,6 +719,7 @@ fn shelter(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
 fn access(c: &mut Canvas, hits: &mut Vec<Hit>, x: i32, mut y: i32, maxw: i32) {
     y = option(c, hits, x, y, maxw, t("Alto contrasto", "High contrast"), t("Fondo nero, scritte bianche, evidenza gialla e niente trasparenze.", "Black background, white text, yellow highlights and no transparency."), settings::contrast(), Pa::Contrast);
     y = option(c, hits, x, y, maxw, t("Lente", "Magnifier"), t("Ingrandisce la zona attorno al puntatore. Dalla tastiera: Win e + per accenderla o ingrandire di più, Win e - per ridurre e spegnere.", "Magnifies the area around the pointer. From the keyboard: Win and + to turn it on or magnify more, Win and - to reduce and turn off."), lens_on(), Pa::Lens);
+    y = option(c, hits, x, y, maxw, t("Lettore dello schermo", "Screen reader"), t("Dice a voce la finestra che si apre, il pulsante scelto con Tab, la scritta su cui si ferma il puntatore e gli avvisi. Win+Ctrl+Invio lo accende e lo spegne, Win+Ctrl+R legge tutta la finestra. Legge le finestre del sistema; dei programmi dice solo il titolo. Serve «eSpeak NG» dallo Store.", "Speaks the window that opens, the button chosen with Tab, the text the pointer rests on and the notices. Win+Ctrl+Enter turns it on and off, Win+Ctrl+R reads the whole window. It reads the system's windows; of programs it only says the title. It needs eSpeak NG from the Store."), settings::reader(), Pa::Reader);
     y = heading(c, x, y, t("Testo e tutto il resto più grandi", "Bigger text and everything else"));
     let zoom = SETTINGS.lock().zoom.min(3);
     y = stepper(c, hits, x, y, 170, ["100%", "125%", "150%", "200%"][zoom], Pa::Zoom(false), Pa::Zoom(true)) + 6;
@@ -1501,6 +1507,7 @@ impl Gui {
                 self.jobs.wallpaper = true;
                 self.windows.iter_mut().for_each(|w| w.stale = true);
             }
+            Pa::Reader => self.reader_toggle(),
             Pa::Lens => self.lens_step(if self.lens == 0 { 1 } else { -9 }),
             Pa::Zoom(next) => {
                 {

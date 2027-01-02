@@ -253,7 +253,10 @@ impl Gui {
         let n = d.fields.len();
         match key {
             DecodedKey::Unicode('\u{1b}') | DecodedKey::RawKey(KeyCode::Escape) => return self.dialog_cancel(),
-            DecodedKey::Unicode('\t') if n > 0 => d.focus = (d.focus + 1) % n,
+            DecodedKey::Unicode('\t') if n > 0 => {
+                d.focus = (d.focus + 1) % n;
+                crate::parla::say(&d.fields[d.focus].label);
+            }
             DecodedKey::Unicode('\n' | '\r') | DecodedKey::RawKey(KeyCode::Return) => {
                 // Invio non concede mai un permesso: serve un clic.
                 if d.focus + 1 < n {
@@ -451,6 +454,7 @@ impl Gui {
         match r {
             Ok(_) => self.dialog_close(),
             Err(e) => {
+                crate::parla::say(&e);
                 d.error = e;
                 self.dialog = Some(d);
                 self.stale(Kind::Dialog);

@@ -248,6 +248,9 @@ impl Canvas {
         if y >= self.clip.3 || y + t.line as i32 + 4 <= self.clip.1 {
             return width(f, s);
         }
+        if crate::parla::LISTEN.load(core::sync::atomic::Ordering::Relaxed) {
+            crate::parla::heard(x, y, s);
+        }
         let mut at = x * 64;
         let mut before = '\0';
         let thick = weight(c);

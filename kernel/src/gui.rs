@@ -362,6 +362,8 @@ struct Window {
     /// Quando e' comparsa (ms dall'avvio) e se si vedeva all'ultimo giro: per farla comparire sfumando.
     born: u64,
     was: bool,
+    /// Le scritte dell'ultimo disegno con il loro posto, per il lettore dello schermo.
+    words: Vec<(i32, i32, String)>,
 }
 
 /// Opzioni oltre a quelle del ponte.
@@ -627,6 +629,9 @@ pub struct Gui {
     inst: Vec<progresso::Inst>,
     inst_shown: usize,
     inst_seen: u64,
+    /// Lettore dello schermo: finestra davanti gia' detta, dove sta fermo il puntatore, da quando, e se e' gia' stato letto.
+    read_top: Option<(usize, String)>,
+    read_at: (i32, i32, u64, bool),
     /// Installazioni da fermare, fuori dal blocco del desktop.
     stops: Vec<(String, u32)>,
     /// Si sta selezionando nel Terminale.
@@ -714,6 +719,7 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         desk: 0,
         born: 0,
         was: visible,
+        words: Vec::new(),
     };
     let windows = alloc::vec![
         mk(Kind::Processes, (wi - attivita::SIZE.0.min(wi - 20)) / 2 - bar_x + 30, TOPBAR + 40, attivita::SIZE.0.min(wi - 20), avail_h.min(attivita::SIZE.1), false),
@@ -865,6 +871,8 @@ pub fn start(fb: &limine::framebuffer::Framebuffer, mouse_ok: bool) -> bool {
         inst: Vec::new(),
         inst_shown: 0,
         inst_seen: 0,
+        read_top: None,
+        read_at: (0, 0, 0, true),
         stops: Vec::new(),
         term_drag: false,
     };
@@ -1589,7 +1597,7 @@ impl Gui {
     fn new_app(&mut self, id: u32, flags: u32, parent: u32) -> usize {
         let nw = Window {
             kind: Kind::App, pid: finestre::pid_of(id), title: String::new(), x: 0, y: 0, cw: 0, ch: 0, content: Canvas::new(0, 0, 0), xid: id, flags, parent,
-            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0, born: 0, was: false,
+            visible: true, hits: Vec::new(), stale: false, mapped: true, surf: None, alpha: 255, cursor: 0, old: None, low: false, away: false, desk: 0, born: 0, was: false, words: Vec::new(),
         };
         self.inst_front |= flags & F_OVERRIDE == 0;
         match self.windows.iter().position(|w| w.is_app() && w.xid == 0) {
@@ -3074,6 +3082,10 @@ impl Gui {
                 continue;
             }
             self.windows[i].stale = false;
+            let listen = settings::reader();
+            if listen {
+                crate::parla::begin();
+            }
             let mut hits = core::mem::take(&mut self.windows[i].hits);
             if matches!(self.windows[i].kind, Kind::Panel | Kind::Net) {
                 self.panel.air = crate::schede::wifi();
@@ -3113,6 +3125,9 @@ impl Gui {
                 Kind::Install => progresso::draw(&mut self.windows[i].content, &mut hits, &self.inst, self.inst_shown),
                 Kind::Notes => blocco::draw(&mut self.windows[i].content, &mut hits, &self.note),
                 Kind::Terminal | Kind::App => {}
+            }
+            if listen {
+                self.windows[i].words = crate::parla::end();
             }
             self.windows[i].hits = hits;
         }
@@ -3704,6 +3719,7 @@ pub fn poll() {
             g.damage_window(Kind::Install);
         }
         g.fade_tick(now);
+        g.reader_tick(now);
         g.planet_tick(now);
         g.clip_tick(now);
         g.record_tick(now);
@@ -4377,6 +4393,7 @@ pub fn printed(r: Result<String, String>) {
 }
 
 pub use progresso::told;
+pub use voce::unwav;
 pub use scanner::{scan_step, scanned, scanners_found};
 
 pub fn open_note(path: &str) {

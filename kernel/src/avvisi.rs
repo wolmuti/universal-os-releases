@@ -32,6 +32,7 @@ pub fn add(from: &str, text: &str) {
         return;
     }
     let from: String = from.chars().take(40).collect();
+    crate::parla::say(&alloc::format!("{from}. {text}"));
     let now = crate::time::now_local();
     let time = alloc::format!("{:02}:{:02}", now.hour, now.minute);
     with(|s| {
