@@ -388,7 +388,7 @@ extern "C" fn kmain() -> ! {
     let gui_on = match FRAMEBUFFER.response().and_then(|r| r.framebuffers().first().copied()) {
         Some(fb) => {
             let t0 = interrupts::uptime_ms();
-            while interrupts::uptime_ms() < t0 + 800 {
+            while interrupts::uptime_ms() < t0 + 200 {
                 process::relax();
             }
             schermo::init(fb.address() as *mut u8, fb.width as usize, fb.height as usize);
@@ -439,6 +439,7 @@ pub fn banner() {
 
 pub fn reboot() -> ! {
     store::flush();
+    store::seal();
     esterni::calm(None, true);
     raid::stop();
     unsafe {

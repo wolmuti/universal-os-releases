@@ -1406,6 +1406,7 @@ fn colors() {
 pub fn shutdown() {
     say!("Salvo i dati e spengo...", "Saving data and shutting down...");
     crate::store::flush();
+    crate::store::seal();
     crate::esterni::calm(None, true);
     crate::raid::stop();
     crate::energia::before_off();

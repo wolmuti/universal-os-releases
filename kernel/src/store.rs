@@ -21,6 +21,8 @@ use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 const MAGIC: &[u8; 8] = b"OSUALB01";
+const MAGIC_INDEX: &[u8; 8] = b"OSUIND01";
+const INDEX: &str = "/linux/indice";
 /// Su quale base poggiano le modifiche salvate (manca nei dischi della 0.7).
 const BASE: &str = "/linux/base";
 const EVERY: u64 = 15_000;
@@ -91,9 +93,13 @@ struct State {
     /// Impronta dell'ultimo contenuto salvato, per i file che i programmi tengono in memoria.
     sums: BTreeMap<u32, u64>,
     error: bool,
+    /// Misura su disco di ogni file salvato, per l'indice dello spegnimento.
+    sizes: BTreeMap<u32, u64>,
+    /// Una misura non si e' potuta annotare: l'indice si rifa' dalle cartelle.
+    unsure: bool,
 }
 
-static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), marks: BTreeMap::new(), wipe: BTreeSet::new(), sums: BTreeMap::new(), error: false });
+static ST: Bkl<State> = Bkl::new(State { long: None, seq: 0, todo: Vec::new(), busy: false, tree: false, last: 0, ids: BTreeSet::new(), marks: BTreeMap::new(), wipe: BTreeSet::new(), sums: BTreeMap::new(), error: false, sizes: BTreeMap::new(), unsure: false });
 
 fn sum(d: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64 ^ d.len() as u64;
@@ -210,6 +216,75 @@ fn dump(ids: &mut BTreeSet<u32>) -> Vec<u8> {
     o.0
 }
 
+/// Numero, misura e segno di ogni file salvato, letti dalle cartelle (lento con molte migliaia di file).
+fn listing() -> (BTreeMap<u32, u64>, BTreeMap<u32, u32>) {
+    let (mut sizes, mut marks) = (BTreeMap::new(), BTreeMap::new());
+    vfs::with(|v| {
+        if let Some(s) = v.system.as_ref() {
+            for (d, _) in s.list("/linux/f", ROOT_CRED).unwrap_or_default() {
+                for (e, n) in s.list(&format!("/linux/f/{}", d.name), ROOT_CRED).unwrap_or_default() {
+                    let (id, mark) = e.name.split_once('.').unwrap_or((&e.name, ""));
+                    if let Ok(id) = id.parse() {
+                        sizes.insert(id, n.size);
+                        if let Ok(m) = u32::from_str_radix(mark, 16) {
+                            marks.insert(id, m);
+                        }
+                    }
+                }
+            }
+        }
+    });
+    (sizes, marks)
+}
+
+/// L'indice scritto allo spegnimento (`seal`): vale una volta sola e solo per l'elenco con lo stesso numero.
+/// Si toglie prima di usarlo: se poi la corrente salta, al prossimo avvio si rileggono le cartelle.
+fn index(seq: u64) -> Option<(BTreeMap<u32, u64>, BTreeMap<u32, u32>)> {
+    let d = sys_read(INDEX)?;
+    vfs::with(|v| v.system.as_mut().map(|s| s.remove(INDEX, ROOT_CRED)))?.ok()?;
+    if d.len() < 24 || &d[..8] != MAGIC_INDEX || sum(&d[..d.len() - 8]).to_le_bytes() != d[d.len() - 8..] || u64::from_le_bytes(d[8..16].try_into().ok()?) != seq {
+        return None;
+    }
+    let (mut sizes, mut marks) = (BTreeMap::new(), BTreeMap::new());
+    for c in d[16..d.len() - 8].chunks_exact(16) {
+        let id = u32::from_le_bytes(c[..4].try_into().ok()?);
+        let mark = u32::from_le_bytes(c[4..8].try_into().ok()?);
+        sizes.insert(id, u64::from_le_bytes(c[8..].try_into().ok()?));
+        if mark != 0 {
+            marks.insert(id, mark);
+        }
+    }
+    Some((sizes, marks))
+}
+
+/// Allo spegnimento o al riavvio, dopo `flush`: lascia l'indice per un avvio piu' rapido.
+pub fn seal() {
+    if !installed() {
+        return;
+    }
+    crate::smp::with_bkl(|| {
+        let st = ST.g();
+        if st.busy || st.error || !fs::ready() {
+            return;
+        }
+        // Se in questa seduta qualche misura non si e' potuta annotare, si rileggono le cartelle.
+        let sizes = if st.unsure || !st.sizes.keys().eq(st.ids.iter()) { listing().0 } else { st.sizes.clone() };
+        if !sizes.keys().eq(st.ids.iter()) {
+            return;
+        }
+        let mut d = MAGIC_INDEX.to_vec();
+        d.extend_from_slice(&st.seq.to_le_bytes());
+        for (id, size) in &sizes {
+            d.extend_from_slice(&id.to_le_bytes());
+            d.extend_from_slice(&st.marks.get(id).copied().unwrap_or(0).to_le_bytes());
+            d.extend_from_slice(&size.to_le_bytes());
+        }
+        let s = sum(&d);
+        d.extend_from_slice(&s.to_le_bytes());
+        let _ = sys_write(INDEX, &d);
+    });
+}
+
 pub fn load() {
     if !installed() {
         return;
@@ -227,23 +302,20 @@ pub fn load() {
         }
     }
     let st = ST.g();
-    // Dimensioni dei file salvati.
-    let mut sizes: BTreeMap<u32, u64> = BTreeMap::new();
-    vfs::with(|v| {
-        if let Some(s) = v.system.as_ref() {
-            for (d, _) in s.list("/linux/f", ROOT_CRED).unwrap_or_default() {
-                for (e, n) in s.list(&format!("/linux/f/{}", d.name), ROOT_CRED).unwrap_or_default() {
-                    let (id, mark) = e.name.split_once('.').unwrap_or((&e.name, ""));
-                    if let Ok(id) = id.parse() {
-                        sizes.insert(id, n.size);
-                        if let Ok(m) = u32::from_str_radix(mark, 16) {
-                            st.marks.insert(id, m);
-                        }
-                    }
-                }
-            }
+    // Dimensioni dei file salvati: dall'indice lasciato dall'ultimo spegnimento pulito, altrimenti leggendo le cartelle.
+    let seq_now = best.as_ref().map(|b| b.0).unwrap_or(0);
+    let sizes = match index(seq_now) {
+        Some((sizes, marks)) => {
+            st.marks = marks;
+            sizes
         }
-    });
+        None => {
+            let (sizes, marks) = listing();
+            st.marks = marks;
+            sizes
+        }
+    };
+    st.sizes = sizes.clone();
     st.ids = sizes.keys().copied().collect();
     if let Some(m) = st.ids.iter().map(|i| i & !HIDDEN).max() {
         fs::NodeIn::bump_store(m);
@@ -260,12 +332,27 @@ pub fn load() {
     let mut r = In(&d[16..d.len() - 8]);
     let mut links: BTreeMap<u32, Arc<Node>> = BTreeMap::new();
     let mut count = 0;
+    // I file arrivano cartella per cartella: la cartella dell'ultimo si tiene a portata di mano.
+    let mut near: Option<(String, Arc<Node>)> = None;
+    let mut folder = |dir: &str, near: &mut Option<(String, Arc<Node>)>| -> Arc<Node> {
+        if let Some((d, n)) = near.as_ref() {
+            if d == dir {
+                return n.clone();
+            }
+        }
+        let n = fs::mkdirs(dir, 0o755, 0);
+        *near = Some((dir.to_string(), n.clone()));
+        n
+    };
     while let Some(k) = r.b() {
         let Some(p) = r.s() else { break };
         let keep = !old || p == "/home" || p.starts_with("/home/");
         let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
         if k == b'R' && !keep {
             continue;
+        }
+        if k != b'F' && k != b'L' {
+            near = None;
         }
         if k == b'R' {
             if let Some(parent) = fs::lookup(if dir.is_empty() { "/" } else { dir }) {
@@ -295,7 +382,7 @@ pub fn load() {
             }
             b'F' => {
                 let Some(size) = sizes.get(&id) else { continue };
-                let parent = fs::mkdirs(dir, 0o755, 0);
+                let parent = folder(dir, &mut near);
                 let n = links.entry(id).or_insert_with(|| {
                     let n = Node::file(0o644);
                     n.i.g().set_saved(id, *size);
@@ -309,7 +396,7 @@ pub fn load() {
             b'L' => {
                 let Some(t) = r.s() else { break };
                 let n = Node::new(Kind::Link(t), fs::S_IFLNK | 0o777);
-                fs::mkdirs(dir, 0o755, 0).attach(name, n.clone());
+                folder(dir, &mut near).attach(name, n.clone());
                 n
             }
             _ => break,
@@ -504,7 +591,14 @@ fn settled(n: &Arc<Node>, id: u32, h: u64) {
     st.sums.insert(id, h);
     st.ids.insert(id);
     // Ora il contenuto sta su disco: le pagine in memoria si possono liberare.
-    if let Some((len, dev)) = place(id) {
+    let where_ = place(id);
+    match &where_ {
+        Some((len, _)) => {
+            st.sizes.insert(id, *len);
+        }
+        None => st.unsure = true,
+    }
+    if let Some((len, dev)) = where_ {
         i.set_back(dev, len);
         i.modified = i.mmap_w;
         n.enlist();
@@ -530,6 +624,7 @@ fn finish() -> Result<(), &'static str> {
         }
         let _ = vfs::with(|v| v.system.as_mut().map(|s| s.remove(&file_path(id), ROOT_CRED)));
         st.ids.remove(&id);
+        st.sizes.remove(&id);
         st.sums.remove(&id);
         st.marks.remove(&id);
     }
