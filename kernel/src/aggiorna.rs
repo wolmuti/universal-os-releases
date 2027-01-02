@@ -270,8 +270,9 @@ fn parse(text: &[u8]) -> Result<Manifest, &'static str> {
     for line in s.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let (part, field) = match k.split_once('.') {
-            Some(("sistema", f)) => (&mut sys, f),
-            Some(("app", f)) => (&mut app, f),
+            // Su ARM64 valgono solo le voci con il suo nome: il nucleo e i programmi per PC li' non partirebbero.
+            Some((n, f)) if n == if cfg!(target_arch = "aarch64") { "sistema-arm64" } else { "sistema" } => (&mut sys, f),
+            Some((n, f)) if n == if cfg!(target_arch = "aarch64") { "app-arm64" } else { "app" } => (&mut app, f),
             _ => (&mut sys, ""),
         };
         match field {
@@ -285,8 +286,8 @@ fn parse(text: &[u8]) -> Result<Manifest, &'static str> {
             "data" => m.date = v.into(),
             "tag" if v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b)) => m.tag = v.into(),
             "critico" => m.critical = v == "1",
-            "sistema" => sys.version = v.into(),
-            "app" => app.version = v.into(),
+            n if n == if cfg!(target_arch = "aarch64") { "sistema-arm64" } else { "sistema" } => sys.version = v.into(),
+            n if n == if cfg!(target_arch = "aarch64") { "app-arm64" } else { "app" } => app.version = v.into(),
             "note.it" => m.note.0 = v.into(),
             "note.en" => m.note.1 = v.into(),
             "avviso" => {
