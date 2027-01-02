@@ -520,6 +520,11 @@ fn ours(cmd: &str, info: &BootInfo) {
         "mem" => mem(),
         "mappa" => memmap(info),
         "cpu" => cpu(),
+        // Per le prove: tempo di disegno della scrivania.
+        "misura-schermo" => match crate::gui::bench() {
+            Some((all, small)) => kprintln!("schermo intero {} us, riquadro 200x200 {} us", all, small),
+            None => kprintln!("-"),
+        },
         "tempo" | "uptime" => {
             let ms = interrupts::uptime_ms();
             say!("Acceso da {}.{:02} secondi ({} tick del timer)", "On for {}.{:02} seconds ({} timer ticks)", ms / 1000, (ms % 1000) / 10, interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed));

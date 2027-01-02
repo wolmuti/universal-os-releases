@@ -3170,12 +3170,26 @@ impl Gui {
         self.back.clip = r;
         let top = self.top();
         let full = self.fullscreen();
-        if !full {
+        // Una finestra con la cornice non lascia vedere niente di cio' che ha sotto (il vetro viene dallo sfondo
+        // sfocato, non da quello che copre): se la zona da ridisegnare sta tutta dentro una finestra, lo sfondo
+        // e le finestre sotto si saltano.
+        let cover = if full {
+            None
+        } else {
+            self.order.iter().rposition(|&i| {
+                let v = &self.windows[i];
+                v.visible && v.frame() && v.kind != Kind::Dialog && v.flags & F_OVERRIDE == 0 && r.0 >= v.x + 16 && r.1 >= v.y + 16 && r.2 <= v.x + v.w() - 16 && r.3 <= v.y + v.h() - 16
+            })
+        };
+        if !full && cover.is_none() {
             self.back.blit(&self.wallpaper, 0, 0);
             self.draw_back(r);
             self.draw_desk();
         }
-        for &i in &self.order {
+        for (at, &i) in self.order.iter().enumerate() {
+            if cover.is_some_and(|c| at < c) {
+                continue;
+            }
             let win = &self.windows[i];
             let hit = win.x - 28 < r.2 && win.y - 24 < r.3 && win.x + win.w() + 28 > r.0 && win.y + win.h() + 38 > r.1;
             if win.visible && hit && (full || win.kind != Kind::Dialog) && (!full || Some(i) == top || win.flags & F_OVERRIDE != 0 || self.order.iter().position(|&k| k == i) > self.order.iter().position(|&k| Some(k) == top)) {
@@ -3522,6 +3536,25 @@ fn direct_ended() {
     if let Some(name) = gone {
         message(&tf!("{name} usa funzioni di Windows non ancora pronte: dallo Store puoi installare i componenti e Wine, poi riprova.", "{name} needs Windows features that are not ready yet: install the components and Wine from the Store, then try again."));
     }
+}
+
+/// Misura: quanti microsecondi servono per ridisegnare tutto lo schermo e un riquadro piccolo (media di 5).
+pub fn bench() -> Option<(u64, u64)> {
+    without_interrupts(|| {
+        let mut guard = GUI.lock();
+        let g = guard.as_mut()?;
+        let (w, h) = (g.fb.w as i32, g.fb.h as i32);
+        let t0 = crate::time::mono_ns();
+        for _ in 0..5 {
+            g.render((0, 0, w, h));
+        }
+        let t1 = crate::time::mono_ns();
+        for _ in 0..5 {
+            g.render((w / 2 - 100, h / 2 - 100, w / 2 + 100, h / 2 + 100));
+        }
+        let t2 = crate::time::mono_ns();
+        Some(((t1 - t0) / 5000, (t2 - t1) / 5000))
+    })
 }
 
 pub fn poll() {
