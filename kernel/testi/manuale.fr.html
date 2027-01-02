@@ -1,6 +1,6 @@
 <html><head><title>Manuel de Wolmuti OS</title></head><body>
 <h1>Manuel de Wolmuti OS</h1>
-<p><b>Version {versione} bêta, réservée à l'étude et aux essais.</b> Le système est gratuit, il n'est pas vendu et il est fourni sans garantie. Il fonctionne sur les ordinateurs avec un processeur Intel ou AMD 64 bits, pas sur ceux avec un processeur ARM. Utilise-le sur une machine virtuelle ou un ordinateur d'essai, et garde ailleurs une copie de ce dont tu as besoin. Ne l'utilise pas pour la banque, le travail ou des données importantes.</p>
+<p><b>Version {versione} bêta, réservée à l'étude et aux essais.</b> Le système est gratuit, il n'est pas vendu et il est fourni sans garantie. Il fonctionne sur les ordinateurs avec un processeur Intel ou AMD 64 bits, et, avec un fichier à part encore expérimental, sur ceux avec un processeur ARM 64 bits (voir le chapitre 16). Utilise-le sur une machine virtuelle ou un ordinateur d'essai, et garde ailleurs une copie de ce dont tu as besoin. Ne l'utilise pas pour la banque, le travail ou des données importantes.</p>
 <p>Ce manuel s'ouvre depuis l'icône sur le bureau, depuis Orbite et depuis le Terminal avec <code>manual</code>. Il se lit aussi sans Internet.</p>
 <h2>Vidéos</h2>
 <p>Deux vidéos, <b>Présentation</b> et <b>Premiers pas</b>, sont sur la page de <a href="https://wolmuti.com/fr/wolmuti-os-fr/">Wolmuti OS sur wolmuti.com</a>, avec sous-titres en cinq langues. Regarde-les dans le navigateur d'un autre ordinateur ou dans Firefox, depuis le Store. Ici tu trouves tout par écrit : commence par le <a href="#avvio">premier chapitre</a>.</p>
@@ -21,7 +21,8 @@
 <li><a href="#feedback">13. Envoyer un avis</a></li>
 <li><a href="#problemi">14. Si quelque chose ne va pas</a></li>
 <li><a href="#limiti">15. Ce qui manque</a></li>
-<li><a href="#licenze">16. Licences et responsabilité</a></li>
+<li><a href="#novita20">16. Les nouveautés de la 2.0</a></li>
+<li><a href="#licenze">17. Licences et responsabilité</a></li>
 </ul>
 
 <h2 id="avvio">1. Premier démarrage et installation</h2>
@@ -360,7 +361,7 @@
 
 <h2 id="limiti">15. Ce qui manque</h2>
 <ul>
-<li>Son USB et microphone, y compris celui des casques Bluetooth. La webcam ne s'utilise que depuis l'Appareil photo : pas d'appels vidéo.</li>
+<li>Microphones USB et ceux des casques Bluetooth. Les enceintes et casques USB ne fonctionnent que sur les ports USB 3. La webcam ne s'utilise que depuis l'Appareil photo : pas d'appels vidéo.</li>
 <li>Wi-Fi, Bluetooth, imprimantes et scanners USB, webcam, batterie et pavé tactile : les pilotes sont là, mais nous les avons essayés seulement avec des appareils simulés.</li>
 <li>Les claviers intégrés de certains portables récents et beaucoup d'autres composants des vrais ordinateurs.</li>
 <li>Graphisme 3D : il est calculé par le processeur, donc jeux et programmes 3D sont lents ou ne fonctionnent pas.</li>
@@ -368,9 +369,73 @@
 <li>L'impression depuis les programmes Windows a été essayée sur une imprimante réseau simulée et en PDF, jamais sur une vraie imprimante. Dans un PDF enregistré par Acrobat, derrière une image transparente peut apparaître un cadre plus sombre.</li>
 <li>Démarrage avec Secure Boot et disques en mode RAID, RST ou VMD du BIOS.</li>
 <li>Le système a été essayé dans VirtualBox 7.0 et QEMU. Pour VMware, Proxmox et Hyper-V, les périphériques ont été essayés en simulation, pas dans le vrai programme. Sur de vrais ordinateurs et sur Mac, nous ne l'avons pas encore essayé.</li>
+<li>Deuxième écran, dictée vocale et vraie mise en veille de l'ordinateur (il n'y a que l'économie d'énergie du système) : prévus pour la 2.0, ils sont restés dehors.</li>
 </ul>
 
-<h2 id="licenze">16. Licences et responsabilité</h2>
+<h2 id="novita20">16. Les nouveautés de la 2.0</h2>
+<p>Voici, en bref, tout ce que la version 2.0 ajoute. Quand une fonction a une limite, elle est écrite à côté.</p>
+<h3>Bureau et fenêtres</h3>
+<ul>
+<li><b>Quatre bureaux</b> : touche Windows+Ctrl avec la flèche droite ou gauche passe de l'un à l'autre ; avec Maj, la fenêtre de devant suit.</li>
+<li><b>Fenêtres côte à côte</b> : touche Windows avec la flèche gauche ou droite met la fenêtre sur la moitié de l'écran, la flèche haut l'agrandit, la flèche bas la rétablit ou la réduit.</li>
+<li><b>Notifications</b> : la cloche en haut à droite, ou touche Windows+N, montre les avis reçus. <b>Ne pas déranger</b> les garde sans les afficher.</li>
+<li><b>Enregistrer l'écran</b> : touche Windows+Alt+R commence et termine. Le film, sans le son et de cinq minutes au plus, est un fichier GIF dans Images. <b>Touche Windows+Maj+S</b> photographie seulement la zone que tu choisis.</li>
+<li><b>Emoji</b> : touche Windows et point ouvre le panneau des emoji. Dans les textes du système, certains s'affichent « ? ».</li>
+<li><b>Raccourcis au choix</b> : clic droit sur un programme dans Orbite, puis <b>Raccourci clavier</b> : tu l'ouvres avec Ctrl+Alt et un chiffre de 1 à 9.</li>
+<li><b>Apparence</b> : les fenêtres apparaissent en fondu (cela se coupe avec <b>Animations</b>), à droite du bureau tu peux garder les cadres Aujourd'hui, Ordinateur, Notes et Météo, et <b>Personnaliser</b> propose cinq <b>Styles tout prêts</b> qui changent ensemble le fond, la couleur et le thème.</li>
+<li>Le système installé démarre plus vite et les fenêtres se dessinent plus vite.</li>
+</ul>
+<h3>Accessibilité</h3>
+<ul>
+<li>Dans le Panneau de configuration, rubrique <b>Accessibilité</b> : <b>Contraste élevé</b>, <b>Loupe</b> (aussi avec touche Windows et + ou -) et tout en plus grand à 125, 150 ou 200 %.</li>
+<li>Dans les fenêtres du système, <b>Tab</b> et Maj+Tab passent d'un bouton à l'autre, Entrée ou Espace l'actionne.</li>
+<li><b>Lecteur d'écran</b> : il dit à voix haute la fenêtre qui s'ouvre, le bouton choisi avec Tab, la ligne où le pointeur s'arrête et les avis. Il faut la voix <b>eSpeak NG</b> du Store. Touche Windows+Ctrl+Entrée l'active et le désactive, touche Windows+Ctrl+R lit toute la fenêtre. C'est une première version : il lit les fenêtres du système, des programmes il ne dit que le titre, et il ne lit pas le Terminal, le Bloc-notes ni le Navigateur.</li>
+</ul>
+<h3>Nouveaux programmes</h3>
+<ul>
+<li><b>Horloge et alarmes</b> : alarmes de chaque jour, compte à rebours et chronomètre.</li>
+<li><b>Notes rapides</b> : des petits mots à garder sous la main.</li>
+<li><b>Météo</b> : le temps d'une ville avec les données d'Open-Meteo. Le nom de la ville est envoyé à ce service.</li>
+<li><b>Enregistreur vocal</b> : enregistre depuis le microphone de l'ordinateur, jusqu'à vingt minutes, et range dans Musique. Il n'utilise pas les microphones USB ou Bluetooth.</li>
+<li><b>Trousseau</b> : garde tes mots de passe chiffrés derrière un mot de passe principal d'au moins huit caractères. Si tu l'oublies, il ne se récupère pas.</li>
+<li><b>Téléphone</b> : échange des fichiers avec ton téléphone sur le réseau de la maison. Tu vises le code QR, une page s'ouvre dans le navigateur du téléphone et les fichiers arrivent dans le dossier Telefono de Données. Cela ne marche que fenêtre ouverte et l'échange n'est pas chiffré : à n'utiliser que sur un réseau de confiance.</li>
+</ul>
+<h3>Sécurité et réseau</h3>
+<ul>
+<li><b>Chiffrer tout le disque</b> : cela se choisit à l'installation, sur la page de l'utilisateur. À chaque démarrage l'ordinateur demande le mot de passe du disque avant tout le reste. À la fin de l'installation tu reçois un <b>code de récupération</b> : écris-le sur papier, car il n'est montré qu'une fois. Sans mot de passe et sans code, les données sont perdues pour toujours. Le mot de passe se change dans le Panneau, rubrique <b>Protection</b>. Le système et les documents sont chiffrés ; les fichiers de démarrage et les programmes fournis, les mêmes pour tous, ne le sont pas. Cela ne s'utilise pas avec deux disques en miroir.</li>
+<li><b>VPN et pare-feu</b> : dans le Panneau, rubrique Réseau et Wi-Fi. Le VPN est de type WireGuard : écris où se trouve le fichier .conf donné par celui qui gère le VPN. Un seul serveur, adresses IPv4 seulement. Le pare-feu est actif d'origine et arrête les connexions venant de l'extérieur.</li>
+<li><b>Bureau à distance</b> : dans la même rubrique. Depuis un autre ordinateur du réseau de la maison tu vois et tu utilises celui-ci avec un programme VNC et le mot de passe de huit caractères affiché sur la page. Il est coupé d'origine et n'est pas chiffré : hors de la maison, seulement à travers le VPN. Pour te connecter toi-même à un autre ordinateur, il y a Remmina dans le Store.</li>
+<li><b>Antivirus à la demande</b> : installe ClamAV depuis le Store, puis <b>Vérifier les documents</b> dans le Panneau, rubrique Protection, ou clic droit sur un fichier dans Fichiers. Il ne vérifie que lorsque tu le demandes.</li>
+<li><b>Invité</b> : dans le Panneau, rubrique Utilisateurs, <b>+ Invité</b> crée un utilisateur sans mot de passe. Quand il sort, tout ce qu'il a fait est effacé.</li>
+<li><b>Limites pour les enfants</b> : à côté d'un utilisateur non administrateur, <b>Limites</b> fixe l'horaire, les minutes par jour et l'accès à Internet. Cela ne filtre pas les sites.</li>
+</ul>
+<h3>Disques, passage et remise à neuf</h3>
+<ul>
+<li><b>Clé d'installation</b> : dans l'Utilitaire de disque choisis la clé USB, puis <b>Clé d'installation…</b>. Tout ce qui est sur la clé est effacé.</li>
+<li><b>Remettre à neuf</b> : dans le Panneau, rubrique Mises à jour. Cela enlève les programmes installés et les réglages et laisse les utilisateurs et tout ce qui est dans Données. L'ordinateur redémarre aussitôt.</li>
+<li><b>Apporter les fichiers de l'ancien ordinateur</b> : dans le Panneau, rubrique Sauvegarde. Branche le disque de l'ancien ordinateur ou ouvre son dossier réseau : documents, images, musique et vidéos sont copiés dans Données. Cela n'apporte ni programmes, ni courrier, ni réglages, et ne lit pas les disques des Mac.</li>
+<li><b>Enceintes et casques USB</b> : tu les branches et le son passe par là. Seulement sur les ports USB 3.</li>
+</ul>
+<h3>Store</h3>
+<ul>
+<li>Les programmes pris dans le Store <b>se mettent à jour tout seuls</b> une fois par semaine. L'interrupteur est dans le Panneau, rubrique Mises à jour.</li>
+<li>Quand tu désinstalles un programme, tu choisis d'enlever aussi ses réglages ou non. Tes documents restent toujours.</li>
+<li>La page <b>Compatibilité</b> liste les programmes que nous avons essayés et le résultat. En machine virtuelle se sont ouverts 29 programmes Linux sur 29, 22 programmes Windows sur 26, 11 programmes Mac sur 22 et 27 applications Android sur 30.</li>
+</ul>
+<h3>Wolmuti AI</h3>
+<ul>
+<li><b>Modèle plus capable</b> : en bas de la fenêtre de Wolmuti AI. Il se télécharge une fois (environ 2 Go) et veut environ 3 Go de mémoire libre. Le petit reste et tu peux y revenir.</li>
+<li>Tu peux demander <i>trouve les documents qui parlent de…</i> : il cherche dans les fichiers de Données. Ou <i>où est-ce que je change le fond d'écran ?</i> : il ouvre le bon réglage.</li>
+<li>Avec le modèle plus capable il <b>traduit</b> le texte en italien, anglais, français, portugais et espagnol. C'est un brouillon à relire : en italien et en portugais il fait plus d'erreurs.</li>
+</ul>
+<h3>Ordinateurs avec un processeur ARM 64 bits</h3>
+<ul>
+<li>Il y a un fichier d'installation à part, <code>wolmuti-os-arm64.iso</code>. Il est <b>expérimental</b> : nous ne l'avons essayé que sur un ordinateur ARM simulé, jamais sur un vrai appareil.</li>
+<li>Sur ARM fonctionnent les programmes Linux du Store. Les programmes Windows, Mac et Android n'y sont pas.</li>
+<li>Sur les Mac à processeur Apple, on ne peut l'essayer que dans une machine virtuelle. Il ne fonctionne pas sur le Raspberry Pi.</li>
+</ul>
+
+<h2 id="licenze">17. Licences et responsabilité</h2>
 <p>Wolmuti OS est développé et distribué sous le nom wolmuti par Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Italie, TVA IT04244390284, et il est gratuit, réservé à l'étude et aux essais. Son code est libre, sous licence GPL version 2 ; les composants d'autres auteurs restent sous leur licence. Tu choisis les programmes que tu installes, sous ta responsabilité, et ils restent sous la licence de leurs auteurs. Wolmuti OS ne contient pas de fichiers de Microsoft ou d'Apple.</p>
 <p>Les noms d'autres produits sont cités seulement pour indiquer la compatibilité et appartiennent à leurs titulaires respectifs. Wolmuti n'est ni liée à eux ni approuvée par eux.</p>
 <p>Pour signaler un problème de sécurité écris à support@wolmuti.com avec l'objet « Sécurité ».</p>

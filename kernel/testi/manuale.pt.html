@@ -1,6 +1,6 @@
 <html><head><title>Manual do Wolmuti OS</title></head><body>
 <h1>Manual do Wolmuti OS</h1>
-<p><b>Versão {versione} beta, só para estudo e testes.</b> O sistema é gratuito, não se vende e é fornecido sem garantias. Funciona em computadores com processador Intel ou AMD de 64 bits, não nos que têm processador ARM. Usa-o numa máquina virtual ou num computador de testes, e guarda noutro lugar uma cópia do que precisas. Não o uses para o banco, o trabalho ou dados importantes.</p>
+<p><b>Versão {versione} beta, só para estudo e testes.</b> O sistema é gratuito, não se vende e é fornecido sem garantias. Funciona em computadores com processador Intel ou AMD de 64 bits, e, com um ficheiro à parte ainda experimental, nos que têm processador ARM de 64 bits (vê o capítulo 16). Usa-o numa máquina virtual ou num computador de testes, e guarda noutro lugar uma cópia do que precisas. Não o uses para o banco, o trabalho ou dados importantes.</p>
 <p>Este manual abre-se com o ícone no ambiente de trabalho, na Órbita e no Terminal com <code>manual</code>. Também se lê sem Internet.</p>
 <h2>Vídeos</h2>
 <p>Dois vídeos, <b>Apresentação</b> e <b>Primeiros passos</b>, estão na página do <a href="https://wolmuti.com/pt/wolmuti-os-pt/">Wolmuti OS em wolmuti.com</a>, com legendas em cinco línguas. Vê-os no navegador de outro computador ou no Firefox, da Store. Aqui encontras tudo por escrito: começa pelo <a href="#avvio">primeiro capítulo</a>.</p>
@@ -21,7 +21,8 @@
 <li><a href="#feedback">13. Enviar uma opinião</a></li>
 <li><a href="#problemi">14. Se algo não funciona</a></li>
 <li><a href="#limiti">15. O que falta</a></li>
-<li><a href="#licenze">16. Licenças e responsabilidade</a></li>
+<li><a href="#novita20">16. As novidades da 2.0</a></li>
+<li><a href="#licenze">17. Licenças e responsabilidade</a></li>
 </ul>
 
 <h2 id="avvio">1. Primeiro arranque e instalação</h2>
@@ -360,7 +361,7 @@
 
 <h2 id="limiti">15. O que falta</h2>
 <ul>
-<li>Áudio USB e microfone, incluindo o dos auscultadores Bluetooth. A webcam usa-se só na Câmara: não há videochamadas.</li>
+<li>Microfones USB e os dos auscultadores Bluetooth. Colunas e auscultadores USB só funcionam nas portas USB 3. A webcam usa-se só na Câmara: não há videochamadas.</li>
 <li>Wi-Fi, Bluetooth, impressoras e scanners USB, webcam, bateria e touchpad: os controladores existem, mas testámo-los só com dispositivos simulados.</li>
 <li>Os teclados integrados de alguns portáteis recentes e muitas outras peças dos computadores verdadeiros.</li>
 <li>Gráficos 3D: são calculados pelo processador, por isso jogos e programas 3D são lentos ou não funcionam.</li>
@@ -368,9 +369,73 @@
 <li>A impressão nos programas Windows foi testada numa impressora de rede simulada e em PDF, nunca numa impressora verdadeira. Num PDF guardado pelo Acrobat, atrás de uma imagem transparente pode aparecer um retângulo mais escuro.</li>
 <li>Arranque com Secure Boot e discos em modo RAID, RST ou VMD do BIOS.</li>
 <li>O sistema foi testado no VirtualBox 7.0 e no QEMU. Para VMware, Proxmox e Hyper-V os dispositivos foram testados em simulação, não no programa verdadeiro. Em computadores verdadeiros e em Mac ainda não o testámos.</li>
+<li>Segundo ecrã, ditado por voz e suspensão verdadeira do computador (há apenas a poupança de energia do sistema): estavam previstos para a 2.0 e ficaram de fora.</li>
 </ul>
 
-<h2 id="licenze">16. Licenças e responsabilidade</h2>
+<h2 id="novita20">16. As novidades da 2.0</h2>
+<p>Aqui tens, em resumo, tudo o que a versão 2.0 acrescenta. Quando uma função tem um limite, está escrito ao lado.</p>
+<h3>Ambiente de trabalho e janelas</h3>
+<ul>
+<li><b>Quatro ambientes de trabalho</b>: tecla Windows+Ctrl com a seta direita ou esquerda passa de um para outro; com Shift leva a janela da frente.</li>
+<li><b>Janelas lado a lado</b>: tecla Windows com a seta esquerda ou direita põe a janela em metade do ecrã, a seta para cima maximiza-a, a seta para baixo repõe-na ou minimiza-a.</li>
+<li><b>Notificações</b>: o sino em cima à direita, ou tecla Windows+N, mostra os avisos recebidos. <b>Não incomodar</b> guarda-os sem os mostrar.</li>
+<li><b>Gravar o ecrã</b>: tecla Windows+Alt+R começa e termina. O filme, sem som e com cinco minutos no máximo, é um ficheiro GIF em Imagens. <b>Tecla Windows+Shift+S</b> fotografa só a zona que escolhes.</li>
+<li><b>Emoji</b>: tecla Windows e ponto abre o painel dos emoji. Nos textos do sistema alguns aparecem como «?».</li>
+<li><b>Atalhos à escolha</b>: botão direito num programa em Órbita, depois <b>Atalho de teclado</b>: abre-lo com Ctrl+Alt e um número de 1 a 9.</li>
+<li><b>Aspeto</b>: as janelas aparecem a esbater-se (desliga-se em <b>Animações</b>), à direita do ambiente de trabalho podes ter os cartões Hoje, Computador, Notas e Meteorologia, e em <b>Personalizar</b> há cinco <b>Estilos prontos</b> que mudam juntos o fundo, a cor e o tema.</li>
+<li>O sistema instalado arranca mais depressa e as janelas desenham-se mais depressa.</li>
+</ul>
+<h3>Acessibilidade</h3>
+<ul>
+<li>No Painel de controlo, em <b>Acessibilidade</b>: <b>Alto contraste</b>, <b>Lupa</b> (também com tecla Windows e + ou -) e tudo maior a 125, 150 ou 200%.</li>
+<li>Nas janelas do sistema, <b>Tab</b> e Shift+Tab passam de um botão para o seguinte, Enter ou Espaço carrega nele.</li>
+<li><b>Leitor de ecrã</b>: diz em voz alta a janela que se abre, o botão escolhido com Tab, a linha onde o ponteiro para e os avisos. Precisa da voz <b>eSpeak NG</b> da Store. Tecla Windows+Ctrl+Enter liga-o e desliga-o, tecla Windows+Ctrl+R lê a janela inteira. É uma primeira versão: lê as janelas do sistema, dos programas diz só o título, e não lê o Terminal, o Bloco de notas nem o Navegador.</li>
+</ul>
+<h3>Programas novos</h3>
+<ul>
+<li><b>Relógio e alarmes</b>: alarmes de todos os dias, contagem decrescente e cronómetro.</li>
+<li><b>Notas rápidas</b>: bilhetes para ter à mão.</li>
+<li><b>Meteorologia</b>: o tempo de uma cidade com os dados da Open-Meteo. O nome da cidade é enviado a esse serviço.</li>
+<li><b>Gravador de voz</b>: grava do microfone do computador, até vinte minutos, e guarda em Música. Não usa microfones USB ou Bluetooth.</li>
+<li><b>Porta-chaves</b>: guarda as tuas palavras-passe cifradas atrás de uma palavra-passe principal com pelo menos oito caracteres. Se a esqueceres, não se recupera.</li>
+<li><b>Telefone</b>: troca ficheiros com o telemóvel na rede de casa. Apontas ao código QR, abre-se uma página no navegador do telemóvel e os ficheiros chegam à pasta Telefono de Dados. Só funciona com a janela aberta e a troca não é cifrada: usa-o só numa rede em que confias.</li>
+</ul>
+<h3>Segurança e rede</h3>
+<ul>
+<li><b>Cifrar todo o disco</b>: escolhe-se na instalação, na página do utilizador. Em cada arranque o computador pede a palavra-passe do disco antes de tudo o resto. No fim da instalação recebes um <b>código de recuperação</b>: escreve-o em papel, porque só é mostrado uma vez. Sem palavra-passe e sem código os dados perdem-se para sempre. A palavra-passe muda-se no Painel, em <b>Proteção</b>. O sistema e os documentos ficam cifrados; os ficheiros de arranque e os programas de série, iguais para todos, não. Não se pode usar com dois discos em par.</li>
+<li><b>VPN e firewall</b>: no Painel, em Rede e Wi-Fi. A VPN é do tipo WireGuard: escreve onde está o ficheiro .conf que te deu quem gere a VPN. Um só servidor, só endereços IPv4. A firewall vem ligada e trava as ligações que chegam de fora.</li>
+<li><b>Ambiente de trabalho remoto</b>: na mesma secção. De outro computador da rede de casa vês e usas este com um programa VNC e a palavra-passe de oito caracteres mostrada na página. Vem desligado e não é cifrado: fora de casa usa-o só dentro da VPN. Para te ligares tu a outro computador há o Remmina na Store.</li>
+<li><b>Antivírus a pedido</b>: instala o ClamAV a partir da Store, depois <b>Verificar os documentos</b> no Painel, em Proteção, ou botão direito num ficheiro em Ficheiros. Só verifica quando pedes.</li>
+<li><b>Convidado</b>: no Painel, em Utilizadores, <b>+ Convidado</b> cria um utilizador sem palavra-passe. Quando sai, tudo o que fez é apagado.</li>
+<li><b>Limites para os miúdos</b>: ao lado de um utilizador que não é administrador, <b>Limites</b> define o horário, os minutos por dia e se pode usar a Internet. Não filtra sites.</li>
+</ul>
+<h3>Discos, mudança e reposição</h3>
+<ul>
+<li><b>Pen de instalação</b>: no Utilitário de discos escolhe a pen USB, depois <b>Pen de instalação…</b>. Tudo o que está na pen é apagado.</li>
+<li><b>Repor como novo</b>: no Painel, em Atualizações. Tira os programas instalados e as definições e deixa os utilizadores e tudo o que está em Dados. O computador reinicia logo.</li>
+<li><b>Trazer os ficheiros do computador antigo</b>: no Painel, em Cópia de segurança. Liga o disco do computador antigo ou abre a sua pasta de rede: documentos, imagens, música e vídeos são copiados para Dados. Não traz programas, correio nem definições, e não lê discos de Mac.</li>
+<li><b>Colunas e auscultadores USB</b>: ligas e o som passa para lá. Só nas portas USB 3.</li>
+</ul>
+<h3>Store</h3>
+<ul>
+<li>Os programas da Store <b>atualizam-se sozinhos</b> uma vez por semana. O interruptor está no Painel, em Atualizações.</li>
+<li>Quando desinstalas um programa escolhes se tiras também as suas definições. Os teus documentos ficam sempre.</li>
+<li>A página <b>Compatibilidade</b> lista os programas que experimentámos e como correu. Em máquina virtual abriram 29 programas Linux em 29, 22 programas Windows em 26, 11 programas Mac em 22 e 27 aplicações Android em 30.</li>
+</ul>
+<h3>Wolmuti AI</h3>
+<ul>
+<li><b>Modelo mais capaz</b>: ao fundo da janela da Wolmuti AI. Descarrega-se uma vez (cerca de 2 GB) e quer cerca de 3 GB de memória livre. O pequeno fica e podes voltar a usá-lo.</li>
+<li>Podes pedir <i>encontra os documentos que falam de…</i>: procura dentro dos ficheiros de Dados. Ou <i>onde mudo o fundo?</i>: abre a definição certa.</li>
+<li>Com o modelo mais capaz <b>traduz</b> texto para italiano, inglês, francês, português e espanhol. É um rascunho para reler: em italiano e em português faz mais erros.</li>
+</ul>
+<h3>Computadores com processador ARM de 64 bits</h3>
+<ul>
+<li>Há um ficheiro de instalação à parte, <code>wolmuti-os-arm64.iso</code>. É <b>experimental</b>: só o experimentámos num computador ARM simulado, nunca num aparelho verdadeiro.</li>
+<li>Em ARM funcionam os programas Linux da Store. Os programas Windows, Mac e Android não estão disponíveis.</li>
+<li>Nos Mac com processador Apple só se pode experimentar dentro de uma máquina virtual. No Raspberry Pi não funciona.</li>
+</ul>
+
+<h2 id="licenze">17. Licenças e responsabilidade</h2>
 <p>O Wolmuti OS é desenvolvido e distribuído com o nome wolmuti por Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), Itália, NIF/IVA IT04244390284, e é gratuito, só para estudo e testes. O seu código é livre, com licença GPL versão 2; os componentes de outros autores continuam com a sua licença. Os programas que instalas são escolhidos por ti, sob a tua responsabilidade, e continuam com a licença dos seus autores. O Wolmuti OS não contém ficheiros da Microsoft ou da Apple.</p>
 <p>Os nomes de outros produtos são citados só para indicar a compatibilidade e pertencem aos respetivos titulares. A Wolmuti não está ligada a eles nem foi por eles aprovada.</p>
 <p>Para comunicar um problema de segurança escreve a support@wolmuti.com com o assunto «Segurança».</p>

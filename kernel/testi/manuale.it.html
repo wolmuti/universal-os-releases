@@ -1,6 +1,6 @@
 <html><head><title>Manuale di Wolmuti OS</title></head><body>
 <h1>Manuale di Wolmuti OS</h1>
-<p><b>Versione {versione} beta, solo per studio e test.</b> Il sistema è gratuito, non si vende e arriva senza garanzia. Funziona sui computer con processore Intel o AMD a 64 bit, non su quelli con processore ARM. Usalo su una macchina virtuale o su un computer di prova, e tieni altrove una copia di ciò che ti serve. Non usarlo per la banca, il lavoro o dati importanti.</p>
+<p><b>Versione {versione} beta, solo per studio e test.</b> Il sistema è gratuito, non si vende e arriva senza garanzia. Funziona sui computer con processore Intel o AMD a 64 bit, e, con un file a parte ancora sperimentale, su quelli con processore ARM a 64 bit (vedi il capitolo 16). Usalo su una macchina virtuale o su un computer di prova, e tieni altrove una copia di ciò che ti serve. Non usarlo per la banca, il lavoro o dati importanti.</p>
 <p>Questo manuale si apre dall'icona sul desktop, da Orbita e dal Terminale con <code>manuale</code>. Si legge anche senza Internet.</p>
 <h2>Video</h2>
 <p>Due video, <b>Presentazione</b> e <b>Come iniziare</b>, sono sulla pagina di <a href="https://wolmuti.com/it/wolmuti-os/">Wolmuti OS su wolmuti.com</a>, con sottotitoli in cinque lingue. Guardali dal browser di un altro computer o da Firefox, dallo Store. Qui trovi tutto per iscritto: comincia dal <a href="#avvio">primo capitolo</a>.</p>
@@ -21,7 +21,8 @@
 <li><a href="#feedback">13. Inviare un feedback</a></li>
 <li><a href="#problemi">14. Se qualcosa non va</a></li>
 <li><a href="#limiti">15. Che cosa manca</a></li>
-<li><a href="#licenze">16. Licenze e responsabilità</a></li>
+<li><a href="#novita20">16. Le funzioni nuove della 2.0</a></li>
+<li><a href="#licenze">17. Licenze e responsabilità</a></li>
 </ul>
 
 <h2 id="avvio">1. Primo avvio e installazione</h2>
@@ -361,7 +362,7 @@
 
 <h2 id="limiti">15. Che cosa manca</h2>
 <ul>
-<li>Audio USB e microfono, anche quello delle cuffie Bluetooth. La webcam si usa solo dalla Fotocamera: niente videochiamate.</li>
+<li>Microfoni USB e delle cuffie Bluetooth. Casse e cuffie USB funzionano solo sulle porte USB 3. La webcam si usa solo dalla Fotocamera: niente videochiamate.</li>
 <li>Wi-Fi, Bluetooth, stampanti e scanner USB, webcam, batteria e touchpad: i driver ci sono, ma li abbiamo provati solo con apparecchi simulati.</li>
 <li>Le tastiere interne di alcuni portatili recenti e molti altri componenti dei computer veri.</li>
 <li>Grafica 3D: la calcola il processore, quindi giochi e programmi 3D sono lenti o non funzionano.</li>
@@ -369,9 +370,73 @@
 <li>La stampa dai programmi Windows l'abbiamo provata su una stampante di rete simulata e in PDF, mai su una stampante vera. In un PDF salvato da Acrobat, dietro un'immagine trasparente può comparire un riquadro più scuro.</li>
 <li>Avvio con Secure Boot e dischi in modalità RAID, RST o VMD del BIOS.</li>
 <li>Il sistema è stato provato in VirtualBox 7.0 e QEMU. Per VMware, Proxmox e Hyper-V i dispositivi sono stati provati in simulazione, non nel programma vero. Su computer veri e su Mac non è ancora stato provato da noi.</li>
+<li>Secondo schermo, dettatura a voce e sospensione vera del computer (c'è solo il risparmio di energia del sistema): erano previsti per la 2.0 e sono rimasti fuori.</li>
 </ul>
 
-<h2 id="licenze">16. Licenze e responsabilità</h2>
+<h2 id="novita20">16. Le funzioni nuove della 2.0</h2>
+<p>Qui trovi, in breve, tutto quello che la versione 2.0 aggiunge. Dove una funzione ha un limite, è scritto accanto.</p>
+<h3>Scrivania e finestre</h3>
+<ul>
+<li><b>Quattro scrivanie</b>: tasto Windows+Ctrl con freccia destra o sinistra passa da una all'altra; con Maiusc porta con sé la finestra davanti.</li>
+<li><b>Finestre affiancate</b>: tasto Windows con freccia sinistra o destra mette la finestra su metà schermo, freccia su la ingrandisce, freccia giù la ripristina o la riduce.</li>
+<li><b>Notifiche</b>: la campanella in alto a destra, o tasto Windows+N, mostra gli avvisi arrivati. <b>Non disturbare</b> li raccoglie senza farli comparire.</li>
+<li><b>Registrare lo schermo</b>: tasto Windows+Alt+R inizia e finisce. Il filmato, senza suono e lungo al massimo cinque minuti, è un file GIF in Immagini. <b>Tasto Windows+Maiusc+S</b> fotografa solo la zona che scegli.</li>
+<li><b>Emoji</b>: tasto Windows e punto apre il pannello delle emoji. Nelle scritte del sistema alcune si vedono come «?».</li>
+<li><b>Scorciatoie a scelta</b>: tasto destro su un programma in Orbita, poi <b>Scorciatoia da tastiera</b>: lo apri con Ctrl+Alt e un numero da 1 a 9.</li>
+<li><b>Aspetto</b>: le finestre compaiono sfumando (si spegne con <b>Animazioni</b>), a destra della scrivania puoi tenere i riquadri Oggi, Computer, Note e Meteo, e in <b>Personalizza</b> ci sono cinque <b>Stili pronti</b> che cambiano insieme sfondo, colore e tema.</li>
+<li>L'avvio del sistema installato e il disegno delle finestre sono più veloci.</li>
+</ul>
+<h3>Accessibilità</h3>
+<ul>
+<li>Nel Pannello di controllo, voce <b>Accessibilità</b>: <b>Alto contrasto</b>, <b>Lente</b> (anche con tasto Windows e + o -) e tutto più grande al 125, 150 o 200%.</li>
+<li>Nelle finestre del sistema <b>Tab</b> e Maiusc+Tab passano da un pulsante all'altro, Invio o Spazio lo premono.</li>
+<li><b>Lettore dello schermo</b>: dice a voce la finestra che si apre, il pulsante scelto con Tab, la riga su cui fermi il puntatore e gli avvisi. Serve la voce <b>eSpeak NG</b> dallo Store. Tasto Windows+Ctrl+Invio lo accende e lo spegne, tasto Windows+Ctrl+R legge tutta la finestra. È una prima versione: legge le finestre del sistema, mentre dei programmi dice solo il titolo, e non legge Terminale, Note e Navigatore.</li>
+</ul>
+<h3>Programmi nuovi</h3>
+<ul>
+<li><b>Orologio e sveglie</b>: sveglie di ogni giorno, conto alla rovescia e cronometro.</li>
+<li><b>Note veloci</b>: foglietti da tenere a portata di mano.</li>
+<li><b>Meteo</b>: il tempo di una città con i dati di Open-Meteo. Il nome della città viene mandato a quel servizio.</li>
+<li><b>Registratore vocale</b>: registra dal microfono del computer, fino a venti minuti, e salva in Musica. Non usa microfoni USB o Bluetooth.</li>
+<li><b>Portachiavi</b>: tiene le tue password cifrate dietro una password principale di almeno otto caratteri. Se la dimentichi non si recupera.</li>
+<li><b>Telefono</b>: scambia file con il telefono sulla rete di casa. Inquadri il codice QR, si apre una pagina nel browser del telefono e i file arrivano nella cartella Telefono di Dati. Funziona solo con la finestra aperta e lo scambio non è cifrato: usalo solo su una rete di cui ti fidi.</li>
+</ul>
+<h3>Sicurezza e rete</h3>
+<ul>
+<li><b>Cifrare tutto il disco</b>: si sceglie all'installazione, nella pagina dell'utente. A ogni accensione il computer chiede la password del disco prima di tutto il resto. Alla fine dell'installazione ricevi un <b>codice di recupero</b>: scrivilo su carta, perché viene mostrato una volta sola. Senza password e senza codice i dati sono persi per sempre. La password si cambia dal Pannello, voce <b>Protezione</b>. Sono cifrati il sistema e i documenti; non lo sono i file di avvio e i programmi di serie, uguali per tutti. Non si può usare insieme a due dischi in coppia.</li>
+<li><b>VPN e firewall</b>: nel Pannello, voce Rete e Wi-Fi. La VPN è di tipo WireGuard: scrivi dove si trova il file .conf che ti ha dato chi gestisce la VPN. Un solo server, solo indirizzi IPv4. Il firewall è acceso di fabbrica e ferma i collegamenti che arrivano da fuori.</li>
+<li><b>Desktop remoto</b>: nella stessa voce. Da un altro computer della rete di casa vedi e usi questo con un programma VNC e la password di otto caratteri mostrata nella pagina. È spento di fabbrica e non è cifrato: da fuori casa usalo solo dentro la VPN. Per collegarti tu a un altro computer c'è Remmina nello Store.</li>
+<li><b>Antivirus a richiesta</b>: installa ClamAV dallo Store, poi <b>Controlla i documenti</b> nel Pannello, voce Protezione, oppure tasto destro su un file in Esplora. Controlla solo quando lo chiedi tu.</li>
+<li><b>Ospite</b>: nel Pannello, voce Utenti, <b>+ Ospite</b> crea un utente senza password. Quando esce, tutto quello che ha fatto viene cancellato.</li>
+<li><b>Limiti per i ragazzi</b>: accanto a un utente non amministratore, <b>Limiti</b> fissa l'orario, i minuti al giorno e se può usare Internet. Non filtra i siti.</li>
+</ul>
+<h3>Dischi, passaggio e ripristino</h3>
+<ul>
+<li><b>Chiavetta di installazione</b>: in Utilità disco scegli la chiavetta USB, poi <b>Chiavetta di installazione…</b>. Tutto quello che c'è sulla chiavetta viene cancellato.</li>
+<li><b>Riporta come nuovo</b>: nel Pannello, voce Aggiornamenti. Toglie i programmi installati e le impostazioni e lascia gli utenti e tutto quello che sta in Dati. Il computer si riavvia subito.</li>
+<li><b>Porta i file dal vecchio computer</b>: nel Pannello, voce Copia di sicurezza. Collega il disco del vecchio computer o apri la sua cartella di rete: documenti, immagini, musica e video vengono copiati in Dati. Non porta programmi, posta e impostazioni, e non legge i dischi dei Mac.</li>
+<li><b>Casse e cuffie USB</b>: si collegano e il suono passa lì. Solo sulle porte USB 3.</li>
+</ul>
+<h3>Store</h3>
+<ul>
+<li>I programmi presi dallo Store si <b>aggiornano da soli</b> una volta alla settimana. L'interruttore è nel Pannello, voce Aggiornamenti.</li>
+<li>Quando disinstalli un programma scegli se togliere anche le sue impostazioni. I tuoi documenti restano sempre.</li>
+<li>La pagina <b>Compatibilità</b> elenca i programmi che abbiamo provato e com'è andata. In macchina virtuale si sono aperti 29 programmi Linux su 29, 22 programmi Windows su 26, 11 programmi Mac su 22 e 27 app Android su 30.</li>
+</ul>
+<h3>Wolmuti AI</h3>
+<ul>
+<li><b>Modello più capace</b>: in fondo alla finestra di Wolmuti AI. Si scarica una volta (circa 2 GB) e vuole circa 3 GB di memoria libera. Quello piccolo resta e puoi tornare a usarlo.</li>
+<li>Puoi chiedere <i>trova i documenti che parlano di…</i>: cerca dentro i file di Dati. Oppure <i>dove cambio lo sfondo?</i>: ti apre l'impostazione giusta.</li>
+<li>Con il modello più capace <b>traduce</b> il testo in italiano, inglese, francese, portoghese e spagnolo. È una bozza da rileggere: in italiano e in portoghese fa più errori.</li>
+</ul>
+<h3>Computer con processore ARM a 64 bit</h3>
+<ul>
+<li>C'è un file di installazione a parte, <code>wolmuti-os-arm64.iso</code>. È <b>sperimentale</b>: l'abbiamo provato solo su un computer ARM simulato, mai su un apparecchio vero.</li>
+<li>Su ARM funzionano i programmi Linux dello Store. I programmi Windows, Mac e Android non ci sono.</li>
+<li>Sui Mac con processore Apple si può provare solo dentro una macchina virtuale. Sul Raspberry Pi non funziona.</li>
+</ul>
+
+<h2 id="licenze">17. Licenze e responsabilità</h2>
 <p>Wolmuti OS è sviluppato e distribuito con il nome wolmuti da Fly System di Toto Alex, Via Sant'Antonio 26, 35011 Campodarsego (PD), P.IVA IT04244390284, ed è gratuito, solo per studio e test. Il suo codice è libero, con licenza GPL versione 2; i componenti di altri restano sotto la loro licenza. I programmi che installi li scegli tu, sotto la tua responsabilità, e restano sotto la licenza di chi li fa. Wolmuti OS non contiene file di Microsoft o di Apple.</p>
 <p>I nomi di altri prodotti sono citati solo per indicare la compatibilità e appartengono ai rispettivi titolari. Wolmuti non è collegata a loro né approvata da loro.</p>
 <p>Per segnalare un problema di sicurezza scrivi a support@wolmuti.com con oggetto «Sicurezza».</p>
